@@ -5,7 +5,7 @@ import { Building2, LifeBuoy, Shield, Users } from "lucide-react";
 import { Dashboard } from "@/components/erp/Dashboard";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
-import { StatusPill } from "@/components/erp/StatusPill";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
 import type { DashboardView } from "@/lib/dashboard-view";
@@ -17,17 +17,15 @@ export function HomeDashboard() {
 }
 
 function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
-  const { profile } = useDashboardView();
+  const { workspace } = useDashboardActor();
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
-  const firstName = profile.name.split(" ")[0];
   const staffCount = (usersQuery.data ?? []).filter(
     (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
   ).length;
 
   const copy = {
     HR: {
-      eyebrow: "HR Workspace",
       blurb: "Review campus staff and keep people records current.",
       cards: [
         { label: "Active staff", value: usersQuery.isLoading ? "…" : String(staffCount), icon: Users },
@@ -40,7 +38,6 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
       ],
     },
     ADMIN_LOGISTICS: {
-      eyebrow: "Admin & Logistics",
       blurb: "Campus operations, assets, and staff coordination.",
       cards: [
         { label: "Open logistics jobs", value: "5", icon: Shield },
@@ -49,7 +46,6 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
       ],
     },
     DI: {
-      eyebrow: "Digital Infrastructure",
       blurb: "Campus systems, access, and IT support.",
       cards: [
         { label: "Systems", value: "Healthy", icon: Shield },
@@ -61,9 +57,7 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
 
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow={copy.eyebrow} title={`Good day, ${firstName}`}>
-        <StatusPill status="Active" />
-      </PageHeader>
+      <PageHeader eyebrow={workspace.eyebrow} title={workspace.headerTitle} />
       <p className="mb-6 font-sans text-sm text-slate-500 dark:text-slate-400">{copy.blurb}</p>
       <div className="grid gap-4 sm:grid-cols-3">
         {copy.cards.map((card) => (

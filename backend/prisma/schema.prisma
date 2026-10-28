@@ -48,6 +48,17 @@ enum MaritalStatus {
   OTHER
 }
 
+enum LetterType {
+  APPOINTMENT
+  CONFIRMATION
+  APPRECIATION
+  PROMOTION
+  WARNING
+  CONTRACT
+  EXPERIENCE
+  OTHER
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -111,12 +122,38 @@ model User {
   subordinates                  User[]           @relation("SupervisorRelation")
   shift                         Shift?           @relation(fields: [shiftId], references: [id])
   shiftId                       String?
+  bio                           String?
+  profileImageUrl               String?
+  bannerImageUrl                String?
   cvUrl                         String?
+  cvFileName                    String?
   createdAt                     DateTime         @default(now())
   updatedAt                     DateTime         @updatedAt
   workSchedules                 WorkSchedule[]
+  letters                       Letter[]         @relation("UserLetters")
+  uploadedLetters               Letter[]         @relation("LetterUploader")
 
   @@map("users")
+}
+
+model Letter {
+  id           String     @id @default(cuid())
+  type         LetterType
+  title        String
+  issuedAt     DateTime
+  fileUrl      String?
+  fileName     String
+  notes        String?
+  user         User       @relation("UserLetters", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  uploadedBy   User       @relation("LetterUploader", fields: [uploadedById], references: [id])
+  uploadedById String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  @@index([userId])
+  @@map("letters")
 }
 
 model WorkSchedule {
@@ -130,4 +167,13 @@ model WorkSchedule {
 
   @@unique([userId, dayOfWeek])
   @@map("work_schedules")
+}
+
+model SystemSettings {
+  id                String   @id @default("default")
+  maxPhotoSizeMB    Float    @default(2)
+  maxDocumentSizeMB Float    @default(5)
+  updatedAt         DateTime @updatedAt
+
+  @@map("system_settings")
 }

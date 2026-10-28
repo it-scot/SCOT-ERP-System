@@ -1,0 +1,52 @@
+export const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+export const DOCUMENT_ACCEPT = "application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+export const PHOTO_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+export const DOCUMENT_EXTENSIONS = new Set(["pdf", "doc", "docx"]);
+
+export const PHOTO_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const DOCUMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
+
+export const STAFF_ID_PATTERN = /^\d+$/;
+
+export function fileExtension(fileName: string) {
+  const parts = fileName.trim().toLowerCase().split(".");
+  return parts.length > 1 ? (parts.pop() ?? "") : "";
+}
+
+export function isValidStaffId(value: string) {
+  return STAFF_ID_PATTERN.test(value.trim());
+}
+
+export function assertPhotoFile(file: File, maxSizeMB: number) {
+  const ext = fileExtension(file.name);
+  const mimeOk = PHOTO_MIME_TYPES.has(file.type) || PHOTO_EXTENSIONS.has(ext);
+  if (!mimeOk) {
+    throw new Error("Photos must be JPG, PNG, or WEBP");
+  }
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    throw new Error(`Photos must be ${maxSizeMB} MB or smaller`);
+  }
+}
+
+export function assertDocumentFile(file: File, maxSizeMB: number) {
+  const ext = fileExtension(file.name);
+  const mimeOk = DOCUMENT_MIME_TYPES.has(file.type) || DOCUMENT_EXTENSIONS.has(ext);
+  if (!mimeOk) {
+    throw new Error("Documents must be PDF, DOC, or DOCX");
+  }
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    throw new Error(`Documents must be ${maxSizeMB} MB or smaller`);
+  }
+}
+
+export function dataUrlBytes(dataUrl: string) {
+  const comma = dataUrl.indexOf(",");
+  const payload = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
+}

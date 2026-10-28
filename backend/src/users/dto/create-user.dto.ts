@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsDateString,
   IsEmail,
@@ -5,7 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUrl,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import {
@@ -28,8 +29,11 @@ export class CreateUserDto {
   personalEmail?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(50)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || undefined : value,
+  )
+  @Matches(/^\d+$/, { message: 'Staff ID must contain numbers only' })
+  @MaxLength(10)
   employeeId?: string;
 
   @IsOptional()
@@ -127,7 +131,31 @@ export class CreateUserDto {
   shiftId?: string;
 
   @IsOptional()
-  @IsUrl()
-  @MaxLength(500)
+  @IsString()
+  @MaxLength(8_000_000)
   cvUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  cvFileName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  bio?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(8_000_000)
+  profileImageUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(8_000_000)
+  bannerImageUrl?: string;
+
+  @IsOptional()
+  @IsEnum(Role)
+  actorRole?: Role;
 }

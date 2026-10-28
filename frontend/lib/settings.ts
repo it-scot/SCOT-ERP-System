@@ -1,0 +1,28 @@
+import { apiGet, apiPatch } from "@/lib/api";
+import type { Role } from "@/lib/users";
+
+export type SystemSettings = {
+  id: string;
+  maxPhotoSizeMB: number;
+  maxDocumentSizeMB: number;
+  updatedAt: string;
+};
+
+export type UpdateSettingsPayload = {
+  maxPhotoSizeMB: number;
+  maxDocumentSizeMB: number;
+  actorRole: Role;
+};
+
+export const DEFAULT_SETTINGS: Pick<SystemSettings, "maxPhotoSizeMB" | "maxDocumentSizeMB"> = {
+  maxPhotoSizeMB: 2,
+  maxDocumentSizeMB: 5,
+};
+
+export function fetchSettings() {
+  return apiGet<SystemSettings>("/settings");
+}
+
+export function patchSettings(payload: UpdateSettingsPayload) {
+  return apiPatch<SystemSettings>("/settings", payload);
+}

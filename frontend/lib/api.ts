@@ -20,26 +20,58 @@ function buildUrl(path: string, params?: Record<string, string | undefined>) {
   return url.toString();
 }
 
-export async function apiGet<T>(
+async function parseError(response: Response) {
+  let message = `Request failed (${response.status})`;
+  try {
+    const body = (await response.json()) as { message?: string | string[] };
+    if (Array.isArray(body.message)) message = body.message.join(", ");
+    else if (body.message) message = body.message;
+  } catch {
+    // keep fallback message
+  }
+  throw new ApiError(response.status, message);
+}
+
+async function request<T>(
+  method: string,
   path: string,
-  params?: Record<string, string | undefined>,
+  options?: {
+    params?: Record<string, string | undefined>;
+    body?: unknown;
+  },
 ): Promise<T> {
-  const response = await fetch(buildUrl(path, params), {
-    method: "GET",
-    headers: { Accept: "application/json" },
+  const response = await fetch(buildUrl(path, options?.params), {
+    method,
+    headers: {
+      Accept: "application/json",
+      ...(options?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
   if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const body = (await response.json()) as { message?: string | string[] };
-      if (Array.isArray(body.message)) message = body.message.join(", ");
-      else if (body.message) message = body.message;
-    } catch {
-      // keep fallback message
-    }
-    throw new ApiError(response.status, message);
+    await parseError(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return response.json() as Promise<T>;
+}
+
+export function apiGet<T>(path: string, params?: Record<string, string | undefined>) {
+  return request<T>("GET", path, { params });
+}
+
+export function apiPost<T>(path: string, body: unknown) {
+  return request<T>("POST", path, { body });
+}
+
+export function apiPatch<T>(path: string, body: unknown) {
+  return request<T>("PATCH", path, { body });
+}
+
+export function apiDelete<T>(path: string, params?: Record<string, string | undefined>) {
+  return request<T>("DELETE", path, { params });
 }

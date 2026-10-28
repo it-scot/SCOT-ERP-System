@@ -1,10 +1,25 @@
-import { useQuery } from "@tanstack/react-query";
-import { fetchUser, fetchUsers, type UsersFilters } from "@/lib/users";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { bindSwitcherActor } from "@/lib/dashboard-view";
+import {
+  createUser,
+  fetchMe,
+  fetchUser,
+  fetchUsers,
+  patchUserProfile,
+  updateUser,
+  type CreateStaffPayload,
+  type StaffWritePayload,
+  type UpdateProfilePayload,
+  type UserDetail,
+  type UsersFilters,
+} from "@/lib/users";
 
 export const userKeys = {
   all: ["users"] as const,
   list: (filters?: UsersFilters) => ["users", "list", filters ?? {}] as const,
   detail: (id: string) => ["users", "detail", id] as const,
+  me: (email: string) => ["users", "me", email] as const,
 };
 
 export function useUsers(filters?: UsersFilters) {
@@ -19,5 +34,77 @@ export function useUser(id: string | null) {
     queryKey: userKeys.detail(id ?? ""),
     queryFn: () => fetchUser(id!),
     enabled: Boolean(id),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+}
+
+export function useMe(email: string | null) {
+  return useQuery({
+    queryKey: userKeys.me(email ?? ""),
+    queryFn: () => fetchMe(email!),
+    enabled: Boolean(email),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+}
+
+export function useUpdateProfile(userId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: UpdateProfilePayload) => {
+      if (!userId) throw new Error("Profile is not loaded yet");
+      return patchUserProfile(userId, payload);
+    },
+    onSuccess: (user) => {
+      queryClient.setQueryData(userKeys.detail(user.id), user);
+      queryClient.setQueryData(userKeys.me(user.email), user);
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update profile");
+    },
+  });
+}
+
+export function useCreateUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: CreateStaffPayload) => createUser(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      toast.success("Staff member created");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not create staff");
+    },
+  });
+}
+
+export function useUpdateUser(userId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: StaffWritePayload) => {
+      if (!userId) throw new Error("Staff record is not loaded yet");
+      return updateUser(userId, payload);
+    },
+    onMutate: async () => {
+      if (!userId) return {};
+      const previous = queryClient.getQueryData<UserDetail>(userKeys.detail(userId));
+      return { previousEmail: previous?.email ?? null };
+    },
+    onSuccess: (user, _payload, context) => {
+      queryClient.setQueryData(userKeys.detail(user.id), user);
+      queryClient.setQueryData(userKeys.me(user.email), user);
+      bindSwitcherActor(user, context?.previousEmail);
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      toast.success("Staff record updated");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update staff");
+    },
   });
 }

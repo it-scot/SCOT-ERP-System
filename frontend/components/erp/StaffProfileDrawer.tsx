@@ -14,6 +14,9 @@ import {
 import type { ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useCreateLetter, useDeleteLetter, useLetters } from "@/hooks/use-letters";
 import {
   MARITAL_LABELS,
   ROLE_LABELS,
@@ -21,6 +24,7 @@ import {
   STATUS_LABELS,
   TITLE_LABELS,
   WEEKDAY_LABELS,
+  dummyLeave,
   getDesignation,
   initials,
   type UserDetail,
@@ -40,32 +44,30 @@ function formatDate(value?: string | null) {
   });
 }
 
-function dummyLeave(id: string) {
-  const n = id.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  return {
-    annualUsed: 4 + (n % 8),
-    annualTotal: 21,
-    casualUsed: 1 + (n % 3),
-    casualTotal: 7,
-  };
-}
-
 export function StaffProfileDrawer({
   user,
   detail,
   loading,
+  canManage = false,
+  onEdit,
   onClose,
 }: {
   user: UserListItem;
   detail?: UserDetail;
   loading: boolean;
+  canManage?: boolean;
+  onEdit?: () => void;
   onClose: () => void;
 }) {
   const { view } = useDashboardView();
+  const actor = useDashboardActor();
   const canViewFull = PRIVILEGED_VIEWS.has(view);
   const profile = detail ?? user;
   const designation = getDesignation(profile);
   const leave = dummyLeave(user.id);
+  const lettersQuery = useLetters(canManage ? user.id : null);
+  const createLetter = useCreateLetter(user.id);
+  const deleteLetter = useDeleteLetter(user.id);
 
   return (
     <>
@@ -74,7 +76,11 @@ export function StaffProfileDrawer({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={onClose}
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+          onClose();
+        }}
       />
       <motion.aside
         className="fixed inset-y-0 right-0 z-[70] flex h-dvh w-full max-w-xl flex-col overflow-hidden border-l border-border bg-background shadow-2xl"
@@ -250,13 +256,37 @@ export function StaffProfileDrawer({
                       </a>
                     </Section>
                   )}
+
+                  <ProfileLetters
+                    user={profile}
+                    letters={lettersQuery.data ?? []}
+                    loading={lettersQuery.isLoading}
+                    canUpload={canManage && Boolean(actor.user?.id)}
+                    actorView={view}
+                    uploaderId={actor.user?.id}
+                    uploading={createLetter.isPending}
+                    onUpload={(payload) => createLetter.mutateAsync(payload)}
+                    deleting={deleteLetter.isPending}
+                    onDelete={(letter) =>
+                      deleteLetter.mutateAsync({ id: letter.id, actorRole: view })
+                    }
+                  />
                 </>
               )}
             </>
           )}
         </div>
 
-        <div className="shrink-0 border-t border-border bg-white p-4 dark:bg-card">
+        <div className="shrink-0 space-y-2 border-t border-border bg-white p-4 dark:bg-card">
+          {canManage && onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="h-10 w-full rounded-lg bg-[#071b3c] text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+            >
+              Edit staff
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

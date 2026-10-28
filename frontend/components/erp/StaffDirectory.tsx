@@ -1,13 +1,16 @@
 "use client";
 
 import { AnimatePresence } from "framer-motion";
-import { Search, Users } from "lucide-react";
+import { Plus, Search, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { StaffProfileDrawer } from "@/components/erp/StaffProfileDrawer";
+import { StaffFormDialog } from "@/components/erp/staff/StaffFormDialog";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
-import { useUser, useUsers } from "@/hooks/use-users";
+import { useCreateUser, useUpdateUser, useUser, useUsers } from "@/hooks/use-users";
+import { isAdminDashboard } from "@/lib/dashboard-view";
 import { ROLE_LABELS, initials, type Role, type UserListItem } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import {
@@ -32,12 +35,16 @@ const roleBadge: Record<Role, string> = {
 type SortKey = "fullName" | "role" | "department" | "email";
 
 export function StaffDirectory() {
+  const { view } = useDashboardView();
+  const canManage = isAdminDashboard(view);
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("all");
   const [sortKey, setSortKey] = useState<SortKey>("fullName");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const { data: departments = [] } = useDepartments();
@@ -46,6 +53,9 @@ export function StaffDirectory() {
     departmentId: departmentId === "all" ? undefined : departmentId,
   });
   const detailQuery = useUser(selectedId);
+  const editQuery = useUser(editingId);
+  const createUser = useCreateUser();
+  const updateUser = useUpdateUser(editingId);
 
   const activeUsers = useMemo(
     () =>
@@ -82,10 +92,25 @@ export function StaffDirectory() {
 
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow="People" title="Staff Directory">
-        <span className="font-sans text-xs text-slate-500 dark:text-slate-400">
-          {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
-        </span>
+      <PageHeader eyebrow="People" title={canManage ? "Staff Management" : "Staff Directory"}>
+        <div className="flex items-center gap-3">
+          <span className="font-sans text-xs text-slate-500 dark:text-slate-400">
+            {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
+          </span>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setFormOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#071b3c] px-3 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+            >
+              <Plus className="size-3.5" />
+              Add staff
+            </button>
+          )}
+        </div>
       </PageHeader>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md dark:border-border dark:bg-card/90">
@@ -240,10 +265,28 @@ export function StaffDirectory() {
             user={selected}
             detail={detailQuery.data}
             loading={detailQuery.isLoading}
+            canManage={canManage}
+            onEdit={() => {
+              setEditingId(selected.id);
+              setFormOpen(true);
+            }}
             onClose={() => setSelectedId(null)}
           />
         )}
       </AnimatePresence>
+
+      <StaffFormDialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditingId(null);
+        }}
+        actorView={view}
+        editing={editQuery.data}
+        saving={createUser.isPending || updateUser.isPending}
+        onCreate={(payload) => createUser.mutateAsync(payload)}
+        onUpdate={(payload) => updateUser.mutateAsync(payload)}
+      />
     </div>
   );
 }

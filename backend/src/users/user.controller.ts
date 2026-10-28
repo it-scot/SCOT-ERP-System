@@ -11,7 +11,9 @@ import {
   Query,
 } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
+import { FindMeQueryDto } from './dto/find-me-query.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UserService } from './user.service';
 
@@ -30,9 +32,19 @@ export class UserController {
     return this.userService.findAll(query);
   }
 
+  @Get('me')
+  findMe(@Query() query: FindMeQueryDto) {
+    return this.userService.findByEmail(query.email);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.userService.findOne(id);
+  }
+
+  @Patch(':id/profile')
+  updateProfile(@Param('id') id: string, @Body() dto: UpdateProfileDto) {
+    return this.userService.updateProfile(id, dto);
   }
 
   @Patch(':id')

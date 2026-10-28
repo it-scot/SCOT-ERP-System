@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   EmploymentStatus,
+  LetterType,
   MaritalStatus,
   PrismaClient,
   Role,
@@ -146,13 +147,17 @@ async function main(): Promise<void> {
     joinedAt: Date;
     probationEndDate?: Date;
     cvUrl?: string;
+    cvFileName?: string;
+    bio?: string;
+    profileImageUrl?: string;
+    bannerImageUrl?: string;
     workStart: string;
     workEnd: string;
   }> = [
     {
       email: 'hr.test@scot.lk',
       personalEmail: 'chamari.perera@gmail.com',
-      employeeId: 'SCOT-HR-001',
+      employeeId: '56',
       title: Title.MS,
       firstName: 'Chamari',
       lastName: 'Perera',
@@ -171,14 +176,20 @@ async function main(): Promise<void> {
       status: EmploymentStatus.PERMANENT,
       departmentName: 'HR',
       joinedAt: new Date('2019-03-01'),
-      cvUrl: 'https://scot.lk/files/cv/SCOT-HR-001.pdf',
+      cvUrl: 'https://scot.lk/files/cv/56.pdf',
+      cvFileName: 'Chamari_Perera_CV.pdf',
+      bio: 'HR professional supporting recruitment, staff welfare, and campus policy. Currently leading the ERP people-records rollout across SCOT.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=ChamariPerera&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:00',
       workEnd: '17:00',
     },
     {
       email: 'di.test@scot.lk',
       personalEmail: 'nuwan.fernando@yahoo.com',
-      employeeId: 'SCOT-DI-001',
+      employeeId: '12',
       title: Title.MR,
       firstName: 'Nuwan',
       lastName: 'Fernando',
@@ -197,14 +208,20 @@ async function main(): Promise<void> {
       status: EmploymentStatus.PERMANENT,
       departmentName: 'Digital Infrastructure',
       joinedAt: new Date('2018-01-15'),
-      cvUrl: 'https://scot.lk/files/cv/SCOT-DI-001.pdf',
+      cvUrl: 'https://scot.lk/files/cv/12.pdf',
+      cvFileName: 'Nuwan_Fernando_CV.pdf',
+      bio: 'Leads campus digital infrastructure, identity, and the SCOT ERP platform. Focused on reliable systems and a calm support culture.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=NuwanFernando&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:00',
       workEnd: '17:00',
     },
     {
       email: 'admin.test@scot.lk',
       personalEmail: 'dinesh.jaya@gmail.com',
-      employeeId: 'SCOT-ADM-001',
+      employeeId: '24',
       title: Title.MR,
       firstName: 'Dinesh',
       lastName: 'Jayawardena',
@@ -223,14 +240,20 @@ async function main(): Promise<void> {
       status: EmploymentStatus.PERMANENT,
       departmentName: 'Admin & Logistic',
       joinedAt: new Date('2020-06-01'),
-      cvUrl: 'https://scot.lk/files/cv/SCOT-ADM-001.pdf',
+      cvUrl: 'https://scot.lk/files/cv/24.pdf',
+      cvFileName: 'Dinesh_Jayawardena_CV.pdf',
+      bio: 'Manages campus administration, facilities, and logistics. Coordinates staff services, fleet, and day-to-day operations.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=DineshJayawardena&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:00',
       workEnd: '17:00',
     },
     {
       email: 'sanduni.wijesinghe@scot.lk',
       personalEmail: 'sanduni.w@gmail.com',
-      employeeId: 'SCOT-EEE-014',
+      employeeId: '137',
       title: Title.MS,
       firstName: 'Sanduni',
       lastName: 'Wijesinghe',
@@ -250,14 +273,20 @@ async function main(): Promise<void> {
       departmentName: 'EEE',
       supervisorEmail: 'di.test@scot.lk',
       joinedAt: new Date('2021-09-01'),
-      cvUrl: 'https://scot.lk/files/cv/SCOT-EEE-014.pdf',
+      cvUrl: 'https://scot.lk/files/cv/137.pdf',
+      cvFileName: 'Sanduni_Wijesinghe_CV.pdf',
+      bio: 'EEE lecturer covering circuits, power systems, and laboratory work. Advises the campus electronics society.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=SanduniWijesinghe&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:30',
       workEnd: '16:30',
     },
     {
       email: 'kasun.rathnayake@scot.lk',
       personalEmail: 'kasun.rath@gmail.com',
-      employeeId: 'SCOT-ME-008',
+      employeeId: '167',
       title: Title.MR,
       firstName: 'Kasun',
       lastName: 'Rathnayake',
@@ -277,13 +306,20 @@ async function main(): Promise<void> {
       departmentName: 'ME',
       supervisorEmail: 'di.test@scot.lk',
       joinedAt: new Date('2022-02-14'),
+      cvUrl: 'https://scot.lk/files/cv/167.pdf',
+      cvFileName: 'Kasun_Rathnayake_CV.pdf',
+      bio: 'Mechanical engineering lecturer focused on applied thermodynamics and workshop practice. Mentors first-year students and the campus robotics club.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=KasunRathnayake&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1581094794329-c8112a89af12?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:30',
       workEnd: '16:30',
     },
     {
       email: 'tharushi.gunasekara@scot.lk',
       personalEmail: 'tharushi.g@hotmail.com',
-      employeeId: 'SCOT-BUS-005',
+      employeeId: '201',
       title: Title.MRS,
       firstName: 'Tharushi',
       lastName: 'Gunasekara',
@@ -303,13 +339,20 @@ async function main(): Promise<void> {
       departmentName: 'Business',
       supervisorEmail: 'hr.test@scot.lk',
       joinedAt: new Date('2023-01-09'),
+      cvUrl: 'https://scot.lk/files/cv/201.pdf',
+      cvFileName: 'Tharushi_Gunasekara_CV.pdf',
+      bio: 'Programme coordinator for Business studies. Supports student onboarding, industry visits, and academic administration.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=TharushiGunasekara&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:00',
       workEnd: '17:00',
     },
     {
       email: 'isuru.bandara@scot.lk',
       personalEmail: 'isuru.bandara@gmail.com',
-      employeeId: 'SCOT-FIN-003',
+      employeeId: '318',
       title: Title.MR,
       firstName: 'Isuru',
       lastName: 'Bandara',
@@ -330,6 +373,13 @@ async function main(): Promise<void> {
       supervisorEmail: 'admin.test@scot.lk',
       joinedAt: new Date('2025-08-01'),
       probationEndDate: new Date('2026-02-01'),
+      cvUrl: 'https://scot.lk/files/cv/318.pdf',
+      cvFileName: 'Isuru_Bandara_CV.pdf',
+      bio: 'Junior accountant supporting payroll, vendor payments, and monthly campus reporting. Completing probation in early 2026.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=IsuruBandara&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:00',
       workEnd: '17:00',
     },
@@ -397,10 +447,207 @@ async function main(): Promise<void> {
     }
   }
 
+  const letters: Array<{
+    userEmail: string;
+    uploadedByEmail: string;
+    type: LetterType;
+    title: string;
+    issuedAt: Date;
+    fileName: string;
+    notes?: string;
+  }> = [
+    {
+      userEmail: 'kasun.rathnayake@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Lecturer, Mechanical Engineering',
+      issuedAt: new Date('2022-02-14'),
+      fileName: '167-appointment-2022.pdf',
+      notes: 'Confirmed appointment as Lecturer (ME) effective 14 Feb 2022.',
+    },
+    {
+      userEmail: 'kasun.rathnayake@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.CONFIRMATION,
+      title: 'Confirmation of Employment',
+      issuedAt: new Date('2023-02-14'),
+      fileName: '167-confirmation-2023.pdf',
+    },
+    {
+      userEmail: 'kasun.rathnayake@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPRECIATION,
+      title: 'Letter of Appreciation — Robotics Club Mentorship',
+      issuedAt: new Date('2024-12-12'),
+      fileName: '167-appreciation-2024.pdf',
+      notes: 'Recognised for outstanding student mentorship in 2024.',
+    },
+    {
+      userEmail: 'kasun.rathnayake@scot.lk',
+      uploadedByEmail: 'admin.test@scot.lk',
+      type: LetterType.OTHER,
+      title: 'Workshop Safety Certification',
+      issuedAt: new Date('2025-03-03'),
+      fileName: '167-workshop-safety-2025.pdf',
+    },
+    {
+      userEmail: 'hr.test@scot.lk',
+      uploadedByEmail: 'di.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — HR Executive',
+      issuedAt: new Date('2019-03-01'),
+      fileName: '56-appointment-2019.pdf',
+    },
+    {
+      userEmail: 'hr.test@scot.lk',
+      uploadedByEmail: 'di.test@scot.lk',
+      type: LetterType.PROMOTION,
+      title: 'Promotion — Senior HR Executive',
+      issuedAt: new Date('2023-04-01'),
+      fileName: '56-promotion-2023.pdf',
+    },
+    {
+      userEmail: 'di.test@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Head of Digital Infrastructure',
+      issuedAt: new Date('2018-01-15'),
+      fileName: '12-appointment-2018.pdf',
+    },
+    {
+      userEmail: 'di.test@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPRECIATION,
+      title: 'Letter of Appreciation — ERP Go-Live',
+      issuedAt: new Date('2025-09-20'),
+      fileName: '12-appreciation-2025.pdf',
+    },
+    {
+      userEmail: 'admin.test@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Manager, Admin & Logistics',
+      issuedAt: new Date('2020-06-01'),
+      fileName: '24-appointment-2020.pdf',
+    },
+    {
+      userEmail: 'admin.test@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.CONFIRMATION,
+      title: 'Confirmation of Employment',
+      issuedAt: new Date('2021-06-01'),
+      fileName: '24-confirmation-2021.pdf',
+    },
+    {
+      userEmail: 'sanduni.wijesinghe@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Lecturer, EEE',
+      issuedAt: new Date('2021-09-01'),
+      fileName: '137-appointment-2021.pdf',
+    },
+    {
+      userEmail: 'sanduni.wijesinghe@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.CONFIRMATION,
+      title: 'Confirmation of Employment',
+      issuedAt: new Date('2022-09-01'),
+      fileName: '137-confirmation-2022.pdf',
+    },
+    {
+      userEmail: 'tharushi.gunasekara@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Programme Coordinator',
+      issuedAt: new Date('2023-01-09'),
+      fileName: '201-appointment-2023.pdf',
+    },
+    {
+      userEmail: 'isuru.bandara@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Junior Accountant (Probation)',
+      issuedAt: new Date('2025-08-01'),
+      fileName: '318-appointment-2025.pdf',
+    },
+    {
+      userEmail: 'isuru.bandara@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.CONTRACT,
+      title: 'Probationary Contract of Employment',
+      issuedAt: new Date('2025-08-01'),
+      fileName: '318-contract-2025.pdf',
+    },
+  ];
+
+  let letterCountCreated = 0;
+  for (const letter of letters) {
+    const userId = userIdByEmail[letter.userEmail];
+    const uploadedById = userIdByEmail[letter.uploadedByEmail];
+    if (!userId || !uploadedById) continue;
+
+    const existing = await prisma.letter.findFirst({
+      where: {
+        userId,
+        title: letter.title,
+        type: letter.type,
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      await prisma.letter.update({
+        where: { id: existing.id },
+        data: {
+          issuedAt: letter.issuedAt,
+          fileName: letter.fileName,
+          notes: letter.notes,
+          uploadedById,
+          fileUrl: `mock://letters/${letter.fileName}`,
+          deletedAt: null,
+        },
+      });
+    } else {
+      await prisma.letter.create({
+        data: {
+          userId,
+          uploadedById,
+          type: letter.type,
+          title: letter.title,
+          issuedAt: letter.issuedAt,
+          fileName: letter.fileName,
+          notes: letter.notes,
+          fileUrl: `mock://letters/${letter.fileName}`,
+        },
+      });
+      letterCountCreated += 1;
+    }
+  }
+
+  await prisma.systemSettings.upsert({
+    where: { id: 'default' },
+    update: {},
+    create: {
+      id: 'default',
+      maxPhotoSizeMB: 2,
+      maxDocumentSizeMB: 5,
+    },
+  });
+
   const userCount = await prisma.user.count();
   const scheduleCount = await prisma.workSchedule.count();
+  const letterCount = await prisma.letter.count();
   console.log(`Seeded ${users.length} users. Total in DB: ${userCount}`);
   console.log(`Seeded work schedules. Total rows: ${scheduleCount}`);
+  console.log(
+    `Seeded letters (${letterCountCreated} new). Total in DB: ${letterCount}`,
+  );
+  const settings = await prisma.systemSettings.findUnique({
+    where: { id: 'default' },
+  });
+  console.log(
+    `Upload limits: photos ${settings?.maxPhotoSizeMB} MB, documents ${settings?.maxDocumentSizeMB} MB`,
+  );
 }
 
 main()

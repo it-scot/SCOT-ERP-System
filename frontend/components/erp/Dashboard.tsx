@@ -15,9 +15,10 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
-import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { StatusPill } from "@/components/erp/StatusPill";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHasMounted } from "@/hooks/use-has-mounted";
+import { STAFF_TYPE_LABELS } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const SHIFT_START = 8 * 60;
@@ -92,10 +93,9 @@ const fmt = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}h ${String(Math.floor(m % 60)).padStart(2, "0")}m`;
 
 export function Dashboard() {
-  const { profile } = useDashboardView();
+  const { firstName, displayName, user } = useDashboardActor();
   const mounted = useHasMounted();
   const now = useNow();
-  const firstName = profile.name.split(" ")[0];
   const mins = now ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : SHIFT_START;
   const pct = Math.min(1, Math.max(0, (mins - SHIFT_START) / (SHIFT_END - SHIFT_START)));
   const left = Math.max(0, SHIFT_END - mins);
@@ -111,7 +111,13 @@ export function Dashboard() {
     <div className="mx-auto max-w-7xl">
       <PageHeader
         eyebrow={now ? now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) : "Today"}
-        title={`Good day, ${firstName}`}
+        title={
+          firstName
+            ? `Good day, ${firstName}`
+            : displayName
+              ? `Good day, ${displayName}`
+              : "Good day"
+        }
       >
         <StatusPill status="Active" />
       </PageHeader>
@@ -123,7 +129,7 @@ export function Dashboard() {
               <Clock className="size-3.5" /> Working Shift
             </span>
             <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-semibold text-gold-foreground">
-              Non-Academic
+              {user ? STAFF_TYPE_LABELS[user.staffType] : "Staff"}
             </span>
           </div>
           <div className="mt-6 text-3xl font-semibold tracking-tight">8:00 AM – 5:00 PM</div>

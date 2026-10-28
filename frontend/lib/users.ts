@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api";
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
 
 export type Role = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
 export type StaffType = "ACADEMIC" | "NON_ACADEMIC";
@@ -59,10 +59,55 @@ export type UserDetail = UserListItem & {
   probationEndDate: string | null;
   supervisorId: string | null;
   shiftId: string | null;
+  bio: string | null;
+  profileImageUrl: string | null;
+  bannerImageUrl: string | null;
   cvUrl: string | null;
+  cvFileName: string | null;
   supervisor: { id: string; fullName: string; email: string; employeeId: string | null } | null;
   shift: { id: string; name: string; startTime: string; endTime: string } | null;
   workSchedules?: WorkSchedule[];
+};
+
+export type UpdateProfilePayload = {
+  bio?: string;
+  profileImageUrl?: string;
+  bannerImageUrl?: string;
+  cvUrl?: string;
+  cvFileName?: string;
+};
+
+export type StaffWritePayload = {
+  email?: string;
+  personalEmail?: string;
+  employeeId?: string;
+  title?: Title;
+  firstName?: string;
+  lastName?: string;
+  fullName?: string;
+  nic?: string;
+  dateOfBirth?: string;
+  maritalStatus?: MaritalStatus;
+  phone?: string;
+  address?: string;
+  emergencyContactName?: string;
+  emergencyContactRelationship?: string;
+  emergencyContactPhone?: string;
+  emergencyContactAddress?: string;
+  role?: Role;
+  staffType?: StaffType;
+  status?: EmploymentStatus;
+  joinedAt?: string;
+  probationEndDate?: string;
+  departmentId?: string;
+  supervisorId?: string;
+  actorRole: Role;
+};
+
+export type CreateStaffPayload = StaffWritePayload & {
+  email: string;
+  firstName: string;
+  lastName: string;
 };
 
 export type UsersFilters = {
@@ -143,6 +188,36 @@ export const STATUS_LABELS: Record<EmploymentStatus, string> = {
   TERMINATED: "Terminated",
 };
 
+export function dummyLeave(id: string) {
+  const n = id.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  return {
+    annualUsed: 4 + (n % 8),
+    annualTotal: 21,
+    casualUsed: 1 + (n % 3),
+    casualTotal: 7,
+    medicalUsed: n % 4,
+    medicalTotal: 14,
+  };
+}
+
+export function yearsOfService(joinedAt?: string | null) {
+  if (!joinedAt) return 0;
+  const joined = new Date(joinedAt);
+  if (Number.isNaN(joined.getTime())) return 0;
+  return Math.max(0, (Date.now() - joined.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+}
+
+export function formatProfileDate(value?: string | null) {
+  if (!value) return "Not provided";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not provided";
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export function fetchUsers(filters?: UsersFilters) {
   return apiGet<UserListItem[]>("/users", {
     departmentId: filters?.departmentId,
@@ -153,4 +228,20 @@ export function fetchUsers(filters?: UsersFilters) {
 
 export function fetchUser(id: string) {
   return apiGet<UserDetail>(`/users/${id}`);
+}
+
+export function fetchMe(email: string) {
+  return apiGet<UserDetail>("/users/me", { email });
+}
+
+export function patchUserProfile(id: string, payload: UpdateProfilePayload) {
+  return apiPatch<UserDetail>(`/users/${id}/profile`, payload);
+}
+
+export function createUser(payload: CreateStaffPayload) {
+  return apiPost<UserDetail>("/users", payload);
+}
+
+export function updateUser(id: string, payload: StaffWritePayload) {
+  return apiPatch<UserDetail>(`/users/${id}`, payload);
 }

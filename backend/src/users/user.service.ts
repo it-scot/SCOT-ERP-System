@@ -1,14 +1,20 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EmploymentStatus, Prisma } from '@prisma/client';
+import { EmploymentStatus, Prisma, Role } from '@prisma/client';
+import { assertUpload } from '../files/file-policy';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+
+const ADMIN_ROLES = new Set<Role>([Role.HR, Role.ADMIN_LOGISTICS, Role.DI]);
 
 const listSelect = {
   id: true,
@@ -45,7 +51,11 @@ const detailSelect = {
   probationEndDate: true,
   supervisorId: true,
   shiftId: true,
+  bio: true,
+  profileImageUrl: true,
+  bannerImageUrl: true,
   cvUrl: true,
+  cvFileName: true,
   supervisor: {
     select: { id: true, fullName: true, email: true, employeeId: true },
   },
@@ -66,14 +76,19 @@ const detailSelect = {
 
 @Injectable()
 export class UserService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
 
   async create(dto: CreateUserDto) {
+    this.assertAdmin(dto.actorRole);
     await this.assertUniqueEmail(dto.email);
     if (dto.employeeId) {
       await this.assertUniqueEmployeeId(dto.employeeId);
     }
     await this.assertRelatedRecords(dto);
+    await this.assertProfileFiles(dto);
 
     try {
       return await this.prisma.user.create({
@@ -127,7 +142,45 @@ export class UserService {
     return user;
   }
 
+  async findByEmail(email: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+      select: detailSelect,
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User ${email} not found`);
+    }
+
+    return user;
+  }
+
+  async updateProfile(id: string, dto: UpdateProfileDto) {
+    await this.findOne(id);
+    await this.assertProfileFiles(dto);
+
+    const data: Prisma.UserUpdateInput = {};
+    if (dto.bio !== undefined) data.bio = dto.bio.trim() || null;
+    if (dto.profileImageUrl !== undefined) {
+      data.profileImageUrl = dto.profileImageUrl.trim() || null;
+    }
+    if (dto.bannerImageUrl !== undefined) {
+      data.bannerImageUrl = dto.bannerImageUrl.trim() || null;
+    }
+    if (dto.cvUrl !== undefined) data.cvUrl = dto.cvUrl.trim() || null;
+    if (dto.cvFileName !== undefined) {
+      data.cvFileName = dto.cvFileName.trim() || null;
+    }
+
+    return this.prisma.user.update({
+      where: { id },
+      data,
+      select: detailSelect,
+    });
+  }
+
   async update(id: string, dto: UpdateUserDto) {
+    this.assertAdmin(dto.actorRole);
     const existing = await this.findOne(id);
 
     if (dto.email && dto.email !== existing.email) {
@@ -139,6 +192,7 @@ export class UserService {
     }
 
     await this.assertRelatedRecords(dto, id);
+    await this.assertProfileFiles(dto);
 
     try {
       return await this.prisma.user.update({
@@ -188,6 +242,10 @@ export class UserService {
       joinedAt: this.toDate(dto.joinedAt),
       probationEndDate: this.toDate(dto.probationEndDate),
       cvUrl: dto.cvUrl?.trim(),
+      cvFileName: dto.cvFileName?.trim(),
+      bio: dto.bio?.trim(),
+      profileImageUrl: dto.profileImageUrl?.trim(),
+      bannerImageUrl: dto.bannerImageUrl?.trim(),
       department: dto.departmentId
         ? { connect: { id: dto.departmentId } }
         : undefined,
@@ -245,7 +303,15 @@ export class UserService {
     if (dto.probationEndDate !== undefined) {
       data.probationEndDate = this.toDate(dto.probationEndDate);
     }
-    if (dto.cvUrl !== undefined) data.cvUrl = dto.cvUrl.trim();
+    if (dto.cvUrl !== undefined) data.cvUrl = dto.cvUrl.trim() || null;
+    if (dto.cvFileName !== undefined) data.cvFileName = dto.cvFileName.trim() || null;
+    if (dto.bio !== undefined) data.bio = dto.bio.trim() || null;
+    if (dto.profileImageUrl !== undefined) {
+      data.profileImageUrl = dto.profileImageUrl.trim() || null;
+    }
+    if (dto.bannerImageUrl !== undefined) {
+      data.bannerImageUrl = dto.bannerImageUrl.trim() || null;
+    }
     if (dto.departmentId !== undefined) {
       data.department = dto.departmentId
         ? { connect: { id: dto.departmentId } }
@@ -263,6 +329,47 @@ export class UserService {
     }
 
     return data;
+  }
+
+  private assertAdmin(actorRole?: Role) {
+    if (!actorRole || !ADMIN_ROLES.has(actorRole)) {
+      throw new ForbiddenException(
+        'Only HR, Admin & Logistics, and DI can manage staff records',
+      );
+    }
+  }
+
+  private async assertProfileFiles(dto: {
+    profileImageUrl?: string;
+    bannerImageUrl?: string;
+    cvUrl?: string;
+    cvFileName?: string;
+  }) {
+    const limits = await this.settings.get();
+    if (dto.profileImageUrl) {
+      assertUpload({
+        kind: 'photo',
+        fileName: 'photo.jpg',
+        dataUrl: dto.profileImageUrl,
+        maxSizeMB: limits.maxPhotoSizeMB,
+      });
+    }
+    if (dto.bannerImageUrl) {
+      assertUpload({
+        kind: 'photo',
+        fileName: 'banner.jpg',
+        dataUrl: dto.bannerImageUrl,
+        maxSizeMB: limits.maxPhotoSizeMB,
+      });
+    }
+    if (dto.cvUrl || dto.cvFileName) {
+      assertUpload({
+        kind: 'document',
+        fileName: dto.cvFileName,
+        dataUrl: dto.cvUrl,
+        maxSizeMB: limits.maxDocumentSizeMB,
+      });
+    }
   }
 
   private async assertUniqueEmail(email: string, excludeId?: string) {

@@ -3,14 +3,16 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   DASHBOARD_VIEW_KEY,
-  VIEW_PROFILES,
+  DASHBOARD_WORKSPACES,
   isDashboardView,
   type DashboardView,
+  type DashboardWorkspace,
 } from "@/lib/dashboard-view";
 
 type DashboardViewContextValue = {
   view: DashboardView;
-  profile: (typeof VIEW_PROFILES)[DashboardView];
+  profile: DashboardWorkspace;
+  ready: boolean;
   setView: (view: DashboardView) => void;
 };
 
@@ -18,10 +20,12 @@ const DashboardViewContext = createContext<DashboardViewContextValue | null>(nul
 
 export function DashboardViewProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<DashboardView>("EMPLOYEE");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const stored = window.localStorage.getItem(DASHBOARD_VIEW_KEY);
     if (isDashboardView(stored)) setViewState(stored);
+    setReady(true);
   }, []);
 
   const setView = (next: DashboardView) => {
@@ -30,8 +34,8 @@ export function DashboardViewProvider({ children }: { children: ReactNode }) {
   };
 
   const value = useMemo(
-    () => ({ view, profile: VIEW_PROFILES[view], setView }),
-    [view],
+    () => ({ view, profile: DASHBOARD_WORKSPACES[view], ready, setView }),
+    [ready, view],
   );
 
   return <DashboardViewContext.Provider value={value}>{children}</DashboardViewContext.Provider>;

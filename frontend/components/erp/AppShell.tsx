@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   Boxes,
@@ -15,32 +15,61 @@ import {
   Search,
   Settings,
   Sun,
+  UserRound,
   Users,
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useTheme } from "@/components/erp/ThemeProvider";
-import type { DashboardView } from "@/lib/dashboard-view";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { isAdminDashboard, type DashboardView } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
 const extra = [
   { label: "Academics", icon: GraduationCap },
   { label: "Leave Calendar", icon: CalendarDays },
   { label: "Inventory", icon: Boxes },
-  { label: "Settings", icon: Settings },
 ];
 
 function navFor(view: DashboardView) {
   const staff = { to: "/staff", label: "Staff Directory", icon: Users };
+  const manage = { to: "/staff", label: "Staff Management", icon: Users };
   const overview = { to: "/", label: "Overview", icon: LayoutDashboard };
+  const profile = { to: "/profile", label: "My Profile", icon: UserRound };
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const assets = { to: "/admin", label: "HR & Assets", icon: Boxes };
+  const settings = { to: "/settings", label: "Settings", icon: Settings };
 
-  if (view === "HR") return [overview, staff, assets, helpdesk];
-  if (view === "DI") return [overview, staff, helpdesk];
-  if (view === "ADMIN_LOGISTICS") return [overview, staff, helpdesk];
-  return [overview, staff, helpdesk];
+  if (view === "HR") return [overview, manage, assets, settings, helpdesk];
+  if (view === "DI") return [overview, manage, settings, helpdesk];
+  if (view === "ADMIN_LOGISTICS") return [overview, manage, settings, helpdesk];
+  return [overview, profile, staff, helpdesk];
+}
+
+function IdentityAvatar({
+  initials,
+  name,
+  title,
+}: {
+  initials: string;
+  name: string;
+  title: string;
+}) {
+  return (
+    <>
+      <div className="relative">
+        <div className="grid size-9 place-items-center rounded-full bg-gradient-navy text-xs font-semibold text-navy-foreground">
+          {initials}
+        </div>
+        <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card bg-success" />
+      </div>
+      <div className="hidden leading-tight md:block">
+        <div className="text-sm font-medium">{name}</div>
+        <div className="text-[11px] text-muted-foreground">{title}</div>
+      </div>
+    </>
+  );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -48,8 +77,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { toggle: toggleTheme } = useTheme();
   const path = usePathname();
-  const { view, profile } = useDashboardView();
+  const router = useRouter();
+  const { view, ready } = useDashboardView();
+  const actor = useDashboardActor();
   const nav = navFor(view);
+  const isEmployeeDashboard = view === "EMPLOYEE";
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -65,6 +97,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setMobileOpen(false);
   }, [path, view]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (path === "/profile" && view !== "EMPLOYEE") {
+      router.replace("/");
+    }
+    if (path === "/settings" && !isAdminDashboard(view)) {
+      router.replace("/");
+    }
+  }, [path, ready, router, view]);
 
   const labelClass = collapsed ? "md:hidden" : undefined;
 
@@ -191,18 +233,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span className="relative inline-flex size-2 rounded-full bg-gold" />
               </span>
             </button>
-            <div className="flex items-center gap-2.5 border-l pl-3">
-              <div className="relative">
-                <div className="grid size-9 place-items-center rounded-full bg-gradient-navy text-xs font-semibold text-navy-foreground">
-                  {profile.initials}
-                </div>
-                <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card bg-success" />
+            {isEmployeeDashboard ? (
+              <Link href="/profile" className="flex items-center gap-2.5 border-l pl-3">
+                <IdentityAvatar
+                  initials={actor.initials}
+                  name={actor.displayName || "Staff"}
+                  title={actor.title}
+                />
+              </Link>
+            ) : (
+              <div className="flex items-center gap-2.5 border-l pl-3">
+                <IdentityAvatar
+                  initials={actor.initials}
+                  name={actor.workspace.shortLabel}
+                  title={actor.displayName || actor.workspace.eyebrow}
+                />
               </div>
-              <div className="hidden leading-tight md:block">
-                <div className="text-sm font-medium">{profile.name}</div>
-                <div className="text-[11px] text-muted-foreground">{profile.title}</div>
-              </div>
-            </div>
+            )}
           </div>
         </header>
         <main className="flex-1 p-6 lg:p-8">{children}</main>
