@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Dashboard } from "@/components/erp/Dashboard";
+import { HomeDashboard } from "@/components/erp/HomeDashboard";
 
 export const metadata: Metadata = {
-  title: "Employee Overview",
-  description: "Your shift, live fingerprint attendance and quick actions at SCOT Campus.",
+  title: "Dashboard",
+  description: "Role-specific workspace overview for SCOT Campus staff.",
 };
 
 export default function HomePage() {
-  return <Dashboard />;
+  return <HomeDashboard />;
 }

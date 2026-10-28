@@ -15,6 +15,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useHasMounted } from "@/hooks/use-has-mounted";
 import { cn } from "@/lib/utils";
@@ -91,8 +92,10 @@ const fmt = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}h ${String(Math.floor(m % 60)).padStart(2, "0")}m`;
 
 export function Dashboard() {
+  const { profile } = useDashboardView();
   const mounted = useHasMounted();
   const now = useNow();
+  const firstName = profile.name.split(" ")[0];
   const mins = now ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : SHIFT_START;
   const pct = Math.min(1, Math.max(0, (mins - SHIFT_START) / (SHIFT_END - SHIFT_START)));
   const left = Math.max(0, SHIFT_END - mins);
@@ -108,7 +111,7 @@ export function Dashboard() {
     <div className="mx-auto max-w-7xl">
       <PageHeader
         eyebrow={now ? now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) : "Today"}
-        title="Good day, Krishan"
+        title={`Good day, ${firstName}`}
       >
         <StatusPill status="Active" />
       </PageHeader>
@@ -159,7 +162,7 @@ export function Dashboard() {
             <span className="flex items-center gap-2 text-sm font-medium">
               <Fingerprint className="size-4 text-steel dark:text-primary" /> Attendance
             </span>
-            <span className="flex items-center gap-1.5 rounded-full border border-success-border bg-success-bg px-2 py-0.5 text-[11px] text-success">
+            <span className="flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
               <RefreshCw className="size-3 animate-spin [animation-duration:3s]" /> ZKTeco synced
             </span>
           </div>
@@ -199,7 +202,7 @@ export function Dashboard() {
             initial={mounted ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, y: 0, transition: { delay: 0.15 + i * 0.05 } }}
             onClick={() => toast.success(`${a.label} started`)}
-            className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "bg-steel text-primary-foreground shadow-md" : "glass glass-hover"}`}
+            className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "bg-steel text-primary-foreground shadow-md dark:bg-primary dark:text-primary-foreground" : "glass glass-hover"}`}
           >
             <span
               className={`grid size-11 place-items-center rounded-xl ${a.primary ? "bg-gold text-gold-foreground" : "bg-accent text-steel dark:text-primary"}`}

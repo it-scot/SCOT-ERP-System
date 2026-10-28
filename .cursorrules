@@ -65,6 +65,27 @@ You are an expert Senior Full-Stack Engineer implementing the SCOT Campus Enterp
 - Modals and drawers must work well on mobile.
 - Test layouts at common breakpoints (mobile ~375px, tablet ~768px, desktop ~1280px+).
 
+### 8. Dark Mode Support (Mandatory)
+- All components and pages MUST support both light and dark mode.
+- Use Tailwind's `dark:` variant for all color-related classes.
+- Ensure proper contrast in both themes.
+- Cards, badges, text, backgrounds, borders, and status pills must look good in dark mode.
+- Sidebar, top bar, modals, and tables must be fully theme-aware.
+- Prefer CSS variables or Tailwind dark mode classes over hardcoded colors.
+- Test every new UI in both light and dark mode before considering it complete.
+
+### 9. Custom Scrollbars (Mandatory)
+- Never use the default browser scrollbar.
+- All scrollable areas (drawers, modals, tables, side panels, main content) must use a custom styled scrollbar that matches the theme.
+- Scrollbar should be thin, rounded, and use the navy/gold color palette.
+- Support both light and dark mode.
+- Use Tailwind-compatible CSS or a global scrollbar style.
+- Example style direction:
+  - Track: subtle / transparent
+  - Thumb: navy or slate with gold accent on hover
+  - Thin width (6–8px)
+  - Rounded corners
+
 ---
 
 ## ⚙️ BACKEND RULES (NestJS + Prisma)

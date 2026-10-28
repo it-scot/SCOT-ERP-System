@@ -143,7 +143,8 @@ function NewTicket({
   const [priority, setPriority] = useState("Normal");
   const [files, setFiles] = useState<File[]>([]);
   const [drag, setDrag] = useState(false);
-  const field = "h-10 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
+  const field =
+    "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
 
   const submit = () => {
     if (!title.trim()) {
@@ -157,7 +158,7 @@ function NewTicket({
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -214,7 +215,7 @@ function NewTicket({
             <textarea
               rows={3}
               placeholder="What happened and where?"
-              className="w-full rounded-lg border bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+              className="w-full rounded-lg border border-input bg-card p-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
           <label

@@ -213,7 +213,7 @@ export function Admin() {
         {sel && (
           <>
             <motion.div
-              className="fixed inset-0 z-40 bg-navy/30 backdrop-blur-sm"
+              className="fixed inset-0 z-40 bg-navy/30 backdrop-blur-sm dark:bg-black/55"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
