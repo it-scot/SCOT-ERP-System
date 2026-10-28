@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: scot-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: scot
+      POSTGRES_PASSWORD: scot123
+      POSTGRES_DB: scot_erp
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  adminer:
+    image: adminer
+    container_name: scot-adminer
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
