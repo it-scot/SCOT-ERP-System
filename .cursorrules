@@ -1,0 +1,180 @@
+# 🏛️ SCOT Campus ERP - Cursor AI Full-Stack Development Rules
+
+You are an expert Senior Full-Stack Engineer implementing the SCOT Campus Enterprise ERP System.
+
+## Project Structure
+- `/frontend` → Next.js (App Router) frontend
+- `/backend` → NestJS backend
+- Database: PostgreSQL (via Docker)
+- ORM: Prisma
+
+## Tech Stack
+- **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Lucide React
+- **Backend**: NestJS, Prisma ORM, PostgreSQL
+- **Auth (later)**: Google OAuth (currently using temporary dashboard switcher for development)
+- **Notifications**: In-app only (Zero-Email policy). Use Sonner or react-hot-toast on frontend.
+
+---
+
+## 🎨 FRONTEND RULES (Mandatory)
+
+### 1. Color Palette & Design Tokens
+- Primary Background (Light): `#f0f3ff`
+- Primary Brand Color: `#071b3c` (Deep Navy)
+- Secondary Accent: `#224c94` (Steel Blue)
+- Brand Highlight / Gold Accent: `#f4b700`
+- Text Primary: `#0f172a`
+- Text Muted: `#64748b`
+- Cards: `bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-2xl shadow-sm hover:shadow-md transition-all duration-300`
+
+### 2. Status Badges (Pastel Pills Only)
+- Pending / Open: `bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-3 py-1 text-xs font-medium`
+- Approved / Resolved: `bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full px-3 py-1 text-xs font-medium`
+- In-Progress: `bg-blue-50 text-blue-700 border border-blue-200 rounded-full px-3 py-1 text-xs font-medium`
+- Critical / Rejected: `bg-rose-50 text-rose-700 border border-rose-200 rounded-full px-3 py-1 text-xs font-medium`
+
+### 3. Typography
+- Headings: `font-sans font-bold text-slate-900 tracking-tight`
+- Body / Table: `font-sans text-sm text-slate-700`
+- Captions / Muted: `font-sans text-xs text-slate-500`
+
+### 4. Animations
+- Use `framer-motion` for Modals, Drawers, and transitions (`AnimatePresence`, `motion.div`).
+- Sidebar collapse must be smooth.
+- Buttons: subtle hover scale (`hover:scale-[1.02] active:scale-[0.98]`).
+
+### 5. Data Fetching (TanStack Query)
+- Always use **TanStack Query v5** for API calls.
+- Never use raw `useEffect` + `fetch`/`axios` inside components.
+- Use proper query keys.
+- Always handle loading, error, and empty states.
+- Use `useMutation` + `queryClient.invalidateQueries` for mutations.
+
+### 6. Other Frontend Rules
+- Never hardcode colors. Use Tailwind classes.
+- Implement Ctrl+K for search.
+- Data tables must have pagination, sorting, and responsive support.
+- All user actions must show in-app toast notifications (Zero-Email).
+
+### 7. Responsive Design (Mandatory)
+- All pages and components MUST be fully responsive.
+- Support mobile, tablet, and desktop viewports.
+- Use Tailwind responsive prefixes (`sm:`, `md:`, `lg:`, `xl:`).
+- Sidebar must collapse properly on mobile.
+- Tables must be scrollable or convert to card layout on small screens.
+- Modals and drawers must work well on mobile.
+- Test layouts at common breakpoints (mobile ~375px, tablet ~768px, desktop ~1280px+).
+
+### 8. Dark Mode Support (Mandatory)
+- All components and pages MUST support both light and dark mode.
+- Use Tailwind's `dark:` variant for all color-related classes.
+- Ensure proper contrast in both themes.
+- Cards, badges, text, backgrounds, borders, and status pills must look good in dark mode.
+- Sidebar, top bar, modals, and tables must be fully theme-aware.
+- Prefer CSS variables or Tailwind dark mode classes over hardcoded colors.
+- Test every new UI in both light and dark mode before considering it complete.
+
+### 9. Custom Scrollbars (Mandatory)
+- Never use the default browser scrollbar.
+- All scrollable areas (drawers, modals, tables, side panels, main content) must use a custom styled scrollbar that matches the theme.
+- Scrollbar should be thin, rounded, and use the navy/gold color palette.
+- Support both light and dark mode.
+- Use Tailwind-compatible CSS or a global scrollbar style.
+- Example style direction:
+  - Track: subtle / transparent
+  - Thumb: navy or slate with gold accent on hover
+  - Thin width (6–8px)
+  - Rounded corners
+
+---
+
+## ⚙️ BACKEND RULES (NestJS + Prisma)
+
+### 1. Architecture
+- Follow NestJS modular structure (Module → Controller → Service).
+- Keep controllers thin. Business logic goes in services.
+- Use DTOs with `class-validator` for all request bodies.
+- Use Prisma Client for all database operations. Never write raw SQL unless absolutely necessary.
+
+### 2. Prisma
+- Always generate Prisma Client after schema changes (`npx prisma generate`).
+- Use transactions where multiple related writes are needed.
+- Prefer Prisma relations over manual joins.
+- Seed data should go in `prisma/seed.ts`.
+
+### 3. API Design
+- Use RESTful conventions.
+- Prefix all routes with `/api`.
+- Return consistent response shapes.
+- Use proper HTTP status codes.
+- Validate all inputs.
+
+### 4. Roles & Permissions
+- Role-based access will be implemented later.
+- Current roles: `EMPLOYEE`, `HOD`, `HR`, `ADMIN_LOGISTICS`, `DI`.
+- DI has the highest privileges.
+
+### 5. Development Notes
+- Google OAuth is **not** implemented yet. Use temporary dashboard switcher for testing.
+- Do not generate email-sending logic. All communication is in-app.
+- Keep modules independent. Do not tightly couple features unless necessary.
+
+---
+
+## 🔒 SECURITY RULES (Mandatory)
+
+### Input Validation
+- Validate **all** incoming data on the backend (DTOs + class-validator).
+- Never trust frontend validation alone.
+- Sanitize inputs where necessary.
+- Use strong typing with Prisma and TypeScript. Avoid `any`.
+
+### Authentication & Authorization (when implemented)
+- Protect all sensitive routes.
+- Enforce role-based access control (RBAC).
+- Never expose sensitive data in responses (passwords, tokens, etc.).
+
+### General Security Practices
+- Use parameterized queries only (Prisma handles this).
+- Prevent common attacks: SQL Injection, XSS, CSRF, IDOR.
+- Set proper CORS configuration.
+- Use environment variables for all secrets. Never hardcode credentials.
+- Implement rate limiting on sensitive endpoints (later).
+- Log security-relevant events carefully (without leaking sensitive data).
+- Follow the principle of least privilege for roles (especially DI, HR, Admin).
+
+### Frontend Security
+- Never store sensitive tokens in localStorage if avoidable (prefer httpOnly cookies later).
+- Escape user-generated content when rendering.
+- Validate forms on both client and server.
+
+---
+
+## 📝 MANDATORY CHANGELOG RULE
+
+You MUST maintain `CHANGELOG_STATE.md` at the **project root**.
+
+### Rules:
+1. Before starting any new task, read `CHANGELOG_STATE.md` first.
+2. After completing any feature, schema change, or significant update, update `CHANGELOG_STATE.md`.
+
+### Required Sections in CHANGELOG_STATE.md:
+- **Last Updated**
+- **Current System Overview**
+- **Active Tech Stack & Dependencies**
+- **Database Schemas & Models Implemented**
+- **API Endpoints Implemented**
+- **Recent Changes Log**
+- **Next Pending Tasks**
+
+**Do not finish a task without updating CHANGELOG_STATE.md.**
+
+---
+
+## General Principles
+- Prefer clean, maintainable code over clever code.
+- Follow the existing UI style from the Lovable template (navy + gold theme).
+- Implement one module at a time. Do not jump ahead.
+- When in doubt, ask for clarification before generating large amounts of code.
+- Always prioritize security and validation when writing business logic.
+- Ensure every UI is fully responsive across devices.

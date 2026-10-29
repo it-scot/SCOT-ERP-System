@@ -1,0 +1,143 @@
+export type DashboardView = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
+
+export const DASHBOARD_VIEWS: DashboardView[] = [
+  "EMPLOYEE",
+  "HOD",
+  "HR",
+  "ADMIN_LOGISTICS",
+  "DI",
+];
+
+export const DASHBOARD_VIEW_KEY = "scot-dashboard-view";
+export const DASHBOARD_ACTOR_IDS_KEY = "scot-dashboard-actor-ids";
+
+export type DashboardWorkspace = {
+  label: string;
+  shortLabel: string;
+  headerTitle: string;
+  eyebrow: string;
+  email: string;
+  lookupEmails: string[];
+  employeeId?: string;
+};
+
+export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
+  EMPLOYEE: {
+    label: "Employee Dashboard",
+    shortLabel: "Employee",
+    headerTitle: "Employee Dashboard",
+    eyebrow: "Employee",
+    email: "kasun.rathnayake@scot.lk",
+    lookupEmails: ["kasun.rathnayake@scot.lk", "krishan@scot.lk"],
+    employeeId: "167",
+  },
+  HOD: {
+    label: "HOD Dashboard",
+    shortLabel: "HOD",
+    headerTitle: "Employee Dashboard",
+    eyebrow: "Head of Department",
+    email: "hod.test@scot.lk",
+    lookupEmails: ["hod.test@scot.lk"],
+    employeeId: "41",
+  },
+  HR: {
+    label: "HR Dashboard",
+    shortLabel: "HR",
+    headerTitle: "HR Dashboard",
+    eyebrow: "Human Resources",
+    email: "hr.test@scot.lk",
+    lookupEmails: ["hr.test@scot.lk"],
+    employeeId: "56",
+  },
+  ADMIN_LOGISTICS: {
+    label: "Admin & Logistics Dashboard",
+    shortLabel: "Admin & Logistics",
+    headerTitle: "Admin & Logistics",
+    eyebrow: "Campus Operations",
+    email: "admin.test@scot.lk",
+    lookupEmails: ["admin.test@scot.lk"],
+    employeeId: "24",
+  },
+  DI: {
+    label: "DI Dashboard",
+    shortLabel: "DI",
+    headerTitle: "Digital Infrastructure",
+    eyebrow: "Campus Systems",
+    email: "di.test@scot.lk",
+    lookupEmails: ["di.test@scot.lk"],
+    employeeId: "12",
+  },
+};
+
+/** @deprecated Use DASHBOARD_WORKSPACES — kept for existing imports. */
+export const VIEW_PROFILES = DASHBOARD_WORKSPACES;
+
+export const LETTER_UPLOAD_VIEWS = new Set<DashboardView>([
+  "HR",
+  "ADMIN_LOGISTICS",
+  "DI",
+]);
+
+export function canUploadLetters(view: DashboardView) {
+  return LETTER_UPLOAD_VIEWS.has(view);
+}
+
+export function isAdminDashboard(view: DashboardView) {
+  return LETTER_UPLOAD_VIEWS.has(view);
+}
+
+export function isStaffDashboard(view: DashboardView) {
+  return view === "EMPLOYEE" || view === "HOD";
+}
+
+export function isDashboardView(value: string | null): value is DashboardView {
+  return DASHBOARD_VIEWS.includes(value as DashboardView);
+}
+
+export function readStoredActorIds(): Partial<Record<DashboardView, string>> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(DASHBOARD_ACTOR_IDS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<Record<DashboardView, string>>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeStoredActorIds(ids: Partial<Record<DashboardView, string>>) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(DASHBOARD_ACTOR_IDS_KEY, JSON.stringify(ids));
+}
+
+export function writeStoredActorId(view: DashboardView, id: string) {
+  writeStoredActorIds({ ...readStoredActorIds(), [view]: id });
+}
+
+export type SwitcherMatch = {
+  id: string;
+  email: string;
+  employeeId?: string | null;
+  role?: string;
+};
+
+export function bindSwitcherActor(user: SwitcherMatch, previousEmail?: string | null) {
+  const stored = readStoredActorIds();
+  const next = { ...stored };
+  const emails = [user.email, previousEmail]
+    .filter((email): email is string => Boolean(email))
+    .map((email) => email.toLowerCase());
+
+  for (const view of DASHBOARD_VIEWS) {
+    const workspace = DASHBOARD_WORKSPACES[view];
+    const matched =
+      stored[view] === user.id ||
+      workspace.lookupEmails.some((email) => emails.includes(email.toLowerCase())) ||
+      (Boolean(workspace.employeeId) && user.employeeId === workspace.employeeId) ||
+      (view !== "EMPLOYEE" && user.role === view);
+    if (matched) next[view] = user.id;
+  }
+
+  writeStoredActorIds(next);
+}

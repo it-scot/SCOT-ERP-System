@@ -1,0 +1,230 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { useCreateWorkLog, useUpdateWorkLog } from "@/hooks/use-work-logs";
+import { useTickets } from "@/hooks/use-tickets";
+import { isoDate, splitMinutes, WORK_LOG_TYPE_LABELS, WORK_LOG_TYPES, type WorkLog } from "@/lib/work-logs";
+
+const field =
+  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+export function WorkLogDialog({
+  open,
+  actorUserId,
+  log,
+  onClose,
+}: {
+  open: boolean;
+  actorUserId: string;
+  log: WorkLog | null;
+  onClose: () => void;
+}) {
+  const createLog = useCreateWorkLog(actorUserId);
+  const updateLog = useUpdateWorkLog(actorUserId);
+  const ticketsQuery = useTickets({
+    actorUserId,
+    actorRole: "DI",
+    sort: "createdAt",
+  });
+  const [date, setDate] = useState(isoDate(new Date()));
+  const [workType, setWorkType] = useState<(typeof WORK_LOG_TYPES)[number]>("MAINTENANCE");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [hours, setHours] = useState("1");
+  const [minutes, setMinutes] = useState("0");
+  const [ticketId, setTicketId] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    if (log) {
+      const split = splitMinutes(log.minutesSpent);
+      setDate(log.date.slice(0, 10));
+      setWorkType(log.workType);
+      setTitle(log.title);
+      setDescription(log.description);
+      setHours(String(split.hours));
+      setMinutes(String(split.minutes));
+      setTicketId(log.ticketId ?? "");
+      return;
+    }
+    setDate(isoDate(new Date()));
+    setWorkType("MAINTENANCE");
+    setTitle("");
+    setDescription("");
+    setHours("1");
+    setMinutes("0");
+    setTicketId("");
+  }, [log, open]);
+
+  const pending = createLog.isPending || updateLog.isPending;
+
+  const submit = async () => {
+    if (!title.trim()) {
+      toast.error("Please add a title");
+      return;
+    }
+    if (!description.trim()) {
+      toast.error("Please add a description");
+      return;
+    }
+    const payload = {
+      date,
+      workType,
+      title: title.trim(),
+      description: description.trim(),
+      hours: Number(hours) || 0,
+      minutes: Number(minutes) || 0,
+      ticketId: ticketId || undefined,
+      actorUserId,
+      actorRole: "DI" as const,
+    };
+    try {
+      if (log) await updateLog.mutateAsync({ id: log.id, ...payload });
+      else await createLog.mutateAsync(payload);
+      onClose();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => {
+            if (!pending) onClose();
+          }}
+        >
+          <motion.div
+            role="dialog"
+            aria-labelledby="work-log-title"
+            onClick={(event) => event.stopPropagation()}
+            initial={{ scale: 0.96, y: 16, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.96, opacity: 0 }}
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card shadow-2xl"
+          >
+            <div className="flex items-start justify-between border-b px-5 py-4">
+              <div>
+                <p className="font-sans text-xs font-medium tracking-wider text-steel uppercase dark:text-primary">
+                  Digital Infrastructure
+                </p>
+                <h2
+                  id="work-log-title"
+                  className="mt-1 font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
+                >
+                  {log ? "Edit work log" : "Add work log"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="grid size-8 place-items-center rounded-md hover:bg-muted"
+                aria-label="Close work log"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Date</span>
+                <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Work type</span>
+                <select
+                  value={workType}
+                  onChange={(event) => setWorkType(event.target.value as typeof workType)}
+                  className={field}
+                >
+                  {WORK_LOG_TYPES.map((option) => (
+                    <option key={option} value={option}>
+                      {WORK_LOG_TYPE_LABELS[option]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Title</span>
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  className={field}
+                  maxLength={160}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Description</span>
+                <textarea
+                  rows={4}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">Hours</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    value={hours}
+                    onChange={(event) => setHours(event.target.value)}
+                    className={field}
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">Minutes</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={minutes}
+                    onChange={(event) => setMinutes(event.target.value)}
+                    className={field}
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Related ticket (optional)</span>
+                <select value={ticketId} onChange={(event) => setTicketId(event.target.value)} className={field}>
+                  <option value="">None</option>
+                  {(ticketsQuery.data ?? []).map((ticket) => (
+                    <option key={ticket.id} value={ticket.id}>
+                      {ticket.ticketNo} · {ticket.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t bg-muted/40 px-5 py-4">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void submit()}
+                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+              >
+                {pending ? "Saving…" : "Save log"}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

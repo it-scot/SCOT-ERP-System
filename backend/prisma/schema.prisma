@@ -1,0 +1,408 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  EMPLOYEE
+  HOD
+  HR
+  ADMIN_LOGISTICS
+  DI
+}
+
+enum StaffType {
+  ACADEMIC
+  NON_ACADEMIC
+}
+
+enum EmploymentStatus {
+  PERMANENT
+  PROBATION
+  CONTRACT
+  ACTIVE
+  ON_LEAVE
+  RESIGNED
+  TERMINATED
+}
+
+enum Title {
+  MR
+  MRS
+  MS
+  MISS
+  DR
+  PROF
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+  OTHER
+}
+
+enum LetterType {
+  APPOINTMENT
+  CONFIRMATION
+  APPRECIATION
+  PROMOTION
+  WARNING
+  CONTRACT
+  EXPERIENCE
+  OTHER
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  ON_LEAVE
+  HOLIDAY
+}
+
+enum LeaveType {
+  ANNUAL
+  CASUAL
+  MATERNITY
+  PATERNITY
+  BEREAVEMENT
+  NO_PAY
+  COMP_OFF
+}
+
+enum TicketCategory {
+  NETWORK
+  HARDWARE
+  SOFTWARE
+  ACCOUNT
+  OTHER
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  REOPENED
+  CLOSED
+}
+
+enum TicketSolvingType {
+  ONSITE
+  REMOTE
+}
+
+enum NotificationType {
+  TICKET_OPENED
+  TICKET_CLOSED
+  TICKET_REOPENED
+}
+
+enum WorkLogType {
+  MAINTENANCE
+  INSTALLATION
+  MEETING
+  NETWORK
+  HARDWARE
+  SOFTWARE
+  OTHER
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String?  @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employees User[]
+  shifts    Shift[]
+
+  @@map("departments")
+}
+
+model Shift {
+  id           String   @id @default(cuid())
+  name         String
+  startTime    String   // "08:00"
+  endTime      String   // "17:00"
+  breakMinutes Int      @default(20)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  department   Department? @relation(fields: [departmentId], references: [id])
+  departmentId String?
+
+  users User[]
+
+  @@map("shifts")
+}
+
+model User {
+  id                            String           @id @default(cuid())
+  email                         String           @unique
+  personalEmail                 String?
+  employeeId                    String?          @unique
+  title                         Title?
+  firstName                     String
+  lastName                      String
+  fullName                      String
+  nic                           String?
+  dateOfBirth                   DateTime?
+  maritalStatus                 MaritalStatus?
+  phone                         String?
+  address                       String?
+  emergencyContactName          String?
+  emergencyContactRelationship  String?
+  emergencyContactPhone         String?
+  emergencyContactAddress       String?
+  role                          Role             @default(EMPLOYEE)
+  staffType                     StaffType        @default(NON_ACADEMIC)
+  status                        EmploymentStatus @default(PERMANENT)
+  joinedAt                      DateTime?
+  probationEndDate              DateTime?
+  department                    Department?      @relation(fields: [departmentId], references: [id])
+  departmentId                  String?
+  supervisor                    User?            @relation("SupervisorRelation", fields: [supervisorId], references: [id])
+  supervisorId                  String?
+  subordinates                  User[]           @relation("SupervisorRelation")
+  shift                         Shift?           @relation(fields: [shiftId], references: [id])
+  shiftId                       String?
+  bio                           String?
+  profileImageUrl               String?
+  bannerImageUrl                String?
+  cvUrl                         String?
+  cvFileName                    String?
+  createdAt                     DateTime         @default(now())
+  updatedAt                     DateTime         @updatedAt
+  workSchedules                 WorkSchedule[]
+  letters                       Letter[]         @relation("UserLetters")
+  uploadedLetters               Letter[]         @relation("LetterUploader")
+  attendance                    Attendance[]
+  leaveBalances                 LeaveBalance[]
+  ticketsOpened                 Ticket[]          @relation("TicketOpener")
+  ticketAssignments             TicketAssignee[]
+  ticketMessages                TicketMessage[]
+  ticketFeedback                TicketFeedback[]
+  ticketReadStates              TicketReadState[]
+  notifications                 Notification[]
+  workLogs                      WorkLog[]
+
+  @@map("users")
+}
+
+model Letter {
+  id           String     @id @default(cuid())
+  type         LetterType
+  title        String
+  issuedAt     DateTime
+  fileUrl      String?
+  fileName     String
+  notes        String?
+  user         User       @relation("UserLetters", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  uploadedBy   User       @relation("LetterUploader", fields: [uploadedById], references: [id])
+  uploadedById String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  @@index([userId])
+  @@map("letters")
+}
+
+model WorkSchedule {
+  id        String  @id @default(cuid())
+  user      User    @relation(fields: [userId], references: [id])
+  userId    String
+  dayOfWeek Int    // 1 = Monday ... 7 = Sunday
+  startTime String
+  endTime   String
+  isWorking Boolean @default(true)
+
+  @@unique([userId, dayOfWeek])
+  @@map("work_schedules")
+}
+
+model Attendance {
+  id                String           @id @default(cuid())
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  date              DateTime         @db.Date
+  checkIn           DateTime?
+  checkOut          DateTime?
+  lateMinutes       Int              @default(0)
+  earlyLeaveMinutes Int              @default(0)
+  otHours           Float            @default(0)
+  otPay             Float            @default(0)
+  isDoubleOt        Boolean          @default(false)
+  status            AttendanceStatus
+  isOffDayPunch     Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("attendance")
+}
+
+model LeaveBalance {
+  id        String    @id @default(cuid())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  year      Int
+  leaveType LeaveType
+  entitled  Float
+  used      Float     @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([userId, year, leaveType])
+  @@index([userId, year])
+  @@map("leave_balances")
+}
+
+model SystemSettings {
+  id                String   @id @default("default")
+  maxPhotoSizeMB    Float    @default(2)
+  maxDocumentSizeMB Float    @default(5)
+  leavePolicyText   String   @default("") @db.Text
+  updatedAt         DateTime @updatedAt
+
+  @@map("system_settings")
+}
+
+model Ticket {
+  id                   String         @id @default(cuid())
+  ticketNo             String         @unique
+  title                String
+  description          String         @db.Text
+  category             TicketCategory
+  priority             TicketPriority
+  status               TicketStatus   @default(OPEN)
+  solvingType          TicketSolvingType?
+  attachmentUrl        String?        @db.Text
+  attachmentFileName   String?
+  createdBy            User           @relation("TicketOpener", fields: [createdById], references: [id])
+  createdById          String
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  closedAt             DateTime?
+  assignees            TicketAssignee[]
+  messages             TicketMessage[]
+  feedback             TicketFeedback[]
+  readStates           TicketReadState[]
+  notifications        Notification[]
+  workLogs             WorkLog[]
+
+  @@index([createdById])
+  @@index([status, priority])
+  @@index([createdAt])
+  @@map("tickets")
+}
+
+model TicketAssignee {
+  id         String   @id @default(cuid())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId   String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  assignedAt DateTime @default(now())
+
+  @@unique([ticketId, userId])
+  @@index([userId])
+  @@map("ticket_assignees")
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId  String
+  sender    User     @relation(fields: [senderId], references: [id])
+  senderId  String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_messages")
+}
+
+model TicketReadState {
+  id         String   @id @default(cuid())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId   String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  lastReadAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([ticketId, userId])
+  @@index([userId])
+  @@map("ticket_read_states")
+}
+
+model TicketFeedback {
+  id            String   @id @default(cuid())
+  ticket        Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId      String
+  submittedBy   User     @relation(fields: [submittedById], references: [id])
+  submittedById String
+  issueFixed    Boolean
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_feedback")
+}
+
+model WorkLog {
+  id           String      @id @default(cuid())
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  date         DateTime    @db.Date
+  workType     WorkLogType
+  title        String
+  description  String      @db.Text
+  minutesSpent Int
+  ticket       Ticket?     @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId     String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([userId, date])
+  @@index([date])
+  @@map("work_logs")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  ticket    Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId  String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}

@@ -1,26 +1,41 @@
-# SCOT ERP Template
+# SCOT Campus ERP
 
-Implement exactly the screenshot and nothing else
+Campus ERP workspace with a Next.js UI and a NestJS API. The two projects are independent and are not wired together yet.
 
-This project was built with [Lovable](https://lovable.dev).
+## Structure
 
-**Live app**: https://scot-erp-template.lovable.app
+```
+/
+├── frontend/    Next.js App Router (UI only)
+├── backend/     NestJS API (starter app, no ERP modules)
+├── .gitignore
+└── README.md
+```
 
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/95e74ecb-7eb6-4d54-815b-bb7c2d0e09bb).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Frontend
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+cd frontend
+npm install
 npm run dev
 ```
+
+Runs at [http://localhost:3000](http://localhost:3000).
+
+Screens:
+
+- `/` — Employee overview
+- `/admin` — HR & assets
+- `/helpdesk` — IT helpdesk
+
+The UI uses local sample data only. It does not call the backend.
+
+## Backend
+
+```sh
+cd backend
+npm install
+npm run start:dev
+```
+
+Runs at [http://localhost:3001](http://localhost:3001).

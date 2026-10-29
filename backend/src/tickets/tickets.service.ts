@@ -1,0 +1,866 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  NotificationType,
+  Prisma,
+  Role,
+  TicketPriority,
+  TicketStatus,
+} from '@prisma/client';
+import { assertTicketAttachment } from '../files/file-policy';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
+import { AssignTicketDto } from './dto/assign-ticket.dto';
+import { CreateTicketDto } from './dto/create-ticket.dto';
+import { CreateTicketFeedbackDto } from './dto/create-ticket-feedback.dto';
+import { CreateTicketMessageDto } from './dto/create-ticket-message.dto';
+import { FindAvailableStaffQueryDto } from './dto/find-available-staff-query.dto';
+import { FindTicketsQueryDto } from './dto/find-tickets-query.dto';
+import { UpdateSolvingTypeDto } from './dto/update-solving-type.dto';
+import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto';
+
+const OPENER_ROLES = new Set<Role>([
+  Role.EMPLOYEE,
+  Role.HOD,
+  Role.HR,
+  Role.ADMIN_LOGISTICS,
+]);
+
+const ACTIVE_STATUSES: TicketStatus[] = [
+  TicketStatus.OPEN,
+  TicketStatus.IN_PROGRESS,
+  TicketStatus.REOPENED,
+];
+
+const NEXT_STATUS: Partial<Record<TicketStatus, TicketStatus>> = {
+  OPEN: TicketStatus.IN_PROGRESS,
+  REOPENED: TicketStatus.IN_PROGRESS,
+  IN_PROGRESS: TicketStatus.RESOLVED,
+};
+
+const PRIORITY_RANK: Record<TicketPriority, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+};
+
+const personSelect = {
+  id: true,
+  fullName: true,
+  email: true,
+  employeeId: true,
+  role: true,
+  department: {
+    select: { id: true, name: true, code: true },
+  },
+} satisfies Prisma.UserSelect;
+
+const chatPersonSelect = {
+  ...personSelect,
+  profileImageUrl: true,
+} satisfies Prisma.UserSelect;
+
+const ticketListSelect = {
+  id: true,
+  ticketNo: true,
+  title: true,
+  description: true,
+  category: true,
+  priority: true,
+  status: true,
+  solvingType: true,
+  attachmentFileName: true,
+  createdById: true,
+  createdAt: true,
+  updatedAt: true,
+  closedAt: true,
+  createdBy: { select: personSelect },
+  assignees: {
+    orderBy: { assignedAt: 'asc' },
+    select: { user: { select: personSelect } },
+  },
+  feedback: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { id: true, issueFixed: true, rating: true, comment: true, createdAt: true },
+  },
+  _count: { select: { messages: true } },
+  messages: {
+    take: 1,
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      body: true,
+      createdAt: true,
+      senderId: true,
+      sender: { select: { id: true, fullName: true } },
+    },
+  },
+} satisfies Prisma.TicketSelect;
+
+const ticketDetailSelect = {
+  ...ticketListSelect,
+  attachmentUrl: true,
+  messages: {
+    select: {
+      id: true,
+      body: true,
+      createdAt: true,
+      senderId: true,
+      sender: { select: chatPersonSelect },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+  readStates: {
+    select: { userId: true, lastReadAt: true },
+  },
+  feedback: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: {
+      id: true,
+      issueFixed: true,
+      rating: true,
+      comment: true,
+      createdAt: true,
+      submittedById: true,
+    },
+  },
+} satisfies Prisma.TicketSelect;
+
+type TicketWithAssignees = {
+  id: string;
+  createdById: string;
+  assignees: Array<{ user: { id: string } }>;
+};
+
+@Injectable()
+export class TicketsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async create(dto: CreateTicketDto) {
+    if (!OPENER_ROLES.has(dto.actorRole)) {
+      throw new ForbiddenException(
+        'Only employees, HOD, HR, and Admin & Logistics can raise tickets',
+      );
+    }
+
+    const opener = await this.prisma.user.findUnique({
+      where: { id: dto.createdById },
+      select: {
+        id: true,
+        fullName: true,
+        role: true,
+        supervisorId: true,
+      },
+    });
+    if (!opener) {
+      throw new BadRequestException('Staff member not found');
+    }
+
+    if (dto.attachmentUrl || dto.attachmentFileName) {
+      const limits = await this.settings.get();
+      assertTicketAttachment({
+        fileName: dto.attachmentFileName,
+        dataUrl: dto.attachmentUrl,
+        maxSizeMB: Math.max(limits.maxPhotoSizeMB, limits.maxDocumentSizeMB),
+      });
+      if (!dto.attachmentFileName) {
+        throw new BadRequestException('Attachment file name is required');
+      }
+    }
+
+    const ticketNo = await this.nextTicketNo();
+
+    const ticket = await this.prisma.ticket.create({
+      data: {
+        ticketNo,
+        title: dto.title.trim(),
+        description: dto.description.trim(),
+        category: dto.category,
+        priority: dto.priority,
+        status: TicketStatus.OPEN,
+        attachmentUrl: dto.attachmentUrl,
+        attachmentFileName: dto.attachmentFileName,
+        createdById: opener.id,
+      },
+      select: ticketDetailSelect,
+    });
+
+    if (opener.role === Role.EMPLOYEE && opener.supervisorId) {
+      await this.notifications.create({
+        userId: opener.supervisorId,
+        type: NotificationType.TICKET_OPENED,
+        title: 'IT ticket opened',
+        message: `${opener.fullName} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
+        ticketId: ticket.id,
+      });
+    }
+
+    return this.withChatMeta(ticket, opener.id);
+  }
+
+  async findAll(query: FindTicketsQueryDto) {
+    const actor = await this.requireActor(query.actorUserId);
+    const where: Prisma.TicketWhereInput = {};
+
+    if (query.actorRole === Role.DI) {
+      if (query.status) where.status = query.status;
+    } else {
+      where.OR = [
+        { createdById: actor.id },
+        { assignees: { some: { userId: actor.id } } },
+      ];
+      if (query.status) where.status = query.status;
+    }
+
+    if (query.priority) where.priority = query.priority;
+    if (query.category) where.category = query.category;
+
+    const tickets = await this.prisma.ticket.findMany({
+      where,
+      select: ticketListSelect,
+    });
+
+    const sort = query.sort ?? (query.actorRole === Role.DI ? 'priority' : 'createdAt');
+    const order = query.order ?? (sort === 'createdAt' ? 'desc' : 'asc');
+
+    const sorted = [...tickets].sort((a, b) => {
+      if (sort === 'createdAt') {
+        return (
+          (a.createdAt.getTime() - b.createdAt.getTime()) *
+          (order === 'asc' ? 1 : -1)
+        );
+      }
+      const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+      if (byPriority !== 0) {
+        return order === 'desc' ? -byPriority : byPriority;
+      }
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    return this.withChatMetaMany(sorted, actor.id);
+  }
+
+  async board(actorUserId: string) {
+    await this.requireActor(actorUserId);
+    const tickets = await this.prisma.ticket.findMany({
+      where: { status: { in: ACTIVE_STATUSES } },
+      select: {
+        id: true,
+        ticketNo: true,
+        title: true,
+        status: true,
+        priority: true,
+        solvingType: true,
+        createdById: true,
+        createdAt: true,
+        createdBy: {
+          select: {
+            department: { select: { name: true, code: true } },
+          },
+        },
+      },
+    });
+
+    return [...tickets]
+      .sort((a, b) => {
+        const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+        if (byPriority !== 0) return byPriority;
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      })
+      .map((ticket) => ({
+        id: ticket.id,
+        ticketNo: ticket.ticketNo,
+        title: ticket.title,
+        status: ticket.status,
+        priority: ticket.priority,
+        solvingType: ticket.solvingType,
+        createdById: ticket.createdById,
+        department: ticket.createdBy.department?.name ?? '—',
+      }));
+  }
+
+  async availableStaff(query: FindAvailableStaffQueryDto) {
+    if (query.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can view available technicians');
+    }
+    await this.requireActor(query.actorUserId);
+
+    const departmentId = await this.diDepartmentId();
+    if (!departmentId) {
+      return { available: [], assigned: [] };
+    }
+
+    const staff = await this.prisma.user.findMany({
+      where: {
+        departmentId,
+        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+      },
+      select: personSelect,
+      orderBy: { fullName: 'asc' },
+    });
+
+    const busyIds = await this.busyAssigneeIds(query.ticketId);
+    const assigned = query.ticketId
+      ? await this.prisma.ticketAssignee.findMany({
+          where: { ticketId: query.ticketId },
+          select: { user: { select: personSelect } },
+          orderBy: { assignedAt: 'asc' },
+        })
+      : [];
+
+    const assignedIds = new Set(assigned.map((row) => row.user.id));
+    return {
+      available: staff.filter(
+        (person) => !busyIds.has(person.id) && !assignedIds.has(person.id),
+      ),
+      assigned: assigned.map((row) => row.user),
+    };
+  }
+
+  async findOne(id: string, actorUserId: string, actorRole: Role) {
+    const actor = await this.requireActor(actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: ticketDetailSelect,
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    this.assertCanAccess(ticket, actor.id, actorRole);
+    return this.withChatMeta(ticket, actor.id);
+  }
+
+  async markRead(id: string, actorUserId: string, actorRole: Role) {
+    const actor = await this.requireActor(actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        createdById: true,
+        assignees: { select: { user: { select: { id: true } } } },
+      },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    this.assertCanAccess(ticket, actor.id, actorRole);
+    await this.touchReadState(ticket.id, actor.id);
+    return this.findOne(ticket.id, actor.id, actorRole);
+  }
+
+  async updateStatus(id: string, dto: UpdateTicketStatusDto) {
+    if (dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can update ticket status');
+    }
+
+    const actor = await this.requireActor(dto.actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    this.assertForwardStatus(ticket.status, dto.status);
+
+    const updated = await this.prisma.ticket.update({
+      where: { id },
+      data: {
+        status: dto.status,
+        closedAt: null,
+      },
+      select: ticketDetailSelect,
+    });
+
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async assign(id: string, dto: AssignTicketDto) {
+    if (dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can assign technicians');
+    }
+    const actor = await this.requireActor(dto.actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        assignees: { select: { userId: true } },
+      },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (ticket.status === TicketStatus.CLOSED) {
+      throw new BadRequestException('Closed tickets cannot change assignees');
+    }
+
+    const uniqueIds = [...new Set(dto.assigneeIds)];
+    const departmentId = await this.diDepartmentId();
+    if (!departmentId) {
+      throw new BadRequestException('Digital Infrastructure department is not configured');
+    }
+
+    if (uniqueIds.length > 0) {
+      const staff = await this.prisma.user.findMany({
+        where: { id: { in: uniqueIds } },
+        select: { id: true, departmentId: true, status: true, fullName: true },
+      });
+      if (staff.length !== uniqueIds.length) {
+        throw new BadRequestException('One or more staff members were not found');
+      }
+      for (const person of staff) {
+        if (person.departmentId !== departmentId) {
+          throw new BadRequestException(
+            `${person.fullName} is not in the Digital Infrastructure department`,
+          );
+        }
+        if (person.status === 'RESIGNED' || person.status === 'TERMINATED') {
+          throw new BadRequestException(`${person.fullName} is not an active staff member`);
+        }
+      }
+    }
+
+    const busyIds = await this.busyAssigneeIds(ticket.id);
+    const currentIds = new Set(ticket.assignees.map((row) => row.userId));
+    for (const userId of uniqueIds) {
+      if (busyIds.has(userId) && !currentIds.has(userId)) {
+        throw new BadRequestException(
+          'That technician is already assigned to an active ticket',
+        );
+      }
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.ticketAssignee.deleteMany({
+        where: { ticketId: ticket.id, userId: { notIn: uniqueIds } },
+      }),
+      ...uniqueIds
+        .filter((userId) => !currentIds.has(userId))
+        .map((userId) =>
+          this.prisma.ticketAssignee.create({
+            data: { ticketId: ticket.id, userId },
+          }),
+        ),
+    ]);
+
+    const updated = await this.prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+      select: ticketDetailSelect,
+    });
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async updateSolvingType(id: string, dto: UpdateSolvingTypeDto) {
+    if (dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can set solving type');
+    }
+    const actor = await this.requireActor(dto.actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (ticket.status === TicketStatus.CLOSED) {
+      throw new BadRequestException('Closed tickets cannot change solving type');
+    }
+
+    const updated = await this.prisma.ticket.update({
+      where: { id },
+      data: { solvingType: dto.solvingType },
+      select: ticketDetailSelect,
+    });
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async addMessage(id: string, dto: CreateTicketMessageDto) {
+    const actor = await this.requireActor(dto.senderId);
+    if (actor.id !== dto.senderId) {
+      throw new ForbiddenException('Sender does not match the signed-in staff member');
+    }
+
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        createdById: true,
+        status: true,
+        assignees: { select: { user: { select: { id: true } } } },
+      },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    this.assertCanAccess(ticket, actor.id, dto.actorRole);
+
+    if (ticket.status === TicketStatus.CLOSED) {
+      throw new BadRequestException('Closed tickets cannot receive new messages');
+    }
+
+    await this.prisma.ticketMessage.create({
+      data: {
+        ticketId: ticket.id,
+        senderId: actor.id,
+        body: dto.body.trim(),
+      },
+    });
+    await this.touchReadState(ticket.id, actor.id);
+
+    const updated = await this.prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+      select: ticketDetailSelect,
+    });
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async addFeedback(id: string, dto: CreateTicketFeedbackDto) {
+    const actor = await this.requireActor(dto.submittedById);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        ticketNo: true,
+        title: true,
+        status: true,
+        createdById: true,
+        createdBy: {
+          select: {
+            id: true,
+            fullName: true,
+            role: true,
+            supervisorId: true,
+          },
+        },
+        assignees: { select: { userId: true } },
+      },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (ticket.createdById !== actor.id) {
+      throw new ForbiddenException('Only the ticket opener can submit feedback');
+    }
+    if (ticket.status !== TicketStatus.RESOLVED) {
+      throw new BadRequestException('Feedback is only collected after a ticket is resolved');
+    }
+
+    const closing = dto.issueFixed;
+    const nextStatus = closing ? TicketStatus.CLOSED : TicketStatus.REOPENED;
+
+    await this.prisma.$transaction([
+      this.prisma.ticketFeedback.create({
+        data: {
+          ticketId: ticket.id,
+          submittedById: actor.id,
+          issueFixed: dto.issueFixed,
+          rating: dto.rating,
+          comment: dto.comment?.trim() || null,
+        },
+      }),
+      this.prisma.ticket.update({
+        where: { id: ticket.id },
+        data: {
+          status: nextStatus,
+          closedAt: closing ? new Date() : null,
+        },
+      }),
+    ]);
+
+    if (
+      closing &&
+      ticket.createdBy.role === Role.EMPLOYEE &&
+      ticket.createdBy.supervisorId
+    ) {
+      await this.notifications.create({
+        userId: ticket.createdBy.supervisorId,
+        type: NotificationType.TICKET_CLOSED,
+        title: 'IT ticket closed',
+        message: `${ticket.createdBy.fullName}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
+        ticketId: ticket.id,
+      });
+    }
+
+    if (!closing) {
+      for (const assignee of ticket.assignees) {
+        if (assignee.userId === actor.id) continue;
+        await this.notifications.create({
+          userId: assignee.userId,
+          type: NotificationType.TICKET_REOPENED,
+          title: 'IT ticket reopened',
+          message: `${ticket.createdBy.fullName} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
+          ticketId: ticket.id,
+        });
+      }
+    }
+
+    const updated = await this.prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+      select: ticketDetailSelect,
+    });
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async queueSummary(actorUserId: string, actorRole: Role) {
+    if (actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can view the ticket queue summary');
+    }
+    await this.requireActor(actorUserId);
+
+    const [open, inProgress, resolved, reopened, closed] = await Promise.all([
+      this.prisma.ticket.count({ where: { status: TicketStatus.OPEN } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.IN_PROGRESS } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.RESOLVED } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.REOPENED } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.CLOSED } }),
+    ]);
+
+    return {
+      open,
+      inProgress,
+      resolved,
+      reopened,
+      closed,
+      active: open + inProgress + reopened,
+    };
+  }
+
+  private async diDepartmentId() {
+    const department = await this.prisma.department.findFirst({
+      where: { OR: [{ code: 'DI' }, { name: 'Digital Infrastructure' }] },
+      select: { id: true },
+    });
+    return department?.id ?? null;
+  }
+
+  private async busyAssigneeIds(exceptTicketId?: string) {
+    const rows = await this.prisma.ticketAssignee.findMany({
+      where: {
+        ticket: {
+          status: { in: ACTIVE_STATUSES },
+          ...(exceptTicketId ? { id: { not: exceptTicketId } } : {}),
+        },
+      },
+      select: { userId: true },
+    });
+    return new Set(rows.map((row) => row.userId));
+  }
+
+  private async touchReadState(ticketId: string, userId: string) {
+    await this.prisma.ticketReadState.upsert({
+      where: { ticketId_userId: { ticketId, userId } },
+      update: { lastReadAt: new Date() },
+      create: { ticketId, userId, lastReadAt: new Date() },
+    });
+  }
+
+  private lastMessageOf(
+    messages: Array<{
+      id: string;
+      body: string;
+      createdAt: Date;
+      senderId: string;
+      sender: { id: string; fullName: string };
+    }>,
+  ) {
+    const last = [...messages].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+    )[0];
+    if (!last) return null;
+    return {
+      id: last.id,
+      body: last.body,
+      createdAt: last.createdAt,
+      senderId: last.senderId,
+      senderName: last.sender.fullName,
+    };
+  }
+
+  private async unreadCounts(ticketIds: string[], actorId: string) {
+    if (ticketIds.length === 0) return new Map<string, number>();
+
+    const [readStates, incoming] = await Promise.all([
+      this.prisma.ticketReadState.findMany({
+        where: { userId: actorId, ticketId: { in: ticketIds } },
+        select: { ticketId: true, lastReadAt: true },
+      }),
+      this.prisma.ticketMessage.findMany({
+        where: { ticketId: { in: ticketIds }, senderId: { not: actorId } },
+        select: { ticketId: true, createdAt: true },
+      }),
+    ]);
+
+    const lastReadByTicket = new Map(
+      readStates.map((row) => [row.ticketId, row.lastReadAt]),
+    );
+    const unreadByTicket = new Map<string, number>();
+    for (const message of incoming) {
+      const lastRead = lastReadByTicket.get(message.ticketId);
+      if (lastRead && message.createdAt <= lastRead) continue;
+      unreadByTicket.set(
+        message.ticketId,
+        (unreadByTicket.get(message.ticketId) ?? 0) + 1,
+      );
+    }
+    return unreadByTicket;
+  }
+
+  private flattenAssignees<
+    T extends {
+      assignees: Array<{ user: { id: string } }>;
+      feedback: unknown;
+    },
+  >(ticket: T) {
+    const { assignees, feedback, ...rest } = ticket;
+    const latest = Array.isArray(feedback) ? (feedback[0] ?? null) : feedback;
+    return {
+      ...rest,
+      assignees: assignees.map((row) => row.user),
+      feedback: latest,
+    };
+  }
+
+  private async withChatMetaMany<
+    T extends {
+      id: string;
+      assignees: Array<{ user: { id: string } }>;
+      feedback: unknown;
+      messages: Array<{
+        id: string;
+        body: string;
+        createdAt: Date;
+        senderId: string;
+        sender: { id: string; fullName: string };
+      }>;
+    },
+  >(tickets: T[], actorId: string) {
+    const unreadByTicket = await this.unreadCounts(
+      tickets.map((ticket) => ticket.id),
+      actorId,
+    );
+    return tickets.map((ticket) => {
+      const { messages, ...rest } = this.flattenAssignees(ticket);
+      return {
+        ...rest,
+        unreadCount: unreadByTicket.get(ticket.id) ?? 0,
+        lastMessage: this.lastMessageOf(ticket.messages),
+      };
+    });
+  }
+
+  private counterpartLastReadAt(
+    readStates: Array<{ userId: string; lastReadAt: Date }> | undefined,
+    actorId: string,
+  ) {
+    let latest: Date | null = null;
+    for (const row of readStates ?? []) {
+      if (row.userId === actorId) continue;
+      if (!latest || row.lastReadAt > latest) latest = row.lastReadAt;
+    }
+    return latest;
+  }
+
+  private async withChatMeta<
+    T extends {
+      id: string;
+      assignees: Array<{ user: { id: string } }>;
+      feedback: unknown;
+      messages: Array<{
+        id: string;
+        body: string;
+        createdAt: Date;
+        senderId: string;
+        sender: { id: string; fullName: string };
+      }>;
+      readStates?: Array<{ userId: string; lastReadAt: Date }>;
+    },
+  >(ticket: T, actorId: string) {
+    const counterpartLastReadAt = this.counterpartLastReadAt(
+      ticket.readStates,
+      actorId,
+    );
+    const [decorated] = await this.withChatMetaMany([ticket], actorId);
+    const chronological =
+      ticket.messages.length > 1
+        ? [...ticket.messages].sort(
+            (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+          )
+        : ticket.messages;
+    const { readStates: _readStates, ...safe } = decorated as typeof decorated & {
+      readStates?: unknown;
+    };
+    return {
+      ...safe,
+      messages: chronological,
+      counterpartLastReadAt,
+      lastMessage: this.lastMessageOf(
+        [...chronological].sort(
+          (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+        ),
+      ),
+    };
+  }
+
+  private async nextTicketNo() {
+    const tickets = await this.prisma.ticket.findMany({
+      select: { ticketNo: true },
+    });
+    const max = tickets.reduce((highest, row) => {
+      const num = Number.parseInt(row.ticketNo.replace(/\D/g, ''), 10);
+      return Number.isFinite(num) && num > highest ? num : highest;
+    }, 1000);
+    return `TK-${max + 1}`;
+  }
+
+  private async requireActor(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, fullName: true },
+    });
+    if (!user) {
+      throw new BadRequestException('Signed-in staff member not found');
+    }
+    return user;
+  }
+
+  private assertCanAccess(
+    ticket: TicketWithAssignees,
+    actorId: string,
+    actorRole: Role,
+  ) {
+    if (actorRole === Role.DI || ticket.createdById === actorId) return;
+    if (ticket.assignees.some((row) => row.user.id === actorId)) return;
+    throw new ForbiddenException('You can only view your own tickets');
+  }
+
+  private assertForwardStatus(current: TicketStatus, next: TicketStatus) {
+    if (current === TicketStatus.CLOSED) {
+      throw new BadRequestException('Closed tickets cannot change status');
+    }
+    if (current === TicketStatus.RESOLVED) {
+      throw new BadRequestException(
+        'Resolved tickets wait for opener feedback before they close or reopen',
+      );
+    }
+    if (NEXT_STATUS[current] !== next) {
+      throw new BadRequestException(
+        'Status must move Open/Reopened → In Progress → Resolved, then opener feedback',
+      );
+    }
+  }
+}

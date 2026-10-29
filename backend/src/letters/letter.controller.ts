@@ -1,0 +1,36 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { CreateLetterDto } from './dto/create-letter.dto';
+import { DeleteLetterQueryDto } from './dto/delete-letter-query.dto';
+import { FindLettersQueryDto } from './dto/find-letters-query.dto';
+import { LetterService } from './letter.service';
+
+@Controller('letters')
+export class LetterController {
+  constructor(private readonly letterService: LetterService) {}
+
+  @Get()
+  findAll(@Query() query: FindLettersQueryDto) {
+    return this.letterService.findByUser(query.userId);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  create(@Body() dto: CreateLetterDto) {
+    return this.letterService.create(dto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @Query() query: DeleteLetterQueryDto) {
+    return this.letterService.remove(id, query.actorRole);
+  }
+}

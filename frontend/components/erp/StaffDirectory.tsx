@@ -1,0 +1,331 @@
+"use client";
+
+import { AnimatePresence } from "framer-motion";
+import { Plus, Search, Users } from "lucide-react";
+import { useMemo, useState } from "react";
+import { PageHeader } from "@/components/erp/AppShell";
+import { StaffProfileDrawer } from "@/components/erp/StaffProfileDrawer";
+import { StaffFormDialog } from "@/components/erp/staff/StaffFormDialog";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useDepartments } from "@/hooks/use-departments";
+import { useCreateUser, useUpdateUser, useUser, useUsers } from "@/hooks/use-users";
+import { isAdminDashboard } from "@/lib/dashboard-view";
+import { ROLE_LABELS, initials, type Role, type UserListItem } from "@/lib/users";
+import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const PAGE_SIZE = 10;
+const roleBadge: Record<Role, string> = {
+  EMPLOYEE:
+    "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
+  HOD: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
+  HR: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
+  ADMIN_LOGISTICS:
+    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
+  DI: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
+};
+
+type SortKey = "fullName" | "role" | "department" | "email";
+
+export function StaffDirectory() {
+  const { view } = useDashboardView();
+  const canManage = isAdminDashboard(view);
+  const [search, setSearch] = useState("");
+  const [departmentId, setDepartmentId] = useState("all");
+  const [sortKey, setSortKey] = useState<SortKey>("fullName");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
+  const { data: departments = [] } = useDepartments();
+  const usersQuery = useUsers({
+    search: debouncedSearch || undefined,
+    departmentId: departmentId === "all" ? undefined : departmentId,
+  });
+  const detailQuery = useUser(selectedId);
+  const editQuery = useUser(editingId);
+  const createUser = useCreateUser();
+  const updateUser = useUpdateUser(editingId);
+
+  const activeUsers = useMemo(
+    () =>
+      (usersQuery.data ?? []).filter(
+        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
+      ),
+    [usersQuery.data],
+  );
+
+  const sorted = useMemo(() => {
+    const copy = [...activeUsers];
+    copy.sort((a, b) => {
+      const left =
+        sortKey === "department" ? (a.department?.name ?? "") : String(a[sortKey] ?? "");
+      const right =
+        sortKey === "department" ? (b.department?.name ?? "") : String(b[sortKey] ?? "");
+      return sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
+    });
+    return copy;
+  }, [activeUsers, sortDir, sortKey]);
+
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = sorted.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const selected = pageRows.find((row) => row.id === selectedId) ?? activeUsers.find((row) => row.id === selectedId);
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <PageHeader eyebrow="People" title={canManage ? "Staff Management" : "Staff Directory"}>
+        <div className="flex items-center gap-3">
+          <span className="font-sans text-xs text-slate-500 dark:text-slate-400">
+            {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
+          </span>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setFormOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#071b3c] px-3 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+            >
+              <Plus className="size-3.5" />
+              Add staff
+            </button>
+          )}
+        </div>
+      </PageHeader>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md dark:border-border dark:bg-card/90">
+        <div className="flex flex-col gap-3 border-b border-slate-200/80 p-4 sm:flex-row sm:items-center dark:border-border">
+          <div className="relative w-full max-w-sm">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
+            <input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by name or email…"
+              className="h-9 w-full rounded-lg border bg-card pr-3 pl-9 font-sans text-sm text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:text-slate-300"
+            />
+          </div>
+          <Select
+            value={departmentId}
+            onValueChange={(value) => {
+              setDepartmentId(value);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-full bg-card sm:w-56">
+              <SelectValue placeholder="All departments" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All departments</SelectItem>
+              {departments.map((department) => (
+                <SelectItem key={department.id} value={department.id}>
+                  {department.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {usersQuery.isLoading ? (
+          <LoadingState />
+        ) : usersQuery.isError ? (
+          <p className="p-10 text-center font-sans text-sm text-slate-500 dark:text-slate-400">
+            Could not load staff. Try again in a moment.
+          </p>
+        ) : pageRows.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 p-12 text-center">
+            <Users className="size-8 text-slate-400 dark:text-slate-500" />
+            <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-300">No staff found</p>
+            <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+              Try a different name, email, or department.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full font-sans text-sm text-slate-700 dark:text-slate-300">
+                <thead className="text-left text-[11px] tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                  <tr className="border-b">
+                    {(
+                      [
+                        ["fullName", "Name"],
+                        ["role", "Role"],
+                        ["department", "Department"],
+                        ["email", "Email"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <th key={key} className="px-4 py-3 font-medium">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(key)}
+                          className="hover:text-slate-900 dark:hover:text-slate-100"
+                        >
+                          {label}
+                          {sortKey === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((user) => (
+                    <tr
+                      key={user.id}
+                      onClick={() => setSelectedId(user.id)}
+                      className="cursor-pointer border-b last:border-0 hover:bg-muted/60 dark:border-border"
+                    >
+                      <td className="px-4 py-3">
+                        <NameCell user={user} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <RoleBadge role={user.role} />
+                      </td>
+                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
+                        {user.department?.name ?? "Unassigned"}
+                      </td>
+                      <td className="px-4 py-3">{user.email}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-3 p-4 md:hidden">
+              {pageRows.map((user) => (
+                <button
+                  key={user.id}
+                  type="button"
+                  onClick={() => setSelectedId(user.id)}
+                  className="w-full rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm transition-all duration-300 hover:scale-[1.02] hover:shadow-md active:scale-[0.98] dark:border-border dark:bg-card/90"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <NameCell user={user} />
+                    <RoleBadge role={user.role} />
+                  </div>
+                  <p className="mt-3 font-sans text-xs text-slate-500 dark:text-slate-400">
+                    {user.department?.name ?? "Unassigned"}
+                  </p>
+                  <p className="font-sans text-sm text-slate-700 dark:text-slate-300">{user.email}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-200/80 px-4 py-3 font-sans text-xs text-slate-500 dark:border-border dark:text-slate-400">
+              <span>
+                Page {currentPage} of {pageCount}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((value) => Math.max(1, value - 1))}
+                  className="rounded-lg border px-3 py-1.5 disabled:opacity-40 hover:bg-muted"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= pageCount}
+                  onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+                  className="rounded-lg border px-3 py-1.5 disabled:opacity-40 hover:bg-muted"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      <AnimatePresence>
+        {selected && (
+          <StaffProfileDrawer
+            user={selected}
+            detail={detailQuery.data}
+            loading={detailQuery.isLoading}
+            canManage={canManage}
+            onEdit={() => {
+              setEditingId(selected.id);
+              setFormOpen(true);
+            }}
+            onClose={() => setSelectedId(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <StaffFormDialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditingId(null);
+        }}
+        actorView={view}
+        editing={editQuery.data}
+        saving={createUser.isPending || updateUser.isPending}
+        onCreate={(payload) => createUser.mutateAsync(payload)}
+        onUpdate={(payload) => updateUser.mutateAsync(payload)}
+      />
+    </div>
+  );
+}
+
+function NameCell({ user }: { user: UserListItem }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-steel dark:text-primary">
+        {initials(user.fullName)}
+      </div>
+      <div className="min-w-0">
+        <div className="truncate font-medium text-slate-900 dark:text-slate-100">{user.fullName}</div>
+        <div className="truncate font-sans text-xs text-slate-500 dark:text-slate-400">
+          {user.employeeId ?? "No employee ID"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RoleBadge({ role }: { role: Role }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex rounded-full border px-3 py-1 text-xs font-medium",
+        roleBadge[role],
+      )}
+    >
+      {ROLE_LABELS[role]}
+    </span>
+  );
+}
+
+function LoadingState() {
+  return (
+    <div className="space-y-3 p-4">
+      {Array.from({ length: 5 }).map((_, index) => (
+        <div key={index} className="h-14 animate-pulse rounded-xl bg-muted" />
+      ))}
+    </div>
+  );
+}
