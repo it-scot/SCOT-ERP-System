@@ -1,21 +1,61 @@
 "use client";
 
-import { MessageCircle, Send } from "lucide-react";
+import { Check, CheckCheck, MessageCircle, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useSendTicketMessage } from "@/hooks/use-tickets";
 import {
   formatTicketTime,
   groupTicketMessages,
+  isMessageReadByCounterpart,
   type TicketMessage,
 } from "@/lib/tickets";
 import { initials, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
+
+function ChatAvatar({
+  name,
+  photoUrl,
+}: {
+  name: string;
+  photoUrl?: string | null;
+}) {
+  const photo = photoUrl?.trim() || "";
+  return (
+    <Avatar className="size-8 shrink-0 border border-slate-200/80 bg-gradient-navy dark:border-border">
+      {photo ? <AvatarImage src={photo} alt={name} className="object-cover" /> : null}
+      <AvatarFallback className="bg-gradient-navy text-[10px] font-semibold text-navy-foreground">
+        {initials(name)}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+function ReadReceipt({ read }: { read: boolean }) {
+  if (read) {
+    return (
+      <span className="inline-flex items-center text-gold" title="Read" aria-label="Read">
+        <CheckCheck className="size-3.5" strokeWidth={2.4} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex items-center text-slate-400 dark:text-slate-500"
+      title="Sent"
+      aria-label="Sent"
+    >
+      <Check className="size-3.5" strokeWidth={2.4} />
+    </span>
+  );
+}
 
 export function TicketChat({
   ticketId,
   messages,
   actorUserId,
   actorRole,
+  counterpartLastReadAt,
   disabled,
   loading,
 }: {
@@ -23,6 +63,7 @@ export function TicketChat({
   messages: TicketMessage[];
   actorUserId: string;
   actorRole: Role;
+  counterpartLastReadAt?: string | null;
   disabled?: boolean;
   loading?: boolean;
 }) {
@@ -93,20 +134,17 @@ export function TicketChat({
             const last = group[group.length - 1];
             if (!first || !last) return null;
             const mine = first.senderId === actorUserId;
+            const lastRead = mine && isMessageReadByCounterpart(last.createdAt, counterpartLastReadAt);
             return (
               <div key={first.id} className={cn("flex gap-2", mine && "flex-row-reverse")}>
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-navy text-[10px] font-semibold text-navy-foreground">
-                  {initials(first.sender.fullName)}
-                </span>
+                <ChatAvatar name={first.sender.fullName} photoUrl={first.sender.profileImageUrl} />
                 <div className={cn("max-w-[80%] space-y-1", mine && "text-right")}>
-                  <p className="font-sans text-[11px] text-slate-500">
-                    {first.sender.fullName}
-                  </p>
+                  <p className="font-sans text-[11px] text-slate-500">{first.sender.fullName}</p>
                   {group.map((message) => (
                     <div
                       key={message.id}
                       className={cn(
-                        "rounded-2xl px-3 py-2 text-sm",
+                        "rounded-2xl px-3 py-2 text-left text-sm",
                         mine
                           ? "bg-navy text-navy-foreground"
                           : "bg-muted text-slate-800 dark:text-slate-100",
@@ -115,7 +153,15 @@ export function TicketChat({
                       {message.body}
                     </div>
                   ))}
-                  <p className="font-sans text-[10px] text-slate-400">{formatTicketTime(last.createdAt)}</p>
+                  <p
+                    className={cn(
+                      "flex items-center gap-1 font-sans text-[10px] text-slate-400",
+                      mine && "justify-end",
+                    )}
+                  >
+                    <span>{formatTicketTime(last.createdAt)}</span>
+                    {mine ? <ReadReceipt read={lastRead} /> : null}
+                  </p>
                 </div>
               </div>
             );

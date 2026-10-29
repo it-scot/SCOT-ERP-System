@@ -111,6 +111,16 @@ enum NotificationType {
   TICKET_REOPENED
 }
 
+enum WorkLogType {
+  MAINTENANCE
+  INSTALLATION
+  MEETING
+  NETWORK
+  HARDWARE
+  SOFTWARE
+  OTHER
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -192,6 +202,7 @@ model User {
   ticketFeedback                TicketFeedback[]
   ticketReadStates              TicketReadState[]
   notifications                 Notification[]
+  workLogs                      WorkLog[]
 
   @@map("users")
 }
@@ -298,6 +309,7 @@ model Ticket {
   feedback             TicketFeedback[]
   readStates           TicketReadState[]
   notifications        Notification[]
+  workLogs             WorkLog[]
 
   @@index([createdById])
   @@index([status, priority])
@@ -358,6 +370,25 @@ model TicketFeedback {
 
   @@index([ticketId, createdAt])
   @@map("ticket_feedback")
+}
+
+model WorkLog {
+  id           String      @id @default(cuid())
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  date         DateTime    @db.Date
+  workType     WorkLogType
+  title        String
+  description  String      @db.Text
+  minutesSpent Int
+  ticket       Ticket?     @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId     String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([userId, date])
+  @@index([date])
+  @@map("work_logs")
 }
 
 model Notification {

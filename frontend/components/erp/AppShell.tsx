@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   Boxes,
   CalendarDays,
   ChevronsLeft,
+  ClipboardList,
   Clock,
   GraduationCap,
   LayoutDashboard,
@@ -41,11 +43,13 @@ function navFor(view: DashboardView) {
   const attendance = { to: "/attendance", label: "My Attendance", icon: Clock };
   const staffAttendance = { to: "/attendance", label: "Attendance", icon: Clock };
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
+  const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
+  const reports = { to: "/reports", label: "Reports", icon: BarChart3 };
   const assets = { to: "/admin", label: "HR & Assets", icon: Boxes };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
 
   if (view === "HR") return [overview, manage, staffAttendance, assets, settings, helpdesk];
-  if (view === "DI") return [overview, manage, staffAttendance, settings, helpdesk];
+  if (view === "DI") return [overview, helpdesk, workLog, reports, manage, staffAttendance, settings];
   if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, settings, helpdesk];
   return [overview, profile, attendance, staff, helpdesk];
 }
@@ -107,6 +111,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path === "/settings" && !isAdminDashboard(view)) {
+      router.replace("/");
+    }
+    if ((path === "/work-log" || path === "/reports") && view !== "DI") {
       router.replace("/");
     }
   }, [path, ready, router, view]);

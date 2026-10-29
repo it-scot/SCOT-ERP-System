@@ -1,10 +1,10 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-29 — Helpdesk Resolved → feedback → Closed / Reopened flow
+2026-10-29 — Helpdesk chat profile photos and read receipts
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, system settings, IT tickets (with chat + feedback), and in-app notifications. **My Profile** and **My Attendance** exist on the Employee and HOD dashboards. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, system settings, IT tickets (with chat + feedback), and in-app notifications. **My Profile** and **My Attendance** exist on the Employee and HOD dashboards. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has a personal Work Log and Department Reports (tickets / work logs / both, with PDF export). Those tools are not on Employee or HOD dashboards.
 
 ## Active Tech Stack & Dependencies
 - **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
@@ -32,6 +32,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketStatus`: OPEN, IN_PROGRESS, RESOLVED, REOPENED, CLOSED
 - `TicketSolvingType`: ONSITE, REMOTE
 - `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED
+- `WorkLogType`: MAINTENANCE, INSTALLATION, MEETING, NETWORK, HARDWARE, SOFTWARE, OTHER
 
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
@@ -48,6 +49,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketReadState` (`ticket_read_states`) — per-user `lastReadAt` for unread chat counts (`ticketId` + `userId` unique)
 - `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
 - `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; assigned DI staff notified on reopen)
+- `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
 
 ### Leave entitlement rules (stored on create)
 - **Annual**: 1st calendar year 0; 2nd year 14/10/7/4 by join quarter (Jan–Mar / Apr–Jun / Jul–Sep / Oct–Dec); 3rd year onwards 14
@@ -73,7 +75,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 
 Official letters are seeded per user. Kasun (167) has four letters for the Employee My Profile page.
 Attendance is seeded from 2025-01-01 (or join date) through 2026-10-28, including late/absent/leave/holiday rows, OT (normal 1.5× and Poya double 2×), and off-day punches for the gold highlight. Leave balances are stored for 2025 and 2026.
-Sample IT tickets TK-1014 through TK-1053 cover Open / In Progress / Resolved / Closed, with chat messages, last-sender `TicketReadState` so the counterpart sees unread, TK-1053 Resolved awaiting Kasun’s feedback, closed tickets with stored feedback, and HOD notifications for Kasun’s open/close events (not reopen). In-progress tickets are assigned to DI technicians (Hasitha / Malsha) with On-site solving type so availability can be demoed.
+Sample IT tickets TK-1014 through TK-1053 cover Open / In Progress / Resolved / Closed, with chat messages, last-sender `TicketReadState` so the counterpart sees unread, TK-1053 Resolved awaiting Kasun’s feedback, closed tickets with stored feedback, and HOD notifications for Kasun’s open/close events (not reopen). In-progress tickets are assigned to DI technicians (Hasitha / Malsha) with On-site solving type so availability can be demoed. Sample DI work logs are seeded for Nuwan (di.test) covering late October 2026.
 
 Dashboard switcher identities:
 - Employee → `kasun.rathnayake@scot.lk`
@@ -106,7 +108,7 @@ Dashboard switcher identities:
 - `GET /api/tickets/summary` — DI queue counts (open / in progress / resolved / reopened / closed / active = open + in progress + reopened)
 - `GET /api/tickets/board` — limited campus board of Open / In Progress / Reopened tickets (title, raiser department, solving type, status, priority)
 - `GET /api/tickets/staff/available` — DI department staff who are not assigned to another Open / In Progress / Reopened ticket (`assigned` + `available` for a ticket)
-- `GET /api/tickets/:id` — ticket detail with messages, feedback, last message, unread count, assignees, and solving type (opener, assigned staff, or DI)
+- `GET /api/tickets/:id` — ticket detail with messages (sender includes `profileImageUrl` when set), feedback, last message, unread count, `counterpartLastReadAt` for chat read receipts, assignees, and solving type (opener, assigned staff, or DI)
 - `PATCH /api/tickets/:id/status` — DI only; Open/Reopened → In Progress → Resolved. Closed and Reopened are set only by opener feedback, not by DI
 - `PATCH /api/tickets/:id/assign` — DI only; set many-to-many DI technician assignees
 - `PATCH /api/tickets/:id/solving-type` — DI only; set On-site or Remote
@@ -116,6 +118,11 @@ Dashboard switcher identities:
 - `GET /api/notifications?userId=` — in-app notifications + unread count
 - `PATCH /api/notifications/read-all` — mark all read for a user
 - `PATCH /api/notifications/:id/read` — mark one notification read
+- `POST /api/work-logs` — DI only; create own work log (`date`, `workType`, `title`, `description`, `hours` + `minutes`, optional `ticketId`)
+- `GET /api/work-logs` — DI only; list own work logs (optional `from`, `to`, `workType`)
+- `PATCH /api/work-logs/:id` — DI only; update own work log
+- `DELETE /api/work-logs/:id` — DI only; delete own work log
+- `GET /api/reports/department` — DI only; date range + type (`TICKETS` / `WORK_LOGS` / `BOTH`). Ticket summary, DI staff performance, work-log totals by type, combined activity when Both
 - CORS enabled for `http://localhost:3000`
 - JSON body limit 12mb
 
@@ -133,9 +140,14 @@ Dashboard switcher identities:
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — existing HR & Assets template (mock assets)
 - `/helpdesk` — live IT Helpdesk (raise + My Tickets for openers; DI ticket queue cards with unread + last message)
-- `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat)
+- `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to Work log and Reports
+- `/work-log` — DI only; create / view / edit / delete own work logs with date filter
+- `/reports` — DI only; department report filters (this week / this month / custom, Tickets / Work logs / Both) and PDF export
 
 ## Recent Changes Log
+- 2026-10-29 — Helpdesk live chat shows the sender’s profile photo when one is uploaded, otherwise the navy initials avatar (typical for admin identities without a photo). Own messages show a sent (single check) or read (gold double check) receipt from the counterpart’s `TicketReadState.lastReadAt`. Opening the chat still marks messages read for the current actor; the other side picks up Read via the existing 3s ticket-detail poll. Unread badges are unchanged.
+- 2026-10-29 — DI Dashboard Work Log and Department Reports. DI staff can record optional daily work (type, title, description, time spent, related ticket) and CRUD their own logs. Reports filter by this week / this month / custom and Tickets / Work logs / Both, with ticket summary, staff performance, work-log hours by type, combined activity, and a navy/gold PDF export. Hidden from Employee dashboards.
+- 2026-10-29 — Ticket detail Previous feedback box is emerald when the issue was fixed and rose when it was not, in both light and dark mode.
 - 2026-10-29 — Ticket resolution flow: DI marks Resolved, then the opener gets a feedback popup (issue fixed Yes/No, 1–5 stars, optional comment). Yes → Closed + HOD notification. No → Reopened back to the DI queue (assigned staff notified, HOD is not). Status can cycle Reopened → In Progress → Resolved → feedback again. `TicketFeedback` is 1:n; `TicketStatus.REOPENED` and `NotificationType.TICKET_REOPENED` added.
 - 2026-10-29 — Helpdesk assignment and solving type: DI can assign available Digital Infrastructure staff (busy on Open / In Progress / Reopened tickets until Resolved/Closed), set On-site or Remote, and ticket cards show raiser department, solving type, and assignees. A campus board of active tickets is visible to every Helpdesk user with limited fields; full chat remains opener / assigned staff / DI. `TicketAssignee` many-to-many plus `solvingType` on `Ticket`.
 - 2026-10-29 — DI Dashboard ticket queue cards now match the employee side: gold unread badge, last-message preview (“No messages yet” if empty), mark-as-read for the DI `lastReadAt` when a chat opens (badge resets to 0), and auto-scroll to the latest message. Mark-read only patches the current actor’s TanStack Query lists, then invalidates ticket queries so DI and opener unread stay independent.

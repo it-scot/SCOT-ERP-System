@@ -96,6 +96,22 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
         >
           Helpdesk
         </Link>
+        {view === "DI" && (
+          <>
+            <Link
+              href="/work-log"
+              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+            >
+              Work log
+            </Link>
+            <Link
+              href="/reports"
+              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+            >
+              Reports
+            </Link>
+          </>
+        )}
       </div>
 
       {view === "DI" && actor.user?.id && <DiTicketQueue actorUserId={actor.user.id} />}

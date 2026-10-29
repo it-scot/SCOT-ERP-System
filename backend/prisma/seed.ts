@@ -12,6 +12,7 @@ import { DEFAULT_LEAVE_POLICY } from '../src/hr/leave-policy.default';
 import { isWeeklyHoliday } from '../src/hr/work-schedule.util';
 import { seedAttendanceAndLeave } from './seed-attendance';
 import { seedTicketsAndNotifications } from './seed-tickets';
+import { seedWorkLogs } from './seed-work-logs';
 
 const adapter = new PrismaPg({
   connectionString:
@@ -831,12 +832,14 @@ async function main(): Promise<void> {
     `Seeded letters (${letterCountCreated} new). Total in DB: ${letterCount}`,
   );
   const ticketSeed = await seedTicketsAndNotifications(prisma, userIdByEmail);
+  const workLogCreated = await seedWorkLogs(prisma, userIdByEmail);
 
   console.log(`Attendance rows: ${attendanceCount}`);
   console.log(`Leave balance rows: ${leaveCount}`);
   console.log(
     `Tickets: ${ticketSeed.ticketCount} · messages: ${ticketSeed.messageCount} · notifications: ${ticketSeed.notificationCount}`,
   );
+  console.log(`Work logs created this run: ${workLogCreated}`);
   const settings = await prisma.systemSettings.findUnique({
     where: { id: 'default' },
   });

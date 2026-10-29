@@ -13,6 +13,7 @@ export type TicketPerson = {
   employeeId: string | null;
   role: Role;
   department: { id: string; name: string; code: string | null } | null;
+  profileImageUrl?: string | null;
 };
 
 export type TicketFeedback = {
@@ -66,6 +67,7 @@ export type TicketDetail = TicketListItem & {
   attachmentUrl: string | null;
   messages: TicketMessage[];
   feedback: TicketFeedback | null;
+  counterpartLastReadAt: string | null;
 };
 
 export type TicketSummary = {
@@ -230,6 +232,17 @@ export function previewTicketMessage(body?: string | null, max = 72) {
   const text = body?.replace(/\s+/g, " ").trim() ?? "";
   if (!text) return "No messages yet";
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+export function isMessageReadByCounterpart(
+  createdAt: string,
+  counterpartLastReadAt?: string | null,
+) {
+  if (!counterpartLastReadAt) return false;
+  const sent = new Date(createdAt).getTime();
+  const read = new Date(counterpartLastReadAt).getTime();
+  if (Number.isNaN(sent) || Number.isNaN(read)) return false;
+  return sent <= read;
 }
 
 export function groupTicketMessages(messages: TicketMessage[]) {

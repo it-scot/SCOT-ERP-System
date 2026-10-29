@@ -7,9 +7,11 @@ import { LeaveModule } from './leave/leave.module';
 import { LetterModule } from './letters/letter.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ReportsModule } from './reports/reports.module';
 import { SettingsModule } from './settings/settings.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { UserModule } from './users/user.module';
+import { WorkLogsModule } from './work-logs/work-logs.module';
 
 @Module({
   imports: [
@@ -21,6 +23,8 @@ import { UserModule } from './users/user.module';
     AttendanceModule,
     NotificationsModule,
     TicketsModule,
+    WorkLogsModule,
+    ReportsModule,
   ],
   controllers: [AppController, DepartmentsController],
   providers: [AppService],

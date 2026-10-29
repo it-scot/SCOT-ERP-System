@@ -29,6 +29,7 @@ import {
   type TicketListItem,
 } from "@/lib/tickets";
 import type { Role } from "@/lib/users";
+import { cn } from "@/lib/utils";
 
 export function TicketDrawer({
   ticket,
@@ -270,15 +271,45 @@ export function TicketDrawer({
           )}
 
           {detail?.feedback && !awaitingFeedback && (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 text-sm dark:border-emerald-800 dark:bg-emerald-950/40">
-              <p className="font-medium text-emerald-800 dark:text-emerald-300">
+            <div
+              className={cn(
+                "rounded-2xl border p-4 text-sm",
+                detail.feedback.issueFixed
+                  ? "border-emerald-200 bg-emerald-50/80 dark:border-emerald-800 dark:bg-emerald-950/40"
+                  : "border-rose-200 bg-rose-50/80 dark:border-rose-800 dark:bg-rose-950/40",
+              )}
+            >
+              <p
+                className={cn(
+                  "font-medium",
+                  detail.feedback.issueFixed
+                    ? "text-emerald-800 dark:text-emerald-300"
+                    : "text-rose-800 dark:text-rose-300",
+                )}
+              >
                 {detail.feedback.issueFixed ? "Feedback received" : "Previous feedback"}
               </p>
-              <p className="mt-1 text-emerald-700 dark:text-emerald-200">
+              <p
+                className={cn(
+                  "mt-1",
+                  detail.feedback.issueFixed
+                    ? "text-emerald-700 dark:text-emerald-200"
+                    : "text-rose-700 dark:text-rose-200",
+                )}
+              >
                 Issue fixed: {detail.feedback.issueFixed ? "Yes" : "No"} · Rating {detail.feedback.rating}/5
               </p>
               {detail.feedback.comment && (
-                <p className="mt-1 text-emerald-700 dark:text-emerald-200">{detail.feedback.comment}</p>
+                <p
+                  className={cn(
+                    "mt-1",
+                    detail.feedback.issueFixed
+                      ? "text-emerald-700 dark:text-emerald-200"
+                      : "text-rose-700 dark:text-rose-200",
+                  )}
+                >
+                  {detail.feedback.comment}
+                </p>
               )}
             </div>
           )}
@@ -297,6 +328,7 @@ export function TicketDrawer({
               messages={detail?.messages ?? []}
               actorUserId={actorUserId}
               actorRole={actorRole}
+              counterpartLastReadAt={detail?.counterpartLastReadAt}
               disabled={status === "CLOSED"}
               loading={detailQuery.isLoading && !detail}
             />

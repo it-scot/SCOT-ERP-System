@@ -61,6 +61,11 @@ const personSelect = {
   },
 } satisfies Prisma.UserSelect;
 
+const chatPersonSelect = {
+  ...personSelect,
+  profileImageUrl: true,
+} satisfies Prisma.UserSelect;
+
 const ticketListSelect = {
   id: true,
   ticketNo: true,
@@ -108,9 +113,12 @@ const ticketDetailSelect = {
       body: true,
       createdAt: true,
       senderId: true,
-      sender: { select: personSelect },
+      sender: { select: chatPersonSelect },
     },
     orderBy: { createdAt: 'asc' },
+  },
+  readStates: {
+    select: { userId: true, lastReadAt: true },
   },
   feedback: {
     orderBy: { createdAt: 'desc' },
@@ -755,6 +763,18 @@ export class TicketsService {
     });
   }
 
+  private counterpartLastReadAt(
+    readStates: Array<{ userId: string; lastReadAt: Date }> | undefined,
+    actorId: string,
+  ) {
+    let latest: Date | null = null;
+    for (const row of readStates ?? []) {
+      if (row.userId === actorId) continue;
+      if (!latest || row.lastReadAt > latest) latest = row.lastReadAt;
+    }
+    return latest;
+  }
+
   private async withChatMeta<
     T extends {
       id: string;
@@ -767,8 +787,13 @@ export class TicketsService {
         senderId: string;
         sender: { id: string; fullName: string };
       }>;
+      readStates?: Array<{ userId: string; lastReadAt: Date }>;
     },
   >(ticket: T, actorId: string) {
+    const counterpartLastReadAt = this.counterpartLastReadAt(
+      ticket.readStates,
+      actorId,
+    );
     const [decorated] = await this.withChatMetaMany([ticket], actorId);
     const chronological =
       ticket.messages.length > 1
@@ -776,9 +801,13 @@ export class TicketsService {
             (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
           )
         : ticket.messages;
+    const { readStates: _readStates, ...safe } = decorated as typeof decorated & {
+      readStates?: unknown;
+    };
     return {
-      ...decorated,
+      ...safe,
       messages: chronological,
+      counterpartLastReadAt,
       lastMessage: this.lastMessageOf(
         [...chronological].sort(
           (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
