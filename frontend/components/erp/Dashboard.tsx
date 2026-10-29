@@ -12,12 +12,18 @@ import {
   LogOut,
   RefreshCw,
 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHasMounted } from "@/hooks/use-has-mounted";
+import { useNotifications } from "@/hooks/use-notifications";
+import { useTickets } from "@/hooks/use-tickets";
+import { UnreadBadge } from "@/components/erp/helpdesk/UnreadBadge";
+import { previewTicketMessage, TICKET_STATUS_LABELS } from "@/lib/tickets";
 import { STAFF_TYPE_LABELS } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -93,18 +99,27 @@ const fmt = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}h ${String(Math.floor(m % 60)).padStart(2, "0")}m`;
 
 export function Dashboard() {
-  const { firstName, displayName, user } = useDashboardActor();
+  const { firstName, displayName, user, view } = useDashboardActor();
+  const router = useRouter();
   const mounted = useHasMounted();
   const now = useNow();
   const mins = now ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : SHIFT_START;
   const pct = Math.min(1, Math.max(0, (mins - SHIFT_START) / (SHIFT_END - SHIFT_START)));
   const left = Math.max(0, SHIFT_END - mins);
   const overtime = Math.max(0, mins - SHIFT_END);
+  const ticketsQuery = useTickets(
+    user?.id
+      ? { actorUserId: user.id, actorRole: user.role, sort: "createdAt", order: "desc" }
+      : null,
+  );
+  const notificationsQuery = useNotifications(user?.role === "HOD" ? user.id : null);
+  const recentTickets = (ticketsQuery.data ?? []).slice(0, 4);
+  const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
 
   const actions = [
-    { label: "Apply Leave", icon: CalendarPlus, desc: "12 days remaining", primary: true },
-    { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min" },
-    { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break" },
+    { label: "Apply Leave", icon: CalendarPlus, desc: "12 days remaining", primary: true, href: undefined as string | undefined },
+    { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
+    { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
   ];
 
   return (
@@ -207,7 +222,13 @@ export function Dashboard() {
             whileTap={{ scale: 0.98 }}
             initial={mounted ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, y: 0, transition: { delay: 0.15 + i * 0.05 } }}
-            onClick={() => toast.success(`${a.label} started`)}
+            onClick={() => {
+              if (a.href) {
+                router.push(a.href);
+                return;
+              }
+              toast.success(`${a.label} started`);
+            }}
             className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "bg-steel text-primary-foreground shadow-md dark:bg-primary dark:text-primary-foreground" : "glass glass-hover"}`}
           >
             <span
@@ -223,22 +244,78 @@ export function Dashboard() {
         ))}
       </div>
 
+      {view === "HOD" && (
+        <Card className="mt-8" delay={0.18}>
+          <div className="mb-1 flex items-center justify-between">
+            <div className="text-sm font-medium">Team IT tickets</div>
+            <Link href="/helpdesk" className="text-xs font-medium text-steel hover:underline dark:text-primary">
+              Open helpdesk
+            </Link>
+          </div>
+          <p className="mb-3 font-sans text-xs text-slate-500">
+            You are notified when a team member opens or closes an IT ticket.
+          </p>
+          <div className="divide-y text-sm">
+            {notificationsQuery.isLoading ? (
+              <div className="h-16 animate-pulse rounded-xl bg-muted" />
+            ) : hodAlerts.length === 0 ? (
+              <p className="py-3 text-slate-500">No team ticket alerts yet.</p>
+            ) : (
+              hodAlerts.map((item) => (
+                <div key={item.id} className="flex items-start justify-between gap-3 py-3">
+                  <span className={item.isRead ? "text-slate-600 dark:text-slate-300" : "font-medium"}>
+                    {item.message}
+                  </span>
+                  <StatusPill
+                    status={
+                      item.type === "TICKET_CLOSED"
+                        ? "Closed"
+                        : item.type === "TICKET_REOPENED"
+                          ? "Reopened"
+                          : "Open"
+                    }
+                  />
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+      )}
+
       <Card className="mt-8" delay={0.2}>
-        <div className="mb-3 text-sm font-medium">Recent requests</div>
+        <div className="mb-3 flex items-center justify-between">
+          <div className="text-sm font-medium">My tickets</div>
+          <Link href="/helpdesk" className="text-xs font-medium text-steel hover:underline dark:text-primary">
+            View all
+          </Link>
+        </div>
         <div className="divide-y text-sm">
-          {(
-            [
-              ["Annual leave · Nov 3–5", "Pending"],
-              ["Laptop RAM upgrade · TK-1042", "In-Progress"],
-              ["Medical leave · Oct 12", "Approved"],
-              ["Projector failure, Hall 2", "Critical"],
-            ] as string[][]
-          ).map(([t, s]) => (
-            <div key={t} className="flex items-center justify-between py-3">
-              <span>{t}</span>
-              <StatusPill status={s ?? ""} />
-            </div>
-          ))}
+          {ticketsQuery.isLoading ? (
+            <div className="h-16 animate-pulse rounded-xl bg-muted" />
+          ) : recentTickets.length === 0 ? (
+            <p className="py-3 text-slate-500">You have not raised any IT tickets yet.</p>
+          ) : (
+            recentTickets.map((ticket) => (
+              <Link
+                key={ticket.id}
+                href="/helpdesk"
+                className="flex items-center justify-between gap-3 py-3 hover:text-steel"
+              >
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2">
+                    {ticket.title} · {ticket.ticketNo}
+                    <UnreadBadge count={ticket.unreadCount} />
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs text-slate-500">
+                    {ticket.lastMessage
+                      ? `${ticket.lastMessage.senderName}: ${previewTicketMessage(ticket.lastMessage.body)}`
+                      : "No messages yet"}
+                  </span>
+                </span>
+                <StatusPill status={TICKET_STATUS_LABELS[ticket.status]} />
+              </Link>
+            ))
+          )}
         </div>
       </Card>
     </div>

@@ -1,7 +1,8 @@
-export type DashboardView = "EMPLOYEE" | "HR" | "ADMIN_LOGISTICS" | "DI";
+export type DashboardView = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
 
 export const DASHBOARD_VIEWS: DashboardView[] = [
   "EMPLOYEE",
+  "HOD",
   "HR",
   "ADMIN_LOGISTICS",
   "DI",
@@ -29,6 +30,15 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     email: "kasun.rathnayake@scot.lk",
     lookupEmails: ["kasun.rathnayake@scot.lk", "krishan@scot.lk"],
     employeeId: "167",
+  },
+  HOD: {
+    label: "HOD Dashboard",
+    shortLabel: "HOD",
+    headerTitle: "Employee Dashboard",
+    eyebrow: "Head of Department",
+    email: "hod.test@scot.lk",
+    lookupEmails: ["hod.test@scot.lk"],
+    employeeId: "41",
   },
   HR: {
     label: "HR Dashboard",
@@ -74,6 +84,10 @@ export function canUploadLetters(view: DashboardView) {
 
 export function isAdminDashboard(view: DashboardView) {
   return LETTER_UPLOAD_VIEWS.has(view);
+}
+
+export function isStaffDashboard(view: DashboardView) {
+  return view === "EMPLOYEE" || view === "HOD";
 }
 
 export function isDashboardView(value: string | null): value is DashboardView {

@@ -1,8 +1,11 @@
 export const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 export const DOCUMENT_ACCEPT = "application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const TICKET_ATTACHMENT_ACCEPT =
+  "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,application/pdf,.pdf";
 
 export const PHOTO_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 export const DOCUMENT_EXTENSIONS = new Set(["pdf", "doc", "docx"]);
+export const TICKET_ATTACHMENT_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "pdf"]);
 
 export const PHOTO_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export const DOCUMENT_MIME_TYPES = new Set([
@@ -30,6 +33,20 @@ export function assertPhotoFile(file: File, maxSizeMB: number) {
   }
   if (file.size > maxSizeMB * 1024 * 1024) {
     throw new Error(`Photos must be ${maxSizeMB} MB or smaller`);
+  }
+}
+
+export function assertTicketAttachmentFile(file: File, maxSizeMB: number) {
+  const ext = fileExtension(file.name);
+  const mimeOk =
+    PHOTO_MIME_TYPES.has(file.type) ||
+    file.type === "application/pdf" ||
+    TICKET_ATTACHMENT_EXTENSIONS.has(ext);
+  if (!mimeOk) {
+    throw new Error("Attachments must be JPG, PNG, WEBP, or PDF");
+  }
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    throw new Error(`Attachments must be ${maxSizeMB} MB or smaller`);
   }
 }
 

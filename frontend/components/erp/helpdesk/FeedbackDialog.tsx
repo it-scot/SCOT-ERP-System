@@ -1,0 +1,169 @@
+"use client";
+
+import { motion } from "framer-motion";
+import { Star, X } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { useSubmitTicketFeedback } from "@/hooks/use-tickets";
+import type { TicketDetail } from "@/lib/tickets";
+import type { Role } from "@/lib/users";
+import { cn } from "@/lib/utils";
+
+export function FeedbackDialog({
+  ticket,
+  actorUserId,
+  actorRole,
+  onClose,
+}: {
+  ticket: TicketDetail;
+  actorUserId: string;
+  actorRole: Role;
+  onClose: () => void;
+}) {
+  const submitFeedback = useSubmitTicketFeedback(actorUserId);
+  const [issueFixed, setIssueFixed] = useState<boolean | null>(null);
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+
+  const submit = async () => {
+    if (issueFixed === null) {
+      toast.error("Please say whether the issue was fixed");
+      return;
+    }
+    if (rating < 1) {
+      toast.error("Please rate support quality");
+      return;
+    }
+    try {
+      await submitFeedback.mutateAsync({
+        id: ticket.id,
+        issueFixed,
+        rating,
+        comment: comment.trim() || undefined,
+        submittedById: actorUserId,
+        actorRole,
+      });
+      onClose();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-[90] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+        <motion.div
+          role="dialog"
+          aria-labelledby="ticket-feedback-title"
+          onClick={(event) => event.stopPropagation()}
+          initial={{ scale: 0.95, y: 16, opacity: 0 }}
+          animate={{ scale: 1, y: 0, opacity: 1 }}
+          exit={{ scale: 0.96, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 360, damping: 30 }}
+          className="w-full max-w-md overflow-hidden rounded-2xl border bg-card shadow-2xl"
+        >
+          <div className="flex items-start justify-between border-b px-6 py-4">
+            <div>
+              <p className="font-sans text-xs font-medium tracking-wider text-steel uppercase dark:text-primary">
+                {ticket.ticketNo}
+              </p>
+              <h2
+                id="ticket-feedback-title"
+                className="mt-1 font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
+              >
+                Was the issue fixed?
+              </h2>
+              <p className="mt-1 font-sans text-xs text-slate-500">
+                {ticket.title}. Yes closes the ticket. No sends it back to DI.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid size-8 place-items-center rounded-md hover:bg-muted"
+              aria-label="Close feedback"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="space-y-5 p-6">
+            <div>
+              <p className="mb-2 text-xs font-medium">
+                Was the issue fixed? <span className="text-rose-600">*</span>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { value: true, label: "Yes" },
+                  { value: false, label: "No" },
+                ].map((option) => (
+                  <button
+                    key={option.label}
+                    type="button"
+                    onClick={() => setIssueFixed(option.value)}
+                    className={cn(
+                      "h-10 rounded-lg border text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98]",
+                      issueFixed === option.value
+                        ? "border-gold bg-navy text-navy-foreground"
+                        : "border-slate-200/80 bg-white/80 hover:bg-muted dark:border-border dark:bg-card",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-medium">Support quality</p>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setRating(value)}
+                    className="rounded-md p-1 hover:scale-[1.08] active:scale-[0.96]"
+                    aria-label={`${value} star${value === 1 ? "" : "s"}`}
+                  >
+                    <Star
+                      className={cn(
+                        "size-7",
+                        value <= rating ? "fill-gold text-gold" : "text-slate-300 dark:text-slate-600",
+                      )}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium">Comment (optional)</span>
+              <textarea
+                rows={3}
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+                placeholder="Anything DI should know?"
+                className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
+            <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+              Later
+            </button>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              disabled={submitFeedback.isPending}
+              onClick={() => void submit()}
+              className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            >
+              {submitFeedback.isPending ? "Sending…" : "Submit feedback"}
+            </motion.button>
+          </div>
+        </motion.div>
+    </motion.div>
+  );
+}

@@ -1,10 +1,10 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-29 — Admin attendance filters and PDF export
+2026-10-29 — Helpdesk Resolved → feedback → Closed / Reopened flow
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, and system settings (upload limits + leave policy). **My Profile** and **My Attendance** exist on the Employee Dashboard. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, system settings, IT tickets (with chat + feedback), and in-app notifications. **My Profile** and **My Attendance** exist on the Employee and HOD dashboards. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue.
 
 ## Active Tech Stack & Dependencies
 - **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
@@ -13,8 +13,8 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - **ORM**: Prisma 6 rust-free client (`engineType = "client"`) via `@prisma/adapter-pg` + `pg` (required on this Windows machine)
 - **Database**: PostgreSQL 16 (Docker service `scot-postgres` on port 5432)
 - **DB admin**: Adminer (Docker, port 8080)
-- **Auth**: Not implemented. Temporary in-app dashboard switcher (Employee / HR / Admin & Logistics / DI)
-- **Notifications**: In-app only (Zero-Email policy) via Sonner
+- **Auth**: Not implemented. Temporary in-app dashboard switcher (Employee / HOD / HR / Admin & Logistics / DI)
+- **Notifications**: In-app only (Zero-Email policy) via Sonner toasts plus a header notification bell (HOD ticket open/close alerts)
 
 ## Database Schemas & Models Implemented
 
@@ -27,6 +27,11 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `LetterType`: APPOINTMENT, CONFIRMATION, APPRECIATION, PROMOTION, WARNING, CONTRACT, EXPERIENCE, OTHER
 - `AttendanceStatus`: PRESENT, LATE, ABSENT, ON_LEAVE, HOLIDAY
 - `LeaveType`: ANNUAL, CASUAL, MATERNITY, PATERNITY, BEREAVEMENT, NO_PAY, COMP_OFF
+- `TicketCategory`: NETWORK, HARDWARE, SOFTWARE, ACCOUNT, OTHER
+- `TicketPriority`: LOW, MEDIUM, HIGH, CRITICAL
+- `TicketStatus`: OPEN, IN_PROGRESS, RESOLVED, REOPENED, CLOSED
+- `TicketSolvingType`: ONSITE, REMOTE
+- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED
 
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
@@ -37,6 +42,12 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `Attendance` (`attendance`) — daily punch/status row: check-in/out, late/early minutes, OT hours + pay, double-OT flag, `isOffDayPunch`
 - `LeaveBalance` (`leave_balances`) — stored annual/casual/other entitlements and used days per user per year
 - `SystemSettings` (`system_settings`) — singleton `default` row: `maxPhotoSizeMB` (default 2), `maxDocumentSizeMB` (default 5), `leavePolicyText`
+- `Ticket` (`tickets`) — IT helpdesk ticket: title, description, category, priority, status, optional `solvingType` (On-site / Remote), optional image/PDF attachment, opener, timestamps, `closedAt`
+- `TicketAssignee` (`ticket_assignees`) — many-to-many DI staff assigned to a ticket (`ticketId` + `userId` unique)
+- `TicketMessage` (`ticket_messages`) — live chat between opener, DI, and assigned DI staff
+- `TicketReadState` (`ticket_read_states`) — per-user `lastReadAt` for unread chat counts (`ticketId` + `userId` unique)
+- `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
+- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; assigned DI staff notified on reopen)
 
 ### Leave entitlement rules (stored on create)
 - **Annual**: 1st calendar year 0; 2nd year 14/10/7/4 by join quarter (Jan–Mar / Apr–Jun / Jul–Sep / Oct–Dec); 3rd year onwards 14
@@ -45,22 +56,28 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - Short leave (max 1.5h from casual), Poya/statutory paid, no-pay after casual exhausted, and lieu/comp-off are documented in the HR-editable policy text
 
 ### Seed Data
-15 departments upserted by unique `name`. 7 sample users upserted by unique `email`, now with numeric Staff IDs:
+15 departments upserted by unique `name`. 11 sample users upserted by unique `email`, now with numeric Staff IDs:
 | Email | Role | Staff ID | Department |
 | --- | --- | --- | --- |
 | hr.test@scot.lk | HR | 56 | HR |
 | di.test@scot.lk | DI | 12 | Digital Infrastructure |
 | admin.test@scot.lk | ADMIN_LOGISTICS | 24 | Admin & Logistic |
+| hod.test@scot.lk | HOD | 41 | ME |
 | sanduni.wijesinghe@scot.lk | EMPLOYEE | 137 | EEE |
-| kasun.rathnayake@scot.lk | EMPLOYEE | 167 | ME |
+| kasun.rathnayake@scot.lk | EMPLOYEE | 167 | ME (supervisor: Nimal Senanayake, HOD) |
 | tharushi.gunasekara@scot.lk | EMPLOYEE | 201 | Business |
 | isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance |
+| hasitha.perera@scot.lk | EMPLOYEE | 401 | Digital Infrastructure (technician) |
+| malsha.fernando@scot.lk | EMPLOYEE | 402 | Digital Infrastructure (technician) |
+| ravindu.silva@scot.lk | EMPLOYEE | 403 | Digital Infrastructure (technician) |
 
 Official letters are seeded per user. Kasun (167) has four letters for the Employee My Profile page.
 Attendance is seeded from 2025-01-01 (or join date) through 2026-10-28, including late/absent/leave/holiday rows, OT (normal 1.5× and Poya double 2×), and off-day punches for the gold highlight. Leave balances are stored for 2025 and 2026.
+Sample IT tickets TK-1014 through TK-1053 cover Open / In Progress / Resolved / Closed, with chat messages, last-sender `TicketReadState` so the counterpart sees unread, TK-1053 Resolved awaiting Kasun’s feedback, closed tickets with stored feedback, and HOD notifications for Kasun’s open/close events (not reopen). In-progress tickets are assigned to DI technicians (Hasitha / Malsha) with On-site solving type so availability can be demoed.
 
 Dashboard switcher identities:
 - Employee → `kasun.rathnayake@scot.lk`
+- HOD → `hod.test@scot.lk`
 - HR → `hr.test@scot.lk`
 - Admin & Logistics → `admin.test@scot.lk`
 - DI → `di.test@scot.lk`
@@ -84,24 +101,46 @@ Dashboard switcher identities:
 - `GET /api/leave/overview?year=` — leave balance overview for active staff
 - `GET /api/settings` — upload limits + leave policy text
 - `PATCH /api/settings` — update limits and/or leave policy (admin `actorRole` required)
+- `POST /api/tickets` — create ticket (Employee / HOD / HR / Admin & Logistics; `actorRole` + `createdById`)
+- `GET /api/tickets` — my tickets (opened or assigned to me), or all tickets for DI. Each row includes `unreadCount`, `lastMessage`, `assignees`, `solvingType`, and opener department
+- `GET /api/tickets/summary` — DI queue counts (open / in progress / resolved / reopened / closed / active = open + in progress + reopened)
+- `GET /api/tickets/board` — limited campus board of Open / In Progress / Reopened tickets (title, raiser department, solving type, status, priority)
+- `GET /api/tickets/staff/available` — DI department staff who are not assigned to another Open / In Progress / Reopened ticket (`assigned` + `available` for a ticket)
+- `GET /api/tickets/:id` — ticket detail with messages, feedback, last message, unread count, assignees, and solving type (opener, assigned staff, or DI)
+- `PATCH /api/tickets/:id/status` — DI only; Open/Reopened → In Progress → Resolved. Closed and Reopened are set only by opener feedback, not by DI
+- `PATCH /api/tickets/:id/assign` — DI only; set many-to-many DI technician assignees
+- `PATCH /api/tickets/:id/solving-type` — DI only; set On-site or Remote
+- `PATCH /api/tickets/:id/read` — mark the ticket chat as read for the current actor (`lastReadAt`)
+- `POST /api/tickets/:id/messages` — chat from opener, DI, or assigned DI staff (also marks the sender’s chat as read)
+- `POST /api/tickets/:id/feedback` — opener feedback after Resolved. Yes auto-closes + HOD Closed notify; No auto-reopens into the DI queue, notifies assigned staff, no HOD notify
+- `GET /api/notifications?userId=` — in-app notifications + unread count
+- `PATCH /api/notifications/read-all` — mark all read for a user
+- `PATCH /api/notifications/:id/read` — mark one notification read
 - CORS enabled for `http://localhost:3000`
 - JSON body limit 12mb
 
 ### File rules
 - Photos (profile + banner): JPG, PNG, WEBP
 - Documents (CV + letters): PDF, DOC, DOCX
+- Ticket attachments: JPG, PNG, WEBP, PDF
 - Size limits come from `SystemSettings` and are checked on both frontend and backend
 
 ## Frontend Routes
-- `/` — role dashboard (Employee / HR / Admin & Logistics / DI via switcher)
-- `/profile` — My Profile (Employee Dashboard only; admin views redirect to `/`)
-- `/attendance` — My Attendance (employee) or Staff Attendance + leave overview (admin)
-- `/staff` — Staff Directory (employee) or Staff Management (admin: create/edit + letters)
+- `/` — role dashboard (Employee / HOD / HR / Admin & Logistics / DI via switcher)
+- `/profile` — My Profile (Employee and HOD dashboards; admin views redirect to `/`)
+- `/attendance` — My Attendance (employee/HOD) or Staff Attendance + leave overview (admin)
+- `/staff` — Staff Directory (employee/HOD) or Staff Management (admin: create/edit + letters)
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — existing HR & Assets template (mock assets)
-- `/helpdesk` — existing IT Helpdesk template
+- `/helpdesk` — live IT Helpdesk (raise + My Tickets for openers; DI ticket queue cards with unread + last message)
+- `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat)
 
 ## Recent Changes Log
+- 2026-10-29 — Ticket resolution flow: DI marks Resolved, then the opener gets a feedback popup (issue fixed Yes/No, 1–5 stars, optional comment). Yes → Closed + HOD notification. No → Reopened back to the DI queue (assigned staff notified, HOD is not). Status can cycle Reopened → In Progress → Resolved → feedback again. `TicketFeedback` is 1:n; `TicketStatus.REOPENED` and `NotificationType.TICKET_REOPENED` added.
+- 2026-10-29 — Helpdesk assignment and solving type: DI can assign available Digital Infrastructure staff (busy on Open / In Progress / Reopened tickets until Resolved/Closed), set On-site or Remote, and ticket cards show raiser department, solving type, and assignees. A campus board of active tickets is visible to every Helpdesk user with limited fields; full chat remains opener / assigned staff / DI. `TicketAssignee` many-to-many plus `solvingType` on `Ticket`.
+- 2026-10-29 — DI Dashboard ticket queue cards now match the employee side: gold unread badge, last-message preview (“No messages yet” if empty), mark-as-read for the DI `lastReadAt` when a chat opens (badge resets to 0), and auto-scroll to the latest message. Mark-read only patches the current actor’s TanStack Query lists, then invalidates ticket queries so DI and opener unread stay independent.
+- 2026-10-29 — Helpdesk chat UX: unread gold badge + last-message preview on My Tickets and the DI queue. `TicketReadState` stores `lastReadAt` per user. Opening a ticket chat (and new messages while it is open) marks messages read. Chat groups consecutive messages, shows an empty state, and auto-scrolls to the latest message.
+- 2026-10-29 — IT Help Desk ticketing: Prisma `Ticket`, `TicketMessage`, `TicketFeedback`, `Notification`. Employees / HOD / HR / Admin raise tickets; DI owns the queue, status flow, and chat. Opener sees live progress + chat and a feedback popup after close. HOD (Nimal Senanayake, ME) is notified on employee open/close via the header bell and Employee Dashboard. Seeded sample tickets. Dashboard switcher gained an HOD view.
 - 2026-10-29 — Admin Attendance → Attendance tab: Department, Employee (depends on department), Year, and Month filters, plus a navy/gold **Download PDF** Staff Attendance Report of the filtered rows (staff name, ID, department, date, check-in/out, late, early leave, OT hours, status). `GET /api/attendance/register` returns the multi-staff month register.
 - 2026-10-29 — Admin Attendance → Leave balances: Department and Employee filters (employee list follows department), Year filter, and a navy/gold **Download PDF** report of the filtered table (staff name, ID, department, joined date, annual, casual, comp-off).
 - 2026-10-29 — Staff Directory profile drawer header now uses the employee banner (navy/gold fallback if none), a dark overlay for contrast, and the profile photo, name, designation, department, and status badges on top — similar to My Profile.
@@ -126,3 +165,4 @@ Dashboard switcher identities:
 - Connect remaining frontend screens to backend APIs
 - Role-based access control with real sessions (beyond switcher `actorRole`)
 - Leave Apply module (Maternity, Paternity, Bereavement, Comp-off, No-pay, and leave requests)
+- WebSocket live chat (currently polled)

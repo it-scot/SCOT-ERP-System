@@ -1,6 +1,32 @@
 import { cn } from "@/lib/utils";
 
-export type Status = "Pending" | "Open" | "Approved" | "Resolved" | "In-Progress" | "Critical" | "High" | "Active" | "On Leave" | "Assigned" | "Repair" | "Permanent" | "Probation" | "Contract" | "Resigned" | "Terminated" | "Present" | "Late" | "Absent" | "Holiday";
+export type Status =
+  | "Pending"
+  | "Open"
+  | "Approved"
+  | "Resolved"
+  | "Closed"
+  | "In-Progress"
+  | "Reopened"
+  | "Critical"
+  | "High"
+  | "Medium"
+  | "Low"
+  | "Active"
+  | "On Leave"
+  | "Assigned"
+  | "Repair"
+  | "Permanent"
+  | "Probation"
+  | "Contract"
+  | "Resigned"
+  | "Terminated"
+  | "Present"
+  | "Late"
+  | "Absent"
+  | "Holiday"
+  | "On-site"
+  | "Remote";
 
 const map: Record<string, string> = {
   pending:
@@ -12,9 +38,9 @@ const map: Record<string, string> = {
     "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800",
 };
 
-const pending = new Set(["Pending", "Open", "On Leave", "Repair", "Probation", "Contract", "Late", "Holiday"]);
-const success = new Set(["Approved", "Resolved", "Active", "Permanent", "Present"]);
-const info = new Set(["In-Progress", "Assigned"]);
+const pending = new Set(["Pending", "Open", "Reopened", "On Leave", "Repair", "Probation", "Contract", "Late", "Holiday", "Low", "Remote"]);
+const success = new Set(["Approved", "Resolved", "Closed", "Active", "Permanent", "Present"]);
+const info = new Set(["In-Progress", "Assigned", "Medium", "On-site"]);
 
 const tone = (s: string) =>
   pending.has(s) ? "pending" : success.has(s) ? "success" : info.has(s) ? "info" : "critical";

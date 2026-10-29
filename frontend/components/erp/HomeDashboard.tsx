@@ -4,22 +4,26 @@ import Link from "next/link";
 import { Building2, LifeBuoy, Shield, Users } from "lucide-react";
 import { Dashboard } from "@/components/erp/Dashboard";
 import { PageHeader } from "@/components/erp/AppShell";
+import { DiTicketQueue } from "@/components/erp/helpdesk/DiTicketQueue";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
-import type { DashboardView } from "@/lib/dashboard-view";
+import { useTicketSummary } from "@/hooks/use-tickets";
+import { isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
 
 export function HomeDashboard() {
   const { view } = useDashboardView();
-  if (view === "EMPLOYEE") return <Dashboard />;
+  if (isStaffDashboard(view)) return <Dashboard />;
   return <RoleDashboard view={view} />;
 }
 
-function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
-  const { workspace } = useDashboardActor();
+function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HOD"> }) {
+  const actor = useDashboardActor();
+  const { workspace } = actor;
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
+  const ticketSummary = useTicketSummary(actor.user?.id ?? null, view);
   const staffCount = (usersQuery.data ?? []).filter(
     (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
   ).length;
@@ -49,7 +53,11 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
       blurb: "Campus systems, access, and IT support.",
       cards: [
         { label: "Systems", value: "Healthy", icon: Shield },
-        { label: "Open tickets", value: "4", icon: LifeBuoy },
+        {
+          label: "Open tickets",
+          value: ticketSummary.isLoading ? "…" : String(ticketSummary.data?.active ?? 0),
+          icon: LifeBuoy,
+        },
         { label: "Staff directory", value: usersQuery.isLoading ? "…" : String(staffCount), icon: Users },
       ],
     },
@@ -89,6 +97,8 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE"> }) {
           Helpdesk
         </Link>
       </div>
+
+      {view === "DI" && actor.user?.id && <DiTicketQueue actorUserId={actor.user.id} />}
     </div>
   );
 }

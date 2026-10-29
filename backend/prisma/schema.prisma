@@ -77,6 +77,40 @@ enum LeaveType {
   COMP_OFF
 }
 
+enum TicketCategory {
+  NETWORK
+  HARDWARE
+  SOFTWARE
+  ACCOUNT
+  OTHER
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  REOPENED
+  CLOSED
+}
+
+enum TicketSolvingType {
+  ONSITE
+  REMOTE
+}
+
+enum NotificationType {
+  TICKET_OPENED
+  TICKET_CLOSED
+  TICKET_REOPENED
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -152,6 +186,12 @@ model User {
   uploadedLetters               Letter[]         @relation("LetterUploader")
   attendance                    Attendance[]
   leaveBalances                 LeaveBalance[]
+  ticketsOpened                 Ticket[]          @relation("TicketOpener")
+  ticketAssignments             TicketAssignee[]
+  ticketMessages                TicketMessage[]
+  ticketFeedback                TicketFeedback[]
+  ticketReadStates              TicketReadState[]
+  notifications                 Notification[]
 
   @@map("users")
 }
@@ -235,4 +275,103 @@ model SystemSettings {
   updatedAt         DateTime @updatedAt
 
   @@map("system_settings")
+}
+
+model Ticket {
+  id                   String         @id @default(cuid())
+  ticketNo             String         @unique
+  title                String
+  description          String         @db.Text
+  category             TicketCategory
+  priority             TicketPriority
+  status               TicketStatus   @default(OPEN)
+  solvingType          TicketSolvingType?
+  attachmentUrl        String?        @db.Text
+  attachmentFileName   String?
+  createdBy            User           @relation("TicketOpener", fields: [createdById], references: [id])
+  createdById          String
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  closedAt             DateTime?
+  assignees            TicketAssignee[]
+  messages             TicketMessage[]
+  feedback             TicketFeedback[]
+  readStates           TicketReadState[]
+  notifications        Notification[]
+
+  @@index([createdById])
+  @@index([status, priority])
+  @@index([createdAt])
+  @@map("tickets")
+}
+
+model TicketAssignee {
+  id         String   @id @default(cuid())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId   String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  assignedAt DateTime @default(now())
+
+  @@unique([ticketId, userId])
+  @@index([userId])
+  @@map("ticket_assignees")
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId  String
+  sender    User     @relation(fields: [senderId], references: [id])
+  senderId  String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_messages")
+}
+
+model TicketReadState {
+  id         String   @id @default(cuid())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId   String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  lastReadAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([ticketId, userId])
+  @@index([userId])
+  @@map("ticket_read_states")
+}
+
+model TicketFeedback {
+  id            String   @id @default(cuid())
+  ticket        Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId      String
+  submittedBy   User     @relation(fields: [submittedById], references: [id])
+  submittedById String
+  issueFixed    Boolean
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_feedback")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  ticket    Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId  String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
 }

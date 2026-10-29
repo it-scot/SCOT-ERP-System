@@ -11,6 +11,7 @@ import {
 import { DEFAULT_LEAVE_POLICY } from '../src/hr/leave-policy.default';
 import { isWeeklyHoliday } from '../src/hr/work-schedule.util';
 import { seedAttendanceAndLeave } from './seed-attendance';
+import { seedTicketsAndNotifications } from './seed-tickets';
 
 const adapter = new PrismaPg({
   connectionString:
@@ -254,6 +255,38 @@ async function main(): Promise<void> {
       workEnd: '17:00',
     },
     {
+      email: 'hod.test@scot.lk',
+      personalEmail: 'nimal.senanayake@gmail.com',
+      employeeId: '41',
+      title: Title.DR,
+      firstName: 'Nimal',
+      lastName: 'Senanayake',
+      fullName: 'Nimal Senanayake',
+      nic: '197845678901',
+      dateOfBirth: new Date('1978-05-16'),
+      maritalStatus: MaritalStatus.MARRIED,
+      phone: '+94 77 123 4541',
+      address: '12 Gregory Road, Colombo 07',
+      emergencyContactName: 'Kumari Senanayake',
+      emergencyContactRelationship: 'Spouse',
+      emergencyContactPhone: '+94 77 555 1241',
+      emergencyContactAddress: '12 Gregory Road, Colombo 07',
+      role: Role.HOD,
+      staffType: StaffType.ACADEMIC,
+      status: EmploymentStatus.PERMANENT,
+      departmentName: 'ME',
+      joinedAt: new Date('2016-01-04'),
+      cvUrl: 'https://scot.lk/files/cv/41.pdf',
+      cvFileName: 'Nimal_Senanayake_CV.pdf',
+      bio: 'Head of Mechanical Engineering. Oversees academic delivery, staff welfare, and workshop standards for the ME department.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=NimalSenanayake&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&w=1600&q=80',
+      workStart: '08:30',
+      workEnd: '16:30',
+    },
+    {
       email: 'sanduni.wijesinghe@scot.lk',
       personalEmail: 'sanduni.w@gmail.com',
       employeeId: '137',
@@ -307,7 +340,7 @@ async function main(): Promise<void> {
       staffType: StaffType.ACADEMIC,
       status: EmploymentStatus.PERMANENT,
       departmentName: 'ME',
-      supervisorEmail: 'di.test@scot.lk',
+      supervisorEmail: 'hod.test@scot.lk',
       joinedAt: new Date('2022-02-14'),
       cvUrl: 'https://scot.lk/files/cv/167.pdf',
       cvFileName: 'Kasun_Rathnayake_CV.pdf',
@@ -383,6 +416,105 @@ async function main(): Promise<void> {
         'https://api.dicebear.com/9.x/notionists/svg?seed=IsuruBandara&backgroundColor=071b3c',
       bannerImageUrl:
         'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=1600&q=80',
+      workStart: '08:00',
+      workEnd: '17:00',
+    },
+    {
+      email: 'hasitha.perera@scot.lk',
+      personalEmail: 'hasitha.p@gmail.com',
+      employeeId: '401',
+      title: Title.MR,
+      firstName: 'Hasitha',
+      lastName: 'Perera',
+      fullName: 'Hasitha Perera',
+      nic: '199512345001',
+      dateOfBirth: new Date('1995-03-09'),
+      maritalStatus: MaritalStatus.SINGLE,
+      phone: '+94 77 401 1101',
+      address: '19 Station Road, Nugegoda',
+      emergencyContactName: 'Ruwan Perera',
+      emergencyContactRelationship: 'Father',
+      emergencyContactPhone: '+94 77 401 2201',
+      emergencyContactAddress: '19 Station Road, Nugegoda',
+      role: Role.EMPLOYEE,
+      staffType: StaffType.NON_ACADEMIC,
+      status: EmploymentStatus.PERMANENT,
+      departmentName: 'Digital Infrastructure',
+      supervisorEmail: 'di.test@scot.lk',
+      joinedAt: new Date('2023-01-09'),
+      cvUrl: 'https://scot.lk/files/cv/401.pdf',
+      cvFileName: 'Hasitha_Perera_CV.pdf',
+      bio: 'DI technician covering campus hardware, printers, and on-site classroom support.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=HasithaPerera&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1600&q=80',
+      workStart: '08:00',
+      workEnd: '17:00',
+    },
+    {
+      email: 'malsha.fernando@scot.lk',
+      personalEmail: 'malsha.f@gmail.com',
+      employeeId: '402',
+      title: Title.MS,
+      firstName: 'Malsha',
+      lastName: 'Fernando',
+      fullName: 'Malsha Fernando',
+      nic: '199612345002',
+      dateOfBirth: new Date('1996-07-21'),
+      maritalStatus: MaritalStatus.SINGLE,
+      phone: '+94 77 402 1102',
+      address: '6 Park Avenue, Rajagiriya',
+      emergencyContactName: 'Nadeeka Fernando',
+      emergencyContactRelationship: 'Mother',
+      emergencyContactPhone: '+94 77 402 2202',
+      emergencyContactAddress: '6 Park Avenue, Rajagiriya',
+      role: Role.EMPLOYEE,
+      staffType: StaffType.NON_ACADEMIC,
+      status: EmploymentStatus.PERMANENT,
+      departmentName: 'Digital Infrastructure',
+      supervisorEmail: 'di.test@scot.lk',
+      joinedAt: new Date('2023-06-12'),
+      cvUrl: 'https://scot.lk/files/cv/402.pdf',
+      cvFileName: 'Malsha_Fernando_CV.pdf',
+      bio: 'DI technician for identity, Wi-Fi, and remote staff access issues.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=MalshaFernando&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1600&q=80',
+      workStart: '08:00',
+      workEnd: '17:00',
+    },
+    {
+      email: 'ravindu.silva@scot.lk',
+      personalEmail: 'ravindu.s@gmail.com',
+      employeeId: '403',
+      title: Title.MR,
+      firstName: 'Ravindu',
+      lastName: 'Silva',
+      fullName: 'Ravindu Silva',
+      nic: '199712345003',
+      dateOfBirth: new Date('1997-11-02'),
+      maritalStatus: MaritalStatus.SINGLE,
+      phone: '+94 77 403 1103',
+      address: '44 Marine Drive, Colombo 04',
+      emergencyContactName: 'Asanka Silva',
+      emergencyContactRelationship: 'Brother',
+      emergencyContactPhone: '+94 77 403 2203',
+      emergencyContactAddress: '44 Marine Drive, Colombo 04',
+      role: Role.EMPLOYEE,
+      staffType: StaffType.NON_ACADEMIC,
+      status: EmploymentStatus.PERMANENT,
+      departmentName: 'Digital Infrastructure',
+      supervisorEmail: 'di.test@scot.lk',
+      joinedAt: new Date('2024-02-01'),
+      cvUrl: 'https://scot.lk/files/cv/403.pdf',
+      cvFileName: 'Ravindu_Silva_CV.pdf',
+      bio: 'Junior DI technician supporting accounts, software installs, and ticket chat follow-up.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=RavinduSilva&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=1600&q=80',
       workStart: '08:00',
       workEnd: '17:00',
     },
@@ -542,6 +674,22 @@ async function main(): Promise<void> {
       fileName: '24-confirmation-2021.pdf',
     },
     {
+      userEmail: 'hod.test@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.APPOINTMENT,
+      title: 'Letter of Appointment — Head of Mechanical Engineering',
+      issuedAt: new Date('2016-01-04'),
+      fileName: '41-appointment-2016.pdf',
+    },
+    {
+      userEmail: 'hod.test@scot.lk',
+      uploadedByEmail: 'hr.test@scot.lk',
+      type: LetterType.PROMOTION,
+      title: 'Promotion — Head of Department, Mechanical Engineering',
+      issuedAt: new Date('2020-01-06'),
+      fileName: '41-hod-promotion-2020.pdf',
+    },
+    {
       userEmail: 'sanduni.wijesinghe@scot.lk',
       uploadedByEmail: 'hr.test@scot.lk',
       type: LetterType.APPOINTMENT,
@@ -682,8 +830,13 @@ async function main(): Promise<void> {
   console.log(
     `Seeded letters (${letterCountCreated} new). Total in DB: ${letterCount}`,
   );
+  const ticketSeed = await seedTicketsAndNotifications(prisma, userIdByEmail);
+
   console.log(`Attendance rows: ${attendanceCount}`);
   console.log(`Leave balance rows: ${leaveCount}`);
+  console.log(
+    `Tickets: ${ticketSeed.ticketCount} · messages: ${ticketSeed.messageCount} · notifications: ${ticketSeed.notificationCount}`,
+  );
   const settings = await prisma.systemSettings.findUnique({
     where: { id: 'default' },
   });

@@ -1,0 +1,150 @@
+"use client";
+
+import { MessageCircle, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useSendTicketMessage } from "@/hooks/use-tickets";
+import {
+  formatTicketTime,
+  groupTicketMessages,
+  type TicketMessage,
+} from "@/lib/tickets";
+import { initials, type Role } from "@/lib/users";
+import { cn } from "@/lib/utils";
+
+export function TicketChat({
+  ticketId,
+  messages,
+  actorUserId,
+  actorRole,
+  disabled,
+  loading,
+}: {
+  ticketId: string;
+  messages: TicketMessage[];
+  actorUserId: string;
+  actorRole: Role;
+  disabled?: boolean;
+  loading?: boolean;
+}) {
+  const sendMessage = useSendTicketMessage(actorUserId);
+  const [body, setBody] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const openedFor = useRef<string | null>(null);
+  const lastMessageId = messages[messages.length - 1]?.id ?? "none";
+  const groups = groupTicketMessages(messages);
+
+  useEffect(() => {
+    openedFor.current = null;
+    setBody("");
+  }, [ticketId]);
+
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const firstOpen = openedFor.current !== ticketId;
+    openedFor.current = ticketId;
+    const frame = requestAnimationFrame(() => {
+      node.scrollTo({
+        top: node.scrollHeight,
+        behavior: firstOpen ? "auto" : "smooth",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [lastMessageId, ticketId, messages.length, loading]);
+
+  const submit = async () => {
+    const next = body.trim();
+    if (!next || sendMessage.isPending || disabled) return;
+    try {
+      await sendMessage.mutateAsync({
+        id: ticketId,
+        body: next,
+        senderId: actorUserId,
+        actorRole,
+      });
+      setBody("");
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/70 dark:border-border dark:bg-card/80">
+      <div className="border-b px-4 py-2.5">
+        <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Live chat</p>
+        <p className="font-sans text-[11px] text-slate-500">Opener and DI only · refreshes automatically</p>
+      </div>
+      <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {loading ? (
+          <div className="h-full min-h-[180px] animate-pulse rounded-xl bg-muted" />
+        ) : messages.length === 0 ? (
+          <div className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 px-6 text-center">
+            <span className="grid size-12 place-items-center rounded-2xl bg-muted text-steel dark:text-primary">
+              <MessageCircle className="size-5" />
+            </span>
+            <p className="font-sans text-sm font-medium text-slate-800 dark:text-slate-100">No messages yet</p>
+            <p className="font-sans text-xs text-slate-500">
+              Start the conversation. New replies will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          groups.map((group) => {
+            const first = group[0];
+            const last = group[group.length - 1];
+            if (!first || !last) return null;
+            const mine = first.senderId === actorUserId;
+            return (
+              <div key={first.id} className={cn("flex gap-2", mine && "flex-row-reverse")}>
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-navy text-[10px] font-semibold text-navy-foreground">
+                  {initials(first.sender.fullName)}
+                </span>
+                <div className={cn("max-w-[80%] space-y-1", mine && "text-right")}>
+                  <p className="font-sans text-[11px] text-slate-500">
+                    {first.sender.fullName}
+                  </p>
+                  {group.map((message) => (
+                    <div
+                      key={message.id}
+                      className={cn(
+                        "rounded-2xl px-3 py-2 text-sm",
+                        mine
+                          ? "bg-navy text-navy-foreground"
+                          : "bg-muted text-slate-800 dark:text-slate-100",
+                      )}
+                    >
+                      {message.body}
+                    </div>
+                  ))}
+                  <p className="font-sans text-[10px] text-slate-400">{formatTicketTime(last.createdAt)}</p>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+      <form
+        className="flex gap-2 border-t p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <input
+          value={body}
+          disabled={disabled || sendMessage.isPending}
+          onChange={(event) => setBody(event.target.value)}
+          placeholder={disabled ? "Chat is closed" : "Write a message…"}
+          className="h-10 flex-1 rounded-lg border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+        />
+        <button
+          type="submit"
+          disabled={disabled || sendMessage.isPending || !body.trim()}
+          className="grid size-10 place-items-center rounded-lg bg-steel text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+          aria-label="Send message"
+        >
+          <Send className="size-4" />
+        </button>
+      </form>
+    </div>
+  );
+}

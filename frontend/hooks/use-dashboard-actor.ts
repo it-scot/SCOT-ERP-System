@@ -17,20 +17,26 @@ export function resolveSwitcherUser(
   users: UserListItem[],
   storedId?: string,
 ) {
-  if (storedId) {
-    const byId = users.find((user) => user.id === storedId);
-    if (byId) return byId;
-  }
-
   const workspace = DASHBOARD_WORKSPACES[view];
-  const emails = new Set(workspace.lookupEmails.map((email) => email.toLowerCase()));
-  const byEmail = users.find((user) => emails.has(user.email.toLowerCase()));
-  if (byEmail) return byEmail;
 
   if (workspace.employeeId) {
     const byStaffId = users.find((user) => user.employeeId === workspace.employeeId);
     if (byStaffId) return byStaffId;
   }
+
+  const primary = users.find(
+    (user) => user.email.toLowerCase() === workspace.email.toLowerCase(),
+  );
+  if (primary) return primary;
+
+  if (storedId) {
+    const byId = users.find((user) => user.id === storedId);
+    if (byId) return byId;
+  }
+
+  const emails = new Set(workspace.lookupEmails.map((email) => email.toLowerCase()));
+  const byEmail = users.find((user) => emails.has(user.email.toLowerCase()));
+  if (byEmail) return byEmail;
 
   if (view !== "EMPLOYEE") {
     return users.find((user) => user.role === view);

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Bell,
   Boxes,
   CalendarDays,
   ChevronsLeft,
@@ -24,7 +23,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useTheme } from "@/components/erp/ThemeProvider";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { isAdminDashboard, type DashboardView } from "@/lib/dashboard-view";
+import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
+import { isAdminDashboard, isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
 const extra = [
@@ -84,7 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const nav = navFor(view);
-  const isEmployeeDashboard = view === "EMPLOYEE";
+  const staffDashboard = isStaffDashboard(view);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -103,7 +103,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
-    if (path === "/profile" && view !== "EMPLOYEE") {
+    if (path === "/profile" && !isStaffDashboard(view)) {
       router.replace("/");
     }
     if (path === "/settings" && !isAdminDashboard(view)) {
@@ -229,14 +229,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Moon className="hidden size-3.5 dark:block" />
               </span>
             </button>
-            <button className="relative grid size-9 place-items-center rounded-lg hover:bg-muted" aria-label="Notifications">
-              <Bell className="size-[18px]" />
-              <span className="absolute top-2 right-2 flex size-2">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-gold opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-gold" />
-              </span>
-            </button>
-            {isEmployeeDashboard ? (
+            <NotificationBell userId={actor.user?.id ?? null} />
+            {staffDashboard ? (
               <Link href="/profile" className="flex items-center gap-2.5 border-l pl-3">
                 <IdentityAvatar
                   initials={actor.initials}
