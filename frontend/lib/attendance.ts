@@ -18,6 +18,17 @@ export type AttendanceRecord = {
   isOffDayPunch: boolean;
 };
 
+export type AttendanceStaff = {
+  id: string;
+  fullName: string;
+  employeeId: string | null;
+  department: { id: string; name: string } | null;
+};
+
+export type AttendanceRegisterRecord = AttendanceRecord & {
+  user: AttendanceStaff;
+};
+
 export type AttendanceSummary = {
   present: number;
   late: number;
@@ -136,4 +147,39 @@ export function fetchAttendance(userId: string, year: number, month: number) {
     year: String(year),
     month: String(month),
   });
+}
+
+export type AttendanceRegisterResponse = {
+  year: number;
+  month: number;
+  records: AttendanceRegisterRecord[];
+  summary: AttendanceSummary;
+};
+
+export function fetchAttendanceRegister(params: {
+  year: number;
+  month: number;
+  userId?: string;
+  departmentId?: string;
+}) {
+  return apiGet<AttendanceRegisterResponse>("/attendance/register", {
+    year: String(params.year),
+    month: String(params.month),
+    userId: params.userId,
+    departmentId: params.departmentId,
+  });
+}
+
+export function toAttendanceRegisterRecords(
+  data: AttendanceMonthResponse,
+): AttendanceRegisterRecord[] {
+  const user: AttendanceStaff = {
+    id: data.user.id,
+    fullName: data.user.fullName,
+    employeeId: data.user.employeeId,
+    department: data.user.department
+      ? { id: data.user.department.id, name: data.user.department.name }
+      : null,
+  };
+  return data.records.map((row) => ({ ...row, user }));
 }

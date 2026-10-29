@@ -79,6 +79,73 @@ export class AttendanceService {
       yearTrend: buildYearTrend(yearRecords),
     };
   }
+
+  async getRegister(input: {
+    year: number;
+    month: number;
+    userId?: string;
+    departmentId?: string;
+  }) {
+    const { year, month, userId, departmentId } = input;
+    const start = new Date(Date.UTC(year, month - 1, 1));
+    const end = new Date(Date.UTC(year, month, 1));
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        ...(userId ? { id: userId } : {}),
+        ...(departmentId && !userId ? { departmentId } : {}),
+      },
+      select: {
+        id: true,
+        fullName: true,
+        employeeId: true,
+        department: { select: { id: true, name: true } },
+      },
+      orderBy: { fullName: 'asc' },
+    });
+
+    if (users.length === 0) {
+      return { year, month, records: [], summary: summarize([]) };
+    }
+
+    const records = await this.prisma.attendance.findMany({
+      where: {
+        userId: { in: users.map((user) => user.id) },
+        date: { gte: start, lt: end },
+      },
+      orderBy: [{ date: 'asc' }, { user: { fullName: 'asc' } }],
+      select: {
+        id: true,
+        userId: true,
+        date: true,
+        checkIn: true,
+        checkOut: true,
+        lateMinutes: true,
+        earlyLeaveMinutes: true,
+        otHours: true,
+        otPay: true,
+        isDoubleOt: true,
+        status: true,
+        isOffDayPunch: true,
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            employeeId: true,
+            department: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
+
+    return {
+      year,
+      month,
+      records,
+      summary: summarize(records),
+    };
+  }
 }
 
 function summarize(

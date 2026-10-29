@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Clock, Users } from "lucide-react";
 import { PageHeader } from "@/components/erp/AppShell";
+import { AdminAttendancePanel } from "@/components/erp/attendance/AdminAttendancePanel";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
 import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
-import { LeaveOverviewTable } from "@/components/erp/attendance/LeaveOverviewTable";
+import { LeaveBalancesPanel } from "@/components/erp/attendance/LeaveBalancesPanel";
 import { LeavePolicyCard } from "@/components/erp/attendance/LeavePolicyCard";
+import { SummaryStrip } from "@/components/erp/attendance/SummaryStrip";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import {
   Select,
@@ -18,9 +20,8 @@ import {
 } from "@/components/ui/select";
 import { useAttendance } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { useLeaveBalances, useLeaveOverview } from "@/hooks/use-leave";
+import { useLeaveBalances } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
-import { useUsers } from "@/hooks/use-users";
 import { MONTH_LABELS } from "@/lib/attendance";
 import { isAdminDashboard } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
@@ -32,32 +33,14 @@ export function AttendanceWorkspace() {
   const actor = useDashboardActor();
   const isAdmin = isAdminDashboard(view);
   const isEmployee = view === "EMPLOYEE";
-  const usersQuery = useUsers();
-  const [staffId, setStaffId] = useState<string>("");
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [tab, setTab] = useState<"attendance" | "leave">("attendance");
 
-  const activeUsers = useMemo(
-    () =>
-      (usersQuery.data ?? []).filter(
-        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-      ),
-    [usersQuery.data],
-  );
-
-  useEffect(() => {
-    if (!isAdmin || staffId || activeUsers.length === 0) return;
-    setStaffId(activeUsers[0].id);
-  }, [activeUsers, isAdmin, staffId]);
-
-  const userId = isEmployee ? (actor.user?.id ?? null) : staffId || null;
-  const selectedStaff = activeUsers.find((user) => user.id === userId);
-  const joinedYear = selectedStaff?.joinedAt
-    ? new Date(selectedStaff.joinedAt).getFullYear()
-    : actor.detail?.joinedAt
-      ? new Date(actor.detail.joinedAt).getFullYear()
-      : year - 1;
+  const userId = isEmployee ? (actor.user?.id ?? null) : null;
+  const joinedYear = actor.detail?.joinedAt
+    ? new Date(actor.detail.joinedAt).getFullYear()
+    : year - 1;
   const years = useMemo(() => {
     const start = Math.min(joinedYear, year, now.getFullYear() - 1);
     const list: number[] = [];
@@ -65,9 +48,13 @@ export function AttendanceWorkspace() {
     return list.length ? list : [now.getFullYear()];
   }, [joinedYear, year]);
 
+  const leaveYears = useMemo(() => {
+    const current = now.getFullYear();
+    return [current, current - 1, current - 2];
+  }, []);
+
   const attendanceQuery = useAttendance(userId, year, month);
   const leaveQuery = useLeaveBalances(userId, year);
-  const overviewQuery = useLeaveOverview(year, isAdmin);
   const settingsQuery = useSettings();
 
   if (!ready) return <AttendanceSkeleton />;
@@ -78,46 +65,34 @@ export function AttendanceWorkspace() {
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <PageHeader eyebrow={eyebrow} title={title}>
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <Select value={staffId} onValueChange={setStaffId}>
-              <SelectTrigger className="w-[220px] bg-white/80 dark:bg-card">
-                <SelectValue placeholder="Select staff" />
+        {isEmployee && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={String(year)} onValueChange={(value) => setYear(Number(value))}>
+              <SelectTrigger className="w-[110px] bg-white/80 dark:bg-card">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {activeUsers.map((user) => (
-                  <SelectItem key={user.id} value={user.id}>
-                    {user.fullName} {user.employeeId ? `(${user.employeeId})` : ""}
+                {years.map((value) => (
+                  <SelectItem key={value} value={String(value)}>
+                    {value}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          )}
-          <Select value={String(year)} onValueChange={(value) => setYear(Number(value))}>
-            <SelectTrigger className="w-[110px] bg-white/80 dark:bg-card">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {years.map((value) => (
-                <SelectItem key={value} value={String(value)}>
-                  {value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={String(month)} onValueChange={(value) => setMonth(Number(value))}>
-            <SelectTrigger className="w-[140px] bg-white/80 dark:bg-card">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MONTH_LABELS.map((label, index) => (
-                <SelectItem key={label} value={String(index + 1)}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+            <Select value={String(month)} onValueChange={(value) => setMonth(Number(value))}>
+              <SelectTrigger className="w-[140px] bg-white/80 dark:bg-card">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTH_LABELS.map((label, index) => (
+                  <SelectItem key={label} value={String(index + 1)}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </PageHeader>
 
       {isAdmin && (
@@ -132,20 +107,15 @@ export function AttendanceWorkspace() {
       )}
 
       {isAdmin && tab === "leave" ? (
-        overviewQuery.isLoading ? (
-          <AttendanceSkeleton />
-        ) : overviewQuery.isError ? (
-          <ErrorState
-            message={
-              overviewQuery.error instanceof Error
-                ? overviewQuery.error.message
-                : "Could not load leave overview."
-            }
-            onRetry={() => void overviewQuery.refetch()}
-          />
-        ) : (
-          <LeaveOverviewTable rows={overviewQuery.data ?? []} />
-        )
+        <LeaveBalancesPanel year={year} years={leaveYears} onYearChange={setYear} />
+      ) : isAdmin ? (
+        <AdminAttendancePanel
+          year={year}
+          years={leaveYears}
+          month={month}
+          onYearChange={setYear}
+          onMonthChange={setMonth}
+        />
       ) : (
         <>
           {leaveQuery.isLoading ? (
@@ -168,7 +138,7 @@ export function AttendanceWorkspace() {
             />
           ) : (
             <LeaveBalanceCards
-              joinedAt={leaveQuery.data?.user.joinedAt ?? selectedStaff?.joinedAt}
+              joinedAt={leaveQuery.data?.user.joinedAt ?? actor.detail?.joinedAt}
               balances={leaveQuery.data?.balances ?? []}
             />
           )}
@@ -201,43 +171,6 @@ export function AttendanceWorkspace() {
           />
         </>
       )}
-    </div>
-  );
-}
-
-function SummaryStrip({
-  summary,
-}: {
-  summary: {
-    present: number;
-    late: number;
-    absent: number;
-    onLeave: number;
-    totalOtHours: number;
-    offDayPunches: number;
-  };
-}) {
-  const items = [
-    { label: "Present", value: summary.present },
-    { label: "Late", value: summary.late },
-    { label: "Absent", value: summary.absent },
-    { label: "On leave", value: summary.onLeave },
-    { label: "OT hours", value: summary.totalOtHours.toFixed(1) },
-    { label: "Off-day punches", value: summary.offDayPunches },
-  ];
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      {items.map((item) => (
-        <div
-          key={item.label}
-          className="rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm dark:border-border dark:bg-card/90"
-        >
-          <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">{item.label}</p>
-          <p className="font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            {item.value}
-          </p>
-        </div>
-      ))}
     </div>
   );
 }

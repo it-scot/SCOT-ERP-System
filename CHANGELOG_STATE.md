@@ -1,13 +1,13 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-29 — Staff Directory profile drawer banner header
+2026-10-29 — Admin attendance filters and PDF export
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, and system settings (upload limits + leave policy). **My Profile** and **My Attendance** exist on the Employee Dashboard. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend.
 
 ## Active Tech Stack & Dependencies
-- **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, Sonner
+- **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
 - **Backend**: NestJS 11, TypeScript
 - **Validation**: `class-validator`, `class-transformer`, `@nestjs/mapped-types` (global `ValidationPipe`: whitelist + forbidNonWhitelisted + transform)
 - **ORM**: Prisma 6 rust-free client (`engineType = "client"`) via `@prisma/adapter-pg` + `pg` (required on this Windows machine)
@@ -79,6 +79,7 @@ Dashboard switcher identities:
 - `POST /api/letters` — upload a letter (admin only; PDF/DOC/DOCX + size limit)
 - `DELETE /api/letters/:id?actorRole=` — soft-delete a letter (admin only)
 - `GET /api/attendance?userId=&year=&month=` — month register, summary, daily trend, year trend
+- `GET /api/attendance/register?year=&month=&departmentId=&userId=` — filtered staff attendance rows for admin reports (optional department / employee)
 - `GET /api/leave/balances?userId=&year=` — stored leave balances for a staff member
 - `GET /api/leave/overview?year=` — leave balance overview for active staff
 - `GET /api/settings` — upload limits + leave policy text
@@ -101,6 +102,8 @@ Dashboard switcher identities:
 - `/helpdesk` — existing IT Helpdesk template
 
 ## Recent Changes Log
+- 2026-10-29 — Admin Attendance → Attendance tab: Department, Employee (depends on department), Year, and Month filters, plus a navy/gold **Download PDF** Staff Attendance Report of the filtered rows (staff name, ID, department, date, check-in/out, late, early leave, OT hours, status). `GET /api/attendance/register` returns the multi-staff month register.
+- 2026-10-29 — Admin Attendance → Leave balances: Department and Employee filters (employee list follows department), Year filter, and a navy/gold **Download PDF** report of the filtered table (staff name, ID, department, joined date, annual, casual, comp-off).
 - 2026-10-29 — Staff Directory profile drawer header now uses the employee banner (navy/gold fallback if none), a dark overlay for contrast, and the profile photo, name, designation, department, and status badges on top — similar to My Profile.
 - 2026-10-29 — My Attendance no longer shows Maternity, Paternity, Bereavement, Comp-off / Lieu, or No-pay cards. Joined date, Annual, and Casual remain in a three-card row. Those other types stay in the database for a later Leave Apply module.
 - 2026-10-28 — Employee **My Attendance** with year/month filters, status table, gold highlight for punches on non-working days (WorkSchedule), Recharts trend/late/OT graphs, stored leave-balance cards, and HR-editable leave policy. New `Attendance` and `LeaveBalance` models. Entitlements are calculated and stored when a staff member is created. OT uses Base/240 × 1.5 (normal) or × 2 (Poya/statutory). Seeded dummy attendance for 2025–Oct 2026. Admin Attendance can view any staff member and a leave-balance overview. Settings gained a leave-policy editor. My Profile / staff drawer leave stats now read from the database.

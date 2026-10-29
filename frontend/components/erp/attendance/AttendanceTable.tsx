@@ -9,13 +9,24 @@ import {
   formatHours,
   formatMinutes,
   type AttendanceRecord,
+  type AttendanceRegisterRecord,
 } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
-type SortKey = "date" | "status" | "otHours" | "lateMinutes";
+type SortKey = "date" | "status" | "otHours" | "lateMinutes" | "name";
 
-export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
+export function AttendanceTable({
+  records,
+  showStaff = false,
+  emptyTitle = "No attendance records for this month",
+  emptyHint = "Try another month, or check that dummy attendance has been seeded.",
+}: {
+  records: AttendanceRecord[] | AttendanceRegisterRecord[];
+  showStaff?: boolean;
+  emptyTitle?: string;
+  emptyHint?: string;
+}) {
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -23,6 +34,11 @@ export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
   const sorted = useMemo(() => {
     const copy = [...records];
     copy.sort((a, b) => {
+      if (sortKey === "name") {
+        const left = staffName(a);
+        const right = staffName(b);
+        return sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
+      }
       const left = sortKey === "status" ? a.status : a[sortKey];
       const right = sortKey === "status" ? b.status : b[sortKey];
       if (typeof left === "string" && typeof right === "string") {
@@ -52,10 +68,10 @@ export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
         <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-          No attendance records for this month
+          {emptyTitle}
         </p>
         <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-          Try another month, or check that dummy attendance has been seeded.
+          {emptyHint}
         </p>
       </div>
     );
@@ -64,9 +80,12 @@ export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
       <div className="overflow-x-auto">
-        <table className="min-w-[760px] w-full text-left">
+        <table className={cn("w-full text-left", showStaff ? "min-w-[1080px]" : "min-w-[760px]")}>
           <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
             <tr>
+              {showStaff && <Th onClick={() => toggleSort("name")}>Staff name</Th>}
+              {showStaff && <Th>Staff ID</Th>}
+              {showStaff && <Th>Department</Th>}
               <Th onClick={() => toggleSort("date")}>Date</Th>
               <Th>Check-in</Th>
               <Th>Check-out</Th>
@@ -86,6 +105,15 @@ export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
                     "bg-amber-50/90 dark:bg-amber-950/35 border-l-4 border-l-[#f4b700]",
                 )}
               >
+                {showStaff && (
+                  <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900 dark:text-slate-100">
+                    {staffName(row)}
+                  </td>
+                )}
+                {showStaff && (
+                  <td className="px-4 py-3 tabular-nums">{staffId(row)}</td>
+                )}
+                {showStaff && <td className="px-4 py-3">{staffDepartment(row)}</td>}
                 <td className="px-4 py-3 whitespace-nowrap">
                   <div>{formatAttendanceDate(row.date)}</div>
                   {row.isOffDayPunch && (
@@ -116,7 +144,7 @@ export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 px-4 py-3 dark:border-border">
         <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-          {sorted.length} days · gold rows are punches on a non-working day
+          {sorted.length} rows · gold rows are punches on a non-working day
         </p>
         <div className="flex items-center gap-2">
           <button
@@ -142,6 +170,22 @@ export function AttendanceTable({ records }: { records: AttendanceRecord[] }) {
       </div>
     </div>
   );
+}
+
+function staffOf(row: AttendanceRecord | AttendanceRegisterRecord) {
+  return "user" in row ? row.user : null;
+}
+
+function staffName(row: AttendanceRecord | AttendanceRegisterRecord) {
+  return staffOf(row)?.fullName ?? "—";
+}
+
+function staffId(row: AttendanceRecord | AttendanceRegisterRecord) {
+  return staffOf(row)?.employeeId ?? "—";
+}
+
+function staffDepartment(row: AttendanceRecord | AttendanceRegisterRecord) {
+  return staffOf(row)?.department?.name ?? "Unassigned";
 }
 
 function Th({
