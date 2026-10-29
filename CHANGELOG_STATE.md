@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-29 — My Attendance leave cards trimmed to Annual and Casual
+2026-10-29 — Staff Directory profile drawer banner header
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, and system settings (upload limits + leave policy). **My Profile** and **My Attendance** exist on the Employee Dashboard. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend.
@@ -101,6 +101,7 @@ Dashboard switcher identities:
 - `/helpdesk` — existing IT Helpdesk template
 
 ## Recent Changes Log
+- 2026-10-29 — Staff Directory profile drawer header now uses the employee banner (navy/gold fallback if none), a dark overlay for contrast, and the profile photo, name, designation, department, and status badges on top — similar to My Profile.
 - 2026-10-29 — My Attendance no longer shows Maternity, Paternity, Bereavement, Comp-off / Lieu, or No-pay cards. Joined date, Annual, and Casual remain in a three-card row. Those other types stay in the database for a later Leave Apply module.
 - 2026-10-28 — Employee **My Attendance** with year/month filters, status table, gold highlight for punches on non-working days (WorkSchedule), Recharts trend/late/OT graphs, stored leave-balance cards, and HR-editable leave policy. New `Attendance` and `LeaveBalance` models. Entitlements are calculated and stored when a staff member is created. OT uses Base/240 × 1.5 (normal) or × 2 (Poya/statutory). Seeded dummy attendance for 2025–Oct 2026. Admin Attendance can view any staff member and a leave-balance overview. Settings gained a leave-policy editor. My Profile / staff drawer leave stats now read from the database.
 - 2026-10-28 — Employee Dashboard greeting, header identity, and the dashboard switcher now load live staff records via TanStack Query (`GET /api/users` + `GET /api/users/:id`). Switcher identity is bound to the staff **user id** (not a hardcoded name), so a rename or email change still resolves the same person. Staff updates write through to the user cache and invalidate user queries. HR / Admin & Logistics / DI overviews use workspace titles (`HR Dashboard`, `Admin & Logistics`, `Digital Infrastructure`) instead of a personal “Good day, [Name]” greeting.

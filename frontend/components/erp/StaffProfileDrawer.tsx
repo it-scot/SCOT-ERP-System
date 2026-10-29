@@ -7,6 +7,7 @@ import {
   CalendarDays,
   FileText,
   HeartHandshake,
+  MapPin,
   Phone,
   UserRound,
   X,
@@ -64,7 +65,6 @@ export function StaffProfileDrawer({
   const actor = useDashboardActor();
   const canViewFull = PRIVILEGED_VIEWS.has(view);
   const profile = detail ?? user;
-  const designation = getDesignation(profile);
   const leaveQuery = useLeaveBalances(
     canViewFull ? user.id : null,
     new Date().getFullYear(),
@@ -95,36 +95,7 @@ export function StaffProfileDrawer({
         exit={{ x: "100%" }}
         transition={{ type: "spring", stiffness: 300, damping: 34 }}
       >
-        <div className="shrink-0 bg-gradient-navy p-6 text-navy-foreground">
-          <button
-            type="button"
-            onClick={onClose}
-            className="float-right grid size-8 place-items-center rounded-md hover:bg-navy-foreground/10"
-            aria-label="Close profile"
-          >
-            <X className="size-4" />
-          </button>
-          <div className="flex items-start gap-4">
-            <div className="grid size-16 shrink-0 place-items-center rounded-2xl bg-gold text-xl font-semibold text-gold-foreground">
-              {initials(profile.fullName)}
-            </div>
-            <div className="min-w-0">
-              <p className="font-sans text-xs tracking-wider uppercase opacity-70">Staff profile</p>
-              <h2 className="mt-1 font-sans text-xl font-bold tracking-tight">{profile.fullName}</h2>
-              <p className="mt-1 text-sm opacity-80">{designation}</p>
-              <p className="text-xs opacity-70">{profile.department?.name ?? "Unassigned"}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <StatusPill status={STATUS_LABELS[profile.status]} />
-                <span className="inline-flex rounded-full border border-navy-foreground/20 bg-navy-foreground/10 px-3 py-1 text-xs font-medium">
-                  {ROLE_LABELS[profile.role]}
-                </span>
-                <span className="inline-flex rounded-full border border-navy-foreground/20 bg-navy-foreground/10 px-3 py-1 text-xs font-medium">
-                  {STAFF_TYPE_LABELS[profile.staffType]}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <DrawerHero profile={profile} detail={detail} onClose={onClose} />
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {loading && !detail ? (
@@ -300,6 +271,110 @@ export function StaffProfileDrawer({
         </div>
       </motion.aside>
     </>
+  );
+}
+
+function DrawerHero({
+  profile,
+  detail,
+  onClose,
+}: {
+  profile: UserListItem;
+  detail?: UserDetail;
+  onClose: () => void;
+}) {
+  const designation = getDesignation(profile);
+  const title = profile.title ? `${TITLE_LABELS[profile.title]}. ` : "";
+  const bannerUrl = detail?.bannerImageUrl;
+  const photoUrl = detail?.profileImageUrl;
+
+  return (
+    <div className="relative min-h-44 shrink-0 overflow-hidden sm:min-h-52">
+      <div className="pointer-events-none absolute inset-0">
+        {bannerUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={bannerUrl} alt="" className="size-full object-cover" />
+        ) : (
+          <div className="size-full bg-gradient-navy">
+            <div className="size-full bg-gradient-to-br from-gold/25 via-transparent to-steel/40" />
+          </div>
+        )}
+      </div>
+      <div className="pointer-events-none absolute inset-0 bg-navy/40 dark:bg-black/45" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy via-navy/70 to-navy/15 dark:from-black dark:via-black/75 dark:to-black/20" />
+
+      <button
+        type="button"
+        onClick={onClose}
+        className="absolute top-3 right-3 z-20 grid size-9 place-items-center rounded-full border border-white/20 bg-navy/55 text-white backdrop-blur-md transition-all hover:scale-[1.04] hover:bg-navy/75 active:scale-[0.96] dark:bg-black/55"
+        aria-label="Close profile"
+      >
+        <X className="size-4" />
+      </button>
+
+      <div className="relative z-10 px-4 pt-12 pb-4 sm:px-5 sm:pt-14 sm:pb-5">
+        <div className="flex items-start gap-3 sm:items-end sm:gap-4">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, ease: "easeOut" }}
+            className="relative size-16 shrink-0 sm:size-20"
+          >
+            <div className="size-full overflow-hidden rounded-2xl border-2 border-white/90 bg-navy shadow-lg ring-2 ring-gold dark:border-white/80">
+              {photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={photoUrl}
+                  alt={profile.fullName}
+                  className="size-full object-cover"
+                />
+              ) : (
+                <div className="grid size-full place-items-center bg-gradient-navy font-sans text-lg font-bold text-gold sm:text-xl">
+                  {initials(profile.fullName)}
+                </div>
+              )}
+            </div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.05, ease: "easeOut" }}
+            className="min-w-0 flex-1 pb-0.5 pr-8 text-white"
+          >
+            <p className="font-sans text-[10px] font-medium tracking-wider text-gold uppercase sm:text-[11px]">
+              Staff profile
+            </p>
+            <h2 className="mt-0.5 font-sans text-lg font-bold tracking-tight sm:text-xl">
+              {title}
+              {profile.fullName}
+            </h2>
+            <p className="mt-0.5 font-sans text-sm text-white/85">{designation}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-sans text-xs text-white/75">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <MapPin className="size-3.5 shrink-0" />
+                <span className="truncate">{profile.department?.name ?? "Unassigned"}</span>
+              </span>
+              {profile.employeeId ? (
+                <>
+                  <span className="hidden opacity-60 sm:inline">·</span>
+                  <span className="tabular-nums">{profile.employeeId}</span>
+                </>
+              ) : null}
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <StatusPill status={STATUS_LABELS[profile.status]} />
+              <span className="inline-flex rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+                {ROLE_LABELS[profile.role]}
+              </span>
+              <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                {STAFF_TYPE_LABELS[profile.staffType]}
+              </span>
+            </div>
+          </motion.div>
+        </div>
+      </div>
+    </div>
   );
 }
 
