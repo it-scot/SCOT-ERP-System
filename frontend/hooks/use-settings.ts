@@ -18,9 +18,11 @@ export function useUpdateSettings() {
 
   return useMutation({
     mutationFn: (payload: UpdateSettingsPayload) => patchSettings(payload),
-    onSuccess: (data) => {
+    onSuccess: (data, payload) => {
       queryClient.setQueryData(settingsKeys.all, data);
-      toast.success("Upload limits saved");
+      toast.success(
+        payload.leavePolicyText !== undefined ? "Leave policy saved" : "Upload limits saved",
+      );
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not save settings");

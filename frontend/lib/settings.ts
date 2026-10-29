@@ -5,12 +5,14 @@ export type SystemSettings = {
   id: string;
   maxPhotoSizeMB: number;
   maxDocumentSizeMB: number;
+  leavePolicyText: string;
   updatedAt: string;
 };
 
 export type UpdateSettingsPayload = {
-  maxPhotoSizeMB: number;
-  maxDocumentSizeMB: number;
+  maxPhotoSizeMB?: number;
+  maxDocumentSizeMB?: number;
+  leavePolicyText?: string;
   actorRole: Role;
 };
 

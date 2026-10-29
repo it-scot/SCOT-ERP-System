@@ -188,18 +188,6 @@ export const STATUS_LABELS: Record<EmploymentStatus, string> = {
   TERMINATED: "Terminated",
 };
 
-export function dummyLeave(id: string) {
-  const n = id.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  return {
-    annualUsed: 4 + (n % 8),
-    annualTotal: 21,
-    casualUsed: 1 + (n % 3),
-    casualTotal: 7,
-    medicalUsed: n % 4,
-    medicalTotal: 14,
-  };
-}
-
 export function yearsOfService(joinedAt?: string | null) {
   if (!joinedAt) return 0;
   const joined = new Date(joinedAt);

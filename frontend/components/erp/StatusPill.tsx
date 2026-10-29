@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-export type Status = "Pending" | "Open" | "Approved" | "Resolved" | "In-Progress" | "Critical" | "High" | "Active" | "On Leave" | "Assigned" | "Repair" | "Permanent" | "Probation" | "Contract" | "Resigned" | "Terminated";
+export type Status = "Pending" | "Open" | "Approved" | "Resolved" | "In-Progress" | "Critical" | "High" | "Active" | "On Leave" | "Assigned" | "Repair" | "Permanent" | "Probation" | "Contract" | "Resigned" | "Terminated" | "Present" | "Late" | "Absent" | "Holiday";
 
 const map: Record<string, string> = {
   pending:
@@ -12,8 +12,8 @@ const map: Record<string, string> = {
     "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800",
 };
 
-const pending = new Set(["Pending", "Open", "On Leave", "Repair", "Probation", "Contract"]);
-const success = new Set(["Approved", "Resolved", "Active", "Permanent"]);
+const pending = new Set(["Pending", "Open", "On Leave", "Repair", "Probation", "Contract", "Late", "Holiday"]);
+const success = new Set(["Approved", "Resolved", "Active", "Permanent", "Present"]);
 const info = new Set(["In-Progress", "Assigned"]);
 
 const tone = (s: string) =>

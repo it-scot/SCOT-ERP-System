@@ -8,6 +8,9 @@ import {
   StaffType,
   Title,
 } from '@prisma/client';
+import { DEFAULT_LEAVE_POLICY } from '../src/hr/leave-policy.default';
+import { isWeeklyHoliday } from '../src/hr/work-schedule.util';
+import { seedAttendanceAndLeave } from './seed-attendance';
 
 const adapter = new PrismaPg({
   connectionString:
@@ -428,7 +431,7 @@ async function main(): Promise<void> {
     });
 
     for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek += 1) {
-      const isWorking = dayOfWeek <= 5;
+      const isWorking = !isWeeklyHoliday(user.staffType, dayOfWeek);
       await prisma.workSchedule.upsert({
         where: { userId_dayOfWeek: { userId, dayOfWeek } },
         update: {
@@ -626,22 +629,61 @@ async function main(): Promise<void> {
 
   await prisma.systemSettings.upsert({
     where: { id: 'default' },
-    update: {},
+    update: {
+      leavePolicyText: DEFAULT_LEAVE_POLICY,
+    },
     create: {
       id: 'default',
       maxPhotoSizeMB: 2,
       maxDocumentSizeMB: 5,
+      leavePolicyText: DEFAULT_LEAVE_POLICY,
     },
   });
+
+  const allDbUsers = await prisma.user.findMany({
+    select: {
+      id: true,
+      email: true,
+      staffType: true,
+      joinedAt: true,
+      createdAt: true,
+      workSchedules: {
+        select: { startTime: true, endTime: true, isWorking: true },
+      },
+    },
+  });
+  const hoursByEmail = Object.fromEntries(
+    users.map((user) => [user.email, { workStart: user.workStart, workEnd: user.workEnd }]),
+  );
+
+  await seedAttendanceAndLeave(
+    prisma,
+    allDbUsers.map((user) => {
+      const hours = hoursByEmail[user.email];
+      const working = user.workSchedules.find((row) => row.isWorking);
+      return {
+        email: user.email,
+        staffType: user.staffType,
+        joinedAt: user.joinedAt ?? user.createdAt,
+        workStart: hours?.workStart ?? working?.startTime ?? '08:00',
+        workEnd: hours?.workEnd ?? working?.endTime ?? '17:00',
+      };
+    }),
+    Object.fromEntries(allDbUsers.map((user) => [user.email, user.id])),
+  );
 
   const userCount = await prisma.user.count();
   const scheduleCount = await prisma.workSchedule.count();
   const letterCount = await prisma.letter.count();
+  const attendanceCount = await prisma.attendance.count();
+  const leaveCount = await prisma.leaveBalance.count();
   console.log(`Seeded ${users.length} users. Total in DB: ${userCount}`);
   console.log(`Seeded work schedules. Total rows: ${scheduleCount}`);
   console.log(
     `Seeded letters (${letterCountCreated} new). Total in DB: ${letterCount}`,
   );
+  console.log(`Attendance rows: ${attendanceCount}`);
+  console.log(`Leave balance rows: ${leaveCount}`);
   const settings = await prisma.systemSettings.findUnique({
     where: { id: 'default' },
   });

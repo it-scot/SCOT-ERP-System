@@ -3,20 +3,28 @@
 import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
-import { dummyLeave, yearsOfService, type UserDetail } from "@/lib/users";
+import { useLeaveBalances } from "@/hooks/use-leave";
+import { pickBalance } from "@/lib/leave";
+import { yearsOfService, type UserDetail } from "@/lib/users";
+
+const currentYear = new Date().getFullYear();
 
 export function ProfileStats({ user }: { user: UserDetail }) {
   const years = yearsOfService(user.joinedAt);
-  const leave = dummyLeave(user.id);
-  const annualLeft = Math.max(0, leave.annualTotal - leave.annualUsed);
-  const casualLeft = Math.max(0, leave.casualTotal - leave.casualUsed);
-  const medicalLeft = Math.max(0, leave.medicalTotal - leave.medicalUsed);
+  const leaveQuery = useLeaveBalances(user.id, currentYear);
+  const balances = leaveQuery.data?.balances ?? [];
+  const annual = pickBalance(balances, "ANNUAL");
+  const casual = pickBalance(balances, "CASUAL");
+  const maternity = pickBalance(balances, "MATERNITY");
+  const annualLeft = Math.max(0, annual?.remaining ?? 0);
+  const casualLeft = Math.max(0, casual?.remaining ?? 0);
+  const otherLeft = Math.max(0, maternity?.remaining ?? 0);
   const tenurePct = Math.min(100, Math.round((years / 10) * 100));
 
   const chartData = [
-    { name: "Annual", value: annualLeft, color: "#f4b700" },
-    { name: "Casual", value: casualLeft, color: "#224c94" },
-    { name: "Medical", value: medicalLeft, color: "#071b3c" },
+    { name: "Annual", value: annualLeft || 0.01, color: "#f4b700" },
+    { name: "Casual", value: casualLeft || 0.01, color: "#224c94" },
+    { name: "Maternity", value: otherLeft || 0.01, color: "#071b3c" },
   ];
 
   return (
@@ -36,11 +44,15 @@ export function ProfileStats({ user }: { user: UserDetail }) {
       </StatCard>
 
       <StatCard delay={0.12} label="Leave remaining">
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <LeaveMini label="Annual" left={annualLeft} total={leave.annualTotal} />
-          <LeaveMini label="Casual" left={casualLeft} total={leave.casualTotal} />
-          <LeaveMini label="Medical" left={medicalLeft} total={leave.medicalTotal} />
-        </div>
+        {leaveQuery.isLoading ? (
+          <div className="mt-4 h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-muted" />
+        ) : (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <LeaveMini label="Annual" left={annualLeft} total={annual?.entitled ?? 0} />
+            <LeaveMini label="Casual" left={casualLeft} total={casual?.entitled ?? 0} />
+            <LeaveMini label="Other" left={otherLeft} total={maternity?.entitled ?? 0} />
+          </div>
+        )}
       </StatCard>
 
       <StatCard delay={0.18} label="Leave mix">
@@ -68,7 +80,9 @@ export function ProfileStats({ user }: { user: UserDetail }) {
               <li key={entry.name} className="flex items-center gap-2">
                 <span className="size-2 rounded-full" style={{ background: entry.color }} />
                 {entry.name}
-                <span className="ml-auto tabular-nums font-medium">{entry.value}d</span>
+                <span className="ml-auto tabular-nums font-medium">
+                  {Math.round(entry.value === 0.01 ? 0 : entry.value)}d
+                </span>
               </li>
             ))}
           </ul>
@@ -103,7 +117,7 @@ function StatCard({
 }
 
 function LeaveMini({ label, left, total }: { label: string; left: number; total: number }) {
-  const pct = Math.round((left / total) * 100);
+  const pct = total > 0 ? Math.round((left / total) * 100) : 0;
   return (
     <div>
       <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">{label}</p>

@@ -7,6 +7,7 @@ import {
   Boxes,
   CalendarDays,
   ChevronsLeft,
+  Clock,
   GraduationCap,
   LayoutDashboard,
   LifeBuoy,
@@ -37,14 +38,16 @@ function navFor(view: DashboardView) {
   const manage = { to: "/staff", label: "Staff Management", icon: Users };
   const overview = { to: "/", label: "Overview", icon: LayoutDashboard };
   const profile = { to: "/profile", label: "My Profile", icon: UserRound };
+  const attendance = { to: "/attendance", label: "My Attendance", icon: Clock };
+  const staffAttendance = { to: "/attendance", label: "Attendance", icon: Clock };
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const assets = { to: "/admin", label: "HR & Assets", icon: Boxes };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
 
-  if (view === "HR") return [overview, manage, assets, settings, helpdesk];
-  if (view === "DI") return [overview, manage, settings, helpdesk];
-  if (view === "ADMIN_LOGISTICS") return [overview, manage, settings, helpdesk];
-  return [overview, profile, staff, helpdesk];
+  if (view === "HR") return [overview, manage, staffAttendance, assets, settings, helpdesk];
+  if (view === "DI") return [overview, manage, staffAttendance, settings, helpdesk];
+  if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, settings, helpdesk];
+  return [overview, profile, attendance, staff, helpdesk];
 }
 
 function IdentityAvatar({

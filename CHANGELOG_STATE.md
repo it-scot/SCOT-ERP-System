@@ -1,10 +1,10 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-28 (evening) — Live dashboard identities and admin workspace headers
+2026-10-29 — My Attendance leave cards trimmed to Annual and Casual
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, and system upload settings. **My Profile** exists only on the Employee Dashboard. HR, Admin & Logistics, and DI are admin workspaces with Staff Management (create/edit staff, upload letters) and Settings (photo/document size limits). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, and system settings (upload limits + leave policy). **My Profile** and **My Attendance** exist on the Employee Dashboard. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend.
 
 ## Active Tech Stack & Dependencies
 - **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, Sonner
@@ -25,14 +25,24 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `Title`: MR, MRS, MS, MISS, DR, PROF
 - `MaritalStatus`: SINGLE, MARRIED, DIVORCED, WIDOWED, OTHER
 - `LetterType`: APPOINTMENT, CONFIRMATION, APPRECIATION, PROMOTION, WARNING, CONTRACT, EXPERIENCE, OTHER
+- `AttendanceStatus`: PRESENT, LATE, ABSENT, ON_LEAVE, HOLIDAY
+- `LeaveType`: ANNUAL, CASUAL, MATERNITY, PATERNITY, BEREAVEMENT, NO_PAY, COMP_OFF
 
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
 - `Shift` (`shifts`) — named time windows, optional department
 - `User` (`users`) — staff profile; `employeeId` is a unique numeric string (e.g. `167`); plus bio, images, CV
-- `WorkSchedule` (`work_schedules`) — per-user weekday hours (`userId` + `dayOfWeek` unique)
+- `WorkSchedule` (`work_schedules`) — per-user weekday hours (`userId` + `dayOfWeek` unique). Academic weekly holidays = Tue/Wed; non-academic = Sat/Sun
 - `Letter` (`letters`) — private official letters attached to a user; `deletedAt` for admin soft-delete
-- `SystemSettings` (`system_settings`) — singleton `default` row: `maxPhotoSizeMB` (default 2), `maxDocumentSizeMB` (default 5)
+- `Attendance` (`attendance`) — daily punch/status row: check-in/out, late/early minutes, OT hours + pay, double-OT flag, `isOffDayPunch`
+- `LeaveBalance` (`leave_balances`) — stored annual/casual/other entitlements and used days per user per year
+- `SystemSettings` (`system_settings`) — singleton `default` row: `maxPhotoSizeMB` (default 2), `maxDocumentSizeMB` (default 5), `leavePolicyText`
+
+### Leave entitlement rules (stored on create)
+- **Annual**: 1st calendar year 0; 2nd year 14/10/7/4 by join quarter (Jan–Mar / Apr–Jun / Jul–Sep / Oct–Dec); 3rd year onwards 14
+- **Casual**: 1st year 1 day per 2 completed months; 2nd year onwards 7
+- **Other stored types**: Maternity 84, Paternity 5, Bereavement 5, No-pay 0, Comp-off earned from off-day work
+- Short leave (max 1.5h from casual), Poya/statutory paid, no-pay after casual exhausted, and lieu/comp-off are documented in the HR-editable policy text
 
 ### Seed Data
 15 departments upserted by unique `name`. 7 sample users upserted by unique `email`, now with numeric Staff IDs:
@@ -47,6 +57,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 | isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance |
 
 Official letters are seeded per user. Kasun (167) has four letters for the Employee My Profile page.
+Attendance is seeded from 2025-01-01 (or join date) through 2026-10-28, including late/absent/leave/holiday rows, OT (normal 1.5× and Poya double 2×), and off-day punches for the gold highlight. Leave balances are stored for 2025 and 2026.
 
 Dashboard switcher identities:
 - Employee → `kasun.rathnayake@scot.lk`
@@ -57,18 +68,21 @@ Dashboard switcher identities:
 ## API Endpoints Implemented
 - `GET /api` — NestJS starter hello
 - `GET /api/departments` — verification list of seeded departments
-- `POST /api/users` — create user (admin `actorRole` required; Staff ID digits only)
+- `POST /api/users` — create user (admin `actorRole` required; Staff ID digits only). Also creates WorkSchedule + current-year LeaveBalance
 - `GET /api/users` — list users (optional query: `departmentId`, `role`, `search`)
 - `GET /api/users/me?email=` — full profile for the dashboard-switcher identity
 - `GET /api/users/:id` — full staff profile
 - `PATCH /api/users/:id/profile` — self-service bio / photo / banner / CV (file type + size enforced)
-- `PATCH /api/users/:id` — update user (admin `actorRole` required)
+- `PATCH /api/users/:id` — update user (admin `actorRole` required; recalculates leave if `joinedAt` changes; resyncs schedule if `staffType` changes)
 - `DELETE /api/users/:id` — soft delete (sets `status` to `RESIGNED`)
 - `GET /api/letters?userId=` — private letters for a staff member
 - `POST /api/letters` — upload a letter (admin only; PDF/DOC/DOCX + size limit)
 - `DELETE /api/letters/:id?actorRole=` — soft-delete a letter (admin only)
-- `GET /api/settings` — current photo/document size limits
-- `PATCH /api/settings` — update limits (admin `actorRole` required; 0.5–10 MB)
+- `GET /api/attendance?userId=&year=&month=` — month register, summary, daily trend, year trend
+- `GET /api/leave/balances?userId=&year=` — stored leave balances for a staff member
+- `GET /api/leave/overview?year=` — leave balance overview for active staff
+- `GET /api/settings` — upload limits + leave policy text
+- `PATCH /api/settings` — update limits and/or leave policy (admin `actorRole` required)
 - CORS enabled for `http://localhost:3000`
 - JSON body limit 12mb
 
@@ -80,12 +94,15 @@ Dashboard switcher identities:
 ## Frontend Routes
 - `/` — role dashboard (Employee / HR / Admin & Logistics / DI via switcher)
 - `/profile` — My Profile (Employee Dashboard only; admin views redirect to `/`)
+- `/attendance` — My Attendance (employee) or Staff Attendance + leave overview (admin)
 - `/staff` — Staff Directory (employee) or Staff Management (admin: create/edit + letters)
-- `/settings` — Upload size limits (admin dashboards only)
+- `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — existing HR & Assets template (mock assets)
 - `/helpdesk` — existing IT Helpdesk template
 
 ## Recent Changes Log
+- 2026-10-29 — My Attendance no longer shows Maternity, Paternity, Bereavement, Comp-off / Lieu, or No-pay cards. Joined date, Annual, and Casual remain in a three-card row. Those other types stay in the database for a later Leave Apply module.
+- 2026-10-28 — Employee **My Attendance** with year/month filters, status table, gold highlight for punches on non-working days (WorkSchedule), Recharts trend/late/OT graphs, stored leave-balance cards, and HR-editable leave policy. New `Attendance` and `LeaveBalance` models. Entitlements are calculated and stored when a staff member is created. OT uses Base/240 × 1.5 (normal) or × 2 (Poya/statutory). Seeded dummy attendance for 2025–Oct 2026. Admin Attendance can view any staff member and a leave-balance overview. Settings gained a leave-policy editor. My Profile / staff drawer leave stats now read from the database.
 - 2026-10-28 — Employee Dashboard greeting, header identity, and the dashboard switcher now load live staff records via TanStack Query (`GET /api/users` + `GET /api/users/:id`). Switcher identity is bound to the staff **user id** (not a hardcoded name), so a rename or email change still resolves the same person. Staff updates write through to the user cache and invalidate user queries. HR / Admin & Logistics / DI overviews use workspace titles (`HR Dashboard`, `Admin & Logistics`, `Digital Infrastructure`) instead of a personal “Good day, [Name]” greeting.
 - 2026-10-28 — Admins can delete official letters from the staff profile drawer after a confirmation modal. `DELETE /api/letters/:id` soft-deletes (`deletedAt`). Employees can still only view and download.
 - 2026-10-28 — Letter upload and staff edit dialogs now stack above the staff profile drawer (`z-80` / select menus `z-90`). Closing a modal no longer closes the drawer.
@@ -104,4 +121,4 @@ Dashboard switcher identities:
 - Real file storage (replace data-URL / mock downloads)
 - Connect remaining frontend screens to backend APIs
 - Role-based access control with real sessions (beyond switcher `actorRole`)
-- Leave module (My Profile leave stats are still placeholders)
+- Leave Apply module (Maternity, Paternity, Bereavement, Comp-off, No-pay, and leave requests)

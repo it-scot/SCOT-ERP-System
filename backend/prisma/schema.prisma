@@ -59,6 +59,24 @@ enum LetterType {
   OTHER
 }
 
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  ON_LEAVE
+  HOLIDAY
+}
+
+enum LeaveType {
+  ANNUAL
+  CASUAL
+  MATERNITY
+  PATERNITY
+  BEREAVEMENT
+  NO_PAY
+  COMP_OFF
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -132,6 +150,8 @@ model User {
   workSchedules                 WorkSchedule[]
   letters                       Letter[]         @relation("UserLetters")
   uploadedLetters               Letter[]         @relation("LetterUploader")
+  attendance                    Attendance[]
+  leaveBalances                 LeaveBalance[]
 
   @@map("users")
 }
@@ -169,10 +189,49 @@ model WorkSchedule {
   @@map("work_schedules")
 }
 
+model Attendance {
+  id                String           @id @default(cuid())
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  date              DateTime         @db.Date
+  checkIn           DateTime?
+  checkOut          DateTime?
+  lateMinutes       Int              @default(0)
+  earlyLeaveMinutes Int              @default(0)
+  otHours           Float            @default(0)
+  otPay             Float            @default(0)
+  isDoubleOt        Boolean          @default(false)
+  status            AttendanceStatus
+  isOffDayPunch     Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("attendance")
+}
+
+model LeaveBalance {
+  id        String    @id @default(cuid())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  year      Int
+  leaveType LeaveType
+  entitled  Float
+  used      Float     @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([userId, year, leaveType])
+  @@index([userId, year])
+  @@map("leave_balances")
+}
+
 model SystemSettings {
   id                String   @id @default("default")
   maxPhotoSizeMB    Float    @default(2)
   maxDocumentSizeMB Float    @default(5)
+  leavePolicyText   String   @default("") @db.Text
   updatedAt         DateTime @updatedAt
 
   @@map("system_settings")

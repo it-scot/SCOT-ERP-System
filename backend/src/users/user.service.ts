@@ -5,8 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EmploymentStatus, Prisma, Role } from '@prisma/client';
+import { EmploymentStatus, Prisma, Role, StaffType } from '@prisma/client';
 import { assertUpload } from '../files/file-policy';
+import { buildLeaveBalanceCreates } from '../hr/leave-entitlement';
+import { buildDefaultWorkSchedules } from '../hr/work-schedule.util';
+import { LeaveService } from '../leave/leave.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -79,6 +82,7 @@ export class UserService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly leave: LeaveService,
   ) {}
 
   async create(dto: CreateUserDto) {
@@ -195,11 +199,21 @@ export class UserService {
     await this.assertProfileFiles(dto);
 
     try {
-      return await this.prisma.user.update({
+      const updated = await this.prisma.user.update({
         where: { id },
         data: this.toUpdateData(dto, existing),
         select: detailSelect,
       });
+
+      if (dto.staffType && dto.staffType !== existing.staffType) {
+        await this.syncWorkSchedules(id, dto.staffType);
+      }
+
+      if (dto.joinedAt !== undefined) {
+        await this.leave.syncEntitlements(id, updated.joinedAt);
+      }
+
+      return this.findOne(id);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -218,6 +232,9 @@ export class UserService {
   private toCreateData(dto: CreateUserDto): Prisma.UserCreateInput {
     const fullName =
       dto.fullName?.trim() || `${dto.firstName.trim()} ${dto.lastName.trim()}`;
+    const staffType = dto.staffType ?? StaffType.NON_ACADEMIC;
+    const joinedAt = this.toDate(dto.joinedAt) ?? new Date();
+    const year = new Date().getFullYear();
 
     return {
       email: dto.email.trim().toLowerCase(),
@@ -237,9 +254,9 @@ export class UserService {
       emergencyContactPhone: dto.emergencyContactPhone?.trim(),
       emergencyContactAddress: dto.emergencyContactAddress?.trim(),
       role: dto.role,
-      staffType: dto.staffType,
+      staffType,
       status: dto.status,
-      joinedAt: this.toDate(dto.joinedAt),
+      joinedAt,
       probationEndDate: this.toDate(dto.probationEndDate),
       cvUrl: dto.cvUrl?.trim(),
       cvFileName: dto.cvFileName?.trim(),
@@ -253,6 +270,8 @@ export class UserService {
         ? { connect: { id: dto.supervisorId } }
         : undefined,
       shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
+      workSchedules: { create: buildDefaultWorkSchedules(staffType) },
+      leaveBalances: { create: buildLeaveBalanceCreates(joinedAt, year) },
     };
   }
 
@@ -329,6 +348,21 @@ export class UserService {
     }
 
     return data;
+  }
+
+  private async syncWorkSchedules(userId: string, staffType: StaffType) {
+    const schedules = buildDefaultWorkSchedules(staffType);
+    for (const schedule of schedules) {
+      await this.prisma.workSchedule.upsert({
+        where: { userId_dayOfWeek: { userId, dayOfWeek: schedule.dayOfWeek } },
+        update: {
+          startTime: schedule.startTime,
+          endTime: schedule.endTime,
+          isWorking: schedule.isWorking,
+        },
+        create: { userId, ...schedule },
+      });
+    }
   }
 
   private assertAdmin(actorRole?: Role) {

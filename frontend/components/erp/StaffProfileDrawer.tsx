@@ -17,6 +17,8 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCreateLetter, useDeleteLetter, useLetters } from "@/hooks/use-letters";
+import { useLeaveBalances } from "@/hooks/use-leave";
+import { pickBalance } from "@/lib/leave";
 import {
   MARITAL_LABELS,
   ROLE_LABELS,
@@ -24,7 +26,6 @@ import {
   STATUS_LABELS,
   TITLE_LABELS,
   WEEKDAY_LABELS,
-  dummyLeave,
   getDesignation,
   initials,
   type UserDetail,
@@ -64,7 +65,12 @@ export function StaffProfileDrawer({
   const canViewFull = PRIVILEGED_VIEWS.has(view);
   const profile = detail ?? user;
   const designation = getDesignation(profile);
-  const leave = dummyLeave(user.id);
+  const leaveQuery = useLeaveBalances(
+    canViewFull ? user.id : null,
+    new Date().getFullYear(),
+  );
+  const annual = pickBalance(leaveQuery.data?.balances, "ANNUAL");
+  const casual = pickBalance(leaveQuery.data?.balances, "CASUAL");
   const lettersQuery = useLetters(canManage ? user.id : null);
   const createLetter = useCreateLetter(user.id);
   const deleteLetter = useDeleteLetter(user.id);
@@ -230,18 +236,15 @@ export function StaffProfileDrawer({
                     <div className="grid grid-cols-2 gap-3">
                       <LeaveCard
                         label="Annual leave"
-                        used={leave.annualUsed}
-                        total={leave.annualTotal}
+                        used={annual?.used ?? 0}
+                        total={annual?.entitled ?? 0}
                       />
                       <LeaveCard
                         label="Casual leave"
-                        used={leave.casualUsed}
-                        total={leave.casualTotal}
+                        used={casual?.used ?? 0}
+                        total={casual?.entitled ?? 0}
                       />
                     </div>
-                    <p className="mt-2 font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                      Placeholder balances until the leave module is connected.
-                    </p>
                   </Section>
 
                   {detail?.cvUrl && (
@@ -351,7 +354,7 @@ function Field({
 
 function LeaveCard({ label, used, total }: { label: string; used: number; total: number }) {
   const remaining = Math.max(0, total - used);
-  const pct = Math.min(100, Math.round((remaining / total) * 100));
+  const pct = total > 0 ? Math.min(100, Math.round((remaining / total) * 100)) : 0;
   return (
     <div className="rounded-xl border border-slate-200/80 bg-muted/40 p-3 dark:border-border">
       <div className="font-sans text-xs text-slate-500 dark:text-slate-400">{label}</div>

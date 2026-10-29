@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { leaveKeys } from "@/hooks/use-leave";
 import { bindSwitcherActor } from "@/lib/dashboard-view";
 import {
   createUser,
@@ -75,6 +76,7 @@ export function useCreateUser() {
     mutationFn: (payload: CreateStaffPayload) => createUser(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      void queryClient.invalidateQueries({ queryKey: leaveKeys.all });
       toast.success("Staff member created");
     },
     onError: (error) => {
