@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-29 — Helpdesk chat profile photos and read receipts
+2026-10-30 — Notification click-through, resolved feedback alerts, and notification panel actions
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users, shifts, work schedules, official letters, attendance, leave balances, system settings, IT tickets (with chat + feedback), and in-app notifications. **My Profile** and **My Attendance** exist on the Employee and HOD dashboards. HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has a personal Work Log and Department Reports (tickets / work logs / both, with PDF export). Those tools are not on Employee or HOD dashboards.
@@ -31,7 +31,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketPriority`: LOW, MEDIUM, HIGH, CRITICAL
 - `TicketStatus`: OPEN, IN_PROGRESS, RESOLVED, REOPENED, CLOSED
 - `TicketSolvingType`: ONSITE, REMOTE
-- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED
+- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED
 - `WorkLogType`: MAINTENANCE, INSTALLATION, MEETING, NETWORK, HARDWARE, SOFTWARE, OTHER
 
 ### Models
@@ -43,12 +43,12 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `Attendance` (`attendance`) — daily punch/status row: check-in/out, late/early minutes, OT hours + pay, double-OT flag, `isOffDayPunch`
 - `LeaveBalance` (`leave_balances`) — stored annual/casual/other entitlements and used days per user per year
 - `SystemSettings` (`system_settings`) — singleton `default` row: `maxPhotoSizeMB` (default 2), `maxDocumentSizeMB` (default 5), `leavePolicyText`
-- `Ticket` (`tickets`) — IT helpdesk ticket: title, description, category, priority, status, optional `solvingType` (On-site / Remote), optional image/PDF attachment, opener, timestamps, `closedAt`
+- `Ticket` (`tickets`) — IT helpdesk ticket: title, description, category, priority (DI-set), status, optional `solvingType` (On-site / Remote), optional image/PDF attachment, opener, `queueNumber` + `queueDate` (daily 6:00 AM Asia/Colombo reset), timestamps, `closedAt`
 - `TicketAssignee` (`ticket_assignees`) — many-to-many DI staff assigned to a ticket (`ticketId` + `userId` unique)
 - `TicketMessage` (`ticket_messages`) — live chat between opener, DI, and assigned DI staff
 - `TicketReadState` (`ticket_read_states`) — per-user `lastReadAt` for unread chat counts (`ticketId` + `userId` unique)
 - `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
-- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; assigned DI staff notified on reopen)
+- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen)
 - `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
 
 ### Leave entitlement rules (stored on create)
@@ -103,20 +103,23 @@ Dashboard switcher identities:
 - `GET /api/leave/overview?year=` — leave balance overview for active staff
 - `GET /api/settings` — upload limits + leave policy text
 - `PATCH /api/settings` — update limits and/or leave policy (admin `actorRole` required)
-- `POST /api/tickets` — create ticket (Employee / HOD / HR / Admin & Logistics; `actorRole` + `createdById`)
-- `GET /api/tickets` — my tickets (opened or assigned to me), or all tickets for DI. Each row includes `unreadCount`, `lastMessage`, `assignees`, `solvingType`, and opener department
+- `POST /api/tickets` — create ticket (Employee / HOD / HR / Admin & Logistics; `actorRole` + `createdById`). Priority is optional and defaults to Medium; employees do not set it. Assigns the next daily queue number.
+- `GET /api/tickets` — my tickets (opened or assigned to me), or all tickets for DI. Each row includes `queueNumber`, `ticketsAhead`, `unreadCount`, `lastMessage`, `assignees`, `solvingType`, and opener department. Default sort is queue number. Daily 6:00 AM queue reset runs when tickets are fetched.
 - `GET /api/tickets/summary` — DI queue counts (open / in progress / resolved / reopened / closed / active = open + in progress + reopened)
 - `GET /api/tickets/board` — limited campus board of Open / In Progress / Reopened tickets (title, raiser department, solving type, status, priority)
 - `GET /api/tickets/staff/available` — DI department staff who are not assigned to another Open / In Progress / Reopened ticket (`assigned` + `available` for a ticket)
-- `GET /api/tickets/:id` — ticket detail with messages (sender includes `profileImageUrl` when set), feedback, last message, unread count, `counterpartLastReadAt` for chat read receipts, assignees, and solving type (opener, assigned staff, or DI)
+- `GET /api/tickets/:id` — ticket detail with messages (sender includes `profileImageUrl` when set), feedback, last message, unread count, `counterpartLastReadAt` for chat read receipts, assignees, and solving type (opener, assigned staff, DI, or the opener’s HOD for team tickets)
 - `PATCH /api/tickets/:id/status` — DI only; Open/Reopened → In Progress → Resolved. Closed and Reopened are set only by opener feedback, not by DI
 - `PATCH /api/tickets/:id/assign` — DI only; set many-to-many DI technician assignees
 - `PATCH /api/tickets/:id/solving-type` — DI only; set On-site or Remote
+- `PATCH /api/tickets/:id/priority` — DI only; set Low / Medium / High / Critical
+- `PATCH /api/tickets/:id/queue` — DI only; move a queued ticket to a queue number; other tickets shift and openers are notified
 - `PATCH /api/tickets/:id/read` — mark the ticket chat as read for the current actor (`lastReadAt`)
 - `POST /api/tickets/:id/messages` — chat from opener, DI, or assigned DI staff (also marks the sender’s chat as read)
 - `POST /api/tickets/:id/feedback` — opener feedback after Resolved. Yes auto-closes + HOD Closed notify; No auto-reopens into the DI queue, notifies assigned staff, no HOD notify
-- `GET /api/notifications?userId=` — in-app notifications + unread count
+- `GET /api/notifications?userId=` — in-app notifications + unread count + read count
 - `PATCH /api/notifications/read-all` — mark all read for a user
+- `PATCH /api/notifications/clear-read` — delete already-read notifications for a user (unread stay)
 - `PATCH /api/notifications/:id/read` — mark one notification read
 - `POST /api/work-logs` — DI only; create own work log (`date`, `workType`, `title`, `description`, `hours` + `minutes`, optional `ticketId`)
 - `GET /api/work-logs` — DI only; list own work logs (optional `from`, `to`, `workType`)
@@ -139,12 +142,14 @@ Dashboard switcher identities:
 - `/staff` — Staff Directory (employee/HOD) or Staff Management (admin: create/edit + letters)
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — existing HR & Assets template (mock assets)
-- `/helpdesk` — live IT Helpdesk (raise + My Tickets for openers; DI ticket queue cards with unread + last message)
+- `/helpdesk` — live IT Helpdesk. Employees / HR / Admin / HOD see only their own tickets (table + queue number, no priority, no campus board). DI sees the numbered queue, can set priority, and can reorder queue numbers. `?ticket=` opens a ticket drawer; `?feedback=1` also opens the opener’s feedback form.
 - `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to Work log and Reports
 - `/work-log` — DI only; create / view / edit / delete own work logs with date filter
 - `/reports` — DI only; department report filters (this week / this month / custom, Tickets / Work logs / Both) and PDF export
 
 ## Recent Changes Log
+- 2026-10-30 — Helpdesk notifications and feedback. Clicking a ticket notification opens that ticket (`/helpdesk?ticket=`). A Resolved notification tells the opener “Please give your feedback 📝” and opens the feedback form. The form has an animated rating face (1–5 stars). The bell shows an unread count, plus Mark all as read, Clear all read, and an empty state. `NotificationType.TICKET_RESOLVED` and `PATCH /api/notifications/clear-read` added.
+- 2026-10-30 — Helpdesk queue system and employee-only view. Tickets get a daily queue number (reset 6:00 AM Asia/Colombo; unfinished Open / In Progress / Reopened tickets carry to the front). Employees no longer see campus-wide tickets or set priority; the table shows queue number and “X tickets ahead”. DI sorts by queue number, sets priority, and can reorder the queue (others auto-shift). Openers get in-app notifications for queue updates, being next, and In Progress. Subtle fade/slide and queue pulse animations on Helpdesk.
 - 2026-10-29 — Helpdesk live chat shows the sender’s profile photo when one is uploaded, otherwise the navy initials avatar (typical for admin identities without a photo). Own messages show a sent (single check) or read (gold double check) receipt from the counterpart’s `TicketReadState.lastReadAt`. Opening the chat still marks messages read for the current actor; the other side picks up Read via the existing 3s ticket-detail poll. Unread badges are unchanged.
 - 2026-10-29 — DI Dashboard Work Log and Department Reports. DI staff can record optional daily work (type, title, description, time spent, related ticket) and CRUD their own logs. Reports filter by this week / this month / custom and Tickets / Work logs / Both, with ticket summary, staff performance, work-log hours by type, combined activity, and a navy/gold PDF export. Hidden from Employee dashboards.
 - 2026-10-29 — Ticket detail Previous feedback box is emerald when the issue was fixed and rose when it was not, in both light and dark mode.

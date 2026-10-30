@@ -55,6 +55,9 @@ export type TicketListItem = {
   updatedAt: string;
   closedAt: string | null;
   solvingType: TicketSolvingType | null;
+  queueNumber: number | null;
+  queueDate: string | null;
+  ticketsAhead: number | null;
   createdBy: TicketPerson;
   assignees: TicketPerson[];
   feedback: Pick<TicketFeedback, "id" | "issueFixed" | "rating"> | null;
@@ -101,7 +104,7 @@ export type TicketsFilters = {
   status?: TicketStatus;
   priority?: TicketPriority;
   category?: TicketCategory;
-  sort?: "priority" | "createdAt";
+  sort?: "priority" | "createdAt" | "queueNumber";
   order?: "asc" | "desc";
 };
 
@@ -109,7 +112,7 @@ export type CreateTicketPayload = {
   title: string;
   description: string;
   category: TicketCategory;
-  priority: TicketPriority;
+  priority?: TicketPriority;
   attachmentUrl?: string;
   attachmentFileName?: string;
   createdById: string;
@@ -185,6 +188,13 @@ export function ticketStatusIndex(status: TicketStatus) {
 
 export function isDiQueueStatus(status: TicketStatus) {
   return status === "OPEN" || status === "IN_PROGRESS" || status === "REOPENED";
+}
+
+export function formatQueuePosition(ticket: Pick<TicketListItem, "queueNumber" | "ticketsAhead">) {
+  if (ticket.queueNumber == null) return null;
+  const ahead = ticket.ticketsAhead ?? Math.max(0, ticket.queueNumber - 1);
+  if (ahead === 0) return `Your queue number: #${ticket.queueNumber} (you are next)`;
+  return `Your queue number: #${ticket.queueNumber} (${ahead} ticket${ahead === 1 ? "" : "s"} ahead of you)`;
 }
 
 export function canRaiseTicket(role: Role) {
@@ -350,4 +360,18 @@ export function updateTicketSolvingType(
   payload: { solvingType: TicketSolvingType; actorUserId: string; actorRole: Role },
 ) {
   return apiPatch<TicketDetail>(`/tickets/${id}/solving-type`, payload);
+}
+
+export function updateTicketPriority(
+  id: string,
+  payload: { priority: TicketPriority; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<TicketDetail>(`/tickets/${id}/priority`, payload);
+}
+
+export function updateTicketQueueNumber(
+  id: string,
+  payload: { queueNumber: number; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<TicketDetail>(`/tickets/${id}/queue`, payload);
 }

@@ -27,8 +27,8 @@ export class FindTicketsQueryDto {
   category?: TicketCategory;
 
   @IsOptional()
-  @IsIn(['priority', 'createdAt'])
-  sort?: 'priority' | 'createdAt';
+  @IsIn(['priority', 'createdAt', 'queueNumber'])
+  sort?: 'priority' | 'createdAt' | 'queueNumber';
 
   @IsOptional()
   @IsIn(['asc', 'desc'])

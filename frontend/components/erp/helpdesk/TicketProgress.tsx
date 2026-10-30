@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "framer-motion";
 import {
   TICKET_STATUS_FLOW,
   TICKET_STATUS_LABELS,
@@ -15,9 +16,11 @@ export function TicketProgress({ status }: { status: TicketStatus }) {
   return (
     <div>
       <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full bg-gold transition-all duration-500"
-          style={{ width: `${Math.max(8, pct * 100)}%` }}
+        <motion.div
+          className="h-full rounded-full bg-gold"
+          initial={false}
+          animate={{ width: `${Math.max(8, pct * 100)}%` }}
+          transition={{ duration: 0.45, ease: "easeOut" }}
         />
       </div>
       <ol className="grid grid-cols-4 gap-1">
@@ -26,7 +29,8 @@ export function TicketProgress({ status }: { status: TicketStatus }) {
           const active = index === current;
           return (
             <li key={step} className="flex flex-col items-center gap-1.5 text-center">
-              <span
+              <motion.span
+                layout
                 className={cn(
                   "grid size-6 place-items-center rounded-full border text-[10px] font-semibold",
                   done
@@ -36,7 +40,7 @@ export function TicketProgress({ status }: { status: TicketStatus }) {
                 )}
               >
                 {index + 1}
-              </span>
+              </motion.span>
               <span
                 className={cn(
                   "font-sans text-[10px] leading-tight sm:text-xs",

@@ -17,6 +17,11 @@ export class NotificationsController {
     return this.notificationsService.markAllRead(dto.userId);
   }
 
+  @Patch('clear-read')
+  clearRead(@Body() dto: MarkNotificationDto) {
+    return this.notificationsService.clearRead(dto.userId);
+  }
+
   @Patch(':id/read')
   markRead(@Param('id') id: string, @Body() dto: MarkNotificationDto) {
     return this.notificationsService.markRead(id, dto.userId);

@@ -2,19 +2,22 @@
 
 import { AnimatePresence } from "framer-motion";
 import { LifeBuoy, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
-import { CampusTicketBoard } from "@/components/erp/helpdesk/CampusTicketBoard";
 import { RaiseTicketDialog } from "@/components/erp/helpdesk/RaiseTicketDialog";
 import { TicketDrawer } from "@/components/erp/helpdesk/TicketDrawer";
 import { TicketTable } from "@/components/erp/helpdesk/TicketTable";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { useTickets } from "@/hooks/use-tickets";
+import { useTicket, useTickets } from "@/hooks/use-tickets";
 import { canRaiseTicket, type TicketListItem } from "@/lib/tickets";
 import type { Role } from "@/lib/users";
 
 export function HelpdeskWorkspace() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { view } = useDashboardView();
   const actor = useDashboardActor();
   const actorUserId = actor.user?.id ?? null;
@@ -24,23 +27,64 @@ export function HelpdeskWorkspace() {
   const [raiseOpen, setRaiseOpen] = useState(false);
   const [selected, setSelected] = useState<TicketListItem | null>(null);
 
+  const linkedId = searchParams.get("ticket");
+  const wantFeedback = searchParams.get("feedback") === "1";
+  const feedbackNonce = searchParams.get("focus");
+
   const filters = useMemo(
     () =>
       actorUserId
         ? {
             actorUserId,
             actorRole,
-            sort: isDi ? ("priority" as const) : ("createdAt" as const),
+            sort: "queueNumber" as const,
           }
         : null,
-    [actorRole, actorUserId, isDi],
+    [actorRole, actorUserId],
   );
 
   const ticketsQuery = useTickets(filters);
   const tickets = ticketsQuery.data ?? [];
+  const listed = linkedId ? tickets.find((ticket) => ticket.id === linkedId) : undefined;
+  const linkedQuery = useTicket(
+    linkedId && !listed && !ticketsQuery.isLoading ? linkedId : null,
+    actorUserId,
+    actorRole,
+  );
+
+  useEffect(() => {
+    if (!linkedId) return;
+    if (listed) {
+      setSelected(listed);
+      return;
+    }
+    if (ticketsQuery.isLoading) return;
+    if (linkedQuery.data) {
+      setSelected(linkedQuery.data);
+      return;
+    }
+    if (linkedQuery.isError) {
+      toast.error("That ticket is not available on this dashboard.");
+      router.replace("/helpdesk");
+    }
+  }, [
+    linkedId,
+    listed,
+    ticketsQuery.isLoading,
+    linkedQuery.data,
+    linkedQuery.isError,
+    feedbackNonce,
+    router,
+  ]);
+
   const selectedLive = selected
     ? tickets.find((ticket) => ticket.id === selected.id) ?? selected
     : null;
+
+  const closeTicket = () => {
+    setSelected(null);
+    if (linkedId) router.replace("/helpdesk");
+  };
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -62,8 +106,8 @@ export function HelpdeskWorkspace() {
       <p className="mb-5 flex items-start gap-2 font-sans text-sm text-slate-500 dark:text-slate-400">
         <LifeBuoy className="mt-0.5 size-4 shrink-0 text-steel dark:text-primary" />
         {isDi
-          ? "Work the campus queue, assign staff, and mark tickets Resolved. The opener then confirms to close or reopen."
-          : "Open a ticket for Network, Hardware, Software, Account, or other campus IT issues. After DI marks it Resolved, confirm whether the issue is fixed."}
+          ? "Work the campus queue in number order, set priority, assign staff, and mark tickets Resolved. The opener then confirms to close or reopen."
+          : "Open a ticket for Network, Hardware, Software, Account, or other campus IT issues. You will see your queue number and live progress. After DI marks it Resolved, confirm whether the issue is fixed."}
       </p>
 
       {!actorUserId && actor.query.isLoading ? (
@@ -74,30 +118,15 @@ export function HelpdeskWorkspace() {
         </p>
       ) : (
         <>
-          <CampusTicketBoard
-            actorUserId={actorUserId}
-            actorRole={actorRole}
-            isDi={isDi}
-            onOpenOwn={(id) => {
-              const match = tickets.find((ticket) => ticket.id === id);
-              if (match) {
-                setSelected(match);
-                return;
-              }
-              if (isDi) {
-                ticketsQuery.refetch().then((result) => {
-                  const next = (result.data ?? []).find((ticket) => ticket.id === id);
-                  if (next) setSelected(next);
-                });
-              }
-            }}
-          />
           <TicketTable
             tickets={tickets}
             loading={ticketsQuery.isLoading}
             error={ticketsQuery.isError}
             isDi={isDi}
-            onOpen={setSelected}
+            onOpen={(ticket) => {
+              setSelected(ticket);
+              if (linkedId) router.replace("/helpdesk");
+            }}
           />
         </>
       )}
@@ -118,7 +147,9 @@ export function HelpdeskWorkspace() {
             ticket={selectedLive}
             actorUserId={actorUserId}
             actorRole={actorRole}
-            onClose={() => setSelected(null)}
+            forceFeedback={wantFeedback}
+            feedbackNonce={feedbackNonce}
+            onClose={closeTicket}
           />
         )}
       </AnimatePresence>

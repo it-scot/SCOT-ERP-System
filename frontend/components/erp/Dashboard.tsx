@@ -24,6 +24,7 @@ import { useNotifications } from "@/hooks/use-notifications";
 import { useTickets } from "@/hooks/use-tickets";
 import { UnreadBadge } from "@/components/erp/helpdesk/UnreadBadge";
 import { previewTicketMessage, TICKET_STATUS_LABELS } from "@/lib/tickets";
+import { helpdeskTicketHref } from "@/lib/notifications";
 import { STAFF_TYPE_LABELS } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -262,7 +263,11 @@ export function Dashboard() {
               <p className="py-3 text-slate-500">No team ticket alerts yet.</p>
             ) : (
               hodAlerts.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 py-3">
+                <Link
+                  key={item.id}
+                  href={helpdeskTicketHref(item.ticketId)}
+                  className="flex items-start justify-between gap-3 py-3 hover:text-steel"
+                >
                   <span className={item.isRead ? "text-slate-600 dark:text-slate-300" : "font-medium"}>
                     {item.message}
                   </span>
@@ -275,7 +280,7 @@ export function Dashboard() {
                           : "Open"
                     }
                   />
-                </div>
+                </Link>
               ))
             )}
           </div>
@@ -298,7 +303,7 @@ export function Dashboard() {
             recentTickets.map((ticket) => (
               <Link
                 key={ticket.id}
-                href="/helpdesk"
+                href={helpdeskTicketHref(ticket.id, { feedback: ticket.status === "RESOLVED" })}
                 className="flex items-center justify-between gap-3 py-3 hover:text-steel"
               >
                 <span className="min-w-0">

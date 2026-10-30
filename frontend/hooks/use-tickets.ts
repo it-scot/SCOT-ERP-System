@@ -12,11 +12,14 @@ import {
   markTicketRead,
   sendTicketMessage,
   submitTicketFeedback,
+  updateTicketPriority,
+  updateTicketQueueNumber,
   updateTicketSolvingType,
   updateTicketStatus,
   type CreateTicketPayload,
   type TicketDetail,
   type TicketListItem,
+  type TicketPriority,
   type TicketSolvingType,
   type TicketStatus,
   type TicketsFilters,
@@ -188,6 +191,66 @@ export function useAssignTicket(actorUserId: string | null) {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not assign technicians");
+    },
+  });
+}
+
+export function useUpdateTicketPriority(actorUserId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      id: string;
+      priority: TicketPriority;
+      actorUserId: string;
+      actorRole: Role;
+    }) =>
+      updateTicketPriority(payload.id, {
+        priority: payload.priority,
+        actorUserId: payload.actorUserId,
+        actorRole: payload.actorRole,
+      }),
+    onSuccess: (ticket) => {
+      if (actorUserId) {
+        queryClient.setQueryData(ticketKeys.detail(ticket.id, actorUserId), ticket);
+      }
+      invalidateTicketViews(queryClient, actorUserId ?? undefined);
+      toast.success(`${ticket.ticketNo} priority set to ${ticket.priority.toLowerCase()}`);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update priority");
+    },
+  });
+}
+
+export function useUpdateTicketQueue(actorUserId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      id: string;
+      queueNumber: number;
+      actorUserId: string;
+      actorRole: Role;
+    }) =>
+      updateTicketQueueNumber(payload.id, {
+        queueNumber: payload.queueNumber,
+        actorUserId: payload.actorUserId,
+        actorRole: payload.actorRole,
+      }),
+    onSuccess: (ticket) => {
+      if (actorUserId) {
+        queryClient.setQueryData(ticketKeys.detail(ticket.id, actorUserId), ticket);
+      }
+      invalidateTicketViews(queryClient, actorUserId ?? undefined);
+      toast.success(
+        ticket.queueNumber != null
+          ? `${ticket.ticketNo} moved to queue #${ticket.queueNumber}`
+          : `${ticket.ticketNo} left the queue`,
+      );
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update queue number");
     },
   });
 }

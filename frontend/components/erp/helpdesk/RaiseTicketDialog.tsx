@@ -11,10 +11,7 @@ import { cvFileToDataUrl } from "@/lib/profile";
 import {
   TICKET_CATEGORIES,
   TICKET_CATEGORY_LABELS,
-  TICKET_PRIORITIES,
-  TICKET_PRIORITY_LABELS,
   type TicketCategory,
-  type TicketPriority,
 } from "@/lib/tickets";
 import type { Role } from "@/lib/users";
 
@@ -37,7 +34,6 @@ export function RaiseTicketDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<TicketCategory>("HARDWARE");
-  const [priority, setPriority] = useState<TicketPriority>("MEDIUM");
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
 
@@ -45,7 +41,6 @@ export function RaiseTicketDialog({
     setTitle("");
     setDescription("");
     setCategory("HARDWARE");
-    setPriority("MEDIUM");
     setFile(null);
   };
 
@@ -87,7 +82,6 @@ export function RaiseTicketDialog({
         title: title.trim(),
         description: description.trim(),
         category,
-        priority,
         attachmentUrl,
         attachmentFileName,
         createdById: actorUserId,
@@ -149,36 +143,20 @@ export function RaiseTicketDialog({
                   className={field}
                 />
               </label>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5">
-                  <span className="text-xs font-medium">Category</span>
-                  <select
-                    value={category}
-                    onChange={(event) => setCategory(event.target.value as TicketCategory)}
-                    className={field}
-                  >
-                    {TICKET_CATEGORIES.map((option) => (
-                      <option key={option} value={option}>
-                        {TICKET_CATEGORY_LABELS[option]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1.5">
-                  <span className="text-xs font-medium">Priority</span>
-                  <select
-                    value={priority}
-                    onChange={(event) => setPriority(event.target.value as TicketPriority)}
-                    className={field}
-                  >
-                    {TICKET_PRIORITIES.map((option) => (
-                      <option key={option} value={option}>
-                        {TICKET_PRIORITY_LABELS[option]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Category</span>
+                <select
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value as TicketCategory)}
+                  className={field}
+                >
+                  {TICKET_CATEGORIES.map((option) => (
+                    <option key={option} value={option}>
+                      {TICKET_CATEGORY_LABELS[option]}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Description</span>
                 <textarea

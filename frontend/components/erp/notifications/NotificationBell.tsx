@@ -1,61 +1,90 @@
 "use client";
 
-import { Bell } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Bell, CheckCheck, Inbox } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
+  useClearReadNotifications,
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotifications,
 } from "@/hooks/use-notifications";
+import {
+  helpdeskTicketHref,
+  isFeedbackNotification,
+} from "@/lib/notifications";
 import { formatTicketDate } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 
 export function NotificationBell({ userId }: { userId: string | null }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const query = useNotifications(userId);
   const markRead = useMarkNotificationRead(userId);
   const markAll = useMarkAllNotificationsRead(userId);
+  const clearRead = useClearReadNotifications(userId);
   const items = query.data?.items ?? [];
   const unread = query.data?.unreadCount ?? 0;
+  const readCount = query.data?.readCount ?? 0;
+  const badge = unread > 99 ? "99+" : String(unread);
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
           className="relative grid size-9 place-items-center rounded-lg hover:bg-muted"
-          aria-label="Notifications"
+          aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         >
           <Bell className="size-[18px]" />
           {unread > 0 && (
-            <span className="absolute top-2 right-2 flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-gold opacity-75" />
-              <span className="relative inline-flex size-2 rounded-full bg-gold" />
+            <span
+              className="absolute -top-0.5 -right-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-gold px-1 py-0.5 text-[10px] font-bold leading-none text-gold-foreground shadow-sm"
+              aria-hidden
+            >
+              {badge}
             </span>
           )}
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-[min(22rem,calc(100vw-2rem))] p-0 dark:border-border"
+        className="w-[min(22rem,calc(100vw-2rem))] overflow-hidden p-0 dark:border-border"
       >
-        <div className="flex items-center justify-between border-b px-4 py-3">
+        <div className="flex items-start justify-between gap-3 border-b px-4 py-3">
           <div>
-            <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</p>
+            <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Notifications
+            </p>
             <p className="font-sans text-[11px] text-slate-500">
               {unread > 0 ? `${unread} unread` : "You're up to date"}
             </p>
           </div>
-          {unread > 0 && (
-            <button
-              type="button"
-              onClick={() => markAll.mutate()}
-              className="text-xs font-medium text-steel hover:underline dark:text-primary"
-            >
-              Mark all read
-            </button>
-          )}
+          <div className="flex flex-col items-end gap-1">
+            {unread > 0 && (
+              <button
+                type="button"
+                onClick={() => markAll.mutate()}
+                disabled={markAll.isPending}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-steel hover:underline disabled:opacity-60 dark:text-primary"
+              >
+                <CheckCheck className="size-3" />
+                Mark all as read
+              </button>
+            )}
+            {readCount > 0 && (
+              <button
+                type="button"
+                onClick={() => clearRead.mutate()}
+                disabled={clearRead.isPending}
+                className="text-[11px] font-medium text-slate-500 hover:text-rose-600 hover:underline disabled:opacity-60 dark:text-slate-400 dark:hover:text-rose-400"
+              >
+                Clear all read
+              </button>
+            )}
+          </div>
         </div>
         <div className="max-h-80 overflow-y-auto">
           {!userId ? (
@@ -67,26 +96,56 @@ export function NotificationBell({ userId }: { userId: string | null }) {
               ))}
             </div>
           ) : items.length === 0 ? (
-            <p className="p-6 text-center font-sans text-sm text-slate-500">No notifications yet.</p>
+            <div className="flex flex-col items-center px-6 py-10 text-center">
+              <span className="grid size-12 place-items-center rounded-2xl bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold">
+                <Inbox className="size-6" />
+              </span>
+              <p className="mt-3 font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
+                You&apos;re all caught up
+              </p>
+              <p className="mt-1 font-sans text-xs text-slate-500">
+                Ticket updates and queue alerts will show up here.
+              </p>
+            </div>
           ) : (
-            items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (!item.isRead) markRead.mutate(item.id);
-                  router.push("/helpdesk");
-                }}
-                className={cn(
-                  "block w-full border-b px-4 py-3 text-left last:border-0 hover:bg-muted/70",
-                  !item.isRead && "bg-amber-50/70 dark:bg-amber-950/20",
-                )}
-              >
-                <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</p>
-                <p className="mt-0.5 font-sans text-xs text-slate-600 dark:text-slate-300">{item.message}</p>
-                <p className="mt-1 font-sans text-[11px] text-slate-400">{formatTicketDate(item.createdAt)}</p>
-              </button>
-            ))
+            <AnimatePresence initial={false}>
+              {items.map((item) => (
+                <motion.button
+                  key={item.id}
+                  type="button"
+                  layout
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, height: 0 }}
+                  onClick={() => {
+                    if (!item.isRead) markRead.mutate(item.id);
+                    setOpen(false);
+                    if (!item.ticketId) return;
+                    router.push(
+                      helpdeskTicketHref(item.ticketId, {
+                        feedback: isFeedbackNotification(item.type),
+                        focus: Date.now(),
+                      }),
+                    );
+                  }}
+                  className={cn(
+                    "block w-full border-b px-4 py-3 text-left last:border-0 hover:bg-muted/70",
+                    !item.isRead && "bg-amber-50/70 dark:bg-amber-950/20",
+                  )}
+                >
+                  <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                    {item.title}
+                  </p>
+                  <p className="mt-0.5 font-sans text-xs text-slate-600 dark:text-slate-300">
+                    {item.message}
+                  </p>
+                  <p className="mt-1 font-sans text-[11px] text-slate-400">
+                    {formatTicketDate(item.createdAt)}
+                    {item.ticket?.ticketNo ? ` · ${item.ticket.ticketNo}` : ""}
+                  </p>
+                </motion.button>
+              ))}
+            </AnimatePresence>
           )}
         </div>
       </PopoverContent>

@@ -53,7 +53,7 @@ export class NotificationsService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
-    const [items, unreadCount] = await this.prisma.$transaction([
+    const [items, unreadCount, readCount] = await this.prisma.$transaction([
       this.prisma.notification.findMany({
         where: { userId },
         select: notificationSelect,
@@ -63,9 +63,12 @@ export class NotificationsService {
       this.prisma.notification.count({
         where: { userId, isRead: false },
       }),
+      this.prisma.notification.count({
+        where: { userId, isRead: true },
+      }),
     ]);
 
-    return { items, unreadCount };
+    return { items, unreadCount, readCount };
   }
 
   async markRead(id: string, userId: string) {
@@ -96,6 +99,22 @@ export class NotificationsService {
     await this.prisma.notification.updateMany({
       where: { userId, isRead: false },
       data: { isRead: true },
+    });
+
+    return this.findForUser(userId);
+  }
+
+  async clearRead(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+
+    await this.prisma.notification.deleteMany({
+      where: { userId, isRead: true },
     });
 
     return this.findForUser(userId);

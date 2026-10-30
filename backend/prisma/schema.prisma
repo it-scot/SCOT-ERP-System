@@ -109,6 +109,10 @@ enum NotificationType {
   TICKET_OPENED
   TICKET_CLOSED
   TICKET_REOPENED
+  QUEUE_UPDATED
+  QUEUE_NEXT
+  TICKET_IN_PROGRESS
+  TICKET_RESOLVED
 }
 
 enum WorkLogType {
@@ -301,6 +305,8 @@ model Ticket {
   attachmentFileName   String?
   createdBy            User           @relation("TicketOpener", fields: [createdById], references: [id])
   createdById          String
+  queueNumber          Int?
+  queueDate            DateTime?      @db.Date
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
   closedAt             DateTime?
@@ -314,6 +320,7 @@ model Ticket {
   @@index([createdById])
   @@index([status, priority])
   @@index([createdAt])
+  @@index([queueDate, queueNumber])
   @@map("tickets")
 }
 
