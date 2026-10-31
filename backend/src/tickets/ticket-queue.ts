@@ -39,12 +39,14 @@ export class TicketQueueService {
         createdAt: true,
       },
     });
-    const needsReset = active.some(
-      (row) =>
+    const needsReset = active.some((row) => {
+      if (row.queueNumber == null && row.queueDate == null) return false;
+      return (
         !row.queueDate ||
         row.queueDate.getTime() < date.getTime() ||
-        row.queueNumber == null,
-    );
+        row.queueNumber == null
+      );
+    });
     if (!needsReset) return;
 
     const ordered = [...active].sort((a, b) => {
@@ -80,6 +82,7 @@ export class TicketQueueService {
       data: { queueNumber: next, queueDate: date },
     });
     await this.notifyChanges(
+      tx,
       [
         {
           id: previous.id,
@@ -189,6 +192,7 @@ export class TicketQueueService {
 
     const nextFirst = rows[0] ?? null;
     await this.notifyChanges(
+      tx,
       changes,
       previousFirst,
       nextFirst?.id ?? null,
@@ -198,6 +202,7 @@ export class TicketQueueService {
   }
 
   private async notifyChanges(
+    tx: DbClient,
     changes: Array<{
       id: string;
       createdById: string;
@@ -213,22 +218,28 @@ export class TicketQueueService {
     for (const change of changes) {
       if (change.from === change.to) continue;
       if (becameFirst && change.id === nextFirstId) {
-        await this.notifications.create({
-          userId: change.createdById,
-          type: NotificationType.QUEUE_NEXT,
-          title: 'You are next! Be ready! ⚡',
-          message: `Your IT ticket is now #${change.to} in the queue.`,
-          ticketId: change.id,
-        });
+        await this.notifications.create(
+          {
+            userId: change.createdById,
+            type: NotificationType.QUEUE_NEXT,
+            title: 'You are next! Be ready! ⚡',
+            message: `Your IT ticket is now #${change.to} in the queue.`,
+            ticketId: change.id,
+          },
+          tx,
+        );
         continue;
       }
-      await this.notifications.create({
-        userId: change.createdById,
-        type: NotificationType.QUEUE_UPDATED,
-        title: `Queue number updated to #${change.to} 🔢`,
-        message: `Your IT ticket is now #${change.to} in the queue.`,
-        ticketId: change.id,
-      });
+      await this.notifications.create(
+        {
+          userId: change.createdById,
+          type: NotificationType.QUEUE_UPDATED,
+          title: `Queue number updated to #${change.to} 🔢`,
+          message: `Your IT ticket is now #${change.to} in the queue.`,
+          ticketId: change.id,
+        },
+        tx,
+      );
     }
 
     if (
@@ -237,13 +248,16 @@ export class TicketQueueService {
       nextFirstUserId &&
       !changes.some((change) => change.id === nextFirstId)
     ) {
-      await this.notifications.create({
-        userId: nextFirstUserId,
-        type: NotificationType.QUEUE_NEXT,
-        title: 'You are next! Be ready! ⚡',
-        message: `Your IT ticket is now #${nextFirstNumber ?? 1} in the queue.`,
-        ticketId: nextFirstId,
-      });
+      await this.notifications.create(
+        {
+          userId: nextFirstUserId,
+          type: NotificationType.QUEUE_NEXT,
+          title: 'You are next! Be ready! ⚡',
+          message: `Your IT ticket is now #${nextFirstNumber ?? 1} in the queue.`,
+          ticketId: nextFirstId,
+        },
+        tx,
+      );
     }
   }
 }

@@ -1,0 +1,92 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { X } from "lucide-react";
+import { useEffect } from "react";
+import { ApplyLeaveForm } from "@/components/erp/leave/ApplyLeaveForm";
+import type { Gender, MaritalStatus, WorkSchedule } from "@/lib/users";
+
+export function ApplyLeaveDialog({
+  open,
+  userId,
+  gender,
+  maritalStatus,
+  schedules,
+  onClose,
+}: {
+  open: boolean;
+  userId: string;
+  gender?: Gender | null;
+  maritalStatus?: MaritalStatus | null;
+  schedules?: WorkSchedule[];
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="apply-leave-title"
+            onClick={(event) => event.stopPropagation()}
+            initial={{ scale: 0.96, y: 28, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.97, y: 16, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 360, damping: 30 }}
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
+          >
+            <div className="flex items-center justify-between border-b bg-card/95 px-5 py-4 backdrop-blur-md sm:px-6">
+              <div>
+                <h2
+                  id="apply-leave-title"
+                  className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
+                >
+                  Apply leave
+                </h2>
+                <p className="font-sans text-xs text-slate-500">Balances update after HR approval.</p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="grid size-8 place-items-center rounded-md hover:bg-muted"
+                aria-label="Close"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+              <ApplyLeaveForm
+                userId={userId}
+                gender={gender}
+                maritalStatus={maritalStatus}
+                schedules={schedules}
+                onSuccess={onClose}
+              />
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

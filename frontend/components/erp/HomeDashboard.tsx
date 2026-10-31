@@ -9,6 +9,7 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
+import { useHrPendingLeaves } from "@/hooks/use-leave";
 import { useTicketSummary } from "@/hooks/use-tickets";
 import { isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
 
@@ -24,6 +25,7 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
   const ticketSummary = useTicketSummary(actor.user?.id ?? null, view);
+  const hrLeaves = useHrPendingLeaves(view === "HR" ? actor.user?.id ?? null : null);
   const staffCount = (usersQuery.data ?? []).filter(
     (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
   ).length;
@@ -38,7 +40,11 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
           value: departmentsQuery.isLoading ? "…" : String(departmentsQuery.data?.length ?? 0),
           icon: Building2,
         },
-        { label: "Leave queue", value: "3 pending", icon: Shield },
+        {
+          label: "Leave queue",
+          value: hrLeaves.isLoading ? "…" : String(hrLeaves.data?.items.length ?? 0),
+          icon: Shield,
+        },
       ],
     },
     ADMIN_LOGISTICS: {
@@ -90,6 +96,14 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
         >
           Open staff directory
         </Link>
+        {view === "HR" && (
+          <Link
+            href="/leaves/approvals"
+            className="inline-flex h-10 items-center rounded-lg bg-steel px-4 font-sans text-sm font-medium text-primary-foreground transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+          >
+            Leave Approvals
+          </Link>
+        )}
         <Link
           href="/helpdesk"
           className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"

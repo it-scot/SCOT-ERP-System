@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import {
   CalendarPlus,
+  ClipboardCheck,
   Coffee,
   Fingerprint,
   LifeBuoy,
@@ -118,7 +119,17 @@ export function Dashboard() {
   const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
 
   const actions = [
-    { label: "Apply Leave", icon: CalendarPlus, desc: "12 days remaining", primary: true, href: undefined as string | undefined },
+    { label: "Apply Leave", icon: CalendarPlus, desc: "Submit a leave request", primary: true, href: "/leaves?apply=1" },
+    ...(view === "HOD"
+      ? [
+          {
+            label: "Leave Approvals",
+            icon: ClipboardCheck,
+            desc: "Review team leave requests",
+            href: "/leaves/approvals",
+          },
+        ]
+      : []),
     { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
     { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
   ];

@@ -48,6 +48,12 @@ enum MaritalStatus {
   OTHER
 }
 
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
 enum LetterType {
   APPOINTMENT
   CONFIRMATION
@@ -75,6 +81,22 @@ enum LeaveType {
   BEREAVEMENT
   NO_PAY
   COMP_OFF
+  SHORT_LEAVE
+  HALF_DAY
+}
+
+enum LeaveStatus {
+  PENDING_HOD
+  PENDING_HR
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ShortLeaveDuration {
+  MIN_30
+  HOUR_1
+  HOUR_1_5
 }
 
 enum TicketCategory {
@@ -113,6 +135,9 @@ enum NotificationType {
   QUEUE_NEXT
   TICKET_IN_PROGRESS
   TICKET_RESOLVED
+  LEAVE_HOD_APPROVED
+  LEAVE_HR_APPROVED
+  LEAVE_REJECTED
 }
 
 enum WorkLogType {
@@ -170,6 +195,7 @@ model User {
   nic                           String?
   dateOfBirth                   DateTime?
   maritalStatus                 MaritalStatus?
+  gender                        Gender?
   phone                         String?
   address                       String?
   emergencyContactName          String?
@@ -200,6 +226,10 @@ model User {
   uploadedLetters               Letter[]         @relation("LetterUploader")
   attendance                    Attendance[]
   leaveBalances                 LeaveBalance[]
+  leaveRequests                 LeaveRequest[]    @relation("LeaveApplicant")
+  hodLeaveApprovals             LeaveRequest[]    @relation("LeaveHodApprover")
+  hrLeaveApprovals              LeaveRequest[]    @relation("LeaveHrApprover")
+  compOffBalances               CompOffBalance[]
   ticketsOpened                 Ticket[]          @relation("TicketOpener")
   ticketAssignments             TicketAssignee[]
   ticketMessages                TicketMessage[]
@@ -280,6 +310,53 @@ model LeaveBalance {
   @@unique([userId, year, leaveType])
   @@index([userId, year])
   @@map("leave_balances")
+}
+
+model CompOffBalance {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  year       Int
+  earnedDays Float    @default(0)
+  usedDays   Float    @default(0)
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, year])
+  @@index([userId, year])
+  @@map("comp_off_balances")
+}
+
+model LeaveRequest {
+  id                 String              @id @default(cuid())
+  user               User                @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  type               LeaveType
+  startDate          DateTime            @db.Date
+  endDate            DateTime            @db.Date
+  durationHours      Float
+  shortLeaveDuration ShortLeaveDuration?
+  isHalfDay          Boolean             @default(false)
+  reason             String              @db.Text
+  attachmentUrl      String?             @db.Text
+  status             LeaveStatus         @default(PENDING_HOD)
+  hodApprovedAt      DateTime?
+  hodApprovedBy      User?               @relation("LeaveHodApprover", fields: [hodApprovedById], references: [id])
+  hodApprovedById    String?
+  hrApprovedAt       DateTime?
+  hrApprovedBy       User?               @relation("LeaveHrApprover", fields: [hrApprovedById], references: [id])
+  hrApprovedById     String?
+  rejectionReason    String?
+  balanceDeducted    Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  notifications      Notification[]
+
+  @@index([userId, status])
+  @@index([userId, startDate, endDate])
+  @@index([status])
+  @@map("leave_requests")
 }
 
 model SystemSettings {
@@ -399,16 +476,18 @@ model WorkLog {
 }
 
 model Notification {
-  id        String           @id @default(cuid())
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId    String
-  type      NotificationType
-  title     String
-  message   String
-  ticket    Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
-  ticketId  String?
-  isRead    Boolean          @default(false)
-  createdAt DateTime         @default(now())
+  id             String           @id @default(cuid())
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  type           NotificationType
+  title          String
+  message        String
+  ticket         Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId       String?
+  leaveRequest   LeaveRequest?    @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  leaveRequestId String?
+  isRead         Boolean          @default(false)
+  createdAt      DateTime         @default(now())
 
   @@index([userId, isRead, createdAt])
   @@map("notifications")

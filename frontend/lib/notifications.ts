@@ -8,7 +8,10 @@ export type NotificationType =
   | "QUEUE_UPDATED"
   | "QUEUE_NEXT"
   | "TICKET_IN_PROGRESS"
-  | "TICKET_RESOLVED";
+  | "TICKET_RESOLVED"
+  | "LEAVE_HOD_APPROVED"
+  | "LEAVE_HR_APPROVED"
+  | "LEAVE_REJECTED";
 
 export type AppNotification = {
   id: string;
@@ -17,6 +20,7 @@ export type AppNotification = {
   title: string;
   message: string;
   ticketId: string | null;
+  leaveRequestId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -51,6 +55,15 @@ export function clearReadNotifications(userId: string) {
 
 export function isFeedbackNotification(type: NotificationType) {
   return type === "TICKET_RESOLVED";
+}
+
+export function isLeaveNotification(type: NotificationType) {
+  return type === "LEAVE_HOD_APPROVED" || type === "LEAVE_HR_APPROVED" || type === "LEAVE_REJECTED";
+}
+
+export function leaveRequestHref(leaveRequestId: string | null | undefined) {
+  if (!leaveRequestId) return "/leaves";
+  return `/leaves?id=${leaveRequestId}`;
 }
 
 export function helpdeskTicketHref(

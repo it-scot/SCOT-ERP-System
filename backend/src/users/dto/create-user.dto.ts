@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import {
   EmploymentStatus,
+  Gender,
   MaritalStatus,
   Role,
   StaffType,
@@ -67,6 +68,10 @@ export class CreateUserDto {
   @IsOptional()
   @IsEnum(MaritalStatus)
   maritalStatus?: MaritalStatus;
+
+  @IsOptional()
+  @IsEnum(Gender)
+  gender?: Gender;
 
   @IsOptional()
   @IsString()

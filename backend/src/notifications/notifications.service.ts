@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
+type NotificationClient = Prisma.TransactionClient | PrismaService;
+
 const notificationSelect = {
   id: true,
   userId: true,
@@ -9,6 +11,7 @@ const notificationSelect = {
   title: true,
   message: true,
   ticketId: true,
+  leaveRequestId: true,
   isRead: true,
   createdAt: true,
   ticket: {
@@ -25,20 +28,38 @@ const notificationSelect = {
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(data: {
-    userId: string;
-    type: NotificationType;
-    title: string;
-    message: string;
-    ticketId?: string | null;
-  }) {
-    return this.prisma.notification.create({
+  async create(
+    data: {
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      ticketId?: string | null;
+      leaveRequestId?: string | null;
+    },
+    db: NotificationClient = this.prisma,
+  ) {
+    const ticketId = data.ticketId?.trim() || null;
+    const leaveRequestId = data.leaveRequestId?.trim() || null;
+
+    if (ticketId) {
+      const ticket = await db.ticket.findUnique({
+        where: { id: ticketId },
+        select: { id: true },
+      });
+      if (!ticket) {
+        return null;
+      }
+    }
+
+    return db.notification.create({
       data: {
         userId: data.userId,
         type: data.type,
         title: data.title,
         message: data.message,
-        ticketId: data.ticketId ?? null,
+        ticketId,
+        leaveRequestId,
       },
       select: notificationSelect,
     });

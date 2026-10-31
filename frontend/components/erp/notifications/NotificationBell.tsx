@@ -14,6 +14,8 @@ import {
 import {
   helpdeskTicketHref,
   isFeedbackNotification,
+  isLeaveNotification,
+  leaveRequestHref,
 } from "@/lib/notifications";
 import { formatTicketDate } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
@@ -104,7 +106,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                 You&apos;re all caught up
               </p>
               <p className="mt-1 font-sans text-xs text-slate-500">
-                Ticket updates and queue alerts will show up here.
+                Ticket updates, leave decisions, and queue alerts will show up here.
               </p>
             </div>
           ) : (
@@ -120,6 +122,10 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                   onClick={() => {
                     if (!item.isRead) markRead.mutate(item.id);
                     setOpen(false);
+                    if (item.leaveRequestId || isLeaveNotification(item.type)) {
+                      router.push(leaveRequestHref(item.leaveRequestId));
+                      return;
+                    }
                     if (!item.ticketId) return;
                     router.push(
                       helpdeskTicketHref(item.ticketId, {

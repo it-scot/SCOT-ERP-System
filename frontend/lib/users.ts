@@ -12,6 +12,7 @@ export type EmploymentStatus =
   | "TERMINATED";
 export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF";
 export type MaritalStatus = "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | "OTHER";
+export type Gender = "MALE" | "FEMALE" | "OTHER";
 
 export type WorkSchedule = {
   id: string;
@@ -51,6 +52,7 @@ export type UserDetail = UserListItem & {
   nic: string | null;
   dateOfBirth: string | null;
   maritalStatus: MaritalStatus | null;
+  gender: Gender | null;
   address: string | null;
   emergencyContactName: string | null;
   emergencyContactRelationship: string | null;
