@@ -1,0 +1,72 @@
+import {
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { AssetCategory, AssetCondition, AssetStatus, Role } from '@prisma/client';
+
+export class CreateAssetDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  assetCode!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  name!: string;
+
+  @IsEnum(AssetCategory)
+  category!: AssetCategory;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  type!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  brand!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  model!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  serialNumber!: string;
+
+  @IsOptional()
+  @IsObject()
+  specifications?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsEnum(AssetCondition)
+  condition?: AssetCondition;
+
+  @IsOptional()
+  @IsEnum(AssetStatus)
+  status?: AssetStatus;
+
+  @IsDateString()
+  purchaseDate!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  notes?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+}

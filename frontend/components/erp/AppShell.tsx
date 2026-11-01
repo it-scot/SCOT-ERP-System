@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Armchair,
   BarChart3,
   Boxes,
   CalendarCheck,
@@ -16,6 +17,7 @@ import {
   LifeBuoy,
   Menu,
   Moon,
+  Package,
   Search,
   Settings,
   Sun,
@@ -50,13 +52,15 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
   const reports = { to: "/reports", label: "Reports", icon: BarChart3 };
-  const assets = { to: "/admin", label: "HR & Assets", icon: Boxes };
+  const itAssets = { to: "/assets", label: "IT Assets", icon: Boxes };
+  const nonItAssets = { to: "/inventory", label: "Non-IT Assets", icon: Armchair };
+  const myAssets = { to: "/my-assets", label: "My Assets", icon: Package };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
 
-  if (view === "HR") return [overview, manage, leaveApprovals, staffAttendance, assets, settings, helpdesk];
-  if (view === "DI") return [overview, helpdesk, workLog, reports, manage, staffAttendance, settings];
-  if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, settings, helpdesk];
-  const staffNav = [overview, profile, attendance, myLeaves];
+  if (view === "HR") return [overview, manage, leaveApprovals, staffAttendance, settings, helpdesk];
+  if (view === "DI") return [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings];
+  if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, nonItAssets, reports, settings, helpdesk];
+  const staffNav = [overview, profile, attendance, myLeaves, myAssets];
   if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
   staffNav.push(staff, helpdesk);
   return staffNav;
@@ -123,7 +127,19 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path === "/settings" && !isAdminDashboard(view)) {
       router.replace("/");
     }
-    if ((path === "/work-log" || path === "/reports") && view !== "DI") {
+    if ((path === "/work-log" || path.startsWith("/assets")) && view !== "DI") {
+      router.replace("/");
+    }
+    if (path === "/reports" && view !== "DI" && view !== "ADMIN_LOGISTICS") {
+      router.replace("/");
+    }
+    if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {
+      router.replace("/");
+    }
+    if (path === "/admin" || path.startsWith("/admin/")) {
+      router.replace("/");
+    }
+    if (path.startsWith("/my-assets") && !isStaffDashboard(view)) {
       router.replace("/");
     }
     if (path === "/leaves/approvals") {
@@ -174,7 +190,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <X className="size-4" />
           </button>
           {nav.map((n) => {
-            const active = path === n.to;
+            const active =
+              path === n.to ||
+              (n.to === "/assets" && path.startsWith("/assets")) ||
+              (n.to === "/inventory" && path.startsWith("/inventory")) ||
+              (n.to === "/my-assets" && path.startsWith("/my-assets"));
             return (
               <Link
                 key={n.to}

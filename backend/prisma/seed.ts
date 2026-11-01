@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { DEFAULT_LEAVE_POLICY } from '../src/hr/leave-policy.default';
 import { isWeeklyHoliday } from '../src/hr/work-schedule.util';
+import { seedAssets } from './seed-assets';
 import { seedAttendanceAndLeave } from './seed-attendance';
 import { seedLeaveRequests } from './seed-leaves';
 import { seedTicketsAndNotifications } from './seed-tickets';
@@ -848,6 +849,7 @@ async function main(): Promise<void> {
   const ticketSeed = await seedTicketsAndNotifications(prisma, userIdByEmail);
   const workLogCreated = await seedWorkLogs(prisma, userIdByEmail);
   const leaveSeed = await seedLeaveRequests(prisma, userIdByEmail);
+  const assetSeed = await seedAssets(prisma, userIdByEmail);
 
   console.log(`Attendance rows: ${attendanceCount}`);
   console.log(`Leave balance rows: ${leaveCount}`);
@@ -857,6 +859,9 @@ async function main(): Promise<void> {
   console.log(`Work logs created this run: ${workLogCreated}`);
   console.log(
     `Leave requests: ${leaveSeed.requestCount} · comp-off balance rows: ${leaveSeed.compOffCount}`,
+  );
+  console.log(
+    `Assets: ${assetSeed.assets} · assignments: ${assetSeed.assignments} · repairs: ${assetSeed.repairs} · procurement: ${assetSeed.procurement}`,
   );
   const settings = await prisma.systemSettings.findUnique({
     where: { id: 'default' },

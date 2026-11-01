@@ -1,0 +1,523 @@
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Role } from "@/lib/users";
+
+export type AssetCategory = "IT" | "NON_IT";
+export type AssetCondition = "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED";
+export type AssetStatus = "AVAILABLE" | "ASSIGNED" | "UNDER_REPAIR" | "RETIRED";
+export type AssetManagedBy = "DI" | "ADMIN";
+export type RepairType = "INTERNAL" | "EXTERNAL";
+export type RepairStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED" | "CANNOT_REPAIR";
+export type ProcurementStatus =
+  | "PENDING"
+  | "QUOTATIONS_ADDED"
+  | "VERIFIED_BY_DI"
+  | "PURCHASED"
+  | "HANDED_OVER"
+  | "REJECTED";
+export type AssetMovementType =
+  | "CREATED"
+  | "UPDATED"
+  | "ASSIGNED"
+  | "RETURNED"
+  | "REPAIR_OPENED"
+  | "REPAIR_UPDATED"
+  | "STATUS_CHANGED"
+  | "RETIRED";
+
+export type AssetStaff = {
+  id: string;
+  fullName: string;
+  employeeId: string | null;
+  email: string;
+  role: Role;
+};
+
+export type AssetTicketRef = {
+  id: string;
+  ticketNo: string;
+  title: string;
+  status: string;
+};
+
+export type AssetAssignment = {
+  id: string;
+  assetId: string;
+  userId: string;
+  assignedAt: string;
+  returnedAt: string | null;
+  isTemporary: boolean;
+  assignedById: string;
+  repairRecordId: string | null;
+  notes: string | null;
+  createdAt: string;
+  user: AssetStaff;
+  assignedBy: AssetStaff;
+  asset?: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: AssetCategory;
+    status: AssetStatus;
+    managedBy: AssetManagedBy;
+  };
+};
+
+export type RepairRecord = {
+  id: string;
+  assetId: string;
+  linkedTicketId: string | null;
+  reportedById: string;
+  faultDescription: string;
+  repairType: RepairType;
+  supplier: string | null;
+  status: RepairStatus;
+  partsReplaced: unknown;
+  startedAt: string | null;
+  completedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reportedBy: AssetStaff;
+  linkedTicket: AssetTicketRef | null;
+  asset?: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: AssetCategory;
+    status: AssetStatus;
+    managedBy: AssetManagedBy;
+  };
+};
+
+export type Asset = {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: AssetCategory;
+  type: string;
+  brand: string;
+  model: string;
+  serialNumber: string;
+  specifications: Record<string, unknown> | null;
+  condition: AssetCondition;
+  status: AssetStatus;
+  purchaseDate: string;
+  notes: string | null;
+  managedBy: AssetManagedBy;
+  createdAt: string;
+  updatedAt: string;
+  assignments: AssetAssignment[];
+  repairs?: RepairRecord[];
+  _count: { assignments: number; repairs: number };
+};
+
+export type AssetMovement = {
+  id: string;
+  assetId: string;
+  type: AssetMovementType;
+  description: string;
+  actorId: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  asset?: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: AssetCategory;
+  };
+};
+
+export type Quotation = {
+  id: string;
+  procurementRequestId: string;
+  supplierName: string;
+  amount: number;
+  fileUrl: string | null;
+  isSelected: boolean;
+  notes: string | null;
+  createdAt: string;
+};
+
+export type ProcurementRequest = {
+  id: string;
+  requestedById: string;
+  linkedTicketId: string | null;
+  title: string;
+  description: string;
+  specifications: string;
+  quantity: number;
+  status: ProcurementStatus;
+  verifiedById: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  requestedBy: AssetStaff;
+  verifiedBy: AssetStaff | null;
+  linkedTicket: AssetTicketRef | null;
+  quotations: Quotation[];
+};
+
+export type AssetsFilters = {
+  category?: AssetCategory;
+  status?: AssetStatus;
+  managedBy?: AssetManagedBy;
+  type?: string;
+  userId?: string;
+  search?: string;
+};
+
+export type CreateAssetPayload = {
+  assetCode: string;
+  name: string;
+  category: AssetCategory;
+  type: string;
+  brand: string;
+  model: string;
+  serialNumber: string;
+  specifications?: Record<string, unknown>;
+  condition?: AssetCondition;
+  purchaseDate: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateAssetPayload = {
+  assetCode?: string;
+  name?: string;
+  type?: string;
+  brand?: string;
+  model?: string;
+  serialNumber?: string;
+  specifications?: Record<string, unknown> | null;
+  condition?: AssetCondition;
+  status?: AssetStatus;
+  purchaseDate?: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type AssignAssetPayload = {
+  userId: string;
+  isTemporary?: boolean;
+  repairRecordId?: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type CreateRepairPayload = {
+  linkedTicketId?: string;
+  faultDescription: string;
+  repairType: RepairType;
+  supplier?: string;
+  status?: RepairStatus;
+  partsReplaced?: unknown;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateRepairPayload = {
+  faultDescription?: string;
+  repairType?: RepairType;
+  supplier?: string | null;
+  status?: RepairStatus;
+  partsReplaced?: unknown;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type CreateProcurementPayload = {
+  title: string;
+  description: string;
+  specifications: string;
+  quantity: number;
+  linkedTicketId?: string;
+  requestedById: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type AddQuotationPayload = {
+  supplierName: string;
+  amount: number;
+  fileUrl?: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export const IT_ASSET_TYPES = [
+  "Laptop",
+  "Monitor",
+  "Mouse",
+  "Keyboard",
+  "Printer",
+  "SSD",
+  "Projector",
+  "Dock",
+  "Access Point",
+  "Other",
+] as const;
+
+export const NON_IT_ASSET_TYPES = [
+  "Desk",
+  "Chair",
+  "Cabinet",
+  "Table",
+  "Whiteboard",
+  "Air Conditioner",
+  "Other",
+] as const;
+
+export function assetScopeRole(scope: AssetCategory): Role {
+  return scope === "IT" ? "DI" : "ADMIN_LOGISTICS";
+}
+
+export function assetScopePath(scope: AssetCategory) {
+  return scope === "IT" ? "/assets" : "/inventory";
+}
+
+export function assetTypeOptions(scope: AssetCategory): readonly string[] {
+  return scope === "IT" ? IT_ASSET_TYPES : NON_IT_ASSET_TYPES;
+}
+
+export function assetManagedByLabel(managedBy: AssetManagedBy) {
+  return managedBy === "DI" ? "Digital Infrastructure" : "Admin & Logistics";
+}
+
+export const ASSET_STATUSES: AssetStatus[] = [
+  "AVAILABLE",
+  "ASSIGNED",
+  "UNDER_REPAIR",
+  "RETIRED",
+];
+
+export const ASSET_CONDITIONS: AssetCondition[] = [
+  "EXCELLENT",
+  "GOOD",
+  "FAIR",
+  "DAMAGED",
+];
+
+export const REPAIR_STATUSES: RepairStatus[] = [
+  "PENDING",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANNOT_REPAIR",
+];
+
+export const REPAIR_TYPES: RepairType[] = ["INTERNAL", "EXTERNAL"];
+
+export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
+  AVAILABLE: "Available",
+  ASSIGNED: "Assigned",
+  UNDER_REPAIR: "Under Repair",
+  RETIRED: "Retired",
+};
+
+export const ASSET_CONDITION_LABELS: Record<AssetCondition, string> = {
+  EXCELLENT: "Excellent",
+  GOOD: "Good",
+  FAIR: "Fair",
+  DAMAGED: "Damaged",
+};
+
+export const REPAIR_STATUS_LABELS: Record<RepairStatus, string> = {
+  PENDING: "Pending",
+  IN_PROGRESS: "In-Progress",
+  COMPLETED: "Completed",
+  CANNOT_REPAIR: "Cannot repair",
+};
+
+export const REPAIR_TYPE_LABELS: Record<RepairType, string> = {
+  INTERNAL: "Internal",
+  EXTERNAL: "External",
+};
+
+export const PROCUREMENT_STATUS_LABELS: Record<ProcurementStatus, string> = {
+  PENDING: "Pending",
+  QUOTATIONS_ADDED: "Quotations",
+  VERIFIED_BY_DI: "Verified",
+  PURCHASED: "Purchased",
+  HANDED_OVER: "Handed over",
+  REJECTED: "Rejected",
+};
+
+export function currentAssignee(asset: Asset) {
+  return asset.assignments.find((row) => !row.returnedAt) ?? asset.assignments[0] ?? null;
+}
+
+export function formatAssetDate(value?: string | null) {
+  if (!value) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function formatAssetDateTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function formatMoney(amount: number) {
+  return new Intl.NumberFormat("en-LK", {
+    style: "currency",
+    currency: "LKR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function specText(specifications: Record<string, unknown> | null | undefined) {
+  if (!specifications) return "";
+  return Object.entries(specifications)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([key, value]) => `${key}: ${String(value)}`)
+    .join(" · ");
+}
+
+export function partsList(value: unknown): Array<{ name: string; quantity: number }> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as { name?: unknown; quantity?: unknown };
+      if (typeof row.name !== "string" || !row.name.trim()) return null;
+      const quantity = Number(row.quantity);
+      return { name: row.name.trim(), quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1 };
+    })
+    .filter((row): row is { name: string; quantity: number } => Boolean(row));
+}
+
+export function fetchAssets(filters?: AssetsFilters) {
+  return apiGet<Asset[]>("/assets", {
+    category: filters?.category,
+    status: filters?.status,
+    managedBy: filters?.managedBy,
+    type: filters?.type,
+    userId: filters?.userId,
+    search: filters?.search,
+  });
+}
+
+export function fetchAsset(id: string) {
+  return apiGet<Asset>(`/assets/${id}`);
+}
+
+export function createAsset(payload: CreateAssetPayload) {
+  return apiPost<Asset>("/assets", payload);
+}
+
+export function updateAsset(id: string, payload: UpdateAssetPayload) {
+  return apiPatch<Asset>(`/assets/${id}`, payload);
+}
+
+export function assignAsset(assetId: string, payload: AssignAssetPayload) {
+  return apiPost<AssetAssignment>(`/assets/${assetId}/assign`, payload);
+}
+
+export function returnAssignment(
+  assignmentId: string,
+  payload: { notes?: string; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<AssetAssignment>(`/asset-assignments/${assignmentId}/return`, payload);
+}
+
+export function fetchAssignments(filters?: {
+  userId?: string;
+  assetId?: string;
+  activeOnly?: boolean;
+}) {
+  return apiGet<AssetAssignment[]>("/asset-assignments", {
+    userId: filters?.userId,
+    assetId: filters?.assetId,
+    activeOnly: filters?.activeOnly ? "true" : undefined,
+  });
+}
+
+export function createRepair(assetId: string, payload: CreateRepairPayload) {
+  return apiPost<RepairRecord>(`/assets/${assetId}/repairs`, payload);
+}
+
+export function updateRepair(repairId: string, payload: UpdateRepairPayload) {
+  return apiPatch<RepairRecord>(`/asset-repairs/${repairId}`, payload);
+}
+
+export function fetchRepairs(filters?: {
+  assetId?: string;
+  status?: RepairStatus;
+  repairType?: RepairType;
+}) {
+  return apiGet<RepairRecord[]>("/asset-repairs", {
+    assetId: filters?.assetId,
+    status: filters?.status,
+    repairType: filters?.repairType,
+  });
+}
+
+export function fetchAssetHistory(assetId: string) {
+  return apiGet<AssetMovement[]>(`/assets/${assetId}/history`);
+}
+
+export function fetchAssetMovements(filters?: { assetId?: string; userId?: string }) {
+  return apiGet<AssetMovement[]>("/assets/movements", {
+    assetId: filters?.assetId,
+    userId: filters?.userId,
+  });
+}
+
+export function fetchProcurement(filters?: {
+  status?: ProcurementStatus;
+  requestedById?: string;
+  linkedTicketId?: string;
+}) {
+  return apiGet<ProcurementRequest[]>("/procurement", {
+    status: filters?.status,
+    requestedById: filters?.requestedById,
+    linkedTicketId: filters?.linkedTicketId,
+  });
+}
+
+export function createProcurement(payload: CreateProcurementPayload) {
+  return apiPost<ProcurementRequest>("/procurement", payload);
+}
+
+export function addQuotation(requestId: string, payload: AddQuotationPayload) {
+  return apiPost<ProcurementRequest>(`/procurement/${requestId}/quotations`, payload);
+}
+
+export function selectQuotation(
+  requestId: string,
+  quotationId: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<ProcurementRequest>(
+    `/procurement/${requestId}/quotations/${quotationId}/select`,
+    payload,
+  );
+}
+
+export function updateProcurementStatus(
+  requestId: string,
+  payload: { status: ProcurementStatus; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<ProcurementRequest>(`/procurement/${requestId}/status`, payload);
+}

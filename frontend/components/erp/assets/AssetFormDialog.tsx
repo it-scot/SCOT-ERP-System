@@ -1,0 +1,280 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { useCreateAsset, useUpdateAsset } from "@/hooks/use-assets";
+import {
+  ASSET_CONDITIONS,
+  ASSET_CONDITION_LABELS,
+  assetScopeRole,
+  assetTypeOptions,
+  type Asset,
+  type AssetCategory,
+  type AssetCondition,
+} from "@/lib/assets";
+
+const field =
+  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+function specValue(specs: Record<string, unknown> | null | undefined, key: string) {
+  const value = specs?.[key];
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+export function AssetFormDialog({
+  open,
+  actorUserId,
+  asset,
+  scope,
+  onClose,
+}: {
+  open: boolean;
+  actorUserId: string;
+  asset: Asset | null;
+  scope: AssetCategory;
+  onClose: () => void;
+}) {
+  const createAsset = useCreateAsset();
+  const updateAsset = useUpdateAsset();
+  const types = assetTypeOptions(scope);
+  const actorRole = assetScopeRole(scope);
+  const noun = scope === "IT" ? "IT" : "Non-IT";
+  const defaultType = types[0];
+  const [assetCode, setAssetCode] = useState("");
+  const [name, setName] = useState("");
+  const [type, setType] = useState<string>(defaultType);
+  const [customType, setCustomType] = useState("");
+  const [brand, setBrand] = useState("");
+  const [model, setModel] = useState("");
+  const [serialNumber, setSerialNumber] = useState("");
+  const [condition, setCondition] = useState<AssetCondition>("GOOD");
+  const [purchaseDate, setPurchaseDate] = useState("");
+  const [processor, setProcessor] = useState("");
+  const [ram, setRam] = useState("");
+  const [storage, setStorage] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    if (asset) {
+      const known = types.includes(asset.type as (typeof types)[number]);
+      setAssetCode(asset.assetCode);
+      setName(asset.name);
+      setType(known ? asset.type : "Other");
+      setCustomType(known ? "" : asset.type);
+      setBrand(asset.brand);
+      setModel(asset.model);
+      setSerialNumber(asset.serialNumber);
+      setCondition(asset.condition);
+      setPurchaseDate(asset.purchaseDate.slice(0, 10));
+      setProcessor(
+        specValue(asset.specifications, scope === "IT" ? "processor" : "material") ||
+          specValue(asset.specifications, "capacity"),
+      );
+      setRam(specValue(asset.specifications, scope === "IT" ? "ram" : "dimensions"));
+      setStorage(specValue(asset.specifications, scope === "IT" ? "storage" : "color"));
+      setNotes(asset.notes ?? "");
+      return;
+    }
+    setAssetCode("");
+    setName("");
+    setType(defaultType);
+    setCustomType("");
+    setBrand("");
+    setModel("");
+    setSerialNumber("");
+    setCondition("GOOD");
+    setPurchaseDate(new Date().toISOString().slice(0, 10));
+    setProcessor("");
+    setRam("");
+    setStorage("");
+    setNotes("");
+  }, [asset, defaultType, open, scope, types]);
+
+  const pending = createAsset.isPending || updateAsset.isPending;
+  const resolvedType = type === "Other" ? customType.trim() : type;
+
+  const submit = async () => {
+    if (!assetCode.trim() || !name.trim() || !resolvedType || !brand.trim() || !model.trim() || !serialNumber.trim()) {
+      toast.error("Please complete the required asset fields");
+      return;
+    }
+    if (!purchaseDate) {
+      toast.error("Please add a purchase date");
+      return;
+    }
+    const specifications: Record<string, string> = {};
+    if (processor.trim()) specifications[scope === "IT" ? "processor" : "material"] = processor.trim();
+    if (ram.trim()) specifications[scope === "IT" ? "ram" : "dimensions"] = ram.trim();
+    if (storage.trim()) specifications[scope === "IT" ? "storage" : "color"] = storage.trim();
+
+    try {
+      if (asset) {
+        await updateAsset.mutateAsync({
+          id: asset.id,
+          assetCode: assetCode.trim(),
+          name: name.trim(),
+          type: resolvedType,
+          brand: brand.trim(),
+          model: model.trim(),
+          serialNumber: serialNumber.trim(),
+          specifications,
+          condition,
+          purchaseDate,
+          notes: notes.trim() || undefined,
+          actorUserId,
+          actorRole,
+        });
+      } else {
+        await createAsset.mutateAsync({
+          assetCode: assetCode.trim(),
+          name: name.trim(),
+          category: scope,
+          type: resolvedType,
+          brand: brand.trim(),
+          model: model.trim(),
+          serialNumber: serialNumber.trim(),
+          specifications,
+          condition,
+          purchaseDate,
+          notes: notes.trim() || undefined,
+          actorUserId,
+          actorRole,
+        });
+      }
+      onClose();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-labelledby="asset-form-title"
+            onClick={(event) => event.stopPropagation()}
+            initial={{ scale: 0.95, y: 16, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.96, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 360, damping: 30 }}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border bg-card shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b px-6 py-4">
+              <div>
+                <h2 id="asset-form-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {asset ? `Edit ${noun} asset` : `Add ${noun} asset`}
+                </h2>
+                <p className="font-sans text-xs text-slate-500">
+                  {scope === "IT"
+                    ? "Digital Infrastructure register only. Furniture and facilities stay with Admin & Logistics."
+                    : "Admin & Logistics register only. IT hardware stays with Digital Infrastructure."}
+                </p>
+              </div>
+              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-muted" aria-label="Close">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="grid gap-4 p-6 sm:grid-cols-2">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Asset code</span>
+                <input value={assetCode} onChange={(event) => setAssetCode(event.target.value)} placeholder={scope === "IT" ? "IT-LAP-003" : "FUR-DSK-002"} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Name</span>
+                <input value={name} onChange={(event) => setName(event.target.value)} placeholder={scope === "IT" ? "Dell Latitude 5540" : "Godrej Executive Desk"} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Type</span>
+                <select value={type} onChange={(event) => setType(event.target.value)} className={field}>
+                  {types.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {type === "Other" && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">Custom type</span>
+                  <input value={customType} onChange={(event) => setCustomType(event.target.value)} className={field} />
+                </label>
+              )}
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Brand</span>
+                <input value={brand} onChange={(event) => setBrand(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Model</span>
+                <input value={model} onChange={(event) => setModel(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Serial number</span>
+                <input value={serialNumber} onChange={(event) => setSerialNumber(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Condition</span>
+                <select value={condition} onChange={(event) => setCondition(event.target.value as AssetCondition)} className={field}>
+                  {ASSET_CONDITIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {ASSET_CONDITION_LABELS[option]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Purchase date</span>
+                <input type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">{scope === "IT" ? "Processor" : "Material"}</span>
+                <input value={processor} onChange={(event) => setProcessor(event.target.value)} placeholder={scope === "IT" ? "Intel Core i7" : "Teak / steel"} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">{scope === "IT" ? "RAM" : "Dimensions"}</span>
+                <input value={ram} onChange={(event) => setRam(event.target.value)} placeholder={scope === "IT" ? "16GB" : "1600 × 800 mm"} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">{scope === "IT" ? "Storage" : "Color"}</span>
+                <input value={storage} onChange={(event) => setStorage(event.target.value)} placeholder={scope === "IT" ? "512GB SSD" : "Walnut"} className={field} />
+              </label>
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-xs font-medium">Notes</span>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
+              <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+                Cancel
+              </button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                disabled={pending}
+                onClick={() => void submit()}
+                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+              >
+                {pending ? "Saving…" : asset ? "Save changes" : "Add asset"}
+              </motion.button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

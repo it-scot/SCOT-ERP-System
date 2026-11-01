@@ -1,10 +1,10 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-10-31 — Fix ticket-create notification foreign key (queue notify uses same transaction)
+2026-11-01 — Removed HR Employees & Assets; My Assets on Employee + HOD
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), and in-app notifications. **My Profile**, **My Attendance**, and **My Leaves** exist on the Employee and HOD dashboards. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has a personal Work Log and Department Reports (tickets / work logs / both, with PDF export). Those tools are not on Employee or HOD dashboards.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), in-app notifications, and campus assets (assignments, repairs, procurement, quotations, movement history). **My Profile**, **My Attendance**, **My Leaves**, and **My Assets** exist on the Employee and HOD dashboards (IT and Non-IT currently assigned, with a Temporary badge for repair loans). The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus existing department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (Non-IT register, assignments, procurement PDFs), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
 
 ## Active Tech Stack & Dependencies
 - **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
@@ -36,6 +36,14 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketSolvingType`: ONSITE, REMOTE
 - `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED
 - `WorkLogType`: MAINTENANCE, INSTALLATION, MEETING, NETWORK, HARDWARE, SOFTWARE, OTHER
+- `AssetCategory`: IT, NON_IT
+- `AssetCondition`: EXCELLENT, GOOD, FAIR, DAMAGED
+- `AssetStatus`: AVAILABLE, ASSIGNED, UNDER_REPAIR, RETIRED
+- `AssetManagedBy`: DI, ADMIN
+- `RepairType`: INTERNAL, EXTERNAL
+- `RepairStatus`: PENDING, IN_PROGRESS, COMPLETED, CANNOT_REPAIR
+- `ProcurementStatus`: PENDING, QUOTATIONS_ADDED, VERIFIED_BY_DI, PURCHASED, HANDED_OVER, REJECTED
+- `AssetMovementType`: CREATED, UPDATED, ASSIGNED, RETURNED, REPAIR_OPENED, REPAIR_UPDATED, STATUS_CHANGED, RETIRED
 
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
@@ -55,6 +63,12 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
 - `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject). Optional `ticketId` and `leaveRequestId`
 - `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
+- `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes. `managedBy` is derived: IT → DI, Non-IT → ADMIN
+- `AssetAssignment` (`asset_assignments`) — staff assignment history; `returnedAt` null means active; `isTemporary` for repair replacements; optional `repairRecordId`
+- `RepairRecord` (`repair_records`) — fault + repair lifecycle; optional linked ticket; JSON `partsReplaced`; INTERNAL / EXTERNAL
+- `ProcurementRequest` (`procurement_requests`) — DI purchase request; optional linked ticket; quantity + specifications; verification stamp
+- `Quotation` (`quotations`) — supplier quote on a procurement request; only one `isSelected` per request
+- `AssetMovement` (`asset_movements`) — audit/history row written on create, update, assign, return, repair, and status changes
 
 ### Leave entitlement rules (stored on create)
 - **Annual**: 1st calendar year 0; 2nd year 14/10/7/4 by join quarter (Jan–Mar / Apr–Jun / Jul–Sep / Oct–Dec); 3rd year onwards 14
@@ -82,6 +96,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 Official letters are seeded per user. Kasun (167) has four letters for the Employee My Profile page.
 Attendance is seeded from 2025-01-01 (or join date) through 2026-10-28, including late/absent/leave/holiday rows, OT (normal 1.5× and Poya double 2×), and off-day punches for the gold highlight. Leave balances are stored for 2025 and 2026. Sample leave requests cover pending HOD/HR, approved short leave, cancelled, and rejected rows (Kasun), plus pending maternity (Tharushi), paternity (Nimal), half-day (Hasitha), and casual (Sanduni). Comp-off earned days are synced from off-day work, with an extra manual lieu credit for Kasun.
 Sample IT tickets TK-1014 through TK-1053 cover Open / In Progress / Resolved / Closed, with chat messages, last-sender `TicketReadState` so the counterpart sees unread, TK-1053 Resolved awaiting Kasun’s feedback, closed tickets with stored feedback, and HOD notifications for Kasun’s open/close events (not reopen). In-progress tickets are assigned to DI technicians (Hasitha / Malsha) with On-site solving type so availability can be demoed. Sample DI work logs are seeded for Nuwan (di.test) covering late October 2026.
+Sample assets: 6 IT (DI) and 4 Non-IT (Admin). Kasun holds IT-LAP-001, IT-MON-001, and FUR-DSK-001. Nimal holds FUR-CHR-001. IT-PRT-001 is UNDER_REPAIR (linked to TK-1030). Two procurement requests (Dell laptops with two quotations; HP toner verified by DI).
 
 Dashboard switcher identities:
 - Employee → `kasun.rathnayake@scot.lk`
@@ -144,6 +159,25 @@ Dashboard switcher identities:
 - `PATCH /api/work-logs/:id` — DI only; update own work log
 - `DELETE /api/work-logs/:id` — DI only; delete own work log
 - `GET /api/reports/department` — DI only; date range + type (`TICKETS` / `WORK_LOGS` / `BOTH`). Ticket summary, DI staff performance, work-log totals by type, combined activity when Both
+- `POST /api/assets` — create asset (DI for IT, Admin & Logistics for Non-IT). `managedBy` is set from category
+- `GET /api/assets` — list assets. Optional filters: `category`, `status`, `managedBy`, `type`, `userId` (active assignee), `search`
+- `GET /api/assets/:id` — asset detail with active assignment and recent repairs
+- `PATCH /api/assets/:id` — update asset (same manager roles)
+- `DELETE /api/assets/:id?actorUserId=&actorRole=` — hard delete if not ASSIGNED or UNDER_REPAIR
+- `POST /api/assets/:id/assign` — assign to a staff member; optional `isTemporary` + `repairRecordId`. Asset becomes ASSIGNED
+- `POST /api/assets/:id/repairs` — open a repair. `IN_PROGRESS` sets asset to UNDER_REPAIR. `COMPLETED` restores ASSIGNED (if still assigned) or AVAILABLE and auto-returns temporary loans for that repair
+- `GET /api/assets/:id/history` — movement audit for one asset
+- `GET /api/assets/movements` — movement feed (optional `assetId`, `userId`)
+- `GET /api/asset-assignments` — list assignments (optional `userId`, `assetId`, `activeOnly`)
+- `PATCH /api/asset-assignments/:id/return` — return an assignment; asset becomes AVAILABLE unless still UNDER_REPAIR
+- `GET /api/asset-repairs` — list repairs (optional `assetId`, `status`, `repairType`)
+- `PATCH /api/asset-repairs/:id` — update repair fields / status (same repair → asset status rules)
+- `POST /api/procurement` — DI create procurement request (optional `linkedTicketId`)
+- `GET /api/procurement` — list requests (optional `status`, `requestedById`, `linkedTicketId`)
+- `GET /api/procurement/:id` — request with quotations
+- `POST /api/procurement/:id/quotations` — Admin & Logistics add a quotation; first quote moves PENDING → QUOTATIONS_ADDED
+- `PATCH /api/procurement/:id/quotations/:quotationId/select` — DI or Admin select one quotation (clears others)
+- `PATCH /api/procurement/:id/status` — DI verifies (`VERIFIED_BY_DI`, requires a selected quote). Admin marks `PURCHASED` then `HANDED_OVER`. Either role may reject when the graph allows it.
 - CORS enabled for `http://localhost:3000`
 - JSON body limit 12mb
 
@@ -154,7 +188,8 @@ Dashboard switcher identities:
 - Size limits come from `SystemSettings` and are checked on both frontend and backend
 
 ## Frontend Routes
-- `/` — role dashboard (Employee / HOD / HR / Admin & Logistics / DI via switcher)
+- `/` — role dashboard (Employee / HOD / HR / Admin & Logistics / DI via switcher). Employee and HOD Overview include a My Assets preview
+- `/my-assets` — Employee and HOD. Assigned IT + Non-IT assets for the current staff member (code, name, type, assigned date, condition, Temporary badge). `?asset=` opens a read-only detail drawer. Other dashboards redirect to `/`
 - `/profile` — My Profile (Employee and HOD dashboards; admin views redirect to `/`)
 - `/attendance` — My Attendance (employee/HOD) or Staff Attendance + leave overview (admin)
 - `/leaves` — My Leaves list (type, dates, duration, status, applied on) with detail drawer, approval progress, cancel if pending. `?id=` opens a request. Apply leave is a modal on this page (`?apply=1` opens it). Approved requests show a Google Calendar Out of Office reminder
@@ -162,13 +197,21 @@ Dashboard switcher identities:
 - `/leaves/approvals` — HOD team leave queue (direct reports) or HR `PENDING_HR` queue with department/type filters. Click a row or View to open the detail drawer. Approve or decline (reason required). `?id=` keeps the drawer open so status/progress update immediately after action
 - `/staff` — Staff Directory (employee/HOD) or Staff Management (admin: create/edit + letters)
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
-- `/admin` — existing HR & Assets template (mock assets)
+- `/admin` — redirects to `/` (HR Employees & Assets mock page removed)
+- `/assets` — DI only. IT asset workspace: Overview, Register, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`
+- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs). Procurement lists DI requests; `?quote=` opens add-quotation. Other dashboards redirect to `/`
 - `/helpdesk` — live IT Helpdesk. Employees / HR / Admin / HOD see only their own tickets (table + queue number, no priority, no campus board). DI sees the numbered queue, can set priority, and can reorder queue numbers. `?ticket=` opens a ticket drawer; `?feedback=1` also opens the opener’s feedback form.
-- `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to Work log and Reports
+- `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to IT Assets, Work log, and Reports
+- `/` Admin & Logistics Dashboard — Non-IT asset count, open procurement count, and links to `/inventory` and `/reports`
 - `/work-log` — DI only; create / view / edit / delete own work logs with date filter
-- `/reports` — DI only; department report filters (this week / this month / custom, Tickets / Work logs / Both) and PDF export
+- `/reports` — DI: IT Asset reports (register, assignments, repairs, procurement) plus Department ticket/work-log reports. Admin & Logistics: Non-IT register, assignments, and procurement. All include SCOT header, title, generated date, filters, and PDF download. Other dashboards redirect to `/`
 
 ## Recent Changes Log
+- 2026-11-01 — Removed the HR Dashboard **Employees & Assets** mock page (`/admin`, sidebar item, and unused dropdown-menu). `/admin` now redirects home. **My Assets** is on both Employee and HOD dashboards (sidebar, overview preview, and `/my-assets`) and loads the current staff member’s assigned assets. DI IT Assets and Admin Non-IT Assets are unchanged.
+- 2026-10-31 — Asset Management Phase 4. Employee Dashboard **My Assets** (`/my-assets`): assigned IT and Non-IT items, Temporary badge, click-through drawer. DI and Admin **Reports** export navy/gold PDFs (register, assignments, repairs for DI, procurement). DI repair cards and under-repair drawers can loan a temporary replacement (pre-fills Temporary + the staff who holds the broken asset). Asset module is functionally complete for the current roles.
+- 2026-10-31 — Asset Management Phase 3 (Admin frontend). Non-IT Assets on Admin & Logistics only (`/inventory`): overview cards + recent movements, furniture/facilities register, assign/return, repairs, and procurement handling (add quotations, select one, mark Purchased / Handed over after DI verify). DI `/assets` stays IT-only. Backend procurement now lets Admin add quotes and complete purchase/handover; DI still creates and verifies. Other dashboards are redirected away from `/inventory`.
+- 2026-10-31 — Asset Management Phase 2 (DI frontend). IT Assets on the DI Dashboard only: overview cards + recent movements, IT register with search/status/type filters, clickable rows + detail drawer (assignment/repair/activity history), add/edit IT asset, assign/return (including temporary loans), repair status updates that refresh asset status, and procurement requests with quotation select + DI verify. TanStack Query, Sonner, Framer Motion, pastel badges, light/dark. Other dashboards are redirected away from `/assets`.
+- 2026-10-31 — Asset Management Phase 1 (backend only). Prisma models for Asset, AssetAssignment, RepairRecord, ProcurementRequest, Quotation, and AssetMovement. CRUD + filters, assign/return, repair status rules (IN_PROGRESS → UNDER_REPAIR; COMPLETED → ASSIGNED or AVAILABLE), temporary loans, procurement quotations with a single selected quote, and a movements/history API. Seeded 10 sample IT/Non-IT assets plus assignments, repairs, and two procurement requests. No frontend yet.
 - 2026-10-31 — Fix `notifications_ticketId_fkey` on ticket create. Queue notifications now write inside the same Prisma transaction as the new ticket (so the ticket row exists). `NotificationsService.create` skips a `ticketId` if that ticket is missing. `ticketId` remains optional for non-ticket alerts.
 - 2026-10-31 — Leave apply is only on My Leaves. Apply Leave was removed from the sidebar. The standalone `/leaves/apply` page redirects to `/leaves?apply=1`, which opens the apply modal. After submit the modal closes, the list and balances refetch, and a success toast is shown. Dashboard quick action uses the same modal route.
 - 2026-10-30 — Leave UI refresh. Approve/reject now patches then invalidates all leave (+ notification) TanStack Query caches (`refetchType: "all"`) so the open detail drawer and My Leaves / approval lists update immediately. Progress bar uses animated step icons/emojis (📝 submitted, ✅ HOD, 🎉 HR, ❌ rejected). My Leaves and HOD/HR approval tables have clickable rows with hover, plus a View button, matching Helpdesk.

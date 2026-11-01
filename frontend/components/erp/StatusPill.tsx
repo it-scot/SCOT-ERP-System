@@ -42,9 +42,53 @@ const map: Record<string, string> = {
     "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800",
 };
 
-const pending = new Set(["Pending", "Open", "Reopened", "On Leave", "Repair", "Probation", "Contract", "Late", "Holiday", "Low", "Remote", "Maintenance", "Meeting", "Work log"]);
-const success = new Set(["Approved", "Resolved", "Closed", "Active", "Permanent", "Present", "Installation"]);
-const info = new Set(["In-Progress", "Assigned", "Medium", "On-site", "Network", "Hardware", "Software"]);
+const pending = new Set([
+  "Pending",
+  "Open",
+  "Reopened",
+  "On Leave",
+  "Repair",
+  "Under Repair",
+  "Probation",
+  "Contract",
+  "Late",
+  "Holiday",
+  "Low",
+  "Remote",
+  "Maintenance",
+  "Meeting",
+  "Work log",
+  "Fair",
+  "Quotations",
+  "Temporary",
+  "Internal",
+  "External",
+]);
+const success = new Set([
+  "Approved",
+  "Resolved",
+  "Closed",
+  "Active",
+  "Permanent",
+  "Present",
+  "Installation",
+  "Available",
+  "Excellent",
+  "Good",
+  "Completed",
+  "Verified",
+  "Purchased",
+  "Handed over",
+]);
+const info = new Set([
+  "In-Progress",
+  "Assigned",
+  "Medium",
+  "On-site",
+  "Network",
+  "Hardware",
+  "Software",
+]);
 
 const tone = (s: string) =>
   pending.has(s) ? "pending" : success.has(s) ? "success" : info.has(s) ? "info" : "critical";

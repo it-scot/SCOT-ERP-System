@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AssetsModule } from './assets/assets.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { DepartmentsController } from './departments/departments.controller';
 import { LeaveModule } from './leave/leave.module';
@@ -25,6 +26,7 @@ import { WorkLogsModule } from './work-logs/work-logs.module';
     TicketsModule,
     WorkLogsModule,
     ReportsModule,
+    AssetsModule,
   ],
   controllers: [AppController, DepartmentsController],
   providers: [AppService],

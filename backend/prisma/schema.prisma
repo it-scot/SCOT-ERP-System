@@ -150,6 +150,62 @@ enum WorkLogType {
   OTHER
 }
 
+enum AssetCategory {
+  IT
+  NON_IT
+}
+
+enum AssetCondition {
+  EXCELLENT
+  GOOD
+  FAIR
+  DAMAGED
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  UNDER_REPAIR
+  RETIRED
+}
+
+enum AssetManagedBy {
+  DI
+  ADMIN
+}
+
+enum RepairType {
+  INTERNAL
+  EXTERNAL
+}
+
+enum RepairStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANNOT_REPAIR
+}
+
+enum ProcurementStatus {
+  PENDING
+  QUOTATIONS_ADDED
+  VERIFIED_BY_DI
+  PURCHASED
+  HANDED_OVER
+  REJECTED
+}
+
+enum AssetMovementType {
+  CREATED
+  UPDATED
+  ASSIGNED
+  RETURNED
+  REPAIR_OPENED
+  REPAIR_UPDATED
+  STATUS_CHANGED
+  RETIRED
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -237,6 +293,11 @@ model User {
   ticketReadStates              TicketReadState[]
   notifications                 Notification[]
   workLogs                      WorkLog[]
+  assetAssignments              AssetAssignment[]    @relation("AssetAssignee")
+  assetAssignmentsMade          AssetAssignment[]    @relation("AssetAssigner")
+  repairsReported               RepairRecord[]       @relation("RepairReporter")
+  procurementRequests           ProcurementRequest[] @relation("ProcurementRequester")
+  procurementVerifications      ProcurementRequest[] @relation("ProcurementVerifier")
 
   @@map("users")
 }
@@ -393,6 +454,8 @@ model Ticket {
   readStates           TicketReadState[]
   notifications        Notification[]
   workLogs             WorkLog[]
+  repairRecords        RepairRecord[]
+  procurementRequests  ProcurementRequest[]
 
   @@index([createdById])
   @@index([status, priority])
@@ -491,4 +554,130 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
   @@map("notifications")
+}
+
+model Asset {
+  id             String          @id @default(cuid())
+  assetCode      String          @unique
+  name           String
+  category       AssetCategory
+  type           String
+  brand          String
+  model          String
+  serialNumber   String
+  specifications Json?
+  condition      AssetCondition  @default(GOOD)
+  status         AssetStatus     @default(AVAILABLE)
+  purchaseDate   DateTime        @db.Date
+  notes          String?         @db.Text
+  managedBy      AssetManagedBy
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  assignments    AssetAssignment[]
+  repairs        RepairRecord[]
+  movements      AssetMovement[]
+
+  @@index([category, status])
+  @@index([managedBy, status])
+  @@index([serialNumber])
+  @@map("assets")
+}
+
+model AssetAssignment {
+  id             String        @id @default(cuid())
+  asset          Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId        String
+  user           User          @relation("AssetAssignee", fields: [userId], references: [id])
+  userId         String
+  assignedAt     DateTime      @default(now())
+  returnedAt     DateTime?
+  isTemporary    Boolean       @default(false)
+  assignedBy     User          @relation("AssetAssigner", fields: [assignedById], references: [id])
+  assignedById   String
+  repairRecord   RepairRecord? @relation(fields: [repairRecordId], references: [id], onDelete: SetNull)
+  repairRecordId String?
+  notes          String?       @db.Text
+  createdAt      DateTime      @default(now())
+
+  @@index([assetId, returnedAt])
+  @@index([userId, returnedAt])
+  @@map("asset_assignments")
+}
+
+model RepairRecord {
+  id               String           @id @default(cuid())
+  asset            Asset            @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId          String
+  linkedTicket     Ticket?          @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId   String?
+  reportedBy       User             @relation("RepairReporter", fields: [reportedById], references: [id])
+  reportedById     String
+  faultDescription String           @db.Text
+  repairType       RepairType
+  supplier         String?
+  status           RepairStatus     @default(PENDING)
+  partsReplaced    Json?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  notes            String?          @db.Text
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  temporaryLoans   AssetAssignment[]
+
+  @@index([assetId, status])
+  @@index([status])
+  @@map("repair_records")
+}
+
+model ProcurementRequest {
+  id             String            @id @default(cuid())
+  requestedBy    User              @relation("ProcurementRequester", fields: [requestedById], references: [id])
+  requestedById  String
+  linkedTicket   Ticket?           @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId String?
+  title          String
+  description    String            @db.Text
+  specifications String            @db.Text
+  quantity       Int
+  status         ProcurementStatus @default(PENDING)
+  verifiedBy     User?             @relation("ProcurementVerifier", fields: [verifiedById], references: [id])
+  verifiedById   String?
+  verifiedAt     DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  quotations     Quotation[]
+
+  @@index([status])
+  @@index([requestedById])
+  @@map("procurement_requests")
+}
+
+model Quotation {
+  id                    String             @id @default(cuid())
+  procurementRequest    ProcurementRequest @relation(fields: [procurementRequestId], references: [id], onDelete: Cascade)
+  procurementRequestId  String
+  supplierName          String
+  amount                Float
+  fileUrl               String?
+  isSelected            Boolean            @default(false)
+  notes                 String?            @db.Text
+  createdAt             DateTime           @default(now())
+
+  @@index([procurementRequestId, isSelected])
+  @@map("quotations")
+}
+
+model AssetMovement {
+  id          String             @id @default(cuid())
+  asset       Asset              @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId     String
+  type        AssetMovementType
+  description String
+  actorId     String?
+  metadata    Json?
+  createdAt   DateTime           @default(now())
+
+  @@index([assetId, createdAt])
+  @@index([type, createdAt])
+  @@map("asset_movements")
 }
