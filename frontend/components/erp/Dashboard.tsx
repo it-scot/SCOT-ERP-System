@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Coffee,
   Fingerprint,
+  ListTodo,
   Package,
   LifeBuoy,
   Clock,
@@ -25,8 +26,10 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { currentAssignee } from "@/lib/assets";
 import { useHasMounted } from "@/hooks/use-has-mounted";
 import { useNotifications } from "@/hooks/use-notifications";
+import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useTickets } from "@/hooks/use-tickets";
 import { UnreadBadge } from "@/components/erp/helpdesk/UnreadBadge";
+import { formatTaskDate, TASK_STATUS_LABELS, taskHref } from "@/lib/tasks";
 import { previewTicketMessage, TICKET_STATUS_LABELS } from "@/lib/tickets";
 import { helpdeskTicketHref } from "@/lib/notifications";
 import { STAFF_TYPE_LABELS } from "@/lib/users";
@@ -125,11 +128,22 @@ export function Dashboard() {
   const assignedAssets = (myAssets.data ?? []).slice(0, 4);
   const recentTickets = (ticketsQuery.data ?? []).slice(0, 4);
   const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
+  const myTasks = useMyTasks(view === "EMPLOYEE" ? user?.id ?? null : null);
+  const teamTasks = useTeamTasks(view === "HOD" ? user?.id ?? null : null);
+  const taskSummary = useTaskSummary(view === "HOD" ? user?.id ?? null : null);
+  const previewTasks = ((view === "HOD" ? teamTasks.data : myTasks.data) ?? []).slice(0, 4);
+  const tasksLoading = view === "HOD" ? teamTasks.isLoading : myTasks.isLoading;
 
   const actions = [
     { label: "Apply Leave", icon: CalendarPlus, desc: "Submit a leave request", primary: true, href: "/leaves?apply=1" },
     ...(view === "HOD"
       ? [
+          {
+            label: "Assign Task",
+            icon: ListTodo,
+            desc: "Create a task for your department",
+            href: "/tasks?assign=1",
+          },
           {
             label: "Leave Approvals",
             icon: ClipboardCheck,
@@ -137,7 +151,14 @@ export function Dashboard() {
             href: "/leaves/approvals",
           },
         ]
-      : []),
+      : [
+          {
+            label: "My Tasks",
+            icon: ListTodo,
+            desc: "View and update assigned work",
+            href: "/tasks",
+          },
+        ]),
     { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
     { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: "/my-assets" },
     { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
@@ -264,6 +285,47 @@ export function Dashboard() {
           </motion.button>
         ))}
       </div>
+
+      <Card className="mt-8" delay={0.16}>
+        <div className="mb-1 flex items-center justify-between">
+          <div className="text-sm font-medium">{view === "HOD" ? "Team tasks" : "My tasks"}</div>
+          <Link href="/tasks" className="text-xs font-medium text-steel hover:underline dark:text-primary">
+            View all
+          </Link>
+        </div>
+        {view === "HOD" && (
+          <p className="mb-3 font-sans text-xs text-slate-500">
+            {taskSummary.isLoading
+              ? "Loading department summary…"
+              : `${taskSummary.data?.total ?? 0} this month · ${taskSummary.data?.pending ?? 0} pending · ${taskSummary.data?.overdue ?? 0} overdue`}
+          </p>
+        )}
+        <div className="divide-y text-sm">
+          {tasksLoading ? (
+            <div className="h-16 animate-pulse rounded-xl bg-muted" />
+          ) : previewTasks.length === 0 ? (
+            <p className="py-3 text-slate-500">
+              {view === "HOD" ? "No team tasks yet." : "No tasks assigned to you yet."}
+            </p>
+          ) : (
+            previewTasks.map((task) => (
+              <Link
+                key={task.id}
+                href={taskHref(task.id)}
+                className="flex items-center justify-between gap-3 py-3 hover:text-steel"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{task.title}</span>
+                  <span className="mt-0.5 block text-xs text-slate-500">
+                    {view === "HOD" ? task.assignedTo.fullName : "Due"} · {formatTaskDate(task.dueDate)}
+                  </span>
+                </span>
+                <StatusPill status={TASK_STATUS_LABELS[task.status]} />
+              </Link>
+            ))
+          )}
+        </div>
+      </Card>
 
       {view === "HOD" && (
         <Card className="mt-8" delay={0.18}>

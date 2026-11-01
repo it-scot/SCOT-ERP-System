@@ -12,6 +12,7 @@ const notificationSelect = {
   message: true,
   ticketId: true,
   leaveRequestId: true,
+  taskId: true,
   isRead: true,
   createdAt: true,
   ticket: {
@@ -36,11 +37,13 @@ export class NotificationsService {
       message: string;
       ticketId?: string | null;
       leaveRequestId?: string | null;
+      taskId?: string | null;
     },
     db: NotificationClient = this.prisma,
   ) {
     const ticketId = data.ticketId?.trim() || null;
     const leaveRequestId = data.leaveRequestId?.trim() || null;
+    const taskId = data.taskId?.trim() || null;
 
     if (ticketId) {
       const ticket = await db.ticket.findUnique({
@@ -48,6 +51,16 @@ export class NotificationsService {
         select: { id: true },
       });
       if (!ticket) {
+        return null;
+      }
+    }
+
+    if (taskId) {
+      const task = await db.task.findUnique({
+        where: { id: taskId },
+        select: { id: true },
+      });
+      if (!task) {
         return null;
       }
     }
@@ -60,6 +73,7 @@ export class NotificationsService {
         message: data.message,
         ticketId,
         leaveRequestId,
+        taskId,
       },
       select: notificationSelect,
     });

@@ -15,7 +15,9 @@ import {
   helpdeskTicketHref,
   isFeedbackNotification,
   isLeaveNotification,
+  isTaskNotification,
   leaveRequestHref,
+  taskNotificationHref,
 } from "@/lib/notifications";
 import { formatTicketDate } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
@@ -124,6 +126,10 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     setOpen(false);
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
                       router.push(leaveRequestHref(item.leaveRequestId));
+                      return;
+                    }
+                    if (item.taskId || isTaskNotification(item.type)) {
+                      router.push(taskNotificationHref(item.taskId));
                       return;
                     }
                     if (!item.ticketId) return;

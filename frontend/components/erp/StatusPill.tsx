@@ -76,12 +76,14 @@ const success = new Set([
   "Excellent",
   "Good",
   "Completed",
+  "Reviewed",
   "Verified",
   "Purchased",
   "Handed over",
 ]);
 const info = new Set([
   "In-Progress",
+  "In Progress",
   "Assigned",
   "Medium",
   "On-site",

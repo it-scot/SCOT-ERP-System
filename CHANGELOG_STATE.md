@@ -1,10 +1,10 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-01 — Removed HR Employees & Assets; My Assets on Employee + HOD
+2026-11-01 — Team Tasks module for HOD and Employee dashboards
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), in-app notifications, and campus assets (assignments, repairs, procurement, quotations, movement history). **My Profile**, **My Attendance**, **My Leaves**, and **My Assets** exist on the Employee and HOD dashboards (IT and Non-IT currently assigned, with a Temporary badge for repair loans). The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus existing department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (Non-IT register, assignments, procurement PDFs), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history), and department **team tasks**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD assigns tasks to department employees, reviews completed work, and sees a monthly department summary. Employees update their own task status (Pending → In Progress → Completed). Status changes poll every 12 seconds so the other side updates without a refresh. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus existing department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (Non-IT register, assignments, procurement PDFs), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
 
 ## Active Tech Stack & Dependencies
 - **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
@@ -34,7 +34,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketPriority`: LOW, MEDIUM, HIGH, CRITICAL
 - `TicketStatus`: OPEN, IN_PROGRESS, RESOLVED, REOPENED, CLOSED
 - `TicketSolvingType`: ONSITE, REMOTE
-- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED
+- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED, TASK_ASSIGNED, TASK_COMPLETED, TASK_REVIEWED
 - `WorkLogType`: MAINTENANCE, INSTALLATION, MEETING, NETWORK, HARDWARE, SOFTWARE, OTHER
 - `AssetCategory`: IT, NON_IT
 - `AssetCondition`: EXCELLENT, GOOD, FAIR, DAMAGED
@@ -44,6 +44,8 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `RepairStatus`: PENDING, IN_PROGRESS, COMPLETED, CANNOT_REPAIR
 - `ProcurementStatus`: PENDING, QUOTATIONS_ADDED, VERIFIED_BY_DI, PURCHASED, HANDED_OVER, REJECTED
 - `AssetMovementType`: CREATED, UPDATED, ASSIGNED, RETURNED, REPAIR_OPENED, REPAIR_UPDATED, STATUS_CHANGED, RETIRED
+- `TaskPriority`: LOW, MEDIUM, HIGH
+- `TaskStatus`: PENDING, IN_PROGRESS, COMPLETED, REVIEWED
 
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
@@ -61,7 +63,8 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketMessage` (`ticket_messages`) — live chat between opener, DI, and assigned DI staff
 - `TicketReadState` (`ticket_read_states`) — per-user `lastReadAt` for unread chat counts (`ticketId` + `userId` unique)
 - `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
-- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject). Optional `ticketId` and `leaveRequestId`
+- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject; employee notified when a task is assigned or reviewed; HOD notified when a task is completed). Optional `ticketId`, `leaveRequestId`, and `taskId`
+- `Task` (`tasks`) — HOD-assigned department work: title, description, assignee, assigner, department, due date, priority, status, JSON attachments, timestamps, `completedAt`
 - `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
 - `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes. `managedBy` is derived: IT → DI, Non-IT → ADMIN
 - `AssetAssignment` (`asset_assignments`) — staff assignment history; `returnedAt` null means active; `isTemporary` for repair replacements; optional `repairRecordId`
@@ -97,6 +100,7 @@ Official letters are seeded per user. Kasun (167) has four letters for the Emplo
 Attendance is seeded from 2025-01-01 (or join date) through 2026-10-28, including late/absent/leave/holiday rows, OT (normal 1.5× and Poya double 2×), and off-day punches for the gold highlight. Leave balances are stored for 2025 and 2026. Sample leave requests cover pending HOD/HR, approved short leave, cancelled, and rejected rows (Kasun), plus pending maternity (Tharushi), paternity (Nimal), half-day (Hasitha), and casual (Sanduni). Comp-off earned days are synced from off-day work, with an extra manual lieu credit for Kasun.
 Sample IT tickets TK-1014 through TK-1053 cover Open / In Progress / Resolved / Closed, with chat messages, last-sender `TicketReadState` so the counterpart sees unread, TK-1053 Resolved awaiting Kasun’s feedback, closed tickets with stored feedback, and HOD notifications for Kasun’s open/close events (not reopen). In-progress tickets are assigned to DI technicians (Hasitha / Malsha) with On-site solving type so availability can be demoed. Sample DI work logs are seeded for Nuwan (di.test) covering late October 2026.
 Sample assets: 6 IT (DI) and 4 Non-IT (Admin). Kasun holds IT-LAP-001, IT-MON-001, and FUR-DSK-001. Nimal holds FUR-CHR-001. IT-PRT-001 is UNDER_REPAIR (linked to TK-1030). Two procurement requests (Dell laptops with two quotations; HP toner verified by DI).
+Sample ME team tasks from Nimal (HOD) to Kasun: lab safety slides (Pending), project proposal review (In Progress), workshop inventory (Completed, awaiting review), meeting minutes (Reviewed), and an overdue CAD lab checklist.
 
 Dashboard switcher identities:
 - Employee → `kasun.rathnayake@scot.lk`
@@ -178,6 +182,13 @@ Dashboard switcher identities:
 - `POST /api/procurement/:id/quotations` — Admin & Logistics add a quotation; first quote moves PENDING → QUOTATIONS_ADDED
 - `PATCH /api/procurement/:id/quotations/:quotationId/select` — DI or Admin select one quotation (clears others)
 - `PATCH /api/procurement/:id/status` — DI verifies (`VERIFIED_BY_DI`, requires a selected quote). Admin marks `PURCHASED` then `HANDED_OVER`. Either role may reject when the graph allows it.
+- `POST /api/tasks` — HOD creates a task for a staff member in their department (`assignedById` must be HOD). Optional attachments (JPG/PNG/WEBP/PDF, max 5)
+- `GET /api/tasks/my?userId=&status=&year=&month=` — tasks assigned to the caller
+- `GET /api/tasks/team?hodUserId=&status=&assignedToId=&year=&month=` — HOD department task list
+- `GET /api/tasks/summary?hodUserId=&year=&month=` — department monthly totals (total / completed / pending / overdue)
+- `GET /api/tasks/:id?actorUserId=` — task detail (assignee or department HOD)
+- `PATCH /api/tasks/:id/status` — assignee only; Pending → In Progress → Completed
+- `PATCH /api/tasks/:id/review` — HOD only; Completed → Reviewed
 - CORS enabled for `http://localhost:3000`
 - JSON body limit 12mb
 
@@ -185,11 +196,13 @@ Dashboard switcher identities:
 - Photos (profile + banner): JPG, PNG, WEBP
 - Documents (CV + letters): PDF, DOC, DOCX
 - Ticket attachments: JPG, PNG, WEBP, PDF
+- Task attachments: JPG, PNG, WEBP, PDF (up to 5 files)
 - Size limits come from `SystemSettings` and are checked on both frontend and backend
 
 ## Frontend Routes
 - `/` — role dashboard (Employee / HOD / HR / Admin & Logistics / DI via switcher). Employee and HOD Overview include a My Assets preview
 - `/my-assets` — Employee and HOD. Assigned IT + Non-IT assets for the current staff member (code, name, type, assigned date, condition, Temporary badge). `?asset=` opens a read-only detail drawer. Other dashboards redirect to `/`
+- `/tasks` — Employee **My Tasks** and HOD **Team Tasks**. HOD can assign (modal, `?assign=1`), filter by status/employee/month, and review completed work. Employees update status. `?id=` opens the detail drawer. Lists poll every 12s. Other dashboards redirect to `/`
 - `/profile` — My Profile (Employee and HOD dashboards; admin views redirect to `/`)
 - `/attendance` — My Attendance (employee/HOD) or Staff Attendance + leave overview (admin)
 - `/leaves` — My Leaves list (type, dates, duration, status, applied on) with detail drawer, approval progress, cancel if pending. `?id=` opens a request. Apply leave is a modal on this page (`?apply=1` opens it). Approved requests show a Google Calendar Out of Office reminder
@@ -207,6 +220,7 @@ Dashboard switcher identities:
 - `/reports` — DI: IT Asset reports (register, assignments, repairs, procurement) plus Department ticket/work-log reports. Admin & Logistics: Non-IT register, assignments, and procurement. All include SCOT header, title, generated date, filters, and PDF download. Other dashboards redirect to `/`
 
 ## Recent Changes Log
+- 2026-11-01 — Team Tasks module. Prisma `Task` with priority/status enums and JSON attachments. HOD assigns work to department employees, sees monthly summary cards, and reviews completed tasks. Employees see My Tasks and move status Pending → In Progress → Completed. TanStack Query `refetchInterval` 12s plus a subtle Updating indicator. In-app notifications for assigned / completed / reviewed. Seeded five ME sample tasks (Kasun). Sidebar + overview previews on Employee and HOD dashboards.
 - 2026-11-01 — Removed the HR Dashboard **Employees & Assets** mock page (`/admin`, sidebar item, and unused dropdown-menu). `/admin` now redirects home. **My Assets** is on both Employee and HOD dashboards (sidebar, overview preview, and `/my-assets`) and loads the current staff member’s assigned assets. DI IT Assets and Admin Non-IT Assets are unchanged.
 - 2026-10-31 — Asset Management Phase 4. Employee Dashboard **My Assets** (`/my-assets`): assigned IT and Non-IT items, Temporary badge, click-through drawer. DI and Admin **Reports** export navy/gold PDFs (register, assignments, repairs for DI, procurement). DI repair cards and under-repair drawers can loan a temporary replacement (pre-fills Temporary + the staff who holds the broken asset). Asset module is functionally complete for the current roles.
 - 2026-10-31 — Asset Management Phase 3 (Admin frontend). Non-IT Assets on Admin & Logistics only (`/inventory`): overview cards + recent movements, furniture/facilities register, assign/return, repairs, and procurement handling (add quotations, select one, mark Purchased / Handed over after DI verify). DI `/assets` stays IT-only. Backend procurement now lets Admin add quotes and complete purchase/handover; DI still creates and verifies. Other dashboards are redirected away from `/inventory`.

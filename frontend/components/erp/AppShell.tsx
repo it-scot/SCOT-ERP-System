@@ -11,6 +11,7 @@ import {
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
+  ListTodo,
   Clock,
   GraduationCap,
   LayoutDashboard,
@@ -55,12 +56,17 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
   const itAssets = { to: "/assets", label: "IT Assets", icon: Boxes };
   const nonItAssets = { to: "/inventory", label: "Non-IT Assets", icon: Armchair };
   const myAssets = { to: "/my-assets", label: "My Assets", icon: Package };
+  const myTasks = { to: "/tasks", label: "My Tasks", icon: ListTodo };
+  const teamTasks = { to: "/tasks", label: "Team Tasks", icon: ListTodo };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
 
   if (view === "HR") return [overview, manage, leaveApprovals, staffAttendance, settings, helpdesk];
   if (view === "DI") return [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings];
   if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, nonItAssets, reports, settings, helpdesk];
-  const staffNav = [overview, profile, attendance, myLeaves, myAssets];
+  const staffNav = [overview, profile, attendance, myLeaves];
+  if (view === "HOD") staffNav.push(teamTasks);
+  else staffNav.push(myTasks);
+  staffNav.push(myAssets);
   if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
   staffNav.push(staff, helpdesk);
   return staffNav;
@@ -142,6 +148,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path.startsWith("/my-assets") && !isStaffDashboard(view)) {
       router.replace("/");
     }
+    if (path.startsWith("/tasks") && !isStaffDashboard(view)) {
+      router.replace("/");
+    }
     if (path === "/leaves/approvals") {
       if (!isStaffDashboard(view) && view !== "HR") router.replace("/");
     } else if ((path === "/leaves" || path.startsWith("/leaves/")) && !isStaffDashboard(view)) {
@@ -194,7 +203,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               path === n.to ||
               (n.to === "/assets" && path.startsWith("/assets")) ||
               (n.to === "/inventory" && path.startsWith("/inventory")) ||
-              (n.to === "/my-assets" && path.startsWith("/my-assets"));
+              (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
+              (n.to === "/tasks" && path.startsWith("/tasks"));
             return (
               <Link
                 key={n.to}

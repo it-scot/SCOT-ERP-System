@@ -11,7 +11,10 @@ export type NotificationType =
   | "TICKET_RESOLVED"
   | "LEAVE_HOD_APPROVED"
   | "LEAVE_HR_APPROVED"
-  | "LEAVE_REJECTED";
+  | "LEAVE_REJECTED"
+  | "TASK_ASSIGNED"
+  | "TASK_COMPLETED"
+  | "TASK_REVIEWED";
 
 export type AppNotification = {
   id: string;
@@ -21,6 +24,7 @@ export type AppNotification = {
   message: string;
   ticketId: string | null;
   leaveRequestId: string | null;
+  taskId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -59,6 +63,15 @@ export function isFeedbackNotification(type: NotificationType) {
 
 export function isLeaveNotification(type: NotificationType) {
   return type === "LEAVE_HOD_APPROVED" || type === "LEAVE_HR_APPROVED" || type === "LEAVE_REJECTED";
+}
+
+export function isTaskNotification(type: NotificationType) {
+  return type === "TASK_ASSIGNED" || type === "TASK_COMPLETED" || type === "TASK_REVIEWED";
+}
+
+export function taskNotificationHref(taskId: string | null | undefined) {
+  if (!taskId) return "/tasks";
+  return `/tasks?id=${taskId}`;
 }
 
 export function leaveRequestHref(leaveRequestId: string | null | undefined) {
