@@ -307,6 +307,25 @@ export const NON_IT_ASSET_TYPES = [
   "Other",
 ] as const;
 
+export type AssetTypeOption = {
+  name: string;
+  shortCode: string | null;
+  source: "builtin" | "custom" | "other";
+};
+
+export type AssetTypesResponse = {
+  category: AssetCategory;
+  types: AssetTypeOption[];
+};
+
+export type NextAssetCodeResponse = {
+  category: AssetCategory;
+  type: string;
+  shortCode: string;
+  nextNumber: number;
+  assetCode: string;
+};
+
 export function assetScopeRole(scope: AssetCategory): Role {
   return scope === "IT" ? "DI" : "ADMIN_LOGISTICS";
 }
@@ -317,6 +336,10 @@ export function assetScopePath(scope: AssetCategory) {
 
 export function assetTypeOptions(scope: AssetCategory): readonly string[] {
   return scope === "IT" ? IT_ASSET_TYPES : NON_IT_ASSET_TYPES;
+}
+
+export function assetCategoryCodePrefix(scope: AssetCategory) {
+  return scope === "IT" ? "IT" : "NIT";
 }
 
 export function assetManagedByLabel(managedBy: AssetManagedBy) {
@@ -483,6 +506,14 @@ export function fetchAssets(filters?: AssetsFilters) {
     userId: filters?.userId,
     search: filters?.search,
   });
+}
+
+export function fetchAssetTypes(category: AssetCategory) {
+  return apiGet<AssetTypesResponse>("/assets/types", { category });
+}
+
+export function fetchNextAssetCode(category: AssetCategory, type: string) {
+  return apiGet<NextAssetCodeResponse>("/assets/next-code", { category, type });
 }
 
 export function fetchAsset(id: string) {

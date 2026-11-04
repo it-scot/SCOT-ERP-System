@@ -12,8 +12,10 @@ import {
   fetchAsset,
   fetchAssetHistory,
   fetchAssetMovements,
+  fetchAssetTypes,
   fetchAssets,
   fetchAssignments,
+  fetchNextAssetCode,
   fetchProcurement,
   fetchProcurementComments,
   fetchRepairs,
@@ -27,6 +29,7 @@ import {
   type AddQuotationsBatchPayload,
   type AssignAssetPayload,
   type AssetsFilters,
+  type AssetCategory,
   type CreateAssetPayload,
   type CreateProcurementCommentPayload,
   type CreateProcurementPayload,
@@ -48,6 +51,9 @@ export const assetKeys = {
   all: ["assets"] as const,
   list: (filters?: AssetsFilters) => ["assets", "list", filters ?? {}] as const,
   detail: (id: string) => ["assets", "detail", id] as const,
+  types: (category: AssetCategory) => ["assets", "types", category] as const,
+  nextCode: (category: AssetCategory, type: string) =>
+    ["assets", "next-code", category, type] as const,
   assignments: (filters?: { userId?: string; assetId?: string; activeOnly?: boolean }) =>
     ["assets", "assignments", filters ?? {}] as const,
   repairs: (filters?: { assetId?: string; status?: RepairStatus; repairType?: RepairType }) =>
@@ -77,6 +83,27 @@ export function useAsset(id: string | null) {
     queryKey: assetKeys.detail(id ?? ""),
     queryFn: () => fetchAsset(id!),
     enabled: Boolean(id),
+  });
+}
+
+export function useAssetTypes(category: AssetCategory, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: assetKeys.types(category),
+    queryFn: () => fetchAssetTypes(category),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useNextAssetCode(
+  category: AssetCategory,
+  type: string | null,
+  options?: { enabled?: boolean },
+) {
+  const trimmed = type?.trim() ?? "";
+  return useQuery({
+    queryKey: assetKeys.nextCode(category, trimmed),
+    queryFn: () => fetchNextAssetCode(category, trimmed),
+    enabled: Boolean(trimmed) && trimmed.toLowerCase() !== "other" && (options?.enabled ?? true),
   });
 }
 
@@ -181,8 +208,12 @@ export function useCreateAsset() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: CreateAssetPayload) => createAsset(payload),
-    onSuccess: () => {
+    onSuccess: (asset) => {
       invalidateAssets(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.types(asset.category) });
+      void queryClient.invalidateQueries({
+        queryKey: ["assets", "next-code", asset.category],
+      });
       toast.success("Asset added");
     },
     onError: (error) => {

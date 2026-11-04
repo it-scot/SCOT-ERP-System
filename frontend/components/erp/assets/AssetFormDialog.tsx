@@ -2,12 +2,18 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useCreateAsset, useUpdateAsset } from "@/hooks/use-assets";
+import {
+  useAssetTypes,
+  useCreateAsset,
+  useNextAssetCode,
+  useUpdateAsset,
+} from "@/hooks/use-assets";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
+  assetCategoryCodePrefix,
   assetScopeRole,
   assetTypeOptions,
   type Asset,
@@ -38,14 +44,25 @@ export function AssetFormDialog({
 }) {
   const createAsset = useCreateAsset();
   const updateAsset = useUpdateAsset();
-  const types = assetTypeOptions(scope);
+  const typesQuery = useAssetTypes(scope, { enabled: open });
+  const fallbackTypes = assetTypeOptions(scope);
+  const typeOptions = useMemo(() => {
+    const fromApi = typesQuery.data?.types.map((row) => row.name) ?? [];
+    if (fromApi.length > 0) return fromApi;
+    return [...fallbackTypes];
+  }, [fallbackTypes, typesQuery.data?.types]);
+
   const actorRole = assetScopeRole(scope);
   const noun = scope === "IT" ? "IT" : "Non-IT";
-  const defaultType = types[0];
+  const defaultType = typeOptions.find((value) => value !== "Other") ?? typeOptions[0] ?? "Laptop";
+  const isEdit = Boolean(asset);
+
   const [assetCode, setAssetCode] = useState("");
+  const [codeLocked, setCodeLocked] = useState(true);
   const [name, setName] = useState("");
   const [type, setType] = useState<string>(defaultType);
   const [customType, setCustomType] = useState("");
+  const [debouncedCustomType, setDebouncedCustomType] = useState("");
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
   const [serialNumber, setSerialNumber] = useState("");
@@ -59,11 +76,13 @@ export function AssetFormDialog({
   useEffect(() => {
     if (!open) return;
     if (asset) {
-      const known = types.includes(asset.type as (typeof types)[number]);
+      const known = typeOptions.includes(asset.type);
       setAssetCode(asset.assetCode);
+      setCodeLocked(true);
       setName(asset.name);
       setType(known ? asset.type : "Other");
       setCustomType(known ? "" : asset.type);
+      setDebouncedCustomType(known ? "" : asset.type);
       setBrand(asset.brand);
       setModel(asset.model);
       setSerialNumber(asset.serialNumber);
@@ -79,9 +98,11 @@ export function AssetFormDialog({
       return;
     }
     setAssetCode("");
+    setCodeLocked(true);
     setName("");
     setType(defaultType);
     setCustomType("");
+    setDebouncedCustomType("");
     setBrand("");
     setModel("");
     setSerialNumber("");
@@ -91,13 +112,36 @@ export function AssetFormDialog({
     setRam("");
     setStorage("");
     setNotes("");
-  }, [asset, defaultType, open, scope, types]);
+  }, [asset, defaultType, open, scope, typeOptions]);
+
+  useEffect(() => {
+    if (type !== "Other") {
+      setDebouncedCustomType("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedCustomType(customType.trim());
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [customType, type]);
+
+  const resolvedType = type === "Other" ? debouncedCustomType : type;
+  const nextCodeQuery = useNextAssetCode(scope, resolvedType, {
+    enabled: open && !isEdit && Boolean(resolvedType),
+  });
+
+  useEffect(() => {
+    if (isEdit || !codeLocked) return;
+    if (nextCodeQuery.data?.assetCode) {
+      setAssetCode(nextCodeQuery.data.assetCode);
+    }
+  }, [codeLocked, isEdit, nextCodeQuery.data?.assetCode]);
 
   const pending = createAsset.isPending || updateAsset.isPending;
-  const resolvedType = type === "Other" ? customType.trim() : type;
+  const submitType = type === "Other" ? customType.trim() : type;
 
   const submit = async () => {
-    if (!assetCode.trim() || !name.trim() || !resolvedType || !brand.trim() || !model.trim() || !serialNumber.trim()) {
+    if (!assetCode.trim() || !name.trim() || !submitType || !brand.trim() || !model.trim() || !serialNumber.trim()) {
       toast.error("Please complete the required asset fields");
       return;
     }
@@ -116,7 +160,7 @@ export function AssetFormDialog({
           id: asset.id,
           assetCode: assetCode.trim(),
           name: name.trim(),
-          type: resolvedType,
+          type: submitType,
           brand: brand.trim(),
           model: model.trim(),
           serialNumber: serialNumber.trim(),
@@ -132,7 +176,7 @@ export function AssetFormDialog({
           assetCode: assetCode.trim(),
           name: name.trim(),
           category: scope,
-          type: resolvedType,
+          type: submitType,
           brand: brand.trim(),
           model: model.trim(),
           serialNumber: serialNumber.trim(),
@@ -187,17 +231,16 @@ export function AssetFormDialog({
             </div>
             <div className="grid gap-4 p-6 sm:grid-cols-2">
               <label className="block space-y-1.5">
-                <span className="text-xs font-medium">Asset code</span>
-                <input value={assetCode} onChange={(event) => setAssetCode(event.target.value)} placeholder={scope === "IT" ? "IT-LAP-003" : "FUR-DSK-002"} className={field} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">Name</span>
-                <input value={name} onChange={(event) => setName(event.target.value)} placeholder={scope === "IT" ? "Dell Latitude 5540" : "Godrej Executive Desk"} className={field} />
-              </label>
-              <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Type</span>
-                <select value={type} onChange={(event) => setType(event.target.value)} className={field}>
-                  {types.map((option) => (
+                <select
+                  value={type}
+                  onChange={(event) => {
+                    setType(event.target.value);
+                    if (!isEdit) setCodeLocked(true);
+                  }}
+                  className={field}
+                >
+                  {typeOptions.map((option) => (
                     <option key={option} value={option}>
                       {option}
                     </option>
@@ -207,9 +250,60 @@ export function AssetFormDialog({
               {type === "Other" && (
                 <label className="block space-y-1.5">
                   <span className="text-xs font-medium">Custom type</span>
-                  <input value={customType} onChange={(event) => setCustomType(event.target.value)} className={field} />
+                  <input
+                    value={customType}
+                    onChange={(event) => {
+                      setCustomType(event.target.value);
+                      if (!isEdit) setCodeLocked(true);
+                    }}
+                    placeholder="e.g. Webcam"
+                    className={field}
+                  />
                 </label>
               )}
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-xs font-medium">Asset code</span>
+                <input
+                  value={assetCode}
+                  readOnly={!isEdit && codeLocked}
+                  onChange={(event) => {
+                    setCodeLocked(false);
+                    setAssetCode(event.target.value.toUpperCase());
+                  }}
+                  placeholder={
+                    scope === "IT"
+                      ? `${assetCategoryCodePrefix(scope)}-LAP-003`
+                      : `${assetCategoryCodePrefix(scope)}-DSK-002`
+                  }
+                  className={`${field} font-mono ${!isEdit && codeLocked ? "bg-muted/60 text-slate-700 dark:text-slate-200" : ""}`}
+                />
+                <span className="block font-sans text-[11px] text-slate-500">
+                  {isEdit
+                    ? "Changing the code is allowed when editing, but it must stay unique."
+                    : codeLocked
+                      ? nextCodeQuery.isFetching
+                        ? "Generating next code…"
+                        : `Auto-generated as ${assetCategoryCodePrefix(scope)}-<SHORT>-<number>. Edit only if you need an exception.`
+                      : "Manual override — make sure this code is unique."}
+                </span>
+                {!isEdit && !codeLocked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCodeLocked(true);
+                      if (nextCodeQuery.data?.assetCode) setAssetCode(nextCodeQuery.data.assetCode);
+                      else void nextCodeQuery.refetch();
+                    }}
+                    className="mt-1 text-[11px] font-medium text-steel hover:underline dark:text-primary"
+                  >
+                    Reset to auto-generated code
+                  </button>
+                )}
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Name</span>
+                <input value={name} onChange={(event) => setName(event.target.value)} placeholder={scope === "IT" ? "Dell Latitude 5540" : "Godrej Executive Desk"} className={field} />
+              </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Brand</span>
                 <input value={brand} onChange={(event) => setBrand(event.target.value)} className={field} />

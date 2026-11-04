@@ -612,7 +612,22 @@ model Asset {
   @@index([category, status])
   @@index([managedBy, status])
   @@index([serialNumber])
+  @@index([category, type])
   @@map("assets")
+}
+
+/// Persisted custom asset types (beyond the built-in IT / Non-IT lists).
+model AssetCustomType {
+  id        String        @id @default(cuid())
+  category  AssetCategory
+  name      String
+  shortCode String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([category, name])
+  @@unique([category, shortCode])
+  @@map("asset_custom_types")
 }
 
 model AssetAssignment {

@@ -15,10 +15,12 @@ import { AssignAssetDto } from './dto/assign-asset.dto';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
 import { DeleteAssetQueryDto } from './dto/delete-asset-query.dto';
+import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
 import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
 import { FindMovementsQueryDto } from './dto/find-movements-query.dto';
 import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
+import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
 import { ReturnAssignmentDto } from './dto/return-assignment.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
 import { UpdateRepairDto } from './dto/update-repair.dto';
@@ -36,6 +38,16 @@ export class AssetsController {
   @Get('assets')
   findAll(@Query() query: FindAssetsQueryDto) {
     return this.assets.findAll(query);
+  }
+
+  @Get('assets/types')
+  listTypes(@Query() query: FindAssetTypesQueryDto) {
+    return this.assets.listTypes(query);
+  }
+
+  @Get('assets/next-code')
+  nextCode(@Query() query: NextAssetCodeQueryDto) {
+    return this.assets.nextCode(query);
   }
 
   @Get('assets/movements')

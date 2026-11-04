@@ -15,13 +15,24 @@ import {
   Role,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  builtinShortCode,
+  builtinTypesFor,
+  categoryPrefix,
+  deriveShortCode,
+  formatAssetCode,
+  isBuiltinType,
+  parseSequence,
+} from './asset-code.util';
 import { AssignAssetDto } from './dto/assign-asset.dto';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
+import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
 import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
 import { FindMovementsQueryDto } from './dto/find-movements-query.dto';
 import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
+import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
 import { ReturnAssignmentDto } from './dto/return-assignment.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
 import { UpdateRepairDto } from './dto/update-repair.dto';
@@ -125,6 +136,95 @@ const assetSelect = {
 export class AssetsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async listTypes(query: FindAssetTypesQueryDto) {
+    const category = query.category;
+    const customRows = await this.prisma.assetCustomType.findMany({
+      where: { category },
+      orderBy: { name: 'asc' },
+      select: { name: true, shortCode: true },
+    });
+
+    const assetTypes = await this.prisma.asset.findMany({
+      where: { category },
+      distinct: ['type'],
+      select: { type: true },
+      orderBy: { type: 'asc' },
+    });
+
+    const builtin = builtinTypesFor(category).map((name) => ({
+      name,
+      shortCode: builtinShortCode(category, name)!,
+      source: 'builtin' as const,
+    }));
+
+    const customByName = new Map(
+      customRows.map((row) => [
+        row.name.toLowerCase(),
+        {
+          name: row.name,
+          shortCode: row.shortCode,
+          source: 'custom' as const,
+        },
+      ]),
+    );
+
+    for (const row of assetTypes) {
+      const name = row.type.trim();
+      if (!name || isBuiltinType(category, name)) continue;
+      const key = name.toLowerCase();
+      if (customByName.has(key)) continue;
+      customByName.set(key, {
+        name,
+        shortCode: deriveShortCode(name),
+        source: 'custom',
+      });
+    }
+
+    const custom = Array.from(customByName.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+
+    return {
+      category,
+      types: [
+        ...builtin,
+        ...custom,
+        { name: 'Other', shortCode: null, source: 'other' as const },
+      ],
+    };
+  }
+
+  async nextCode(query: NextAssetCodeQueryDto) {
+    const typeName = query.type.trim();
+    if (!typeName || typeName.toLowerCase() === 'other') {
+      throw new BadRequestException('Select a concrete asset type first');
+    }
+
+    const shortCode = await this.resolveShortCode(query.category, typeName);
+    const prefix = `${categoryPrefix(query.category)}-${shortCode}-`;
+    const existing = await this.prisma.asset.findMany({
+      where: {
+        assetCode: { startsWith: prefix, mode: 'insensitive' },
+      },
+      select: { assetCode: true },
+    });
+
+    let max = 0;
+    for (const row of existing) {
+      const sequence = parseSequence(row.assetCode, prefix);
+      if (sequence != null) max = Math.max(max, sequence);
+    }
+
+    const nextNumber = max + 1;
+    return {
+      category: query.category,
+      type: typeName,
+      shortCode,
+      nextNumber,
+      assetCode: formatAssetCode(query.category, shortCode, nextNumber),
+    };
+  }
+
   async create(dto: CreateAssetDto) {
     await this.requireActor(dto.actorUserId);
     this.assertManager(dto.actorRole, dto.category);
@@ -136,13 +236,31 @@ export class AssetsService {
       );
     }
 
+    const typeName = dto.type.trim();
+    let assetCode = dto.assetCode.trim().toUpperCase();
+    if (!assetCode) {
+      const generated = await this.nextCode({
+        category: dto.category,
+        type: typeName,
+      });
+      assetCode = generated.assetCode;
+    }
+
+    const duplicate = await this.prisma.asset.findUnique({
+      where: { assetCode },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictException('Asset code already exists');
+    }
+
     try {
       const asset = await this.prisma.asset.create({
         data: {
-          assetCode: dto.assetCode.trim(),
+          assetCode,
           name: dto.name.trim(),
           category: dto.category,
-          type: dto.type.trim(),
+          type: typeName,
           brand: dto.brand.trim(),
           model: dto.model.trim(),
           serialNumber: dto.serialNumber.trim(),
@@ -155,6 +273,8 @@ export class AssetsService {
         },
         select: assetSelect,
       });
+
+      await this.persistCustomType(dto.category, typeName);
 
       await this.recordMovement({
         assetId: asset.id,
@@ -269,6 +389,10 @@ export class AssetsService {
           : dto.status && dto.status !== existing.status
             ? AssetMovementType.STATUS_CHANGED
             : AssetMovementType.UPDATED;
+
+      if (dto.type !== undefined) {
+        await this.persistCustomType(nextCategory, dto.type.trim());
+      }
 
       await this.recordMovement({
         assetId: id,
@@ -707,6 +831,79 @@ export class AssetsService {
         metadata: data.metadata,
       },
     });
+  }
+
+  private async resolveShortCode(category: AssetCategory, typeName: string) {
+    const exactBuiltin = builtinTypesFor(category).find(
+      (name) => name.toLowerCase() === typeName.trim().toLowerCase(),
+    );
+    if (exactBuiltin) {
+      return builtinShortCode(category, exactBuiltin)!;
+    }
+
+    const existing = await this.prisma.assetCustomType.findFirst({
+      where: {
+        category,
+        name: { equals: typeName.trim(), mode: 'insensitive' },
+      },
+      select: { shortCode: true },
+    });
+    if (existing) return existing.shortCode;
+
+    return this.allocateShortCode(category, deriveShortCode(typeName));
+  }
+
+  private async allocateShortCode(category: AssetCategory, preferred: string) {
+    let candidate =
+      preferred.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'CUS';
+    if (candidate.length > 4) candidate = candidate.slice(0, 4);
+
+    const taken = new Set<string>();
+    for (const name of builtinTypesFor(category)) {
+      const code = builtinShortCode(category, name);
+      if (code) taken.add(code.toUpperCase());
+    }
+    const customs = await this.prisma.assetCustomType.findMany({
+      where: { category },
+      select: { shortCode: true },
+    });
+    for (const row of customs) taken.add(row.shortCode.toUpperCase());
+
+    if (!taken.has(candidate)) return candidate;
+    for (let i = 2; i < 100; i += 1) {
+      const next = `${candidate.slice(0, 3)}${i}`.slice(0, 4);
+      if (!taken.has(next)) return next;
+    }
+    return `C${Date.now().toString(36).slice(-3)}`.toUpperCase();
+  }
+
+  private async persistCustomType(category: AssetCategory, typeName: string) {
+    const name = typeName.trim();
+    if (!name || isBuiltinType(category, name)) return;
+
+    const existing = await this.prisma.assetCustomType.findFirst({
+      where: { category, name: { equals: name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existing) return;
+
+    const shortCode = await this.allocateShortCode(
+      category,
+      deriveShortCode(name),
+    );
+    try {
+      await this.prisma.assetCustomType.create({
+        data: { category, name, shortCode },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return;
+      }
+      throw error;
+    }
   }
 
   private assertManager(role: Role, category: AssetCategory) {
