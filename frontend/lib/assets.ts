@@ -31,6 +31,11 @@ export type AssetStaff = {
   employeeId: string | null;
   email: string;
   role: Role;
+  department?: {
+    id: string;
+    name: string;
+    code: string | null;
+  } | null;
 };
 
 export type AssetTicketRef = {
@@ -40,10 +45,17 @@ export type AssetTicketRef = {
   status: string;
 };
 
+export type AssetDepartmentRef = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
 export type AssetAssignment = {
   id: string;
   assetId: string;
-  userId: string;
+  userId: string | null;
+  departmentId: string | null;
   assignedAt: string;
   returnedAt: string | null;
   isTemporary: boolean;
@@ -51,7 +63,8 @@ export type AssetAssignment = {
   repairRecordId: string | null;
   notes: string | null;
   createdAt: string;
-  user: AssetStaff;
+  user: AssetStaff | null;
+  department: AssetDepartmentRef | null;
   assignedBy: AssetStaff;
   asset?: {
     id: string;
@@ -90,6 +103,12 @@ export type RepairRecord = {
   };
 };
 
+export type AssetDepartment = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
 export type Asset = {
   id: string;
   assetCode: string;
@@ -105,6 +124,8 @@ export type Asset = {
   purchaseDate: string;
   notes: string | null;
   managedBy: AssetManagedBy;
+  currentDepartmentId: string | null;
+  currentDepartment: AssetDepartment | null;
   createdAt: string;
   updatedAt: string;
   assignments: AssetAssignment[];
@@ -213,7 +234,8 @@ export type UpdateAssetPayload = {
 };
 
 export type AssignAssetPayload = {
-  userId: string;
+  userId?: string;
+  departmentId?: string;
   isTemporary?: boolean;
   repairRecordId?: string;
   notes?: string;
@@ -286,6 +308,7 @@ export type UpdateQuotationPayload = {
 
 export const IT_ASSET_TYPES = [
   "Laptop",
+  "Desktop",
   "Monitor",
   "Mouse",
   "Keyboard",
@@ -308,15 +331,128 @@ export const NON_IT_ASSET_TYPES = [
 ] as const;
 
 export type AssetTypeOption = {
+  id: string | null;
   name: string;
   shortCode: string | null;
   source: "builtin" | "custom" | "other";
+  isActive: boolean;
+  assetCount: number;
+  canDelete: boolean;
 };
 
 export type AssetTypesResponse = {
   category: AssetCategory;
   types: AssetTypeOption[];
 };
+
+export type AssetSpecField = {
+  key: string;
+  label: string;
+  placeholder?: string;
+};
+
+export type AssetSpecProfile =
+  | { kind: "fields"; fields: AssetSpecField[] }
+  | { kind: "generic"; label?: string; placeholder?: string }
+  | { kind: "none" };
+
+const COMPUTER_SPEC_FIELDS: AssetSpecField[] = [
+  { key: "processor", label: "Processor", placeholder: "Intel Core i7" },
+  { key: "ram", label: "RAM", placeholder: "16GB" },
+  { key: "storage", label: "Storage", placeholder: "512GB SSD" },
+];
+
+const SPEC_PROFILES: Record<string, AssetSpecProfile> = {
+  Laptop: { kind: "fields", fields: COMPUTER_SPEC_FIELDS },
+  Desktop: { kind: "fields", fields: COMPUTER_SPEC_FIELDS },
+  Monitor: {
+    kind: "fields",
+    fields: [
+      { key: "screenSize", label: "Screen size", placeholder: '24"' },
+      { key: "resolution", label: "Resolution", placeholder: "1920 × 1080" },
+    ],
+  },
+  Mouse: { kind: "none" },
+  Keyboard: { kind: "none" },
+  Printer: {
+    kind: "fields",
+    fields: [
+      { key: "printType", label: "Printer type", placeholder: "Laser / Inkjet" },
+      { key: "colorMode", label: "Color / Mono", placeholder: "Color" },
+    ],
+  },
+  SSD: {
+    kind: "fields",
+    fields: [
+      { key: "capacity", label: "Capacity", placeholder: "1TB" },
+      { key: "interface", label: "Interface", placeholder: "NVMe" },
+    ],
+  },
+  Projector: {
+    kind: "fields",
+    fields: [
+      { key: "lumens", label: "Brightness", placeholder: "4000 lumens" },
+      { key: "resolution", label: "Resolution", placeholder: "1080p" },
+    ],
+  },
+  Dock: {
+    kind: "fields",
+    fields: [{ key: "ports", label: "Ports / notes", placeholder: "USB-C, HDMI, Ethernet" }],
+  },
+  "Access Point": {
+    kind: "fields",
+    fields: [
+      { key: "wifiStandard", label: "Wi-Fi standard", placeholder: "Wi-Fi 6" },
+      { key: "speed", label: "Speed", placeholder: "AX3000" },
+    ],
+  },
+  Desk: { kind: "none" },
+  Chair: { kind: "none" },
+  Cabinet: {
+    kind: "fields",
+    fields: [
+      { key: "material", label: "Material", placeholder: "Steel / wood" },
+      { key: "dimensions", label: "Dimensions", placeholder: "900 × 450 × 1800 mm" },
+    ],
+  },
+  Table: {
+    kind: "fields",
+    fields: [
+      { key: "material", label: "Material", placeholder: "Teak / steel" },
+      { key: "dimensions", label: "Dimensions", placeholder: "1600 × 800 mm" },
+    ],
+  },
+  Whiteboard: {
+    kind: "fields",
+    fields: [
+      { key: "dimensions", label: "Dimensions", placeholder: "1200 × 900 mm" },
+      { key: "surface", label: "Surface", placeholder: "Magnetic" },
+    ],
+  },
+  "Air Conditioner": {
+    kind: "fields",
+    fields: [
+      { key: "capacity", label: "Capacity", placeholder: "18000 BTU" },
+      { key: "acType", label: "AC type", placeholder: "Split / Window" },
+    ],
+  },
+  Other: {
+    kind: "generic",
+    label: "Specifications",
+    placeholder: "Any useful details for this asset…",
+  },
+};
+
+export function assetSpecProfileForType(typeName: string): AssetSpecProfile {
+  const key = typeName.trim();
+  if (!key) return { kind: "none" };
+  if (SPEC_PROFILES[key]) return SPEC_PROFILES[key];
+  return {
+    kind: "generic",
+    label: "Specifications",
+    placeholder: "Any useful details for this asset…",
+  };
+}
 
 export type NextAssetCodeResponse = {
   category: AssetCategory;
@@ -441,6 +577,29 @@ export function currentAssignee(asset: Asset) {
   return asset.assignments.find((row) => !row.returnedAt) ?? asset.assignments[0] ?? null;
 }
 
+export function assignmentLabel(assignment: AssetAssignment | null | undefined) {
+  if (!assignment) return "—";
+  if (assignment.department?.name) {
+    return `${assignment.department.name} (Dept)`;
+  }
+  return assignment.user?.fullName ?? "—";
+}
+
+/** Department id for list filtering: direct dept assignment or assignee’s department. */
+export function assignmentDepartmentId(assignment: AssetAssignment | null | undefined) {
+  if (!assignment) return null;
+  return assignment.departmentId ?? assignment.user?.department?.id ?? null;
+}
+
+/** Label for where the asset currently sits (stock pool vs holding department). */
+export function currentDepartmentLabel(asset: Asset) {
+  const assignee = currentAssignee(asset);
+  if (!assignee) {
+    return asset.managedBy === "DI" ? "Stock - DI" : "Stock - Admin";
+  }
+  return asset.currentDepartment?.name ?? "—";
+}
+
 export function formatAssetDate(value?: string | null) {
   if (!value) return "—";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
@@ -508,8 +667,48 @@ export function fetchAssets(filters?: AssetsFilters) {
   });
 }
 
-export function fetchAssetTypes(category: AssetCategory) {
-  return apiGet<AssetTypesResponse>("/assets/types", { category });
+export function fetchAssetTypes(
+  category: AssetCategory,
+  options?: { includeInactive?: boolean },
+) {
+  return apiGet<AssetTypesResponse>("/assets/types", {
+    category,
+    includeInactive: options?.includeInactive ? "true" : undefined,
+  });
+}
+
+export type CreateAssetTypePayload = {
+  category: AssetCategory;
+  name: string;
+  shortCode?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateAssetTypePayload = {
+  name?: string;
+  shortCode?: string;
+  isActive?: boolean;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function createAssetType(payload: CreateAssetTypePayload) {
+  return apiPost<AssetTypeOption>("/assets/types", payload);
+}
+
+export function updateAssetType(id: string, payload: UpdateAssetTypePayload) {
+  return apiPatch<AssetTypeOption>(`/assets/types/${id}`, payload);
+}
+
+export function deleteAssetType(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiDelete<{ ok: boolean }>(`/assets/types/${id}`, {
+    actorUserId: payload.actorUserId,
+    actorRole: payload.actorRole,
+  });
 }
 
 export function fetchNextAssetCode(category: AssetCategory, type: string) {

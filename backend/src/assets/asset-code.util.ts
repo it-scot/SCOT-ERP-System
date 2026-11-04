@@ -2,6 +2,7 @@ import { AssetCategory } from '@prisma/client';
 
 export const IT_BUILTIN_TYPES = [
   'Laptop',
+  'Desktop',
   'Monitor',
   'Mouse',
   'Keyboard',
@@ -23,6 +24,7 @@ export const NON_IT_BUILTIN_TYPES = [
 
 const IT_SHORT: Record<string, string> = {
   Laptop: 'LAP',
+  Desktop: 'DTP',
   Monitor: 'MON',
   Mouse: 'MOU',
   Keyboard: 'KB',

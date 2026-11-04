@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-04 — Auto asset codes + reusable custom types
+2026-11-05 — Assign / Return employee list
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history), and department **team tasks**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD assigns tasks to department employees, reviews completed work, and sees a monthly department summary. Employees update their own task status (Pending → In Progress → Completed). Status changes poll every 12 seconds so the other side updates without a refresh. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus existing department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (Non-IT register, assignments, procurement PDFs), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
@@ -66,9 +66,9 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject; employee notified when a task is assigned or reviewed; HOD notified when a task is completed; DI ↔ Admin procurement status and notes). Optional `ticketId`, `leaveRequestId`, `taskId`, and `procurementRequestId`
 - `Task` (`tasks`) — HOD-assigned department work: title, description, assignee, assigner, department, due date, priority, status, JSON attachments, timestamps, `completedAt`
 - `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
-- `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes. `managedBy` is derived: IT → DI, Non-IT → ADMIN. New codes use `IT-<SHORT>-###` / `NIT-<SHORT>-###`
-- `AssetCustomType` (`asset_custom_types`) — reusable custom asset types per category (`name` + `shortCode`), created when a user saves Type = Other
-- `AssetAssignment` (`asset_assignments`) — staff assignment history; `returnedAt` null means active; `isTemporary` for repair replacements; optional `repairRecordId`
+- `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes. `managedBy` is derived: IT → DI, Non-IT → ADMIN. Optional `currentDepartmentId` tracks where the asset currently sits (stock DI / Admin & Logistic, assignee’s department, or a department assignment). New codes use `IT-<SHORT>-###` / `NIT-<SHORT>-###`
+- `AssetCustomType` (`asset_custom_types`) — reusable custom asset types per category (`name` + `shortCode` + `isActive`), created when a user saves Type = Other or via Manage Types
+- `AssetAssignment` (`asset_assignments`) — assignment history; optional `userId` (employee) or `departmentId` (department holdings for IT and Non-IT); `returnedAt` null means active; `isTemporary` for repair replacements; optional `repairRecordId`
 - `RepairRecord` (`repair_records`) — fault + repair lifecycle; optional linked ticket; JSON `partsReplaced`; INTERNAL / EXTERNAL
 - `ProcurementRequest` (`procurement_requests`) — DI purchase request; optional linked ticket; quantity + specifications; verification stamp; `sentToDiAt` and optional `rejectionReason`
 - `Quotation` (`quotations`) — supplier quote on a procurement request; optional PDF `fileUrl` / `fileName`; only one `isSelected` per request
@@ -167,12 +167,15 @@ Dashboard switcher identities:
 - `GET /api/reports/department` — DI only; date range + type (`TICKETS` / `WORK_LOGS` / `BOTH`). Ticket summary, DI staff performance, work-log totals by type, combined activity when Both
 - `POST /api/assets` — create asset (DI for IT, Admin & Logistics for Non-IT). `managedBy` is set from category; custom types are persisted for reuse; duplicate `assetCode` rejected
 - `GET /api/assets` — list assets. Optional filters: `category`, `status`, `managedBy`, `type`, `userId` (active assignee), `search`
-- `GET /api/assets/types?category=` — built-in + saved custom types (with short codes) for the Add Asset dropdown
+- `GET /api/assets/types?category=&includeInactive=` — built-in + custom types (short codes, asset counts); inactive customs hidden from the Add Asset dropdown unless `includeInactive=true`
+- `POST /api/assets/types` — create a custom type (DI for IT, Admin for Non-IT)
+- `PATCH /api/assets/types/:id` — rename / change short code / enable-disable a custom type (renames assets when the name changes)
+- `DELETE /api/assets/types/:id` — delete a custom type only when zero assets use it
 - `GET /api/assets/next-code?category=&type=` — next `IT-/NIT-<SHORT>-###` code for the selected type
 - `GET /api/assets/:id` — asset detail with active assignment and recent repairs
 - `PATCH /api/assets/:id` — update asset (same manager roles)
 - `DELETE /api/assets/:id?actorUserId=&actorRole=` — hard delete if not ASSIGNED or UNDER_REPAIR
-- `POST /api/assets/:id/assign` — assign to a staff member; optional `isTemporary` + `repairRecordId`. Asset becomes ASSIGNED
+- `POST /api/assets/:id/assign` — assign to a staff member (`userId`) or a department (`departmentId`); optional `isTemporary` + `repairRecordId` (employee only). Asset becomes ASSIGNED
 - `POST /api/assets/:id/repairs` — open a repair. `IN_PROGRESS` sets asset to UNDER_REPAIR. `COMPLETED` restores ASSIGNED (if still assigned) or AVAILABLE and auto-returns temporary loans for that repair
 - `GET /api/assets/:id/history` — movement audit for one asset
 - `GET /api/assets/movements` — movement feed (optional `assetId`, `userId`)
@@ -220,8 +223,8 @@ Dashboard switcher identities:
 - `/staff` — Staff Directory (employee/HOD) or Staff Management (admin: create/edit + letters)
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — redirects to `/` (HR Employees & Assets mock page removed)
-- `/assets` — DI only. IT asset workspace: Overview, Register, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`, `?request=` highlights a procurement card (notification deep link)
-- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs). Procurement lists DI requests with live polling; `?quote=` opens the multi-quotation dialog; `?request=` highlights a procurement card. Other dashboards redirect to `/`
+- `/assets` — DI only. IT asset workspace: Overview, Assets, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`, `?request=` highlights a procurement card (notification deep link). Assets list filters by status, type, and a normal Department dropdown on `currentDepartmentId` (shows Stock - DI when unassigned). Assign / Return lists employees (with search + department filter); opening one shows their assigned IT assets for return
+- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs + Department filter on `currentDepartmentId`, Stock - Admin when unassigned). Assign / Return is employee-centric like DI. Procurement lists DI requests with live polling; `?quote=` opens the multi-quotation dialog; `?request=` highlights a procurement card. Other dashboards redirect to `/`
 - `/helpdesk` — live IT Helpdesk. Employees / HR / Admin / HOD see only their own tickets (table + queue number, no priority, no campus board). DI sees the numbered queue, can set priority, and can reorder queue numbers. `?ticket=` opens a ticket drawer; `?feedback=1` also opens the opener’s feedback form.
 - `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to IT Assets, Work log, and Reports
 - `/` Admin & Logistics Dashboard — Non-IT asset count, open procurement count, and links to `/inventory` and `/reports`
@@ -229,6 +232,13 @@ Dashboard switcher identities:
 - `/reports` — DI: IT Asset reports (register, assignments, repairs, procurement) plus Department ticket/work-log reports. Admin & Logistics: Non-IT register, assignments, and procurement. All include SCOT header, title, generated date, filters, and PDF download. Other dashboards redirect to `/`
 
 ## Recent Changes Log
+- 2026-11-05 — Assign / Return tab (DI IT + Admin Non-IT) redesigned as an **employee list** (name, department, assigned count) with search and department filter. Clicking an employee opens a drawer of their scoped assets with per-asset Return. **Assign asset** button kept. Department-only holdings remain in a secondary section so those returns are still available.
+- 2026-11-04 — `Asset.currentDepartmentId` tracks ownership location. Auto-set on create (DI / Admin & Logistic stock), assign to employee (assignee’s department), assign to department (selected department), and return / repair-complete-to-stock (back to managed-by stock). DI and Admin Assets lists use a normal (non-searchable) Department dropdown filtered by `currentDepartmentId`, and show **Stock - DI** / **Stock - Admin** when unassigned.
+- 2026-11-04 — DI Assign IT asset modal also supports **Employee** or **Department** (same as Non-IT). Backend accepts `departmentId` for both IT and Non-IT; department filter works on both registers.
+- 2026-11-04 — Non-IT Assign modal can target **Employee** or **Department** (searchable). Department assignments store `departmentId` (no user), show as “Dept name (Dept)” in lists/drawers/reports, and work with the Assets department filter.
+- 2026-11-04 — Asset workspace tab **Register** renamed to **Assets**. Assets list gained a searchable Department filter (by current assignee’s department); All Departments still shows unassigned stock. Assignee payloads now include department.
+- 2026-11-04 — Assign Asset modal (DI and Admin) uses searchable comboboxes for Asset (code/name/type, available only) and Assign to (name/email/staff ID, with department). Same pattern as the procurement ticket picker.
+- 2026-11-04 — Asset form specs are type-aware (Laptop/Desktop → CPU/RAM/Storage, Monitor → size/resolution, Printer → type/color, furniture without IT fields, Other/custom → generic text). Register gained **Manage types** modal: list built-in + custom, add/edit/disable/delete customs; delete blocked when assets still use the type. Desktop added as a built-in IT type.
 - 2026-11-04 — Asset register: selecting Type auto-fills the next unique code (`IT-<SHORT>-###` for DI, `NIT-<SHORT>-###` for Admin). Built-in short forms (LAP, MON, DSK, …); custom Type = Other is saved per category and reused in the dropdown. `GET /api/assets/types` + `GET /api/assets/next-code`; `AssetCustomType` model.
 - 2026-11-04 — Procurement Notes list now shows newest first (`createdAt` desc). New posts are prepended to the cache so they appear at the top immediately.
 - 2026-11-04 — Fixed procurement Notes visibility across DI and Admin. Comments API was already returning the full thread; the UI only fetched while Notes was expanded and deep-link `defaultOpen` did not re-open after mount. Notes now always load (10s poll), stay in sync with the shared procurement list payload (`comments` on each request), invalidate/refetch after post, and open when deep-linked. Author name + timestamp remain on every note.

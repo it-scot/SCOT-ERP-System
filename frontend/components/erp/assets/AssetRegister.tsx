@@ -1,18 +1,22 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Plus, Search, Tags } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   AssetConditionBadge,
   AssetStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
+import { ManageAssetTypesDialog } from "@/components/erp/assets/ManageAssetTypesDialog";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useDepartments } from "@/hooks/use-departments";
 import {
   ASSET_STATUS_LABELS,
   ASSET_STATUSES,
   assetTypeOptions,
+  assignmentLabel,
   currentAssignee,
+  currentDepartmentLabel,
   type Asset,
   type AssetCategory,
   type AssetStatus,
@@ -27,6 +31,7 @@ export function AssetRegister({
   loading,
   error,
   scope,
+  actorUserId,
   onOpen,
   onAdd,
 }: {
@@ -34,22 +39,26 @@ export function AssetRegister({
   loading: boolean;
   error: boolean;
   scope: AssetCategory;
+  actorUserId: string;
   onOpen: (asset: Asset) => void;
   onAdd: () => void;
 }) {
   const typeOptions = assetTypeOptions(scope);
   const noun = scope === "IT" ? "IT" : "Non-IT";
+  const departmentsQuery = useDepartments();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
   const [type, setType] = useState("ALL");
+  const [departmentId, setDepartmentId] = useState("ALL");
   const [sortKey, setSortKey] = useState<SortKey>("assetCode");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
+  const [manageTypesOpen, setManageTypesOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 250);
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, status, type, assets]);
+  }, [debouncedSearch, status, type, departmentId, assets]);
 
   const types = useMemo(() => {
     const extra = assets
@@ -63,13 +72,18 @@ export function AssetRegister({
     return assets.filter((asset) => {
       if (status !== "ALL" && asset.status !== status) return false;
       if (type !== "ALL" && asset.type !== type) return false;
+      if (departmentId !== "ALL" && asset.currentDepartmentId !== departmentId) {
+        return false;
+      }
       if (!q) return true;
-      const assignee = currentAssignee(asset)?.user.fullName ?? "";
-      return `${asset.assetCode} ${asset.name} ${asset.type} ${asset.serialNumber} ${asset.brand} ${assignee}`
+      const assignee = currentAssignee(asset);
+      const label = assignmentLabel(assignee);
+      const location = currentDepartmentLabel(asset);
+      return `${asset.assetCode} ${asset.name} ${asset.type} ${asset.serialNumber} ${asset.brand} ${label} ${location}`
         .toLowerCase()
         .includes(q);
     });
-  }, [assets, debouncedSearch, status, type]);
+  }, [assets, debouncedSearch, departmentId, status, type]);
 
   const sorted = useMemo(() => {
     const copy = [...filtered];
@@ -148,14 +162,45 @@ export function AssetRegister({
             </option>
           ))}
         </select>
+        <select
+          value={departmentId}
+          onChange={(event) => setDepartmentId(event.target.value)}
+          disabled={departmentsQuery.isLoading}
+          className="h-9 max-w-[200px] rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+          aria-label="Filter by department"
+        >
+          <option value="ALL">All Departments</option>
+          {(departmentsQuery.data ?? [])
+            .filter((department) => department.isActive)
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => setManageTypesOpen(true)}
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium text-slate-700 hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border dark:text-slate-200"
+        >
+          <Tags className="size-3.5" /> Manage types
+        </button>
         <button
           type="button"
           onClick={onAdd}
-          className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
+          className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] sm:ml-0"
         >
           <Plus className="size-3.5" /> Add asset
         </button>
       </div>
+
+      <ManageAssetTypesDialog
+        open={manageTypesOpen}
+        scope={scope}
+        actorUserId={actorUserId}
+        onClose={() => setManageTypesOpen(false)}
+      />
       <p className="font-sans text-xs text-slate-500">{filtered.length} {noun} asset{filtered.length === 1 ? "" : "s"}</p>
 
       {rows.length === 0 ? (
@@ -166,13 +211,14 @@ export function AssetRegister({
         <>
           <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90 md:block">
             <div className="overflow-x-auto">
-              <table className="min-w-[860px] w-full text-left">
+              <table className="min-w-[960px] w-full text-left">
                 <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
                   <tr>
                     <SortHead label="Asset code" active={sortKey === "assetCode"} onClick={() => toggleSort("assetCode")} />
                     <SortHead label="Name" active={sortKey === "name"} onClick={() => toggleSort("name")} />
                     <SortHead label="Type" active={sortKey === "type"} onClick={() => toggleSort("type")} />
                     <th className="px-4 py-3 font-medium">Serial</th>
+                    <th className="px-4 py-3 font-medium">Department</th>
                     <th className="px-4 py-3 font-medium">Assigned to</th>
                     <SortHead label="Status" active={sortKey === "status"} onClick={() => toggleSort("status")} />
                     <th className="px-4 py-3 font-medium">Condition</th>
@@ -204,7 +250,8 @@ export function AssetRegister({
                         <td className="px-4 py-3">
                           <code className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[11px]">{row.serialNumber}</code>
                         </td>
-                        <td className="px-4 py-3">{assignee?.user.fullName ?? "—"}</td>
+                        <td className="px-4 py-3">{currentDepartmentLabel(row)}</td>
+                        <td className="px-4 py-3">{assignmentLabel(assignee)}</td>
                         <td className="px-4 py-3">
                           <AssetStatusBadge status={row.status} />
                         </td>
@@ -248,7 +295,8 @@ export function AssetRegister({
                       <p className="font-mono text-xs text-slate-500">{row.assetCode}</p>
                       <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">{row.name}</p>
                       <p className="mt-1 font-sans text-xs text-slate-500">
-                        {row.type} · {assignee?.user.fullName ?? "Unassigned"}
+                        {row.type} · {currentDepartmentLabel(row)}
+                        {assignee ? ` · ${assignmentLabel(assignee)}` : ""}
                       </p>
                     </div>
                     <AssetStatusBadge status={row.status} />

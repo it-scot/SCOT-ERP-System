@@ -4,12 +4,19 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { SearchableAssetSelect } from "@/components/erp/assets/SearchableAssetSelect";
+import { SearchableDepartmentSelect } from "@/components/erp/assets/SearchableDepartmentSelect";
+import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSelect";
 import { useAssignAsset } from "@/hooks/use-assets";
+import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
 import { assetScopeRole, type Asset, type AssetCategory, type RepairRecord } from "@/lib/assets";
+import { cn } from "@/lib/utils";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+type AssignTarget = "employee" | "department";
 
 export function AssignAssetDialog({
   open,
@@ -38,8 +45,11 @@ export function AssignAssetDialog({
   const actorRole = assetScopeRole(scope);
   const assign = useAssignAsset();
   const usersQuery = useUsers();
+  const departmentsQuery = useDepartments();
   const [assetId, setAssetId] = useState("");
+  const [target, setTarget] = useState<AssignTarget>("employee");
   const [userId, setUserId] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
   const [isTemporary, setIsTemporary] = useState(false);
   const [repairRecordId, setRepairRecordId] = useState("");
   const [notes, setNotes] = useState("");
@@ -52,21 +62,18 @@ export function AssignAssetDialog({
     () => repairs.filter((repair) => repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
     [repairs],
   );
-  const staff = useMemo(
-    () =>
-      (usersQuery.data ?? []).filter(
-        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-      ),
-    [usersQuery.data],
-  );
+  const staff = usersQuery.data ?? [];
 
   useEffect(() => {
     if (!open) return;
-    const preset = presetAssetId && available.some((asset) => asset.id === presetAssetId)
-      ? presetAssetId
-      : (available[0]?.id ?? "");
+    const preset =
+      presetAssetId && available.some((asset) => asset.id === presetAssetId)
+        ? presetAssetId
+        : "";
     setAssetId(preset);
+    setTarget("employee");
     setUserId(presetUserId ?? "");
+    setDepartmentId("");
     setIsTemporary(Boolean(presetTemporary || presetRepairId));
     setRepairRecordId(presetRepairId ?? "");
     setNotes(
@@ -76,21 +83,33 @@ export function AssignAssetDialog({
     );
   }, [available, open, presetAssetId, presetRepairId, presetTemporary, presetUserId]);
 
+  useEffect(() => {
+    if (target === "department") {
+      setIsTemporary(false);
+      setRepairRecordId("");
+    }
+  }, [target]);
+
   const submit = async () => {
     if (!assetId) {
       toast.error(`Select an available ${noun} asset`);
       return;
     }
-    if (!userId) {
+    if (target === "department") {
+      if (!departmentId) {
+        toast.error("Select a department");
+        return;
+      }
+    } else if (!userId) {
       toast.error("Select a staff member");
       return;
     }
     try {
       await assign.mutateAsync({
         assetId,
-        userId,
-        isTemporary,
-        repairRecordId: repairRecordId || undefined,
+        ...(target === "department" ? { departmentId } : { userId }),
+        isTemporary: target === "department" ? false : isTemporary,
+        repairRecordId: target === "department" ? undefined : repairRecordId || undefined,
         notes: notes.trim() || undefined,
         actorUserId,
         actorRole,
@@ -129,7 +148,7 @@ export function AssignAssetDialog({
                 <p className="font-sans text-xs text-slate-500">
                   {presetTemporary || presetRepairId
                     ? "Issue a spare to the same staff member while their asset is under repair. This loan is marked Temporary."
-                    : `Only available ${noun} stock can be issued. Mark temporary when this is a repair loan.`}
+                    : `Assign available ${noun} stock to a staff member or directly to a department.`}
                 </p>
               </div>
               <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-muted" aria-label="Close">
@@ -137,52 +156,102 @@ export function AssignAssetDialog({
               </button>
             </div>
             <div className="space-y-4 p-6">
-              <label className="block space-y-1.5">
+              <div className="block space-y-1.5">
                 <span className="text-xs font-medium">Asset</span>
-                <select value={assetId} onChange={(event) => setAssetId(event.target.value)} className={field}>
-                  <option value="">Select available asset</option>
-                  {available.map((asset) => (
-                    <option key={asset.id} value={asset.id}>
-                      {asset.assetCode} · {asset.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">Assign to</span>
-                <select value={userId} onChange={(event) => setUserId(event.target.value)} className={field}>
-                  <option value="">Select staff</option>
-                  {staff.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.fullName}
-                      {user.employeeId ? ` · ${user.employeeId}` : ""}
-                      {user.department?.name ? ` · ${user.department.name}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={isTemporary}
-                  onChange={(event) => setIsTemporary(event.target.checked)}
-                  className="size-4 rounded border-input"
+                <SearchableAssetSelect
+                  assets={assets}
+                  value={assetId}
+                  onChange={setAssetId}
+                  placeholder={`Search available ${noun} assets…`}
+                  emptyText={`No available ${noun} assets found.`}
                 />
-                Temporary assignment (repair replacement)
-              </label>
-              {isTemporary && (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium">Linked repair (optional)</span>
-                  <select value={repairRecordId} onChange={(event) => setRepairRecordId(event.target.value)} className={field}>
-                    <option value="">None</option>
-                    {openRepairs.map((repair) => (
-                      <option key={repair.id} value={repair.id}>
-                        {repair.asset?.assetCode ?? "Asset"} · {repair.faultDescription.slice(0, 48)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-medium">Assign to</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: "employee", label: "Employee" },
+                      { id: "department", label: "Department" },
+                    ] as const
+                  ).map((option) => (
+                    <label
+                      key={option.id}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-sm transition-colors",
+                        target === option.id
+                          ? "border-steel/40 bg-blue-50/80 text-slate-900 dark:border-primary/40 dark:bg-primary/10 dark:text-slate-100"
+                          : "border-slate-200/80 bg-card text-slate-600 hover:bg-muted/50 dark:border-border dark:text-slate-300",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="assign-target"
+                        value={option.id}
+                        checked={target === option.id}
+                        onChange={() => setTarget(option.id)}
+                        className="size-4 accent-[var(--steel,#224c94)]"
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              {target === "department" ? (
+                <div className="block space-y-1.5">
+                  <span className="text-xs font-medium">Department</span>
+                  <SearchableDepartmentSelect
+                    departments={departmentsQuery.data ?? []}
+                    value={departmentId}
+                    onChange={setDepartmentId}
+                    loading={departmentsQuery.isLoading}
+                    allowAll={false}
+                    placeholder="Search department…"
+                    className="h-10 min-w-0 w-full text-sm"
+                  />
+                </div>
+              ) : (
+                <div className="block space-y-1.5">
+                  <span className="text-xs font-medium">Employee</span>
+                  <SearchableStaffSelect
+                    staff={staff}
+                    value={userId}
+                    onChange={setUserId}
+                    loading={usersQuery.isLoading}
+                    placeholder="Search staff by name, email, or ID…"
+                  />
+                </div>
               )}
+
+              {target !== "department" && (
+                <>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={isTemporary}
+                      onChange={(event) => setIsTemporary(event.target.checked)}
+                      className="size-4 rounded border-input"
+                    />
+                    Temporary assignment (repair replacement)
+                  </label>
+                  {isTemporary && (
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">Linked repair (optional)</span>
+                      <select value={repairRecordId} onChange={(event) => setRepairRecordId(event.target.value)} className={field}>
+                        <option value="">None</option>
+                        {openRepairs.map((repair) => (
+                          <option key={repair.id} value={repair.id}>
+                            {repair.asset?.assetCode ?? "Asset"} · {repair.faultDescription.slice(0, 48)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Notes</span>
                 <textarea

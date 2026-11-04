@@ -15,6 +15,7 @@ import {
   ASSET_CONDITION_LABELS,
   assetCategoryCodePrefix,
   assetScopeRole,
+  assetSpecProfileForType,
   assetTypeOptions,
   type Asset,
   type AssetCategory,
@@ -47,7 +48,9 @@ export function AssetFormDialog({
   const typesQuery = useAssetTypes(scope, { enabled: open });
   const fallbackTypes = assetTypeOptions(scope);
   const typeOptions = useMemo(() => {
-    const fromApi = typesQuery.data?.types.map((row) => row.name) ?? [];
+    const fromApi = (typesQuery.data?.types ?? [])
+      .filter((row) => row.source === "other" || row.isActive)
+      .map((row) => row.name);
     if (fromApi.length > 0) return fromApi;
     return [...fallbackTypes];
   }, [fallbackTypes, typesQuery.data?.types]);
@@ -68,9 +71,8 @@ export function AssetFormDialog({
   const [serialNumber, setSerialNumber] = useState("");
   const [condition, setCondition] = useState<AssetCondition>("GOOD");
   const [purchaseDate, setPurchaseDate] = useState("");
-  const [processor, setProcessor] = useState("");
-  const [ram, setRam] = useState("");
-  const [storage, setStorage] = useState("");
+  const [specValues, setSpecValues] = useState<Record<string, string>>({});
+  const [genericSpecs, setGenericSpecs] = useState("");
   const [notes, setNotes] = useState("");
 
   useEffect(() => {
@@ -88,12 +90,14 @@ export function AssetFormDialog({
       setSerialNumber(asset.serialNumber);
       setCondition(asset.condition);
       setPurchaseDate(asset.purchaseDate.slice(0, 10));
-      setProcessor(
-        specValue(asset.specifications, scope === "IT" ? "processor" : "material") ||
-          specValue(asset.specifications, "capacity"),
-      );
-      setRam(specValue(asset.specifications, scope === "IT" ? "ram" : "dimensions"));
-      setStorage(specValue(asset.specifications, scope === "IT" ? "storage" : "color"));
+      const specs = asset.specifications ?? {};
+      const nextValues: Record<string, string> = {};
+      for (const [key, value] of Object.entries(specs)) {
+        if (key === "details") continue;
+        nextValues[key] = typeof value === "string" || typeof value === "number" ? String(value) : "";
+      }
+      setSpecValues(nextValues);
+      setGenericSpecs(specValue(specs, "details"));
       setNotes(asset.notes ?? "");
       return;
     }
@@ -108,11 +112,10 @@ export function AssetFormDialog({
     setSerialNumber("");
     setCondition("GOOD");
     setPurchaseDate(new Date().toISOString().slice(0, 10));
-    setProcessor("");
-    setRam("");
-    setStorage("");
+    setSpecValues({});
+    setGenericSpecs("");
     setNotes("");
-  }, [asset, defaultType, open, scope, typeOptions]);
+  }, [asset, defaultType, open, typeOptions]);
 
   useEffect(() => {
     if (type !== "Other") {
@@ -125,9 +128,14 @@ export function AssetFormDialog({
     return () => window.clearTimeout(timer);
   }, [customType, type]);
 
-  const resolvedType = type === "Other" ? debouncedCustomType : type;
-  const nextCodeQuery = useNextAssetCode(scope, resolvedType, {
-    enabled: open && !isEdit && Boolean(resolvedType),
+  const resolvedTypeName = type === "Other" ? debouncedCustomType || "Other" : type;
+  const submitType = type === "Other" ? customType.trim() : type;
+  const specProfile = assetSpecProfileForType(
+    type === "Other" ? (customType.trim() || "Other") : type,
+  );
+
+  const nextCodeQuery = useNextAssetCode(scope, resolvedTypeName === "Other" ? null : resolvedTypeName, {
+    enabled: open && !isEdit && Boolean(resolvedTypeName) && resolvedTypeName !== "Other",
   });
 
   useEffect(() => {
@@ -138,7 +146,19 @@ export function AssetFormDialog({
   }, [codeLocked, isEdit, nextCodeQuery.data?.assetCode]);
 
   const pending = createAsset.isPending || updateAsset.isPending;
-  const submitType = type === "Other" ? customType.trim() : type;
+
+  const buildSpecifications = () => {
+    if (specProfile.kind === "none") return {};
+    if (specProfile.kind === "generic") {
+      return genericSpecs.trim() ? { details: genericSpecs.trim() } : {};
+    }
+    const specifications: Record<string, string> = {};
+    for (const item of specProfile.fields) {
+      const value = (specValues[item.key] ?? "").trim();
+      if (value) specifications[item.key] = value;
+    }
+    return specifications;
+  };
 
   const submit = async () => {
     if (!assetCode.trim() || !name.trim() || !submitType || !brand.trim() || !model.trim() || !serialNumber.trim()) {
@@ -149,10 +169,6 @@ export function AssetFormDialog({
       toast.error("Please add a purchase date");
       return;
     }
-    const specifications: Record<string, string> = {};
-    if (processor.trim()) specifications[scope === "IT" ? "processor" : "material"] = processor.trim();
-    if (ram.trim()) specifications[scope === "IT" ? "ram" : "dimensions"] = ram.trim();
-    if (storage.trim()) specifications[scope === "IT" ? "storage" : "color"] = storage.trim();
 
     try {
       if (asset) {
@@ -164,7 +180,7 @@ export function AssetFormDialog({
           brand: brand.trim(),
           model: model.trim(),
           serialNumber: serialNumber.trim(),
-          specifications,
+          specifications: buildSpecifications(),
           condition,
           purchaseDate,
           notes: notes.trim() || undefined,
@@ -180,7 +196,7 @@ export function AssetFormDialog({
           brand: brand.trim(),
           model: model.trim(),
           serialNumber: serialNumber.trim(),
-          specifications,
+          specifications: buildSpecifications(),
           condition,
           purchaseDate,
           notes: notes.trim() || undefined,
@@ -330,18 +346,35 @@ export function AssetFormDialog({
                 <span className="text-xs font-medium">Purchase date</span>
                 <input type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={field} />
               </label>
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">{scope === "IT" ? "Processor" : "Material"}</span>
-                <input value={processor} onChange={(event) => setProcessor(event.target.value)} placeholder={scope === "IT" ? "Intel Core i7" : "Teak / steel"} className={field} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">{scope === "IT" ? "RAM" : "Dimensions"}</span>
-                <input value={ram} onChange={(event) => setRam(event.target.value)} placeholder={scope === "IT" ? "16GB" : "1600 × 800 mm"} className={field} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">{scope === "IT" ? "Storage" : "Color"}</span>
-                <input value={storage} onChange={(event) => setStorage(event.target.value)} placeholder={scope === "IT" ? "512GB SSD" : "Walnut"} className={field} />
-              </label>
+
+              {specProfile.kind === "fields" &&
+                specProfile.fields.map((item) => (
+                  <label key={item.key} className="block space-y-1.5">
+                    <span className="text-xs font-medium">{item.label}</span>
+                    <input
+                      value={specValues[item.key] ?? ""}
+                      onChange={(event) =>
+                        setSpecValues((current) => ({ ...current, [item.key]: event.target.value }))
+                      }
+                      placeholder={item.placeholder}
+                      className={field}
+                    />
+                  </label>
+                ))}
+
+              {specProfile.kind === "generic" && (
+                <label className="block space-y-1.5 sm:col-span-2">
+                  <span className="text-xs font-medium">{specProfile.label ?? "Specifications"}</span>
+                  <textarea
+                    rows={3}
+                    value={genericSpecs}
+                    onChange={(event) => setGenericSpecs(event.target.value)}
+                    placeholder={specProfile.placeholder}
+                    className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+              )}
+
               <label className="block space-y-1.5 sm:col-span-2">
                 <span className="text-xs font-medium">Notes</span>
                 <textarea

@@ -239,9 +239,11 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  employees User[]
-  shifts    Shift[]
-  tasks     Task[]
+  employees          User[]
+  shifts             Shift[]
+  tasks              Task[]
+  assetAssignments   AssetAssignment[]
+  assetsCurrentlyAt  Asset[]            @relation("AssetCurrentDepartment")
 
   @@map("departments")
 }
@@ -589,30 +591,34 @@ model Notification {
 }
 
 model Asset {
-  id             String          @id @default(cuid())
-  assetCode      String          @unique
-  name           String
-  category       AssetCategory
-  type           String
-  brand          String
-  model          String
-  serialNumber   String
-  specifications Json?
-  condition      AssetCondition  @default(GOOD)
-  status         AssetStatus     @default(AVAILABLE)
-  purchaseDate   DateTime        @db.Date
-  notes          String?         @db.Text
-  managedBy      AssetManagedBy
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  assignments    AssetAssignment[]
-  repairs        RepairRecord[]
-  movements      AssetMovement[]
+  id                   String          @id @default(cuid())
+  assetCode            String          @unique
+  name                 String
+  category             AssetCategory
+  type                 String
+  brand                String
+  model                String
+  serialNumber         String
+  specifications       Json?
+  condition            AssetCondition  @default(GOOD)
+  status               AssetStatus     @default(AVAILABLE)
+  purchaseDate         DateTime        @db.Date
+  notes                String?         @db.Text
+  managedBy            AssetManagedBy
+  /// Current holding department (stock DI/Admin, assignee dept, or assigned department).
+  currentDepartment    Department?     @relation("AssetCurrentDepartment", fields: [currentDepartmentId], references: [id], onDelete: SetNull)
+  currentDepartmentId  String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  assignments          AssetAssignment[]
+  repairs              RepairRecord[]
+  movements            AssetMovement[]
 
   @@index([category, status])
   @@index([managedBy, status])
   @@index([serialNumber])
   @@index([category, type])
+  @@index([currentDepartmentId])
   @@map("assets")
 }
 
@@ -622,6 +628,7 @@ model AssetCustomType {
   category  AssetCategory
   name      String
   shortCode String
+  isActive  Boolean       @default(true)
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 
@@ -634,8 +641,12 @@ model AssetAssignment {
   id             String        @id @default(cuid())
   asset          Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
   assetId        String
-  user           User          @relation("AssetAssignee", fields: [userId], references: [id])
-  userId         String
+  /// Employee assignee (IT always; Non-IT optional). Exactly one of userId / departmentId.
+  user           User?         @relation("AssetAssignee", fields: [userId], references: [id])
+  userId         String?
+  /// Department assignee (Non-IT only).
+  department     Department?   @relation(fields: [departmentId], references: [id])
+  departmentId   String?
   assignedAt     DateTime      @default(now())
   returnedAt     DateTime?
   isTemporary    Boolean       @default(false)
@@ -648,6 +659,7 @@ model AssetAssignment {
 
   @@index([assetId, returnedAt])
   @@index([userId, returnedAt])
+  @@index([departmentId, returnedAt])
   @@map("asset_assignments")
 }
 

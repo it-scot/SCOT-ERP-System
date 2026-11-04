@@ -13,8 +13,10 @@ import {
 import { AssetsService } from './assets.service';
 import { AssignAssetDto } from './dto/assign-asset.dto';
 import { CreateAssetDto } from './dto/create-asset.dto';
+import { CreateAssetTypeDto } from './dto/create-asset-type.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
 import { DeleteAssetQueryDto } from './dto/delete-asset-query.dto';
+import { DeleteAssetTypeQueryDto } from './dto/delete-asset-type-query.dto';
 import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
 import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
@@ -23,6 +25,7 @@ import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
 import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
 import { ReturnAssignmentDto } from './dto/return-assignment.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
+import { UpdateAssetTypeDto } from './dto/update-asset-type.dto';
 import { UpdateRepairDto } from './dto/update-repair.dto';
 
 @Controller()
@@ -43,6 +46,25 @@ export class AssetsController {
   @Get('assets/types')
   listTypes(@Query() query: FindAssetTypesQueryDto) {
     return this.assets.listTypes(query);
+  }
+
+  @Post('assets/types')
+  @HttpCode(HttpStatus.CREATED)
+  createType(@Body() dto: CreateAssetTypeDto) {
+    return this.assets.createType(dto);
+  }
+
+  @Patch('assets/types/:id')
+  updateType(@Param('id') id: string, @Body() dto: UpdateAssetTypeDto) {
+    return this.assets.updateType(id, dto);
+  }
+
+  @Delete('assets/types/:id')
+  deleteType(
+    @Param('id') id: string,
+    @Query() query: DeleteAssetTypeQueryDto,
+  ) {
+    return this.assets.deleteType(id, query);
   }
 
   @Get('assets/next-code')

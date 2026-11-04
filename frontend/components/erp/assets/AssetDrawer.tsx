@@ -11,6 +11,7 @@ import { StatusPill } from "@/components/erp/StatusPill";
 import { useAsset, useAssetAssignments, useAssetHistory } from "@/hooks/use-assets";
 import {
   assetManagedByLabel,
+  assignmentLabel,
   currentAssignee,
   formatAssetDate,
   formatAssetDateTime,
@@ -90,7 +91,7 @@ export function AssetDrawer({
             <Info label="Serial" value={detail.serialNumber} mono />
             <Info label="Purchased" value={formatAssetDate(detail.purchaseDate)} />
             <Info label="Managed by" value={assetManagedByLabel(detail.managedBy)} />
-            <Info label="Assigned to" value={assignee?.user.fullName ?? "Unassigned"} />
+            <Info label="Assigned to" value={assignee ? assignmentLabel(assignee) : "Unassigned"} />
           </section>
           {specText(detail.specifications) && (
             <p className="font-sans text-xs text-slate-500">{specText(detail.specifications)}</p>
@@ -154,7 +155,7 @@ export function AssetDrawer({
                 {assignments.map((row) => (
                   <li key={row.id} className="rounded-xl border border-slate-200/80 bg-white/80 p-3 text-xs dark:border-border dark:bg-card/80">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-medium text-slate-800 dark:text-slate-100">{row.user.fullName}</p>
+                      <p className="font-medium text-slate-800 dark:text-slate-100">{assignmentLabel(row)}</p>
                       {row.isTemporary && <StatusPill status="Temporary" />}
                     </div>
                     <p className="mt-1 text-slate-500">

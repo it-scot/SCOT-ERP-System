@@ -6,8 +6,10 @@ import {
   addQuotationsBatch,
   assignAsset,
   createAsset,
+  createAssetType,
   createProcurement,
   createRepair,
+  deleteAssetType,
   deleteQuotation,
   fetchAsset,
   fetchAssetHistory,
@@ -22,6 +24,7 @@ import {
   returnAssignment,
   selectQuotation,
   updateAsset,
+  updateAssetType,
   updateProcurementStatus,
   updateQuotation,
   updateRepair,
@@ -31,6 +34,7 @@ import {
   type AssetsFilters,
   type AssetCategory,
   type CreateAssetPayload,
+  type CreateAssetTypePayload,
   type CreateProcurementCommentPayload,
   type CreateProcurementPayload,
   type ProcurementComment,
@@ -39,6 +43,7 @@ import {
   type RepairStatus,
   type RepairType,
   type UpdateAssetPayload,
+  type UpdateAssetTypePayload,
   type UpdateQuotationPayload,
   type UpdateRepairPayload,
 } from "@/lib/assets";
@@ -51,7 +56,8 @@ export const assetKeys = {
   all: ["assets"] as const,
   list: (filters?: AssetsFilters) => ["assets", "list", filters ?? {}] as const,
   detail: (id: string) => ["assets", "detail", id] as const,
-  types: (category: AssetCategory) => ["assets", "types", category] as const,
+  types: (category: AssetCategory, includeInactive = false) =>
+    ["assets", "types", category, includeInactive] as const,
   nextCode: (category: AssetCategory, type: string) =>
     ["assets", "next-code", category, type] as const,
   assignments: (filters?: { userId?: string; assetId?: string; activeOnly?: boolean }) =>
@@ -86,11 +92,76 @@ export function useAsset(id: string | null) {
   });
 }
 
-export function useAssetTypes(category: AssetCategory, options?: { enabled?: boolean }) {
+export function useAssetTypes(
+  category: AssetCategory,
+  options?: { enabled?: boolean; includeInactive?: boolean },
+) {
+  const includeInactive = Boolean(options?.includeInactive);
   return useQuery({
-    queryKey: assetKeys.types(category),
-    queryFn: () => fetchAssetTypes(category),
+    queryKey: assetKeys.types(category, includeInactive),
+    queryFn: () => fetchAssetTypes(category, { includeInactive }),
     enabled: options?.enabled ?? true,
+  });
+}
+
+function invalidateAssetTypes(
+  queryClient: ReturnType<typeof useQueryClient>,
+  category: AssetCategory,
+) {
+  void queryClient.invalidateQueries({ queryKey: ["assets", "types", category] });
+  void queryClient.invalidateQueries({ queryKey: ["assets", "next-code", category] });
+}
+
+export function useCreateAssetType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateAssetTypePayload) => createAssetType(payload),
+    onSuccess: (_row, variables) => {
+      invalidateAssetTypes(queryClient, variables.category);
+      toast.success("Asset type added");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not add type");
+    },
+  });
+}
+
+export function useUpdateAssetType(category: AssetCategory) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...payload }: { id: string } & UpdateAssetTypePayload) =>
+      updateAssetType(id, payload),
+    onSuccess: () => {
+      invalidateAssetTypes(queryClient, category);
+      invalidateAssets(queryClient);
+      toast.success("Asset type updated");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update type");
+    },
+  });
+}
+
+export function useDeleteAssetType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      category,
+      ...payload
+    }: {
+      id: string;
+      category: AssetCategory;
+      actorUserId: string;
+      actorRole: Role;
+    }) => deleteAssetType(id, payload),
+    onSuccess: (_data, variables) => {
+      invalidateAssetTypes(queryClient, variables.category);
+      toast.success("Asset type deleted");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not delete type");
+    },
   });
 }
 
@@ -210,10 +281,7 @@ export function useCreateAsset() {
     mutationFn: (payload: CreateAssetPayload) => createAsset(payload),
     onSuccess: (asset) => {
       invalidateAssets(queryClient);
-      void queryClient.invalidateQueries({ queryKey: assetKeys.types(asset.category) });
-      void queryClient.invalidateQueries({
-        queryKey: ["assets", "next-code", asset.category],
-      });
+      invalidateAssetTypes(queryClient, asset.category);
       toast.success("Asset added");
     },
     onError: (error) => {

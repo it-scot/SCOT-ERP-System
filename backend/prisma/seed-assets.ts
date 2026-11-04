@@ -183,6 +183,15 @@ export async function seedAssets(
     },
   ];
 
+  const diDept = await prisma.department.findFirst({
+    where: { OR: [{ code: 'DI' }, { name: 'Digital Infrastructure' }] },
+    select: { id: true },
+  });
+  const adminDept = await prisma.department.findFirst({
+    where: { OR: [{ code: 'ADM-LOG' }, { name: 'Admin & Logistic' }] },
+    select: { id: true },
+  });
+
   let assetCount = 0;
   const assetIdByCode: Record<string, string> = {};
 
@@ -191,6 +200,8 @@ export async function seedAssets(
       item.category === AssetCategory.IT
         ? AssetManagedBy.DI
         : AssetManagedBy.ADMIN;
+    const stockDepartmentId =
+      item.category === AssetCategory.IT ? diDept?.id ?? null : adminDept?.id ?? null;
     const row = await prisma.asset.upsert({
       where: { assetCode: item.assetCode },
       update: {
@@ -206,6 +217,7 @@ export async function seedAssets(
         purchaseDate: item.purchaseDate,
         notes: item.notes ?? null,
         managedBy,
+        currentDepartmentId: stockDepartmentId,
       },
       create: {
         assetCode: item.assetCode,
@@ -221,6 +233,7 @@ export async function seedAssets(
         purchaseDate: item.purchaseDate,
         notes: item.notes ?? null,
         managedBy,
+        currentDepartmentId: stockDepartmentId,
       },
     });
     assetIdByCode[item.assetCode] = row.id;
@@ -288,6 +301,10 @@ export async function seedAssets(
       select: { id: true },
     });
     if (existing) continue;
+    const assignee = await prisma.user.findUnique({
+      where: { id: row.userId },
+      select: { departmentId: true },
+    });
     await prisma.assetAssignment.create({
       data: {
         assetId,
@@ -298,6 +315,12 @@ export async function seedAssets(
         notes: row.notes ?? null,
       },
     });
+    if (assignee?.departmentId) {
+      await prisma.asset.update({
+        where: { id: assetId },
+        data: { currentDepartmentId: assignee.departmentId },
+      });
+    }
     await prisma.assetMovement.create({
       data: {
         assetId,
@@ -308,6 +331,25 @@ export async function seedAssets(
       },
     });
     assignmentCount += 1;
+  }
+
+  // Keep currentDepartmentId in sync for already-seeded active assignments.
+  const activeAssignments = await prisma.assetAssignment.findMany({
+    where: { returnedAt: null },
+    select: {
+      assetId: true,
+      departmentId: true,
+      user: { select: { departmentId: true } },
+    },
+  });
+  for (const row of activeAssignments) {
+    const nextDepartmentId =
+      row.departmentId ?? row.user?.departmentId ?? null;
+    if (!nextDepartmentId) continue;
+    await prisma.asset.update({
+      where: { id: row.assetId },
+      data: { currentDepartmentId: nextDepartmentId },
+    });
   }
 
   let repairCount = 0;

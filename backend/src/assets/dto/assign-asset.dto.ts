@@ -6,13 +6,20 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { Role } from '@prisma/client';
 
 export class AssignAssetDto {
+  @ValidateIf((dto: AssignAssetDto) => !dto.departmentId)
   @IsString()
   @IsNotEmpty()
-  userId!: string;
+  userId?: string;
+
+  @ValidateIf((dto: AssignAssetDto) => !dto.userId)
+  @IsString()
+  @IsNotEmpty()
+  departmentId?: string;
 
   @IsOptional()
   @Type(() => Boolean)

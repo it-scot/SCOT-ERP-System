@@ -48,7 +48,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { id: "overview", label: "Overview" },
-  { id: "register", label: "Register" },
+  { id: "register", label: "Assets" },
   { id: "assignments", label: "Assign / Return" },
   { id: "repairs", label: "Repairs" },
   { id: "procurement", label: "Procurement" },
@@ -225,6 +225,7 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           loading={assetsQuery.isLoading}
           error={assetsQuery.isError}
           scope={scope}
+          actorUserId={actorUserId!}
           onOpen={openAsset}
           onAdd={() => setParams({ add: "1" })}
         />
@@ -236,6 +237,11 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           loading={assignmentsQuery.isLoading}
           error={assignmentsQuery.isError}
           scope={scope}
+          returningId={
+            returnAssignment.isPending
+              ? returnAssignment.variables?.assignmentId ?? null
+              : null
+          }
           onOpen={openAsset}
           onAssign={() => setParams({ assign: "1" })}
           onReturn={handleReturn}
