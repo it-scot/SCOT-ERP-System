@@ -157,9 +157,7 @@ export function TicketDrawer({
         </div>
 
         <div className="min-h-0 shrink-0 space-y-3 overflow-y-auto p-4 sm:max-h-[38%] sm:p-5">
-          <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90">
-            <TicketProgress status={status} />
-          </div>
+          <TicketProgress status={status} />
 
           {formatQueuePosition({ queueNumber, ticketsAhead }) && (
             <motion.div

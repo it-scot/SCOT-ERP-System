@@ -174,6 +174,17 @@ export const TICKET_STATUS_FLOW: TicketStatus[] = [
   "CLOSED",
 ];
 
+export const TICKET_TIMELINE_STEPS: Array<{
+  status: Exclude<TicketStatus, "REOPENED">;
+  label: string;
+  emoji: string;
+}> = [
+  { status: "OPEN", label: "Open", emoji: "📝" },
+  { status: "IN_PROGRESS", label: "In-Progress", emoji: "🔧" },
+  { status: "RESOLVED", label: "Resolved", emoji: "✅" },
+  { status: "CLOSED", label: "Closed", emoji: "🎉" },
+];
+
 export function nextTicketStatus(status: TicketStatus): TicketStatus | null {
   if (status === "REOPENED") return "IN_PROGRESS";
   if (status === "OPEN") return "IN_PROGRESS";
@@ -184,6 +195,12 @@ export function nextTicketStatus(status: TicketStatus): TicketStatus | null {
 export function ticketStatusIndex(status: TicketStatus) {
   if (status === "REOPENED") return 0;
   return Math.max(0, TICKET_STATUS_FLOW.indexOf(status));
+}
+
+/** 0–1 fill for the connector line. Closed fills fully. */
+export function ticketTimelineProgress(status: TicketStatus) {
+  const index = ticketStatusIndex(status);
+  return index / (TICKET_TIMELINE_STEPS.length - 1);
 }
 
 export function isDiQueueStatus(status: TicketStatus) {
