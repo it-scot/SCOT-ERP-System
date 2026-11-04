@@ -192,6 +192,7 @@ enum RepairStatus {
 enum ProcurementStatus {
   PENDING
   QUOTATIONS_ADDED
+  SENT_TO_DI
   VERIFIED_BY_DI
   PURCHASED
   HANDED_OVER
@@ -651,22 +652,24 @@ model RepairRecord {
 }
 
 model ProcurementRequest {
-  id             String            @id @default(cuid())
-  requestedBy    User              @relation("ProcurementRequester", fields: [requestedById], references: [id])
-  requestedById  String
-  linkedTicket   Ticket?           @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
-  linkedTicketId String?
-  title          String
-  description    String            @db.Text
-  specifications String            @db.Text
-  quantity       Int
-  status         ProcurementStatus @default(PENDING)
-  verifiedBy     User?             @relation("ProcurementVerifier", fields: [verifiedById], references: [id])
-  verifiedById   String?
-  verifiedAt     DateTime?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-  quotations     Quotation[]
+  id               String            @id @default(cuid())
+  requestedBy      User              @relation("ProcurementRequester", fields: [requestedById], references: [id])
+  requestedById    String
+  linkedTicket     Ticket?           @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId   String?
+  title            String
+  description      String            @db.Text
+  specifications   String            @db.Text
+  quantity         Int
+  status           ProcurementStatus @default(PENDING)
+  verifiedBy       User?             @relation("ProcurementVerifier", fields: [verifiedById], references: [id])
+  verifiedById     String?
+  verifiedAt       DateTime?
+  sentToDiAt       DateTime?
+  rejectionReason  String?           @db.Text
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  quotations       Quotation[]
 
   @@index([status])
   @@index([requestedById])
@@ -680,6 +683,7 @@ model Quotation {
   supplierName          String
   amount                Float
   fileUrl               String?
+  fileName              String?
   isSelected            Boolean            @default(false)
   notes                 String?            @db.Text
   createdAt             DateTime           @default(now())

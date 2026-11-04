@@ -388,7 +388,8 @@ export async function seedAssets(
         specifications:
           'Intel Core i7, 16GB RAM, 512GB SSD, 15.6" FHD, 3-year onsite warranty.',
         quantity: 5,
-        status: ProcurementStatus.QUOTATIONS_ADDED,
+        status: ProcurementStatus.SENT_TO_DI,
+        sentToDiAt: new Date('2026-10-20T10:00:00'),
         quotations: {
           create: [
             {

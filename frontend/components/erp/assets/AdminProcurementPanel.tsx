@@ -1,9 +1,20 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { FileText, Pencil, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
+import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
 import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
-import { formatMoney, type ProcurementRequest } from "@/lib/assets";
+import {
+  formatMoney,
+  isProcurementEditable,
+  type ProcurementRequest,
+  type Quotation,
+} from "@/lib/assets";
 import { cn } from "@/lib/utils";
+
+type ConfirmKind = "send" | "purchase" | "handover" | null;
 
 export function AdminProcurementPanel({
   requests,
@@ -11,7 +22,10 @@ export function AdminProcurementPanel({
   error,
   busyId,
   onAddQuote,
+  onEditQuote,
+  onDeleteQuote,
   onSelect,
+  onSendToDi,
   onPurchase,
   onHandOver,
 }: {
@@ -20,10 +34,29 @@ export function AdminProcurementPanel({
   error: boolean;
   busyId?: string | null;
   onAddQuote: (requestId: string) => void;
+  onEditQuote: (request: ProcurementRequest, quotation: Quotation) => void;
+  onDeleteQuote: (requestId: string, quotationId: string) => void;
   onSelect: (requestId: string, quotationId: string) => void;
-  onPurchase: (requestId: string) => void;
-  onHandOver: (requestId: string) => void;
+  onSendToDi: (requestId: string) => Promise<void> | void;
+  onPurchase: (requestId: string) => Promise<void> | void;
+  onHandOver: (requestId: string) => Promise<void> | void;
 }) {
+  const [confirm, setConfirm] = useState<{ kind: ConfirmKind; requestId: string } | null>(null);
+  const [working, setWorking] = useState(false);
+
+  const runConfirm = async () => {
+    if (!confirm) return;
+    setWorking(true);
+    try {
+      if (confirm.kind === "send") await onSendToDi(confirm.requestId);
+      if (confirm.kind === "purchase") await onPurchase(confirm.requestId);
+      if (confirm.kind === "handover") await onHandOver(confirm.requestId);
+      setConfirm(null);
+    } finally {
+      setWorking(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="space-y-3">
@@ -44,10 +77,33 @@ export function AdminProcurementPanel({
     );
   }
 
+  const confirmCopy =
+    confirm?.kind === "send"
+      ? {
+          title: "Send quotations to DI?",
+          description:
+            "DI will be able to select and verify a quotation. You will not be able to edit quotations until DI rejects or the request returns to Admin.",
+          confirmLabel: "Send to DI",
+        }
+      : confirm?.kind === "purchase"
+        ? {
+            title: "Mark as purchased?",
+            description: "Confirm that the verified quotation has been purchased.",
+            confirmLabel: "Mark purchased",
+          }
+        : confirm?.kind === "handover"
+          ? {
+              title: "Mark as handed over?",
+              description: "Confirm that the purchased items have been handed over to DI.",
+              confirmLabel: "Mark handed over",
+            }
+          : null;
+
   return (
     <div className="space-y-4">
       <p className="font-sans text-xs text-slate-500">
-        Requests from Digital Infrastructure. Add quotations, select one, then mark purchased and handed over after DI verifies.
+        Requests from Digital Infrastructure update automatically. Add quotations, edit until you
+        send to DI, then complete purchase and handover after verification.
       </p>
 
       {requests.length === 0 ? (
@@ -59,11 +115,14 @@ export function AdminProcurementPanel({
       ) : (
         <div className="grid gap-3">
           {requests.map((request) => {
-            const selected = request.quotations.find((quote) => quote.isSelected);
-            const canQuote = request.status !== "HANDED_OVER" && request.status !== "REJECTED";
-            const canSelect = request.status === "PENDING" || request.status === "QUOTATIONS_ADDED";
+            const editable = isProcurementEditable(request.status);
+            const canSend =
+              (request.status === "QUOTATIONS_ADDED" || request.status === "REJECTED") &&
+              request.quotations.length > 0;
             const canPurchase = request.status === "VERIFIED_BY_DI";
             const canHandOver = request.status === "PURCHASED";
+            const locked = !editable;
+
             return (
               <motion.article
                 key={request.id}
@@ -77,61 +136,124 @@ export function AdminProcurementPanel({
                     </h3>
                     <p className="mt-1 font-sans text-xs text-slate-500">
                       Qty {request.quantity} · requested by {request.requestedBy.fullName}
-                      {request.linkedTicket ? ` · ${request.linkedTicket.ticketNo} · ${request.linkedTicket.title}` : ""}
+                      {request.linkedTicket
+                        ? ` · ${request.linkedTicket.ticketNo} · ${request.linkedTicket.title}`
+                        : ""}
                     </p>
                   </div>
                   <ProcurementStatusBadge status={request.status} />
                 </div>
-                <p className="mt-2 font-sans text-sm text-slate-600 dark:text-slate-300">{request.description}</p>
+                <p className="mt-2 font-sans text-sm text-slate-600 dark:text-slate-300">
+                  {request.description}
+                </p>
                 <p className="mt-1 font-sans text-xs text-slate-500">{request.specifications}</p>
+
+                <ProcurementTimeline
+                  status={request.status}
+                  rejectionReason={request.rejectionReason}
+                />
 
                 {request.quotations.length === 0 ? (
                   <p className="mt-3 font-sans text-xs text-slate-500">No quotations yet.</p>
                 ) : (
                   <div className="mt-3 grid gap-2">
                     {request.quotations.map((quote) => (
-                      <button
+                      <div
                         key={quote.id}
-                        type="button"
-                        disabled={!canSelect}
-                        onClick={() => onSelect(request.id, quote.id)}
                         className={cn(
-                          "rounded-xl border px-3 py-2 text-left text-xs transition-colors",
+                          "rounded-xl border px-3 py-2 text-xs",
                           quote.isSelected
                             ? "border-gold bg-amber-50/70 dark:border-gold dark:bg-amber-950/30"
-                            : "border-slate-200 hover:bg-muted/60 dark:border-border",
+                            : "border-slate-200 dark:border-border",
                         )}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-slate-800 dark:text-slate-100">{quote.supplierName}</span>
-                          <span>{formatMoney(quote.amount)}</span>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            disabled={!editable}
+                            onClick={() => onSelect(request.id, quote.id)}
+                            className="min-w-0 flex-1 text-left disabled:cursor-default"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-slate-800 dark:text-slate-100">
+                                {quote.supplierName}
+                              </span>
+                              <span>{formatMoney(quote.amount)}</span>
+                            </div>
+                            {quote.notes && <p className="mt-1 text-slate-500">{quote.notes}</p>}
+                            {quote.fileUrl && (
+                              <a
+                                href={quote.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(event) => event.stopPropagation()}
+                                className="mt-1 inline-flex items-center gap-1 text-steel hover:underline dark:text-primary"
+                              >
+                                <FileText className="size-3" />
+                                {quote.fileName ?? "View PDF"}
+                              </a>
+                            )}
+                            {quote.isSelected && (
+                              <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
+                            )}
+                          </button>
+                          {editable && (
+                            <div className="flex shrink-0 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onEditQuote(request, quote)}
+                                className="grid size-7 place-items-center rounded-md border hover:bg-muted"
+                                aria-label="Edit quotation"
+                              >
+                                <Pencil className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteQuote(request.id, quote.id)}
+                                className="grid size-7 place-items-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                                aria-label="Delete quotation"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        {quote.notes && <p className="mt-1 text-slate-500">{quote.notes}</p>}
-                        {quote.isSelected && <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>}
-                      </button>
+                      </div>
                     ))}
                   </div>
                 )}
 
-                {request.status === "QUOTATIONS_ADDED" && selected && (
-                  <p className="mt-3 font-sans text-xs text-slate-500">Waiting for DI to verify the selected quotation.</p>
+                {locked && request.status === "SENT_TO_DI" && (
+                  <p className="mt-3 font-sans text-xs text-slate-500">
+                    Quotations are locked while DI reviews this request.
+                  </p>
                 )}
 
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {canQuote && (
+                  {editable && (
                     <button
                       type="button"
                       onClick={() => onAddQuote(request.id)}
                       className="h-8 rounded-lg border px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98]"
                     >
-                      Add quotation
+                      Add quotations
+                    </button>
+                  )}
+                  {canSend && (
+                    <button
+                      type="button"
+                      disabled={busyId === request.id}
+                      onClick={() => setConfirm({ kind: "send", requestId: request.id })}
+                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                    >
+                      Send to DI
                     </button>
                   )}
                   {canPurchase && (
                     <button
                       type="button"
                       disabled={busyId === request.id}
-                      onClick={() => onPurchase(request.id)}
+                      onClick={() => setConfirm({ kind: "purchase", requestId: request.id })}
                       className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
                     >
                       Mark purchased
@@ -141,7 +263,7 @@ export function AdminProcurementPanel({
                     <button
                       type="button"
                       disabled={busyId === request.id}
-                      onClick={() => onHandOver(request.id)}
+                      onClick={() => setConfirm({ kind: "handover", requestId: request.id })}
                       className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
                     >
                       Mark handed over
@@ -152,6 +274,20 @@ export function AdminProcurementPanel({
             );
           })}
         </div>
+      )}
+
+      {confirmCopy && (
+        <ProcurementConfirmDialog
+          open={Boolean(confirm)}
+          title={confirmCopy.title}
+          description={confirmCopy.description}
+          confirmLabel={confirmCopy.confirmLabel}
+          confirming={working}
+          onConfirm={() => void runConfirm()}
+          onOpenChange={(open) => {
+            if (!open && !working) setConfirm(null);
+          }}
+        />
       )}
     </div>
   );

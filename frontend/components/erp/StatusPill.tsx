@@ -60,6 +60,8 @@ const pending = new Set([
   "Work log",
   "Fair",
   "Quotations",
+  "Quotations added",
+  "Sent to DI",
   "Temporary",
   "Internal",
   "External",

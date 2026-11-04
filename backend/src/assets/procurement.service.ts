@@ -4,13 +4,28 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProcurementStatus, Role } from '@prisma/client';
+import { Prisma, ProcurementStatus, Role, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddQuotationDto } from './dto/add-quotation.dto';
+import { AddQuotationsBatchDto } from './dto/add-quotations-batch.dto';
 import { CreateProcurementDto } from './dto/create-procurement.dto';
+import { DeleteQuotationDto } from './dto/delete-quotation.dto';
 import { FindProcurementQueryDto } from './dto/find-procurement-query.dto';
 import { SelectQuotationDto } from './dto/select-quotation.dto';
 import { UpdateProcurementStatusDto } from './dto/update-procurement-status.dto';
+import { UpdateQuotationDto } from './dto/update-quotation.dto';
+
+const EDITABLE: ProcurementStatus[] = [
+  ProcurementStatus.PENDING,
+  ProcurementStatus.QUOTATIONS_ADDED,
+  ProcurementStatus.REJECTED,
+];
+
+const ACTIVE_TICKET: TicketStatus[] = [
+  TicketStatus.OPEN,
+  TicketStatus.IN_PROGRESS,
+  TicketStatus.REOPENED,
+];
 
 const staffSelect = {
   id: true,
@@ -33,6 +48,7 @@ const quotationSelect = {
   supplierName: true,
   amount: true,
   fileUrl: true,
+  fileName: true,
   isSelected: true,
   notes: true,
   createdAt: true,
@@ -49,6 +65,8 @@ const requestSelect = {
   status: true,
   verifiedById: true,
   verifiedAt: true,
+  sentToDiAt: true,
+  rejectionReason: true,
   createdAt: true,
   updatedAt: true,
   requestedBy: { select: staffSelect },
@@ -62,14 +80,12 @@ const requestSelect = {
 
 const ALLOWED: Record<ProcurementStatus, ProcurementStatus[]> = {
   PENDING: [ProcurementStatus.QUOTATIONS_ADDED, ProcurementStatus.REJECTED],
-  QUOTATIONS_ADDED: [
-    ProcurementStatus.VERIFIED_BY_DI,
-    ProcurementStatus.REJECTED,
-  ],
-  VERIFIED_BY_DI: [ProcurementStatus.PURCHASED, ProcurementStatus.REJECTED],
+  QUOTATIONS_ADDED: [ProcurementStatus.SENT_TO_DI, ProcurementStatus.REJECTED],
+  SENT_TO_DI: [ProcurementStatus.VERIFIED_BY_DI, ProcurementStatus.REJECTED],
+  VERIFIED_BY_DI: [ProcurementStatus.PURCHASED],
   PURCHASED: [ProcurementStatus.HANDED_OVER],
   HANDED_OVER: [],
-  REJECTED: [],
+  REJECTED: [ProcurementStatus.QUOTATIONS_ADDED, ProcurementStatus.SENT_TO_DI],
 };
 
 @Injectable()
@@ -80,7 +96,7 @@ export class ProcurementService {
     this.assertDi(dto.actorRole);
     await this.requireUser(dto.actorUserId);
     await this.requireUser(dto.requestedById);
-    await this.assertTicket(dto.linkedTicketId);
+    await this.assertTicket(dto.linkedTicketId, true);
 
     return this.prisma.procurementRequest.create({
       data: {
@@ -123,14 +139,7 @@ export class ProcurementService {
     this.assertAdmin(dto.actorRole);
     await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
-    if (
-      request.status === ProcurementStatus.REJECTED ||
-      request.status === ProcurementStatus.HANDED_OVER
-    ) {
-      throw new BadRequestException(
-        'Quotations cannot be added to a closed request',
-      );
-    }
+    this.assertEditable(request.status);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.create({
@@ -139,15 +148,118 @@ export class ProcurementService {
           supplierName: dto.supplierName.trim(),
           amount: dto.amount,
           fileUrl: dto.fileUrl?.trim() || null,
+          fileName: dto.fileName?.trim() || null,
           notes: dto.notes?.trim() || null,
         },
       });
 
-      if (request.status === ProcurementStatus.PENDING) {
+      await this.markQuotationsAdded(tx, requestId, request.status);
+
+      return tx.procurementRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        select: requestSelect,
+      });
+    });
+  }
+
+  async addQuotationsBatch(requestId: string, dto: AddQuotationsBatchDto) {
+    this.assertAdmin(dto.actorRole);
+    await this.requireUser(dto.actorUserId);
+    const request = await this.requireRequest(requestId);
+    this.assertEditable(request.status);
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.quotation.createMany({
+        data: dto.quotations.map((quote) => ({
+          procurementRequestId: requestId,
+          supplierName: quote.supplierName.trim(),
+          amount: quote.amount,
+          fileUrl: quote.fileUrl?.trim() || null,
+          fileName: quote.fileName?.trim() || null,
+          notes: quote.notes?.trim() || null,
+        })),
+      });
+
+      await this.markQuotationsAdded(tx, requestId, request.status);
+
+      return tx.procurementRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        select: requestSelect,
+      });
+    });
+  }
+
+  async updateQuotation(
+    requestId: string,
+    quotationId: string,
+    dto: UpdateQuotationDto,
+  ) {
+    this.assertAdmin(dto.actorRole);
+    await this.requireUser(dto.actorUserId);
+    const request = await this.requireRequest(requestId);
+    this.assertEditable(request.status);
+    await this.requireQuotation(requestId, quotationId);
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.quotation.update({
+        where: { id: quotationId },
+        data: {
+          ...(dto.supplierName !== undefined
+            ? { supplierName: dto.supplierName.trim() }
+            : {}),
+          ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
+          ...(dto.fileUrl !== undefined
+            ? { fileUrl: dto.fileUrl?.trim() || null }
+            : {}),
+          ...(dto.fileName !== undefined
+            ? { fileName: dto.fileName?.trim() || null }
+            : {}),
+          ...(dto.notes !== undefined
+            ? { notes: dto.notes?.trim() || null }
+            : {}),
+        },
+      });
+
+      await this.markQuotationsAdded(tx, requestId, request.status);
+
+      return tx.procurementRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        select: requestSelect,
+      });
+    });
+  }
+
+  async deleteQuotation(
+    requestId: string,
+    quotationId: string,
+    dto: DeleteQuotationDto,
+  ) {
+    this.assertAdmin(dto.actorRole);
+    await this.requireUser(dto.actorUserId);
+    const request = await this.requireRequest(requestId);
+    this.assertEditable(request.status);
+    await this.requireQuotation(requestId, quotationId);
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.quotation.delete({ where: { id: quotationId } });
+
+      const remaining = await tx.quotation.count({
+        where: { procurementRequestId: requestId },
+      });
+
+      if (remaining === 0 && request.status !== ProcurementStatus.PENDING) {
         await tx.procurementRequest.update({
           where: { id: requestId },
-          data: { status: ProcurementStatus.QUOTATIONS_ADDED },
+          data: {
+            status: ProcurementStatus.PENDING,
+            rejectionReason: null,
+            sentToDiAt: null,
+            verifiedById: null,
+            verifiedAt: null,
+          },
         });
+      } else if (request.status === ProcurementStatus.REJECTED) {
+        await this.markQuotationsAdded(tx, requestId, request.status);
       }
 
       return tx.procurementRequest.findUniqueOrThrow({
@@ -164,15 +276,20 @@ export class ProcurementService {
   ) {
     this.assertProcurementActor(dto.actorRole);
     await this.requireUser(dto.actorUserId);
-    await this.requireRequest(requestId);
+    const request = await this.requireRequest(requestId);
 
-    const quotation = await this.prisma.quotation.findUnique({
-      where: { id: quotationId },
-      select: { id: true, procurementRequestId: true },
-    });
-    if (!quotation || quotation.procurementRequestId !== requestId) {
-      throw new NotFoundException('Quotation not found on this request');
+    const adminEditable =
+      dto.actorRole === Role.ADMIN_LOGISTICS && EDITABLE.includes(request.status);
+    const diSelecting =
+      dto.actorRole === Role.DI && request.status === ProcurementStatus.SENT_TO_DI;
+
+    if (!adminEditable && !diSelecting) {
+      throw new BadRequestException(
+        'Quotations can only be selected while Admin is preparing them or after they are sent to DI',
+      );
     }
+
+    await this.requireQuotation(requestId, quotationId);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.updateMany({
@@ -202,6 +319,17 @@ export class ProcurementService {
       );
     }
 
+    if (dto.status === ProcurementStatus.SENT_TO_DI) {
+      const quoteCount = await this.prisma.quotation.count({
+        where: { procurementRequestId: id },
+      });
+      if (quoteCount < 1) {
+        throw new BadRequestException(
+          'Add at least one quotation before sending to DI',
+        );
+      }
+    }
+
     if (dto.status === ProcurementStatus.VERIFIED_BY_DI) {
       const selected = await this.prisma.quotation.findFirst({
         where: { procurementRequestId: id, isSelected: true },
@@ -214,28 +342,97 @@ export class ProcurementService {
       }
     }
 
+    if (dto.status === ProcurementStatus.REJECTED) {
+      if (request.status !== ProcurementStatus.SENT_TO_DI) {
+        throw new BadRequestException(
+          'Only DI can reject a request after it has been sent for verification',
+        );
+      }
+      if (dto.actorRole !== Role.DI) {
+        throw new ForbiddenException('Only DI can reject a selected quotation');
+      }
+      if (!dto.rejectionReason?.trim()) {
+        throw new BadRequestException('A rejection reason is required');
+      }
+    }
+
     return this.prisma.procurementRequest.update({
       where: { id },
       data: {
         status: dto.status,
+        ...(dto.status === ProcurementStatus.SENT_TO_DI
+          ? {
+              sentToDiAt: new Date(),
+              rejectionReason: null,
+              verifiedById: null,
+              verifiedAt: null,
+            }
+          : {}),
         ...(dto.status === ProcurementStatus.VERIFIED_BY_DI
-          ? { verifiedById: dto.actorUserId, verifiedAt: new Date() }
+          ? {
+              verifiedById: dto.actorUserId,
+              verifiedAt: new Date(),
+              rejectionReason: null,
+            }
+          : {}),
+        ...(dto.status === ProcurementStatus.REJECTED
+          ? {
+              rejectionReason: dto.rejectionReason!.trim(),
+              verifiedById: null,
+              verifiedAt: null,
+              sentToDiAt: null,
+            }
+          : {}),
+        ...(dto.status === ProcurementStatus.QUOTATIONS_ADDED
+          ? { rejectionReason: null }
           : {}),
       },
       select: requestSelect,
     });
   }
 
+  private async markQuotationsAdded(
+    tx: Prisma.TransactionClient,
+    requestId: string,
+    currentStatus: ProcurementStatus,
+  ) {
+    if (
+      currentStatus === ProcurementStatus.PENDING ||
+      currentStatus === ProcurementStatus.REJECTED
+    ) {
+      await tx.procurementRequest.update({
+        where: { id: requestId },
+        data: {
+          status: ProcurementStatus.QUOTATIONS_ADDED,
+          rejectionReason: null,
+          sentToDiAt: null,
+          verifiedById: null,
+          verifiedAt: null,
+        },
+      });
+    }
+  }
+
+  private assertEditable(status: ProcurementStatus) {
+    if (!EDITABLE.includes(status)) {
+      throw new BadRequestException(
+        'Quotations are locked after they are sent to DI',
+      );
+    }
+  }
+
   private assertDi(role: Role) {
     if (role !== Role.DI) {
-      throw new ForbiddenException('Only DI can create or verify procurement requests');
+      throw new ForbiddenException(
+        'Only DI can create or verify procurement requests',
+      );
     }
   }
 
   private assertAdmin(role: Role) {
     if (role !== Role.ADMIN_LOGISTICS) {
       throw new ForbiddenException(
-        'Only Admin & Logistics can add quotations and complete purchases',
+        'Only Admin & Logistics can manage quotations and complete purchases',
       );
     }
   }
@@ -253,16 +450,17 @@ export class ProcurementService {
       this.assertDi(role);
       return;
     }
+    if (status === ProcurementStatus.REJECTED) {
+      this.assertDi(role);
+      return;
+    }
     if (
       status === ProcurementStatus.PURCHASED ||
       status === ProcurementStatus.HANDED_OVER ||
-      status === ProcurementStatus.QUOTATIONS_ADDED
+      status === ProcurementStatus.QUOTATIONS_ADDED ||
+      status === ProcurementStatus.SENT_TO_DI
     ) {
       this.assertAdmin(role);
-      return;
-    }
-    if (status === ProcurementStatus.REJECTED) {
-      this.assertProcurementActor(role);
       return;
     }
     this.assertProcurementActor(role);
@@ -290,14 +488,30 @@ export class ProcurementService {
     return request;
   }
 
-  private async assertTicket(ticketId?: string) {
+  private async requireQuotation(requestId: string, quotationId: string) {
+    const quotation = await this.prisma.quotation.findUnique({
+      where: { id: quotationId },
+      select: { id: true, procurementRequestId: true },
+    });
+    if (!quotation || quotation.procurementRequestId !== requestId) {
+      throw new NotFoundException('Quotation not found on this request');
+    }
+    return quotation;
+  }
+
+  private async assertTicket(ticketId?: string, requireActive = false) {
     if (!ticketId) return;
     const ticket = await this.prisma.ticket.findUnique({
       where: { id: ticketId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!ticket) {
       throw new BadRequestException('Linked ticket was not found');
+    }
+    if (requireActive && !ACTIVE_TICKET.includes(ticket.status)) {
+      throw new BadRequestException(
+        'Linked ticket must be Open, In Progress, or Reopened',
+      );
     }
   }
 }

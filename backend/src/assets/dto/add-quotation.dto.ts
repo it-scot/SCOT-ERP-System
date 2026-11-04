@@ -23,8 +23,13 @@ export class AddQuotationDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(8_000_000)
   fileUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  fileName?: string;
 
   @IsOptional()
   @IsString()

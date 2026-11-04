@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-01 — HOD leave progress bar hides the HOD approval step
+2026-11-04 — Procurement timeline dark-mode line bleed fix
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history), and department **team tasks**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD assigns tasks to department employees, reviews completed work, and sees a monthly department summary. Employees update their own task status (Pending → In Progress → Completed). Status changes poll every 12 seconds so the other side updates without a refresh. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus existing department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (Non-IT register, assignments, procurement PDFs), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
@@ -42,7 +42,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `AssetManagedBy`: DI, ADMIN
 - `RepairType`: INTERNAL, EXTERNAL
 - `RepairStatus`: PENDING, IN_PROGRESS, COMPLETED, CANNOT_REPAIR
-- `ProcurementStatus`: PENDING, QUOTATIONS_ADDED, VERIFIED_BY_DI, PURCHASED, HANDED_OVER, REJECTED
+- `ProcurementStatus`: PENDING, QUOTATIONS_ADDED, SENT_TO_DI, VERIFIED_BY_DI, PURCHASED, HANDED_OVER, REJECTED
 - `AssetMovementType`: CREATED, UPDATED, ASSIGNED, RETURNED, REPAIR_OPENED, REPAIR_UPDATED, STATUS_CHANGED, RETIRED
 - `TaskPriority`: LOW, MEDIUM, HIGH
 - `TaskStatus`: PENDING, IN_PROGRESS, COMPLETED, REVIEWED
@@ -69,8 +69,8 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes. `managedBy` is derived: IT → DI, Non-IT → ADMIN
 - `AssetAssignment` (`asset_assignments`) — staff assignment history; `returnedAt` null means active; `isTemporary` for repair replacements; optional `repairRecordId`
 - `RepairRecord` (`repair_records`) — fault + repair lifecycle; optional linked ticket; JSON `partsReplaced`; INTERNAL / EXTERNAL
-- `ProcurementRequest` (`procurement_requests`) — DI purchase request; optional linked ticket; quantity + specifications; verification stamp
-- `Quotation` (`quotations`) — supplier quote on a procurement request; only one `isSelected` per request
+- `ProcurementRequest` (`procurement_requests`) — DI purchase request; optional linked ticket; quantity + specifications; verification stamp; `sentToDiAt` and optional `rejectionReason`
+- `Quotation` (`quotations`) — supplier quote on a procurement request; optional PDF `fileUrl` / `fileName`; only one `isSelected` per request
 - `AssetMovement` (`asset_movements`) — audit/history row written on create, update, assign, return, repair, and status changes
 
 ### Leave entitlement rules (stored on create)
@@ -176,12 +176,15 @@ Dashboard switcher identities:
 - `PATCH /api/asset-assignments/:id/return` — return an assignment; asset becomes AVAILABLE unless still UNDER_REPAIR
 - `GET /api/asset-repairs` — list repairs (optional `assetId`, `status`, `repairType`)
 - `PATCH /api/asset-repairs/:id` — update repair fields / status (same repair → asset status rules)
-- `POST /api/procurement` — DI create procurement request (optional `linkedTicketId`)
+- `POST /api/procurement` — DI create procurement request (optional active `linkedTicketId`: Open / In Progress / Reopened only)
 - `GET /api/procurement` — list requests (optional `status`, `requestedById`, `linkedTicketId`)
 - `GET /api/procurement/:id` — request with quotations
-- `POST /api/procurement/:id/quotations` — Admin & Logistics add a quotation; first quote moves PENDING → QUOTATIONS_ADDED
-- `PATCH /api/procurement/:id/quotations/:quotationId/select` — DI or Admin select one quotation (clears others)
-- `PATCH /api/procurement/:id/status` — DI verifies (`VERIFIED_BY_DI`, requires a selected quote). Admin marks `PURCHASED` then `HANDED_OVER`. Either role may reject when the graph allows it.
+- `POST /api/procurement/:id/quotations` — Admin add one quotation while editable (PENDING / QUOTATIONS_ADDED / REJECTED)
+- `POST /api/procurement/:id/quotations/batch` — Admin add multiple quotations in one save
+- `PATCH /api/procurement/:id/quotations/:quotationId` — Admin edit a quotation while editable
+- `DELETE /api/procurement/:id/quotations/:quotationId?actorUserId=&actorRole=` — Admin remove a quotation while editable
+- `PATCH /api/procurement/:id/quotations/:quotationId/select` — Admin selects while preparing; DI selects after `SENT_TO_DI`
+- `PATCH /api/procurement/:id/status` — Admin `SENT_TO_DI` (locks quotes), `PURCHASED`, `HANDED_OVER`. DI `VERIFIED_BY_DI` (selected quote required) or `REJECTED` with `rejectionReason` (returns to Admin to revise and resend)
 - `POST /api/tasks` — HOD creates a task for a staff member in their department (`assignedById` must be HOD). Optional attachments (JPG/PNG/WEBP/PDF, max 5)
 - `GET /api/tasks/my?userId=&status=&year=&month=` — tasks assigned to the caller
 - `GET /api/tasks/team?hodUserId=&status=&assignedToId=&year=&month=` — HOD department task list
@@ -212,7 +215,7 @@ Dashboard switcher identities:
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — redirects to `/` (HR Employees & Assets mock page removed)
 - `/assets` — DI only. IT asset workspace: Overview, Register, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`
-- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs). Procurement lists DI requests; `?quote=` opens add-quotation. Other dashboards redirect to `/`
+- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs). Procurement lists DI requests with live polling; `?quote=` opens the multi-quotation dialog. Other dashboards redirect to `/`
 - `/helpdesk` — live IT Helpdesk. Employees / HR / Admin / HOD see only their own tickets (table + queue number, no priority, no campus board). DI sees the numbered queue, can set priority, and can reorder queue numbers. `?ticket=` opens a ticket drawer; `?feedback=1` also opens the opener’s feedback form.
 - `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to IT Assets, Work log, and Reports
 - `/` Admin & Logistics Dashboard — Non-IT asset count, open procurement count, and links to `/inventory` and `/reports`
@@ -220,6 +223,9 @@ Dashboard switcher identities:
 - `/reports` — DI: IT Asset reports (register, assignments, repairs, procurement) plus Department ticket/work-log reports. Admin & Logistics: Non-IT register, assignments, and procurement. All include SCOT header, title, generated date, filters, and PDF download. Other dashboards redirect to `/`
 
 ## Recent Changes Log
+- 2026-11-04 — Procurement timeline dark mode: solid circle pads and opaque step fills so the progress line no longer shows through the status circles. Light mode look unchanged.
+- 2026-11-04 — Procurement status timeline redesigned as a progress line (horizontal on desktop, vertical on mobile) with step emojis, animated fill, and correct highlighting. **Handed over** marks every step complete (including the last). Rejected still highlights the Sent to DI step with the reason.
+- 2026-11-04 — Procurement flow polish. TanStack Query polls procurement every 12s so DI creates and Admin status changes appear without refresh. Admin can add multiple quotations (supplier, amount, optional PDF, notes) in one dialog, edit/delete until **Send to DI**, then quotes lock. DI linked-ticket picker is searchable and limited to Open / In Progress / Reopened. Confirmation dialogs for Send to DI, Verify, Purchased, and Handed over. Status timeline on each request. DI can reject with a reason; Admin revises and resends. New status `SENT_TO_DI` plus `rejectionReason` / `sentToDiAt` / quotation `fileName`.
 - 2026-11-01 — HOD leave detail progress bar hides “HOD approved” and shows only Submitted → HR approved. Detection uses `skipsHodApproval`, the applicant’s HOD role, and Pending HR / Approved rows with no HOD stamp. Employee requests still show all three steps.
 - 2026-11-01 — HOD leave skips self-approval. Applying as a HOD (role or anyone with direct reports) starts the request at `PENDING_HR` instead of `PENDING_HOD`. Existing HOD self-requests still marked Pending HOD are promoted to Pending HR when lists are fetched. The HOD approval queue and approve endpoint exclude the HOD’s own leave. The progress bar uses Submitted → HR approved for those requests; regular employees still go Submitted → HOD → HR.
 - 2026-11-01 — Team Tasks module. Prisma `Task` with priority/status enums and JSON attachments. HOD assigns work to department employees, sees monthly summary cards, and reviews completed tasks. Employees see My Tasks and move status Pending → In Progress → Completed. TanStack Query `refetchInterval` 12s plus a subtle Updating indicator. In-app notifications for assigned / completed / reviewed. Seeded five ME sample tasks (Kasun). Sidebar + overview previews on Employee and HOD dashboards.

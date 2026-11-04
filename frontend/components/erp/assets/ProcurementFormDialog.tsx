@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { SearchableTicketSelect } from "@/components/erp/assets/SearchableTicketSelect";
 import { useCreateProcurement } from "@/hooks/use-assets";
 import { useTickets } from "@/hooks/use-tickets";
 
@@ -89,25 +90,44 @@ export function ProcurementFormDialog({
           >
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
-                <h2 id="procurement-form-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                <h2
+                  id="procurement-form-title"
+                  className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
+                >
                   New procurement request
                 </h2>
                 <p className="font-sans text-xs text-slate-500">
-                  Admin & Logistics can add quotations. You verify the selected quote here.
+                  Admin & Logistics adds quotations, then sends them back for your verification.
                 </p>
               </div>
-              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-muted" aria-label="Close">
+              <button
+                type="button"
+                onClick={onClose}
+                className="grid size-8 place-items-center rounded-md hover:bg-muted"
+                aria-label="Close"
+              >
                 <X className="size-4" />
               </button>
             </div>
             <div className="space-y-4 p-6">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Title</span>
-                <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Replacement laptops for ME" className={field} />
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Replacement laptops for ME"
+                  className={field}
+                />
               </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Quantity</span>
-                <input type="number" min={1} value={quantity} onChange={(event) => setQuantity(event.target.value)} className={field} />
+                <input
+                  type="number"
+                  min={1}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  className={field}
+                />
               </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Description</span>
@@ -128,20 +148,25 @@ export function ProcurementFormDialog({
                   className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
-              <label className="block space-y-1.5">
+              <div className="space-y-1.5">
                 <span className="text-xs font-medium">Linked ticket (optional)</span>
-                <select value={linkedTicketId} onChange={(event) => setLinkedTicketId(event.target.value)} className={field}>
-                  <option value="">None</option>
-                  {(ticketsQuery.data ?? []).map((ticket) => (
-                    <option key={ticket.id} value={ticket.id}>
-                      {ticket.ticketNo} · {ticket.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <SearchableTicketSelect
+                  tickets={ticketsQuery.data ?? []}
+                  value={linkedTicketId}
+                  onChange={setLinkedTicketId}
+                  loading={ticketsQuery.isLoading}
+                />
+                <p className="text-[11px] text-slate-500">
+                  Only Open, In Progress, and Reopened tickets are listed. Type to search.
+                </p>
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
-              <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+              >
                 Cancel
               </button>
               <motion.button

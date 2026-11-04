@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   addQuotation,
+  addQuotationsBatch,
   assignAsset,
   createAsset,
   createProcurement,
   createRepair,
+  deleteQuotation,
   fetchAsset,
   fetchAssetHistory,
   fetchAssetMovements,
@@ -17,8 +19,10 @@ import {
   selectQuotation,
   updateAsset,
   updateProcurementStatus,
+  updateQuotation,
   updateRepair,
   type AddQuotationPayload,
+  type AddQuotationsBatchPayload,
   type AssignAssetPayload,
   type AssetsFilters,
   type CreateAssetPayload,
@@ -28,9 +32,12 @@ import {
   type RepairStatus,
   type RepairType,
   type UpdateAssetPayload,
+  type UpdateQuotationPayload,
   type UpdateRepairPayload,
 } from "@/lib/assets";
 import type { Role } from "@/lib/users";
+
+export const PROCUREMENT_POLL_MS = 12_000;
 
 export const assetKeys = {
   all: ["assets"] as const,
@@ -117,12 +124,13 @@ export function useProcurement(
     status?: ProcurementStatus;
     requestedById?: string;
   },
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; refetchInterval?: number | false },
 ) {
   return useQuery({
     queryKey: assetKeys.procurement(filters),
     queryFn: () => fetchProcurement(filters),
     enabled: options?.enabled ?? true,
+    refetchInterval: options?.refetchInterval ?? PROCUREMENT_POLL_MS,
   });
 }
 
@@ -300,6 +308,67 @@ export function useAddQuotation() {
   });
 }
 
+export function useAddQuotationsBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      requestId,
+      ...payload
+    }: { requestId: string } & AddQuotationsBatchPayload) =>
+      addQuotationsBatch(requestId, payload),
+    onSuccess: (_, variables) => {
+      invalidateAssets(queryClient);
+      const count = variables.quotations.length;
+      toast.success(count === 1 ? "Quotation saved" : `${count} quotations saved`);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not save quotations");
+    },
+  });
+}
+
+export function useUpdateQuotation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      requestId,
+      quotationId,
+      ...payload
+    }: { requestId: string; quotationId: string } & UpdateQuotationPayload) =>
+      updateQuotation(requestId, quotationId, payload),
+    onSuccess: () => {
+      invalidateAssets(queryClient);
+      toast.success("Quotation updated");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update quotation");
+    },
+  });
+}
+
+export function useDeleteQuotation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      requestId: string;
+      quotationId: string;
+      actorUserId: string;
+      actorRole: Role;
+    }) =>
+      deleteQuotation(payload.requestId, payload.quotationId, {
+        actorUserId: payload.actorUserId,
+        actorRole: payload.actorRole,
+      }),
+    onSuccess: () => {
+      invalidateAssets(queryClient);
+      toast.success("Quotation removed");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not remove quotation");
+    },
+  });
+}
+
 export function useUpdateProcurement() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -308,18 +377,21 @@ export function useUpdateProcurement() {
       status: ProcurementStatus;
       actorUserId: string;
       actorRole: Role;
+      rejectionReason?: string;
     }) =>
       updateProcurementStatus(payload.requestId, {
         status: payload.status,
         actorUserId: payload.actorUserId,
         actorRole: payload.actorRole,
+        rejectionReason: payload.rejectionReason,
       }),
     onSuccess: (_, variables) => {
       invalidateAssets(queryClient);
       const messages: Partial<Record<ProcurementStatus, string>> = {
+        SENT_TO_DI: "Sent to DI for verification",
         PURCHASED: "Marked as purchased",
         HANDED_OVER: "Marked as handed over",
-        REJECTED: "Request rejected",
+        REJECTED: "Quotation rejected — Admin can update and resend",
         QUOTATIONS_ADDED: "Quotations updated",
       };
       toast.success(messages[variables.status] ?? "Procurement updated");

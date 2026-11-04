@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Role } from "@/lib/users";
 
 export type AssetCategory = "IT" | "NON_IT";
@@ -10,6 +10,7 @@ export type RepairStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED" | "CANNOT_REP
 export type ProcurementStatus =
   | "PENDING"
   | "QUOTATIONS_ADDED"
+  | "SENT_TO_DI"
   | "VERIFIED_BY_DI"
   | "PURCHASED"
   | "HANDED_OVER"
@@ -133,6 +134,7 @@ export type Quotation = {
   supplierName: string;
   amount: number;
   fileUrl: string | null;
+  fileName: string | null;
   isSelected: boolean;
   notes: string | null;
   createdAt: string;
@@ -149,6 +151,8 @@ export type ProcurementRequest = {
   status: ProcurementStatus;
   verifiedById: string | null;
   verifiedAt: string | null;
+  sentToDiAt: string | null;
+  rejectionReason: string | null;
   createdAt: string;
   updatedAt: string;
   requestedBy: AssetStaff;
@@ -241,11 +245,31 @@ export type CreateProcurementPayload = {
   actorRole: Role;
 };
 
-export type AddQuotationPayload = {
+export type QuotationItemPayload = {
   supplierName: string;
   amount: number;
   fileUrl?: string;
+  fileName?: string;
   notes?: string;
+};
+
+export type AddQuotationPayload = QuotationItemPayload & {
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type AddQuotationsBatchPayload = {
+  quotations: QuotationItemPayload[];
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateQuotationPayload = {
+  supplierName?: string;
+  amount?: number;
+  fileUrl?: string | null;
+  fileName?: string | null;
+  notes?: string | null;
   actorUserId: string;
   actorRole: Role;
 };
@@ -340,12 +364,45 @@ export const REPAIR_TYPE_LABELS: Record<RepairType, string> = {
 
 export const PROCUREMENT_STATUS_LABELS: Record<ProcurementStatus, string> = {
   PENDING: "Pending",
-  QUOTATIONS_ADDED: "Quotations",
+  QUOTATIONS_ADDED: "Quotations added",
+  SENT_TO_DI: "Sent to DI",
   VERIFIED_BY_DI: "Verified",
   PURCHASED: "Purchased",
   HANDED_OVER: "Handed over",
   REJECTED: "Rejected",
 };
+
+export const PROCUREMENT_TIMELINE_STEPS: Array<{
+  status: Exclude<ProcurementStatus, "REJECTED">;
+  label: string;
+  emoji: string;
+}> = [
+  { status: "PENDING", label: "Pending", emoji: "📝" },
+  { status: "QUOTATIONS_ADDED", label: "Quotations added", emoji: "📄" },
+  { status: "SENT_TO_DI", label: "Sent to DI", emoji: "📤" },
+  { status: "VERIFIED_BY_DI", label: "Verified", emoji: "✅" },
+  { status: "PURCHASED", label: "Purchased", emoji: "🛒" },
+  { status: "HANDED_OVER", label: "Handed over", emoji: "📦" },
+];
+
+export function isProcurementEditable(status: ProcurementStatus) {
+  return status === "PENDING" || status === "QUOTATIONS_ADDED" || status === "REJECTED";
+}
+
+export function procurementTimelineIndex(status: ProcurementStatus) {
+  if (status === "REJECTED") return 2;
+  const index = PROCUREMENT_TIMELINE_STEPS.findIndex((step) => step.status === status);
+  return index >= 0 ? index : 0;
+}
+
+/** 0–1 fill for the connector line. Handed over fills fully. */
+export function procurementTimelineProgress(status: ProcurementStatus) {
+  if (status === "REJECTED") {
+    return 2 / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+  }
+  const index = procurementTimelineIndex(status);
+  return index / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+}
 
 export function currentAssignee(asset: Asset) {
   return asset.assignments.find((row) => !row.returnedAt) ?? asset.assignments[0] ?? null;
@@ -504,6 +561,32 @@ export function addQuotation(requestId: string, payload: AddQuotationPayload) {
   return apiPost<ProcurementRequest>(`/procurement/${requestId}/quotations`, payload);
 }
 
+export function addQuotationsBatch(requestId: string, payload: AddQuotationsBatchPayload) {
+  return apiPost<ProcurementRequest>(`/procurement/${requestId}/quotations/batch`, payload);
+}
+
+export function updateQuotation(
+  requestId: string,
+  quotationId: string,
+  payload: UpdateQuotationPayload,
+) {
+  return apiPatch<ProcurementRequest>(
+    `/procurement/${requestId}/quotations/${quotationId}`,
+    payload,
+  );
+}
+
+export function deleteQuotation(
+  requestId: string,
+  quotationId: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiDelete<ProcurementRequest>(`/procurement/${requestId}/quotations/${quotationId}`, {
+    actorUserId: payload.actorUserId,
+    actorRole: payload.actorRole,
+  });
+}
+
 export function selectQuotation(
   requestId: string,
   quotationId: string,
@@ -517,7 +600,12 @@ export function selectQuotation(
 
 export function updateProcurementStatus(
   requestId: string,
-  payload: { status: ProcurementStatus; actorUserId: string; actorRole: Role },
+  payload: {
+    status: ProcurementStatus;
+    actorUserId: string;
+    actorRole: Role;
+    rejectionReason?: string;
+  },
 ) {
   return apiPatch<ProcurementRequest>(`/procurement/${requestId}/status`, payload);
 }
