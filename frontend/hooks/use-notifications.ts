@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  clearReadNotifications,
   fetchNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -45,9 +46,27 @@ export function useMarkAllNotificationsRead(userId: string | null) {
       if (userId) {
         queryClient.setQueryData(notificationKeys.byUser(userId), data);
       }
+      toast.success("All notifications marked as read");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not update notifications");
+    },
+  });
+}
+
+export function useClearReadNotifications(userId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => clearReadNotifications(userId!),
+    onSuccess: (data) => {
+      if (userId) {
+        queryClient.setQueryData(notificationKeys.byUser(userId), data);
+      }
+      toast.success("Cleared read notifications");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not clear notifications");
     },
   });
 }

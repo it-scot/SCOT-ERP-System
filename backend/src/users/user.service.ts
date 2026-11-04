@@ -46,6 +46,7 @@ const detailSelect = {
   nic: true,
   dateOfBirth: true,
   maritalStatus: true,
+  gender: true,
   address: true,
   emergencyContactName: true,
   emergencyContactRelationship: true,
@@ -247,6 +248,7 @@ export class UserService {
       nic: dto.nic?.trim(),
       dateOfBirth: this.toDate(dto.dateOfBirth),
       maritalStatus: dto.maritalStatus,
+      gender: dto.gender,
       phone: dto.phone?.trim(),
       address: dto.address?.trim(),
       emergencyContactName: dto.emergencyContactName?.trim(),
@@ -272,6 +274,7 @@ export class UserService {
       shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
       workSchedules: { create: buildDefaultWorkSchedules(staffType) },
       leaveBalances: { create: buildLeaveBalanceCreates(joinedAt, year) },
+      compOffBalances: { create: { year, earnedDays: 0, usedDays: 0 } },
     };
   }
 
@@ -301,6 +304,7 @@ export class UserService {
     if (dto.nic !== undefined) data.nic = dto.nic.trim();
     if (dto.dateOfBirth !== undefined) data.dateOfBirth = this.toDate(dto.dateOfBirth);
     if (dto.maritalStatus !== undefined) data.maritalStatus = dto.maritalStatus;
+    if (dto.gender !== undefined) data.gender = dto.gender;
     if (dto.phone !== undefined) data.phone = dto.phone.trim();
     if (dto.address !== undefined) data.address = dto.address.trim();
     if (dto.emergencyContactName !== undefined) {

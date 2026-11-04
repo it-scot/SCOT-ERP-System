@@ -1,7 +1,27 @@
 import { apiGet, apiPatch } from "@/lib/api";
 import type { TicketStatus } from "@/lib/tickets";
 
-export type NotificationType = "TICKET_OPENED" | "TICKET_CLOSED" | "TICKET_REOPENED";
+export type NotificationType =
+  | "TICKET_OPENED"
+  | "TICKET_CLOSED"
+  | "TICKET_REOPENED"
+  | "QUEUE_UPDATED"
+  | "QUEUE_NEXT"
+  | "TICKET_IN_PROGRESS"
+  | "TICKET_RESOLVED"
+  | "LEAVE_HOD_APPROVED"
+  | "LEAVE_HR_APPROVED"
+  | "LEAVE_REJECTED"
+  | "TASK_ASSIGNED"
+  | "TASK_COMPLETED"
+  | "TASK_REVIEWED"
+  | "PROCUREMENT_CREATED"
+  | "PROCUREMENT_SENT_TO_DI"
+  | "PROCUREMENT_VERIFIED"
+  | "PROCUREMENT_REJECTED"
+  | "PROCUREMENT_PURCHASED"
+  | "PROCUREMENT_HANDED_OVER"
+  | "PROCUREMENT_COMMENT";
 
 export type AppNotification = {
   id: string;
@@ -10,6 +30,9 @@ export type AppNotification = {
   title: string;
   message: string;
   ticketId: string | null;
+  leaveRequestId: string | null;
+  taskId: string | null;
+  procurementRequestId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -18,11 +41,17 @@ export type AppNotification = {
     title: string;
     status: TicketStatus;
   } | null;
+  procurementRequest: {
+    id: string;
+    title: string;
+    status: string;
+  } | null;
 };
 
 export type NotificationList = {
   items: AppNotification[];
   unreadCount: number;
+  readCount: number;
 };
 
 export function fetchNotifications(userId: string) {
@@ -35,4 +64,62 @@ export function markNotificationRead(id: string, userId: string) {
 
 export function markAllNotificationsRead(userId: string) {
   return apiPatch<NotificationList>("/notifications/read-all", { userId });
+}
+
+export function clearReadNotifications(userId: string) {
+  return apiPatch<NotificationList>("/notifications/clear-read", { userId });
+}
+
+export function isFeedbackNotification(type: NotificationType) {
+  return type === "TICKET_RESOLVED";
+}
+
+export function isLeaveNotification(type: NotificationType) {
+  return type === "LEAVE_HOD_APPROVED" || type === "LEAVE_HR_APPROVED" || type === "LEAVE_REJECTED";
+}
+
+export function isTaskNotification(type: NotificationType) {
+  return type === "TASK_ASSIGNED" || type === "TASK_COMPLETED" || type === "TASK_REVIEWED";
+}
+
+export function isProcurementNotification(type: NotificationType) {
+  return (
+    type === "PROCUREMENT_CREATED" ||
+    type === "PROCUREMENT_SENT_TO_DI" ||
+    type === "PROCUREMENT_VERIFIED" ||
+    type === "PROCUREMENT_REJECTED" ||
+    type === "PROCUREMENT_PURCHASED" ||
+    type === "PROCUREMENT_HANDED_OVER" ||
+    type === "PROCUREMENT_COMMENT"
+  );
+}
+
+export function taskNotificationHref(taskId: string | null | undefined) {
+  if (!taskId) return "/tasks";
+  return `/tasks?id=${taskId}`;
+}
+
+export function procurementRequestHref(
+  role: string | null | undefined,
+  requestId: string | null | undefined,
+) {
+  const base = role === "ADMIN_LOGISTICS" ? "/inventory" : "/assets";
+  if (!requestId) return `${base}?tab=procurement`;
+  return `${base}?tab=procurement&request=${requestId}`;
+}
+
+export function leaveRequestHref(leaveRequestId: string | null | undefined) {
+  if (!leaveRequestId) return "/leaves";
+  return `/leaves?id=${leaveRequestId}`;
+}
+
+export function helpdeskTicketHref(
+  ticketId: string | null | undefined,
+  options?: { feedback?: boolean; focus?: number },
+) {
+  if (!ticketId) return "/helpdesk";
+  const params = new URLSearchParams({ ticket: ticketId });
+  if (options?.feedback) params.set("feedback", "1");
+  if (options?.focus) params.set("focus", String(options.focus));
+  return `/helpdesk?${params.toString()}`;
 }

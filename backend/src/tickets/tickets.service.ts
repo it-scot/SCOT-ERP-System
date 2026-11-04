@@ -22,7 +22,10 @@ import { CreateTicketMessageDto } from './dto/create-ticket-message.dto';
 import { FindAvailableStaffQueryDto } from './dto/find-available-staff-query.dto';
 import { FindTicketsQueryDto } from './dto/find-tickets-query.dto';
 import { UpdateSolvingTypeDto } from './dto/update-solving-type.dto';
+import { UpdateTicketPriorityDto } from './dto/update-ticket-priority.dto';
+import { UpdateTicketQueueDto } from './dto/update-ticket-queue.dto';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto';
+import { isQueuedStatus, TicketQueueService } from './ticket-queue';
 
 const OPENER_ROLES = new Set<Role>([
   Role.EMPLOYEE,
@@ -77,6 +80,8 @@ const ticketListSelect = {
   solvingType: true,
   attachmentFileName: true,
   createdById: true,
+  queueNumber: true,
+  queueDate: true,
   createdAt: true,
   updatedAt: true,
   closedAt: true,
@@ -106,6 +111,7 @@ const ticketListSelect = {
 
 const ticketDetailSelect = {
   ...ticketListSelect,
+  createdBy: { select: { ...personSelect, supervisorId: true } },
   attachmentUrl: true,
   messages: {
     select: {
@@ -137,6 +143,7 @@ const ticketDetailSelect = {
 type TicketWithAssignees = {
   id: string;
   createdById: string;
+  createdBy?: { supervisorId?: string | null };
   assignees: Array<{ user: { id: string } }>;
 };
 
@@ -146,6 +153,7 @@ export class TicketsService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
+    private readonly queue: TicketQueueService,
   ) {}
 
   async create(dto: CreateTicketDto) {
@@ -182,18 +190,28 @@ export class TicketsService {
 
     const ticketNo = await this.nextTicketNo();
 
-    const ticket = await this.prisma.ticket.create({
-      data: {
-        ticketNo,
-        title: dto.title.trim(),
-        description: dto.description.trim(),
-        category: dto.category,
-        priority: dto.priority,
-        status: TicketStatus.OPEN,
-        attachmentUrl: dto.attachmentUrl,
-        attachmentFileName: dto.attachmentFileName,
-        createdById: opener.id,
-      },
+    const createdId = await this.prisma.$transaction(async (tx) => {
+      await this.queue.resetIfNeeded(tx);
+      const created = await tx.ticket.create({
+        data: {
+          ticketNo,
+          title: dto.title.trim(),
+          description: dto.description.trim(),
+          category: dto.category,
+          priority: dto.priority ?? TicketPriority.MEDIUM,
+          status: TicketStatus.OPEN,
+          attachmentUrl: dto.attachmentUrl,
+          attachmentFileName: dto.attachmentFileName,
+          createdById: opener.id,
+        },
+        select: { id: true },
+      });
+      await this.queue.enqueueNew(tx, created.id);
+      return created.id;
+    });
+
+    const ticket = await this.prisma.ticket.findUniqueOrThrow({
+      where: { id: createdId },
       select: ticketDetailSelect,
     });
 
@@ -211,6 +229,7 @@ export class TicketsService {
   }
 
   async findAll(query: FindTicketsQueryDto) {
+    await this.queue.ensureFresh();
     const actor = await this.requireActor(query.actorUserId);
     const where: Prisma.TicketWhereInput = {};
 
@@ -232,7 +251,8 @@ export class TicketsService {
       select: ticketListSelect,
     });
 
-    const sort = query.sort ?? (query.actorRole === Role.DI ? 'priority' : 'createdAt');
+    const sort =
+      query.sort ?? (query.actorRole === Role.DI ? 'queueNumber' : 'queueNumber');
     const order = query.order ?? (sort === 'createdAt' ? 'desc' : 'asc');
 
     const sorted = [...tickets].sort((a, b) => {
@@ -242,11 +262,19 @@ export class TicketsService {
           (order === 'asc' ? 1 : -1)
         );
       }
+      if (sort === 'queueNumber') {
+        const aNum = a.queueNumber ?? Number.MAX_SAFE_INTEGER;
+        const bNum = b.queueNumber ?? Number.MAX_SAFE_INTEGER;
+        if (aNum !== bNum) {
+          return (aNum - bNum) * (order === 'asc' ? 1 : -1);
+        }
+        return a.createdAt.getTime() - b.createdAt.getTime();
+      }
       const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
       if (byPriority !== 0) {
         return order === 'desc' ? -byPriority : byPriority;
       }
-      return b.createdAt.getTime() - a.createdAt.getTime();
+      return (a.queueNumber ?? 9999) - (b.queueNumber ?? 9999);
     });
 
     return this.withChatMetaMany(sorted, actor.id);
@@ -330,6 +358,7 @@ export class TicketsService {
   }
 
   async findOne(id: string, actorUserId: string, actorRole: Role) {
+    await this.queue.ensureFresh();
     const actor = await this.requireActor(actorUserId);
     const ticket = await this.prisma.ticket.findUnique({
       where: { id },
@@ -349,6 +378,7 @@ export class TicketsService {
       select: {
         id: true,
         createdById: true,
+        createdBy: { select: { supervisorId: true } },
         assignees: { select: { user: { select: { id: true } } } },
       },
     });
@@ -368,7 +398,7 @@ export class TicketsService {
     const actor = await this.requireActor(dto.actorUserId);
     const ticket = await this.prisma.ticket.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, createdById: true, ticketNo: true, title: true },
     });
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
@@ -376,15 +406,95 @@ export class TicketsService {
 
     this.assertForwardStatus(ticket.status, dto.status);
 
-    const updated = await this.prisma.ticket.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        closedAt: null,
-      },
-      select: ticketDetailSelect,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.ticket.update({
+        where: { id },
+        data: {
+          status: dto.status,
+          closedAt: null,
+        },
+        select: { id: true },
+      });
+      if (dto.status === TicketStatus.RESOLVED) {
+        await this.queue.leaveQueue(tx, row.id);
+      }
+      return tx.ticket.findUniqueOrThrow({
+        where: { id: row.id },
+        select: ticketDetailSelect,
+      });
     });
 
+    if (dto.status === TicketStatus.IN_PROGRESS) {
+      await this.notifications.create({
+        userId: ticket.createdById,
+        type: NotificationType.TICKET_IN_PROGRESS,
+        title: 'Your ticket is now In Progress 🚀',
+        message: `DI has started work on “${ticket.title}” (${ticket.ticketNo}).`,
+        ticketId: ticket.id,
+      });
+    }
+
+    if (dto.status === TicketStatus.RESOLVED) {
+      await this.notifications.create({
+        userId: ticket.createdById,
+        type: NotificationType.TICKET_RESOLVED,
+        title: 'Your ticket has been resolved. Please give your feedback 📝',
+        message: `“${ticket.title}” (${ticket.ticketNo}) is waiting for your Yes/No confirmation.`,
+        ticketId: ticket.id,
+      });
+    }
+
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async updatePriority(id: string, dto: UpdateTicketPriorityDto) {
+    if (dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can set ticket priority');
+    }
+    const actor = await this.requireActor(dto.actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (ticket.status === TicketStatus.CLOSED) {
+      throw new BadRequestException('Closed tickets cannot change priority');
+    }
+
+    const updated = await this.prisma.ticket.update({
+      where: { id },
+      data: { priority: dto.priority },
+      select: ticketDetailSelect,
+    });
+    return this.withChatMeta(updated, actor.id);
+  }
+
+  async updateQueueNumber(id: string, dto: UpdateTicketQueueDto) {
+    if (dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can change queue numbers');
+    }
+    const actor = await this.requireActor(dto.actorUserId);
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (!isQueuedStatus(ticket.status)) {
+      throw new BadRequestException('Only open, in-progress, or reopened tickets are in the queue');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.queue.moveTo(tx, ticket.id, dto.queueNumber);
+    });
+
+    const updated = await this.prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+      select: ticketDetailSelect,
+    });
     return this.withChatMeta(updated, actor.id);
   }
 
@@ -507,7 +617,7 @@ export class TicketsService {
       throw new NotFoundException('Ticket not found');
     }
 
-    this.assertCanAccess(ticket, actor.id, dto.actorRole);
+    this.assertCanChat(ticket, actor.id, dto.actorRole);
 
     if (ticket.status === TicketStatus.CLOSED) {
       throw new BadRequestException('Closed tickets cannot receive new messages');
@@ -563,8 +673,8 @@ export class TicketsService {
     const closing = dto.issueFixed;
     const nextStatus = closing ? TicketStatus.CLOSED : TicketStatus.REOPENED;
 
-    await this.prisma.$transaction([
-      this.prisma.ticketFeedback.create({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ticketFeedback.create({
         data: {
           ticketId: ticket.id,
           submittedById: actor.id,
@@ -572,15 +682,20 @@ export class TicketsService {
           rating: dto.rating,
           comment: dto.comment?.trim() || null,
         },
-      }),
-      this.prisma.ticket.update({
+      });
+      await tx.ticket.update({
         where: { id: ticket.id },
         data: {
           status: nextStatus,
           closedAt: closing ? new Date() : null,
         },
-      }),
-    ]);
+      });
+      if (closing) {
+        await this.queue.leaveQueue(tx, ticket.id);
+      } else {
+        await this.queue.enqueueNew(tx, ticket.id);
+      }
+    });
 
     if (
       closing &&
@@ -738,6 +853,7 @@ export class TicketsService {
   private async withChatMetaMany<
     T extends {
       id: string;
+      queueNumber?: number | null;
       assignees: Array<{ user: { id: string } }>;
       feedback: unknown;
       messages: Array<{
@@ -755,10 +871,13 @@ export class TicketsService {
     );
     return tickets.map((ticket) => {
       const { messages, ...rest } = this.flattenAssignees(ticket);
+      const queueNumber = ticket.queueNumber ?? null;
+      const ticketsAhead = queueNumber == null ? null : Math.max(0, queueNumber - 1);
       return {
         ...rest,
         unreadCount: unreadByTicket.get(ticket.id) ?? 0,
         lastMessage: this.lastMessageOf(ticket.messages),
+        ticketsAhead,
       };
     });
   }
@@ -845,7 +964,20 @@ export class TicketsService {
   ) {
     if (actorRole === Role.DI || ticket.createdById === actorId) return;
     if (ticket.assignees.some((row) => row.user.id === actorId)) return;
+    if (actorRole === Role.HOD && ticket.createdBy?.supervisorId === actorId) return;
     throw new ForbiddenException('You can only view your own tickets');
+  }
+
+  private assertCanChat(
+    ticket: TicketWithAssignees,
+    actorId: string,
+    actorRole: Role,
+  ) {
+    if (actorRole === Role.DI || ticket.createdById === actorId) return;
+    if (ticket.assignees.some((row) => row.user.id === actorId)) return;
+    throw new ForbiddenException(
+      'Chat is limited to the ticket opener, assigned DI staff, and DI',
+    );
   }
 
   private assertForwardStatus(current: TicketStatus, next: TicketStatus) {

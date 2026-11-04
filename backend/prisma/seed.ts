@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   EmploymentStatus,
+  Gender,
   LetterType,
   MaritalStatus,
   PrismaClient,
@@ -10,7 +11,10 @@ import {
 } from '@prisma/client';
 import { DEFAULT_LEAVE_POLICY } from '../src/hr/leave-policy.default';
 import { isWeeklyHoliday } from '../src/hr/work-schedule.util';
+import { seedAssets } from './seed-assets';
 import { seedAttendanceAndLeave } from './seed-attendance';
+import { seedLeaveRequests } from './seed-leaves';
+import { seedTasks } from './seed-tasks';
 import { seedTicketsAndNotifications } from './seed-tickets';
 import { seedWorkLogs } from './seed-work-logs';
 
@@ -138,6 +142,7 @@ async function main(): Promise<void> {
     nic: string;
     dateOfBirth: Date;
     maritalStatus: MaritalStatus;
+    gender: Gender;
     phone: string;
     address: string;
     emergencyContactName: string;
@@ -170,6 +175,7 @@ async function main(): Promise<void> {
       nic: '199056412345',
       dateOfBirth: new Date('1990-04-12'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.FEMALE,
       phone: '+94 77 123 4501',
       address: '42/3 Flower Road, Colombo 07',
       emergencyContactName: 'Nalini Perera',
@@ -202,6 +208,7 @@ async function main(): Promise<void> {
       nic: '198512345678',
       dateOfBirth: new Date('1985-08-22'),
       maritalStatus: MaritalStatus.MARRIED,
+      gender: Gender.MALE,
       phone: '+94 77 123 4502',
       address: '15 Templers Road, Mount Lavinia',
       emergencyContactName: 'Dilani Fernando',
@@ -234,6 +241,7 @@ async function main(): Promise<void> {
       nic: '198823456789',
       dateOfBirth: new Date('1988-11-03'),
       maritalStatus: MaritalStatus.MARRIED,
+      gender: Gender.MALE,
       phone: '+94 77 123 4503',
       address: '8/A Kandy Road, Kadawatha',
       emergencyContactName: 'Ishara Jayawardena',
@@ -266,6 +274,7 @@ async function main(): Promise<void> {
       nic: '197845678901',
       dateOfBirth: new Date('1978-05-16'),
       maritalStatus: MaritalStatus.MARRIED,
+      gender: Gender.MALE,
       phone: '+94 77 123 4541',
       address: '12 Gregory Road, Colombo 07',
       emergencyContactName: 'Kumari Senanayake',
@@ -298,6 +307,7 @@ async function main(): Promise<void> {
       nic: '199367890123',
       dateOfBirth: new Date('1993-02-18'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.FEMALE,
       phone: '+94 71 234 5610',
       address: '27 Galle Road, Dehiwala',
       emergencyContactName: 'Ajith Wijesinghe',
@@ -331,6 +341,7 @@ async function main(): Promise<void> {
       nic: '199478901234',
       dateOfBirth: new Date('1994-06-09'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.MALE,
       phone: '+94 71 234 5611',
       address: '19 Peradeniya Road, Kandy',
       emergencyContactName: 'Sunil Rathnayake',
@@ -364,6 +375,7 @@ async function main(): Promise<void> {
       nic: '199189012345',
       dateOfBirth: new Date('1991-09-27'),
       maritalStatus: MaritalStatus.MARRIED,
+      gender: Gender.FEMALE,
       phone: '+94 76 345 6720',
       address: '5A Nawala Road, Rajagiriya',
       emergencyContactName: 'Pradeep Gunasekara',
@@ -397,6 +409,7 @@ async function main(): Promise<void> {
       nic: '199890123456',
       dateOfBirth: new Date('1998-12-05'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.MALE,
       phone: '+94 76 345 6721',
       address: '31 Hill Street, Kegalle',
       emergencyContactName: 'Malini Bandara',
@@ -431,6 +444,7 @@ async function main(): Promise<void> {
       nic: '199512345001',
       dateOfBirth: new Date('1995-03-09'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.MALE,
       phone: '+94 77 401 1101',
       address: '19 Station Road, Nugegoda',
       emergencyContactName: 'Ruwan Perera',
@@ -464,6 +478,7 @@ async function main(): Promise<void> {
       nic: '199612345002',
       dateOfBirth: new Date('1996-07-21'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.FEMALE,
       phone: '+94 77 402 1102',
       address: '6 Park Avenue, Rajagiriya',
       emergencyContactName: 'Nadeeka Fernando',
@@ -497,6 +512,7 @@ async function main(): Promise<void> {
       nic: '199712345003',
       dateOfBirth: new Date('1997-11-02'),
       maritalStatus: MaritalStatus.SINGLE,
+      gender: Gender.MALE,
       phone: '+94 77 403 1103',
       address: '44 Marine Drive, Colombo 04',
       emergencyContactName: 'Asanka Silva',
@@ -833,6 +849,9 @@ async function main(): Promise<void> {
   );
   const ticketSeed = await seedTicketsAndNotifications(prisma, userIdByEmail);
   const workLogCreated = await seedWorkLogs(prisma, userIdByEmail);
+  const leaveSeed = await seedLeaveRequests(prisma, userIdByEmail);
+  const assetSeed = await seedAssets(prisma, userIdByEmail);
+  const taskSeed = await seedTasks(prisma, userIdByEmail);
 
   console.log(`Attendance rows: ${attendanceCount}`);
   console.log(`Leave balance rows: ${leaveCount}`);
@@ -840,6 +859,15 @@ async function main(): Promise<void> {
     `Tickets: ${ticketSeed.ticketCount} · messages: ${ticketSeed.messageCount} · notifications: ${ticketSeed.notificationCount}`,
   );
   console.log(`Work logs created this run: ${workLogCreated}`);
+  console.log(
+    `Leave requests: ${leaveSeed.requestCount} · comp-off balance rows: ${leaveSeed.compOffCount}`,
+  );
+  console.log(
+    `Assets: ${assetSeed.assets} · assignments: ${assetSeed.assignments} · repairs: ${assetSeed.repairs} · procurement: ${assetSeed.procurement}`,
+  );
+  console.log(
+    `Team tasks created this run: ${taskSeed.taskCount} · task notifications: ${taskSeed.notificationCount}`,
+  );
   const settings = await prisma.systemSettings.findUnique({
     where: { id: 'default' },
   });

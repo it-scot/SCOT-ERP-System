@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AssetsModule } from './assets/assets.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { DepartmentsController } from './departments/departments.controller';
 import { LeaveModule } from './leave/leave.module';
@@ -9,6 +10,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ReportsModule } from './reports/reports.module';
 import { SettingsModule } from './settings/settings.module';
+import { TasksModule } from './tasks/tasks.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { UserModule } from './users/user.module';
 import { WorkLogsModule } from './work-logs/work-logs.module';
@@ -23,8 +25,10 @@ import { WorkLogsModule } from './work-logs/work-logs.module';
     AttendanceModule,
     NotificationsModule,
     TicketsModule,
+    TasksModule,
     WorkLogsModule,
     ReportsModule,
+    AssetsModule,
   ],
   controllers: [AppController, DepartmentsController],
   providers: [AppService],

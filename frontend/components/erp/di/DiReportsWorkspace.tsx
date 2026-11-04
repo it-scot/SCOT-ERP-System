@@ -29,7 +29,7 @@ const field =
 const card =
   "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90";
 
-export function DiReportsWorkspace() {
+export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
@@ -42,9 +42,9 @@ export function DiReportsWorkspace() {
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || embedded) return;
     if (view !== "DI") router.replace("/");
-  }, [ready, router, view]);
+  }, [embedded, ready, router, view]);
 
   const applyPreset = (next: "week" | "month" | "custom") => {
     setPreset(next);
@@ -85,24 +85,37 @@ export function DiReportsWorkspace() {
   if (!ready || view !== "DI") return null;
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow="Digital Infrastructure" title="Department reports">
-        <button
-          type="button"
-          disabled={!report || exporting}
-          onClick={() => void exportPdf()}
-          className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-        >
-          <Download className="size-4" />
-          {exporting ? "Preparing PDF…" : "Download PDF"}
-        </button>
-      </PageHeader>
+    <div className={embedded ? "" : "mx-auto max-w-7xl"}>
+      {!embedded && (
+        <PageHeader eyebrow="Digital Infrastructure" title="Department reports">
+          <button
+            type="button"
+            disabled={!report || exporting}
+            onClick={() => void exportPdf()}
+            className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+          >
+            <Download className="size-4" />
+            {exporting ? "Preparing PDF…" : "Download PDF"}
+          </button>
+        </PageHeader>
+      )}
       <p className="mb-5 flex items-start gap-2 font-sans text-sm text-slate-500 dark:text-slate-400">
         <BarChart3 className="mt-0.5 size-4 shrink-0 text-steel dark:text-primary" />
         Ticket and work-log activity for Digital Infrastructure. Filters apply to the on-screen report and the PDF.
       </p>
 
       <div className="mb-5 flex flex-wrap gap-2">
+        {embedded && (
+          <button
+            type="button"
+            disabled={!report || exporting}
+            onClick={() => void exportPdf()}
+            className="flex h-9 items-center gap-2 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+          >
+            <Download className="size-3.5" />
+            {exporting ? "Preparing PDF…" : "Download PDF"}
+          </button>
+        )}
         {(["week", "month", "custom"] as const).map((option) => (
           <button
             key={option}

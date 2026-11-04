@@ -1,5 +1,5 @@
-import { apiGet } from "@/lib/api";
-import type { StaffType, UserDepartment } from "@/lib/users";
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Gender, MaritalStatus, StaffType, UserDepartment, WorkSchedule } from "@/lib/users";
 
 export type LeaveType =
   | "ANNUAL"
@@ -8,7 +8,18 @@ export type LeaveType =
   | "PATERNITY"
   | "BEREAVEMENT"
   | "NO_PAY"
-  | "COMP_OFF";
+  | "COMP_OFF"
+  | "SHORT_LEAVE"
+  | "HALF_DAY";
+
+export type LeaveStatus =
+  | "PENDING_HOD"
+  | "PENDING_HR"
+  | "APPROVED"
+  | "REJECTED"
+  | "CANCELLED";
+
+export type ShortLeaveDuration = "MIN_30" | "HOUR_1" | "HOUR_1_5";
 
 export type LeaveBalance = {
   id: string;
@@ -18,6 +29,7 @@ export type LeaveBalance = {
   entitled: number;
   used: number;
   remaining: number;
+  pending?: number;
 };
 
 export type LeaveUser = {
@@ -38,11 +50,122 @@ export type LeaveBalancesResponse = {
   balances: LeaveBalance[];
 };
 
+export type CompOffSnapshot = {
+  id: string;
+  userId: string;
+  year: number;
+  earnedDays: number;
+  usedDays: number;
+  pendingDays: number;
+  remaining: number;
+  notes: string | null;
+};
+
+export type MyLeaveBalancesResponse = LeaveBalancesResponse & {
+  compOff: CompOffSnapshot;
+};
+
 export type LeaveOverviewRow = LeaveBalancesResponse;
+
+export type LeaveRequestUser = {
+  id: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  employeeId: string | null;
+  email: string;
+  gender: Gender | null;
+  maritalStatus: MaritalStatus | null;
+  staffType: StaffType;
+  role: string;
+  supervisorId?: string | null;
+  department: UserDepartment | null;
+};
+
+export type LeaveApprover = {
+  id: string;
+  fullName: string;
+  employeeId: string | null;
+} | null;
+
+export type LeaveRequest = {
+  id: string;
+  userId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  durationHours: number;
+  shortLeaveDuration: ShortLeaveDuration | null;
+  isHalfDay: boolean;
+  reason: string;
+  attachmentUrl: string | null;
+  status: LeaveStatus;
+  hodApprovedAt: string | null;
+  hodApprovedById: string | null;
+  hrApprovedAt: string | null;
+  hrApprovedById: string | null;
+  rejectionReason: string | null;
+  balanceDeducted: boolean;
+  createdAt: string;
+  updatedAt: string;
+  billedDays: number;
+  skipsHodApproval?: boolean;
+  user?: LeaveRequestUser;
+  hodApprovedBy?: LeaveApprover;
+  hrApprovedBy?: LeaveApprover;
+};
+
+export type ApplyLeavePayload = {
+  userId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate?: string;
+  shortLeaveDuration?: ShortLeaveDuration;
+  isHalfDay?: boolean;
+  reason: string;
+  attachmentUrl?: string;
+};
+
+export const HOURS_PER_DAY = 8;
+export const ADVANCE_NOTICE_DAYS = 30;
+export const MAX_CONSECUTIVE_DAYS = 10;
+export const ANNUAL_MAX_APPLICATIONS = 3;
+export const MAX_SHORT_LEAVE_HOURS = 1.5;
+
+export const SHORT_LEAVE_HOURS: Record<ShortLeaveDuration, number> = {
+  MIN_30: 0.5,
+  HOUR_1: 1,
+  HOUR_1_5: 1.5,
+};
+
+export const SHORT_LEAVE_LABELS: Record<ShortLeaveDuration, string> = {
+  MIN_30: "30 minutes",
+  HOUR_1: "1 hour",
+  HOUR_1_5: "1.5 hours",
+};
+
+export const SHORT_LEAVE_OPTIONS: ShortLeaveDuration[] = ["MIN_30", "HOUR_1", "HOUR_1_5"];
+
+export const ACTIVE_LEAVE_STATUSES: LeaveStatus[] = ["PENDING_HOD", "PENDING_HR", "APPROVED"];
+export const PENDING_LEAVE_STATUSES: LeaveStatus[] = ["PENDING_HOD", "PENDING_HR"];
+
+export const APPLY_LEAVE_TYPES: LeaveType[] = [
+  "CASUAL",
+  "ANNUAL",
+  "SHORT_LEAVE",
+  "HALF_DAY",
+  "BEREAVEMENT",
+  "MATERNITY",
+  "PATERNITY",
+  "COMP_OFF",
+  "NO_PAY",
+];
 
 export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   ANNUAL: "Annual leave",
   CASUAL: "Casual leave",
+  SHORT_LEAVE: "Short leave",
+  HALF_DAY: "Half day",
   MATERNITY: "Maternity",
   PATERNITY: "Paternity",
   BEREAVEMENT: "Bereavement",
@@ -50,10 +173,22 @@ export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   COMP_OFF: "Comp-off / Lieu",
 };
 
+export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  PENDING_HOD: "Pending HOD",
+  PENDING_HR: "Pending HR",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  CANCELLED: "Cancelled",
+};
+
 export const PRIMARY_LEAVE_TYPES: LeaveType[] = ["ANNUAL", "CASUAL"];
 
 export function pickBalance(balances: LeaveBalance[] | undefined, type: LeaveType) {
   return balances?.find((row) => row.leaveType === type);
+}
+
+export function remainingOf(balances: LeaveBalance[] | undefined, type: LeaveType) {
+  return pickBalance(balances, type)?.remaining ?? 0;
 }
 
 export function fetchLeaveBalances(userId: string, year?: number) {
@@ -67,4 +202,398 @@ export function fetchLeaveOverview(year?: number) {
   return apiGet<LeaveOverviewRow[]>("/leave/overview", {
     year: year ? String(year) : undefined,
   });
+}
+
+export function fetchMyLeaveBalances(userId: string, year?: number) {
+  return apiGet<MyLeaveBalancesResponse>("/leaves/balances", {
+    userId,
+    year: year ? String(year) : undefined,
+  });
+}
+
+export function fetchMyLeaveRequests(userId: string, year?: number) {
+  return apiGet<LeaveRequest[]>("/leaves/my", {
+    userId,
+    year: year ? String(year) : undefined,
+  });
+}
+
+export function fetchLeaveRequest(id: string, userId: string) {
+  return apiGet<LeaveRequest>(`/leaves/${id}`, { userId });
+}
+
+export function applyLeave(payload: ApplyLeavePayload) {
+  return apiPost<LeaveRequest>("/leaves", payload);
+}
+
+export function cancelLeaveRequest(id: string, userId: string) {
+  return apiPatch<LeaveRequest>(`/leaves/${id}/cancel`, { userId });
+}
+
+export type PendingLeavesResponse = {
+  items: LeaveRequest[];
+  subordinateCount?: number;
+};
+
+export function fetchHodPendingLeaves(hodUserId: string) {
+  return apiGet<PendingLeavesResponse>("/leaves/pending/hod", { hodUserId });
+}
+
+export function fetchHrPendingLeaves(
+  actorUserId: string,
+  filters?: { departmentId?: string; type?: LeaveType },
+) {
+  return apiGet<PendingLeavesResponse>("/leaves/pending/hr", {
+    actorUserId,
+    departmentId: filters?.departmentId,
+    type: filters?.type,
+  });
+}
+
+export function hodApproveLeave(id: string, actorUserId: string) {
+  return apiPatch<LeaveRequest>(`/leaves/${id}/hod-approve`, { actorUserId });
+}
+
+export function hodRejectLeave(id: string, actorUserId: string, reason: string) {
+  return apiPatch<LeaveRequest>(`/leaves/${id}/hod-reject`, { actorUserId, reason });
+}
+
+export function hrApproveLeave(id: string, actorUserId: string) {
+  return apiPatch<LeaveRequest>(`/leaves/${id}/hr-approve`, { actorUserId });
+}
+
+export function hrRejectLeave(id: string, actorUserId: string, reason: string) {
+  return apiPatch<LeaveRequest>(`/leaves/${id}/hr-reject`, { actorUserId, reason });
+}
+
+export function isoDate(value: Date = new Date()) {
+  const formatted = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(value);
+  return formatted;
+}
+
+export function addDaysIso(dateKey: string, days: number) {
+  const date = parseLocalDate(dateKey);
+  date.setDate(date.getDate() + days);
+  return toDateKey(date);
+}
+
+export function calendarDaysInclusive(start: string, end: string) {
+  const from = parseLocalDate(start).getTime();
+  const to = parseLocalDate(end).getTime();
+  return Math.floor((to - from) / 86_400_000) + 1;
+}
+
+export function datesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
+  return aStart <= bEnd && aEnd >= bStart;
+}
+
+export function formatLeaveDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function formatLeaveDateTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function formatLeaveDateRange(start: string, end: string) {
+  const from = formatLeaveDate(start);
+  const to = formatLeaveDate(end);
+  return start.slice(0, 10) === end.slice(0, 10) ? from : `${from} → ${to}`;
+}
+
+export function formatLeaveDays(days: number) {
+  const rounded = Math.round(days * 10_000) / 10_000;
+  if (rounded === 1) return "1 day";
+  return `${trimNumber(rounded)} days`;
+}
+
+export function daysToHoursMinutes(days: number) {
+  const totalMinutes = Math.max(0, Math.round(days * HOURS_PER_DAY * 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return {
+    hours,
+    minutes,
+    label: minutes ? `${hours}h ${minutes}m` : `${hours}h`,
+  };
+}
+
+export function formatLeaveDuration(row: Pick<LeaveRequest, "type" | "shortLeaveDuration" | "isHalfDay" | "billedDays" | "durationHours">) {
+  if (row.type === "SHORT_LEAVE" && row.shortLeaveDuration) {
+    return SHORT_LEAVE_LABELS[row.shortLeaveDuration];
+  }
+  if (row.type === "HALF_DAY" || row.isHalfDay) return "Half day";
+  return formatLeaveDays(row.billedDays);
+}
+
+export function isPendingLeave(status: LeaveStatus) {
+  return status === "PENDING_HOD" || status === "PENDING_HR";
+}
+
+export function leaveSkipsHod(
+  request: Pick<LeaveRequest, "skipsHodApproval" | "hodApprovedAt" | "hodApprovedById" | "status" | "user">,
+  ownerRole?: string | null,
+) {
+  if (request.skipsHodApproval) return true;
+  if (request.user?.role === "HOD" || ownerRole === "HOD") return true;
+  const noHodStamp = !request.hodApprovedAt && !request.hodApprovedById;
+  return noHodStamp && (request.status === "PENDING_HR" || request.status === "APPROVED");
+}
+
+export function occupiesFullDay(type: LeaveType, isHalfDay: boolean) {
+  return type !== "SHORT_LEAVE" || isHalfDay;
+}
+
+export function balanceBucket(type: LeaveType): LeaveType {
+  if (type === "SHORT_LEAVE" || type === "HALF_DAY") return "CASUAL";
+  return type;
+}
+
+export function estimateBilledDays(input: {
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  isHalfDay: boolean;
+  shortLeaveDuration?: ShortLeaveDuration | null;
+  schedules?: WorkSchedule[];
+}) {
+  if (input.type === "SHORT_LEAVE") {
+    if (!input.shortLeaveDuration) return 0;
+    return SHORT_LEAVE_HOURS[input.shortLeaveDuration] / HOURS_PER_DAY;
+  }
+  if (input.type === "HALF_DAY" || input.isHalfDay) return 0.5;
+  return countWorkingDays(input.startDate, input.endDate, input.schedules);
+}
+
+export function countWorkingDays(start: string, end: string, schedules?: WorkSchedule[]) {
+  if (!start || !end || end < start) return 0;
+  let count = 0;
+  let cursor = start;
+  while (cursor <= end) {
+    if (isWorkingDate(cursor, schedules)) count += 1;
+    cursor = addDaysIso(cursor, 1);
+  }
+  return count;
+}
+
+export type LeaveTypeOption = {
+  type: LeaveType;
+  hidden: boolean;
+  disabled: boolean;
+  hint?: string;
+};
+
+export function leaveTypeOptions(input: {
+  gender?: Gender | null;
+  maritalStatus?: MaritalStatus | null;
+  casualRemaining: number;
+  compOffRemaining: number;
+}): LeaveTypeOption[] {
+  const marriedFemale = input.gender === "FEMALE" && input.maritalStatus === "MARRIED";
+  const marriedMale = input.gender === "MALE" && input.maritalStatus === "MARRIED";
+  const casualGone = input.casualRemaining <= 1e-6;
+
+  return APPLY_LEAVE_TYPES.map((type) => {
+    if (type === "MATERNITY") {
+      return {
+        type,
+        hidden: !marriedFemale,
+        disabled: !marriedFemale,
+        hint: "Only available to married female staff",
+      };
+    }
+    if (type === "PATERNITY") {
+      return {
+        type,
+        hidden: !marriedMale,
+        disabled: !marriedMale,
+        hint: "Only available to married male staff",
+      };
+    }
+    if (type === "COMP_OFF") {
+      const ok = input.compOffRemaining > 1e-6;
+      return {
+        type,
+        hidden: !ok,
+        disabled: !ok,
+        hint: "No compensatory off balance remaining",
+      };
+    }
+    if (type === "NO_PAY") {
+      return {
+        type,
+        hidden: false,
+        disabled: !casualGone,
+        hint: casualGone ? undefined : "Available after casual leave is exhausted",
+      };
+    }
+    return { type, hidden: false, disabled: false };
+  });
+}
+
+export function validateLeaveDraft(input: {
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  isHalfDay: boolean;
+  shortLeaveDuration?: ShortLeaveDuration | null;
+  existing: LeaveRequest[];
+  schedules?: WorkSchedule[];
+  balances?: LeaveBalance[];
+  compOffRemaining?: number;
+  excludeId?: string;
+}): string[] {
+  const errors: string[] = [];
+  if (!input.startDate) errors.push("Choose a start date");
+  if (!input.endDate) errors.push("Choose an end date");
+  if (input.startDate && input.endDate && input.endDate < input.startDate) {
+    errors.push("End date cannot be before the start date");
+  }
+  if (input.reason.trim().length < 3) {
+    errors.push("Please add a short reason (at least 3 characters)");
+  }
+
+  const singleDay = input.type === "SHORT_LEAVE" || input.type === "HALF_DAY" || input.isHalfDay;
+  if (singleDay && input.startDate && input.endDate && input.startDate !== input.endDate) {
+    errors.push(input.type === "SHORT_LEAVE" ? "Short leave must be a single day" : "Half-day leave must be a single day");
+  }
+
+  if (input.type === "SHORT_LEAVE" && !input.shortLeaveDuration) {
+    errors.push("Choose 30 minutes, 1 hour, or 1.5 hours");
+  }
+
+  if (input.startDate && input.endDate && input.endDate >= input.startDate) {
+    const consecutive = calendarDaysInclusive(input.startDate, input.endDate);
+    if (input.type !== "MATERNITY" && consecutive > MAX_CONSECUTIVE_DAYS) {
+      errors.push("Leave cannot exceed 10 consecutive days");
+    }
+
+    const today = isoDate();
+    if (input.type === "ANNUAL" || input.type === "PATERNITY") {
+      const minStart = addDaysIso(today, ADVANCE_NOTICE_DAYS);
+      if (input.startDate < minStart) {
+        errors.push("Annual and paternity leave must be applied at least 30 days in advance");
+      }
+    }
+
+    const overlap = findOverlapError(input);
+    if (overlap) errors.push(overlap);
+  }
+
+  if (input.type === "ANNUAL" && input.startDate) {
+    const year = Number(input.startDate.slice(0, 4));
+    const count = input.existing.filter(
+      (row) =>
+        row.id !== input.excludeId &&
+        row.type === "ANNUAL" &&
+        ACTIVE_LEAVE_STATUSES.includes(row.status) &&
+        new Date(row.startDate).getFullYear() === year,
+    ).length;
+    if (count >= ANNUAL_MAX_APPLICATIONS) {
+      errors.push("Annual leave can be applied a maximum of 3 times per year");
+    }
+  }
+
+  const billed = estimateBilledDays(input);
+  if (input.startDate && input.endDate && input.endDate >= input.startDate && billed <= 0) {
+    errors.push("The selected dates do not include any working days");
+  }
+
+  const casualRemaining = remainingOf(input.balances, "CASUAL");
+  if (input.type === "NO_PAY" && casualRemaining > 1e-6) {
+    errors.push("No-pay leave is only allowed after casual leave is exhausted");
+  }
+
+  const bucket = balanceBucket(input.type);
+  if (input.type !== "NO_PAY" && billed > 0) {
+    const remaining =
+      bucket === "COMP_OFF" ? (input.compOffRemaining ?? remainingOf(input.balances, "COMP_OFF")) : remainingOf(input.balances, bucket);
+    if (remaining + 1e-6 < billed) {
+      const label = LEAVE_TYPE_LABELS[bucket].toLowerCase();
+      errors.push(`Insufficient ${label} balance (${formatLeaveDays(Math.max(0, remaining))} remaining)`);
+    }
+  }
+
+  return errors;
+}
+
+function findOverlapError(input: {
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  isHalfDay: boolean;
+  shortLeaveDuration?: ShortLeaveDuration | null;
+  existing: LeaveRequest[];
+  excludeId?: string;
+}) {
+  const conflicts = input.existing.filter(
+    (row) =>
+      row.id !== input.excludeId &&
+      ACTIVE_LEAVE_STATUSES.includes(row.status) &&
+      datesOverlap(input.startDate, input.endDate, row.startDate.slice(0, 10), row.endDate.slice(0, 10)),
+  );
+  if (conflicts.length === 0) return null;
+
+  if (input.type === "SHORT_LEAVE") {
+    const blocking = conflicts.filter((row) => occupiesFullDay(row.type, row.isHalfDay));
+    if (blocking.length > 0) {
+      return "Short leave cannot overlap an existing full-day or half-day leave";
+    }
+    const hours = conflicts
+      .filter((row) => row.type === "SHORT_LEAVE")
+      .reduce((sum, row) => sum + row.durationHours, 0);
+    const next = input.shortLeaveDuration ? SHORT_LEAVE_HOURS[input.shortLeaveDuration] : 0;
+    if (hours + next > MAX_SHORT_LEAVE_HOURS + 1e-6) {
+      return "Short leave on the same day cannot exceed 1.5 hours in total";
+    }
+    return null;
+  }
+
+  return "Overlaps with existing leave";
+}
+
+function isWorkingDate(dateKey: string, schedules?: WorkSchedule[]) {
+  const date = parseLocalDate(dateKey);
+  const dayOfWeek = date.getDay() === 0 ? 7 : date.getDay();
+  const scheduled = schedules?.find((row) => row.dayOfWeek === dayOfWeek);
+  if (scheduled) return scheduled.isWorking;
+  return dayOfWeek >= 1 && dayOfWeek <= 5;
+}
+
+function parseLocalDate(dateKey: string) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(year, (month ?? 1) - 1, day ?? 1);
+}
+
+function toDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function trimNumber(value: number) {
+  return String(Number(value.toFixed(4)));
 }

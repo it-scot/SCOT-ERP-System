@@ -5,6 +5,7 @@ import { Download, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { FeedbackDialog } from "@/components/erp/helpdesk/FeedbackDialog";
+import { QueueBadge } from "@/components/erp/helpdesk/QueueBadge";
 import { TicketAssignPanel } from "@/components/erp/helpdesk/TicketAssignPanel";
 import { TicketChat } from "@/components/erp/helpdesk/TicketChat";
 import { TicketProgress } from "@/components/erp/helpdesk/TicketProgress";
@@ -12,16 +13,21 @@ import {
   useMarkTicketRead,
   useTicket,
   useUpdateSolvingType,
+  useUpdateTicketPriority,
+  useUpdateTicketQueue,
   useUpdateTicketStatus,
 } from "@/hooks/use-tickets";
 import { downloadFromUrl } from "@/lib/profile";
 import {
   formatAssignees,
+  formatQueuePosition,
   formatTicketDate,
+  isDiQueueStatus,
   isTicketParticipant,
   nextTicketStatus,
   raiserDepartment,
   TICKET_CATEGORY_LABELS,
+  TICKET_PRIORITIES,
   TICKET_PRIORITY_LABELS,
   TICKET_SOLVING_LABELS,
   TICKET_SOLVING_TYPES,
@@ -36,15 +42,21 @@ export function TicketDrawer({
   actorUserId,
   actorRole,
   onClose,
+  forceFeedback = false,
+  feedbackNonce,
 }: {
   ticket: TicketListItem;
   actorUserId: string;
   actorRole: Role;
   onClose: () => void;
+  forceFeedback?: boolean;
+  feedbackNonce?: string | null;
 }) {
   const detailQuery = useTicket(ticket.id, actorUserId, actorRole);
   const updateStatus = useUpdateTicketStatus(actorUserId);
   const updateSolving = useUpdateSolvingType(actorUserId);
+  const updatePriority = useUpdateTicketPriority(actorUserId);
+  const updateQueue = useUpdateTicketQueue(actorUserId);
   const markRead = useMarkTicketRead(actorUserId);
   const detail = detailQuery.data;
   const status = detail?.status ?? ticket.status;
@@ -55,11 +67,22 @@ export function TicketDrawer({
   const solvingType = detail?.solvingType ?? ticket.solvingType;
   const next = nextTicketStatus(status);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [queueDraft, setQueueDraft] = useState("");
   const dismissedFeedbackFor = useRef<string | null>(null);
+  const forcedFeedbackFor = useRef<string | null>(null);
   const awaitingFeedback = status === "RESOLVED";
   const lastIncomingId = (detail?.messages ?? [])
     .filter((message) => message.senderId !== actorUserId)
     .at(-1)?.id;
+
+  const queueNumber = detail?.queueNumber ?? ticket.queueNumber;
+  const ticketsAhead = detail?.ticketsAhead ?? ticket.ticketsAhead;
+  const priority = detail?.priority ?? ticket.priority;
+  const queued = isDiQueueStatus(status);
+
+  useEffect(() => {
+    setQueueDraft(queueNumber != null ? String(queueNumber) : "");
+  }, [queueNumber, ticket.id]);
 
   const markAsRead = markRead.mutate;
 
@@ -69,15 +92,22 @@ export function TicketDrawer({
 
   useEffect(() => {
     if (!detail || !isOpener) return;
-    if (detail.status === "RESOLVED" && dismissedFeedbackFor.current !== detail.id) {
-      setShowFeedback(true);
-      return;
-    }
     if (detail.status !== "RESOLVED") {
       dismissedFeedbackFor.current = null;
       setShowFeedback(false);
+      return;
     }
-  }, [detail, isOpener]);
+    const forceKey = forceFeedback ? `${detail.id}:${feedbackNonce ?? "open"}` : null;
+    if (forceKey && forcedFeedbackFor.current !== forceKey) {
+      forcedFeedbackFor.current = forceKey;
+      dismissedFeedbackFor.current = null;
+      setShowFeedback(true);
+      return;
+    }
+    if (dismissedFeedbackFor.current !== detail.id) {
+      setShowFeedback(true);
+    }
+  }, [detail?.id, detail?.status, isOpener, forceFeedback, feedbackNonce]);
 
   return (
     <>
@@ -105,7 +135,8 @@ export function TicketDrawer({
             </h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <StatusPill status={TICKET_STATUS_LABELS[status]} />
-              <StatusPill status={TICKET_PRIORITY_LABELS[detail?.priority ?? ticket.priority]} />
+              <QueueBadge queueNumber={queueNumber} />
+              {isDi && <StatusPill status={TICKET_PRIORITY_LABELS[priority]} />}
               {solvingType && <StatusPill status={TICKET_SOLVING_LABELS[solvingType]} />}
               <span className="font-sans text-xs text-slate-500">
                 {TICKET_CATEGORY_LABELS[detail?.category ?? ticket.category]}
@@ -126,9 +157,27 @@ export function TicketDrawer({
         </div>
 
         <div className="min-h-0 shrink-0 space-y-3 overflow-y-auto p-4 sm:max-h-[38%] sm:p-5">
-          <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90">
-            <TicketProgress status={status} />
-          </div>
+          <TicketProgress status={status} />
+
+          {formatQueuePosition({ queueNumber, ticketsAhead }) && (
+            <motion.div
+              key={queueNumber ?? "none"}
+              initial={{ opacity: 0.6, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="rounded-2xl border border-gold/30 bg-gold/10 p-4 dark:border-gold/40 dark:bg-gold/10"
+            >
+              <p className="font-sans text-sm font-semibold text-navy dark:text-gold">
+                {isDi
+                  ? `Queue #${queueNumber}`
+                  : formatQueuePosition({ queueNumber, ticketsAhead })}
+              </p>
+              {!isDi && ticketsAhead === 0 && (
+                <p className="mt-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+                  You are next — please be ready.
+                </p>
+              )}
+            </motion.div>
+          )}
 
           <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90">
             <p className="whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-300">
@@ -183,6 +232,75 @@ export function TicketDrawer({
               </button>
             )}
           </div>
+
+          {isDi && (
+            <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">
+              <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Priority</p>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {TICKET_PRIORITIES.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    disabled={status === "CLOSED" || updatePriority.isPending}
+                    onClick={() =>
+                      updatePriority.mutate({
+                        id: ticket.id,
+                        priority: option,
+                        actorUserId,
+                        actorRole,
+                      })
+                    }
+                    className={`h-9 rounded-lg border text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
+                      priority === option
+                        ? "border-gold bg-navy text-navy-foreground"
+                        : "border-slate-200/80 bg-white/80 text-slate-700 dark:border-border dark:bg-card dark:text-slate-300"
+                    }`}
+                  >
+                    {TICKET_PRIORITY_LABELS[option]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isDi && queued && (
+            <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">
+              <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Queue number</p>
+              <p className="mt-1 font-sans text-xs text-slate-500">
+                Other tickets shift automatically when you change this number.
+              </p>
+              <form
+                className="mt-3 flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const next = Number(queueDraft);
+                  if (!Number.isInteger(next) || next < 1) return;
+                  updateQueue.mutate({
+                    id: ticket.id,
+                    queueNumber: next,
+                    actorUserId,
+                    actorRole,
+                  });
+                }}
+              >
+                <input
+                  type="number"
+                  min={1}
+                  value={queueDraft}
+                  onChange={(event) => setQueueDraft(event.target.value)}
+                  className="h-9 w-24 rounded-lg border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  aria-label="Queue number"
+                />
+                <button
+                  type="submit"
+                  disabled={updateQueue.isPending || queueDraft === String(queueNumber)}
+                  className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                >
+                  {updateQueue.isPending ? "Updating…" : "Update"}
+                </button>
+              </form>
+            </div>
+          )}
 
           {isDi && (
             <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">

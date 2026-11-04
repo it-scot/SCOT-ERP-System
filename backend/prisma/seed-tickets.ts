@@ -6,6 +6,7 @@ import {
   TicketSolvingType,
   TicketStatus,
 } from '@prisma/client';
+import { currentQueueDate, QUEUE_STATUSES } from '../src/tickets/ticket-queue.util';
 
 type SeedTicket = {
   ticketNo: string;
@@ -398,7 +399,49 @@ export async function seedTicketsAndNotifications(
         );
       }
     }
+
+    if (ticket.status === TicketStatus.RESOLVED) {
+      const exists = await prisma.notification.findFirst({
+        where: {
+          userId: opener.id,
+          ticketId: row.id,
+          type: NotificationType.TICKET_RESOLVED,
+        },
+        select: { id: true },
+      });
+      if (!exists) {
+        await prisma.notification.create({
+          data: {
+            userId: opener.id,
+            type: NotificationType.TICKET_RESOLVED,
+            title: 'Your ticket has been resolved. Please give your feedback 📝',
+            message: `“${ticket.title}” (${ticket.ticketNo}) is waiting for your Yes/No confirmation.`,
+            ticketId: row.id,
+          },
+        });
+        createdNotifications += 1;
+      }
+    }
   }
+
+  const queueDate = currentQueueDate();
+  const queued = await prisma.ticket.findMany({
+    where: { status: { in: QUEUE_STATUSES } },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+  let queueNumber = 1;
+  for (const row of queued) {
+    await prisma.ticket.update({
+      where: { id: row.id },
+      data: { queueNumber, queueDate },
+    });
+    queueNumber += 1;
+  }
+  await prisma.ticket.updateMany({
+    where: { status: { notIn: QUEUE_STATUSES } },
+    data: { queueNumber: null, queueDate: null },
+  });
 
   return {
     ticketCount: createdTickets,

@@ -1,9 +1,11 @@
 "use client";
 
 import { StatusPill } from "@/components/erp/StatusPill";
+import { QueueBadge } from "@/components/erp/helpdesk/QueueBadge";
 import { UnreadBadge } from "@/components/erp/helpdesk/UnreadBadge";
 import {
   formatAssignees,
+  formatQueuePosition,
   previewTicketMessage,
   raiserDepartment,
   TICKET_CATEGORY_LABELS,
@@ -37,6 +39,7 @@ export function TicketCard({
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-slate-500">
           {ticket.ticketNo}
+          <QueueBadge queueNumber={ticket.queueNumber} size="sm" />
           <UnreadBadge count={unread} />
         </span>
         <StatusPill status={TICKET_STATUS_LABELS[ticket.status]} />
@@ -49,8 +52,13 @@ export function TicketCard({
           ? `${ticket.lastMessage.senderName}: ${previewTicketMessage(ticket.lastMessage.body)}`
           : "No messages yet"}
       </p>
+      {!isDi && formatQueuePosition(ticket) && (
+        <p className="mt-2 font-sans text-[11px] font-medium text-steel dark:text-primary">
+          {formatQueuePosition(ticket)}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <StatusPill status={TICKET_PRIORITY_LABELS[ticket.priority]} />
+        {isDi && <StatusPill status={TICKET_PRIORITY_LABELS[ticket.priority]} />}
         {solving && <StatusPill status={solving} />}
         <span className="text-xs text-slate-500">{raiserDepartment(ticket)}</span>
         <span className="text-xs text-slate-500">{TICKET_CATEGORY_LABELS[ticket.category]}</span>

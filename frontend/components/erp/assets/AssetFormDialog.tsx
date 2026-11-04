@@ -1,0 +1,407 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  useAssetTypes,
+  useCreateAsset,
+  useNextAssetCode,
+  useUpdateAsset,
+} from "@/hooks/use-assets";
+import {
+  ASSET_CONDITIONS,
+  ASSET_CONDITION_LABELS,
+  assetCategoryCodePrefix,
+  assetScopeRole,
+  assetSpecProfileForType,
+  assetTypeOptions,
+  type Asset,
+  type AssetCategory,
+  type AssetCondition,
+} from "@/lib/assets";
+
+const field =
+  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+function specValue(specs: Record<string, unknown> | null | undefined, key: string) {
+  const value = specs?.[key];
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+export function AssetFormDialog({
+  open,
+  actorUserId,
+  asset,
+  scope,
+  onClose,
+}: {
+  open: boolean;
+  actorUserId: string;
+  asset: Asset | null;
+  scope: AssetCategory;
+  onClose: () => void;
+}) {
+  const createAsset = useCreateAsset();
+  const updateAsset = useUpdateAsset();
+  const typesQuery = useAssetTypes(scope, { enabled: open });
+  const fallbackTypes = assetTypeOptions(scope);
+  const typeOptions = useMemo(() => {
+    const fromApi = (typesQuery.data?.types ?? [])
+      .filter((row) => row.source === "other" || row.isActive)
+      .map((row) => row.name);
+    if (fromApi.length > 0) return fromApi;
+    return [...fallbackTypes];
+  }, [fallbackTypes, typesQuery.data?.types]);
+
+  const actorRole = assetScopeRole(scope);
+  const noun = scope === "IT" ? "IT" : "Non-IT";
+  const defaultType = typeOptions.find((value) => value !== "Other") ?? typeOptions[0] ?? "Laptop";
+  const isEdit = Boolean(asset);
+
+  const [assetCode, setAssetCode] = useState("");
+  const [codeLocked, setCodeLocked] = useState(true);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<string>(defaultType);
+  const [customType, setCustomType] = useState("");
+  const [debouncedCustomType, setDebouncedCustomType] = useState("");
+  const [brand, setBrand] = useState("");
+  const [model, setModel] = useState("");
+  const [serialNumber, setSerialNumber] = useState("");
+  const [condition, setCondition] = useState<AssetCondition>("GOOD");
+  const [purchaseDate, setPurchaseDate] = useState("");
+  const [specValues, setSpecValues] = useState<Record<string, string>>({});
+  const [genericSpecs, setGenericSpecs] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    if (asset) {
+      const known = typeOptions.includes(asset.type);
+      setAssetCode(asset.assetCode);
+      setCodeLocked(true);
+      setName(asset.name);
+      setType(known ? asset.type : "Other");
+      setCustomType(known ? "" : asset.type);
+      setDebouncedCustomType(known ? "" : asset.type);
+      setBrand(asset.brand);
+      setModel(asset.model);
+      setSerialNumber(asset.serialNumber);
+      setCondition(asset.condition);
+      setPurchaseDate(asset.purchaseDate.slice(0, 10));
+      const specs = asset.specifications ?? {};
+      const nextValues: Record<string, string> = {};
+      for (const [key, value] of Object.entries(specs)) {
+        if (key === "details") continue;
+        nextValues[key] = typeof value === "string" || typeof value === "number" ? String(value) : "";
+      }
+      setSpecValues(nextValues);
+      setGenericSpecs(specValue(specs, "details"));
+      setNotes(asset.notes ?? "");
+      return;
+    }
+    setAssetCode("");
+    setCodeLocked(true);
+    setName("");
+    setType(defaultType);
+    setCustomType("");
+    setDebouncedCustomType("");
+    setBrand("");
+    setModel("");
+    setSerialNumber("");
+    setCondition("GOOD");
+    setPurchaseDate(new Date().toISOString().slice(0, 10));
+    setSpecValues({});
+    setGenericSpecs("");
+    setNotes("");
+  }, [asset, defaultType, open, typeOptions]);
+
+  useEffect(() => {
+    if (type !== "Other") {
+      setDebouncedCustomType("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedCustomType(customType.trim());
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [customType, type]);
+
+  const resolvedTypeName = type === "Other" ? debouncedCustomType || "Other" : type;
+  const submitType = type === "Other" ? customType.trim() : type;
+  const specProfile = assetSpecProfileForType(
+    type === "Other" ? (customType.trim() || "Other") : type,
+  );
+
+  const nextCodeQuery = useNextAssetCode(scope, resolvedTypeName === "Other" ? null : resolvedTypeName, {
+    enabled: open && !isEdit && Boolean(resolvedTypeName) && resolvedTypeName !== "Other",
+  });
+
+  useEffect(() => {
+    if (isEdit || !codeLocked) return;
+    if (nextCodeQuery.data?.assetCode) {
+      setAssetCode(nextCodeQuery.data.assetCode);
+    }
+  }, [codeLocked, isEdit, nextCodeQuery.data?.assetCode]);
+
+  const pending = createAsset.isPending || updateAsset.isPending;
+
+  const buildSpecifications = () => {
+    if (specProfile.kind === "none") return {};
+    if (specProfile.kind === "generic") {
+      return genericSpecs.trim() ? { details: genericSpecs.trim() } : {};
+    }
+    const specifications: Record<string, string> = {};
+    for (const item of specProfile.fields) {
+      const value = (specValues[item.key] ?? "").trim();
+      if (value) specifications[item.key] = value;
+    }
+    return specifications;
+  };
+
+  const submit = async () => {
+    if (!assetCode.trim() || !name.trim() || !submitType || !brand.trim() || !model.trim() || !serialNumber.trim()) {
+      toast.error("Please complete the required asset fields");
+      return;
+    }
+    if (!purchaseDate) {
+      toast.error("Please add a purchase date");
+      return;
+    }
+
+    try {
+      if (asset) {
+        await updateAsset.mutateAsync({
+          id: asset.id,
+          assetCode: assetCode.trim(),
+          name: name.trim(),
+          type: submitType,
+          brand: brand.trim(),
+          model: model.trim(),
+          serialNumber: serialNumber.trim(),
+          specifications: buildSpecifications(),
+          condition,
+          purchaseDate,
+          notes: notes.trim() || undefined,
+          actorUserId,
+          actorRole,
+        });
+      } else {
+        await createAsset.mutateAsync({
+          assetCode: assetCode.trim(),
+          name: name.trim(),
+          category: scope,
+          type: submitType,
+          brand: brand.trim(),
+          model: model.trim(),
+          serialNumber: serialNumber.trim(),
+          specifications: buildSpecifications(),
+          condition,
+          purchaseDate,
+          notes: notes.trim() || undefined,
+          actorUserId,
+          actorRole,
+        });
+      }
+      onClose();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-labelledby="asset-form-title"
+            onClick={(event) => event.stopPropagation()}
+            initial={{ scale: 0.95, y: 16, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.96, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 360, damping: 30 }}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border bg-card shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b px-6 py-4">
+              <div>
+                <h2 id="asset-form-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {asset ? `Edit ${noun} asset` : `Add ${noun} asset`}
+                </h2>
+                <p className="font-sans text-xs text-slate-500">
+                  {scope === "IT"
+                    ? "Digital Infrastructure register only. Furniture and facilities stay with Admin & Logistics."
+                    : "Admin & Logistics register only. IT hardware stays with Digital Infrastructure."}
+                </p>
+              </div>
+              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-muted" aria-label="Close">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="grid gap-4 p-6 sm:grid-cols-2">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Type</span>
+                <select
+                  value={type}
+                  onChange={(event) => {
+                    setType(event.target.value);
+                    if (!isEdit) setCodeLocked(true);
+                  }}
+                  className={field}
+                >
+                  {typeOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {type === "Other" && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">Custom type</span>
+                  <input
+                    value={customType}
+                    onChange={(event) => {
+                      setCustomType(event.target.value);
+                      if (!isEdit) setCodeLocked(true);
+                    }}
+                    placeholder="e.g. Webcam"
+                    className={field}
+                  />
+                </label>
+              )}
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-xs font-medium">Asset code</span>
+                <input
+                  value={assetCode}
+                  readOnly={!isEdit && codeLocked}
+                  onChange={(event) => {
+                    setCodeLocked(false);
+                    setAssetCode(event.target.value.toUpperCase());
+                  }}
+                  placeholder={
+                    scope === "IT"
+                      ? `${assetCategoryCodePrefix(scope)}-LAP-003`
+                      : `${assetCategoryCodePrefix(scope)}-DSK-002`
+                  }
+                  className={`${field} font-mono ${!isEdit && codeLocked ? "bg-muted/60 text-slate-700 dark:text-slate-200" : ""}`}
+                />
+                <span className="block font-sans text-[11px] text-slate-500">
+                  {isEdit
+                    ? "Changing the code is allowed when editing, but it must stay unique."
+                    : codeLocked
+                      ? nextCodeQuery.isFetching
+                        ? "Generating next code…"
+                        : `Auto-generated as ${assetCategoryCodePrefix(scope)}-<SHORT>-<number>. Edit only if you need an exception.`
+                      : "Manual override — make sure this code is unique."}
+                </span>
+                {!isEdit && !codeLocked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCodeLocked(true);
+                      if (nextCodeQuery.data?.assetCode) setAssetCode(nextCodeQuery.data.assetCode);
+                      else void nextCodeQuery.refetch();
+                    }}
+                    className="mt-1 text-[11px] font-medium text-steel hover:underline dark:text-primary"
+                  >
+                    Reset to auto-generated code
+                  </button>
+                )}
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Name</span>
+                <input value={name} onChange={(event) => setName(event.target.value)} placeholder={scope === "IT" ? "Dell Latitude 5540" : "Godrej Executive Desk"} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Brand</span>
+                <input value={brand} onChange={(event) => setBrand(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Model</span>
+                <input value={model} onChange={(event) => setModel(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Serial number</span>
+                <input value={serialNumber} onChange={(event) => setSerialNumber(event.target.value)} className={field} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Condition</span>
+                <select value={condition} onChange={(event) => setCondition(event.target.value as AssetCondition)} className={field}>
+                  {ASSET_CONDITIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {ASSET_CONDITION_LABELS[option]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Purchase date</span>
+                <input type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={field} />
+              </label>
+
+              {specProfile.kind === "fields" &&
+                specProfile.fields.map((item) => (
+                  <label key={item.key} className="block space-y-1.5">
+                    <span className="text-xs font-medium">{item.label}</span>
+                    <input
+                      value={specValues[item.key] ?? ""}
+                      onChange={(event) =>
+                        setSpecValues((current) => ({ ...current, [item.key]: event.target.value }))
+                      }
+                      placeholder={item.placeholder}
+                      className={field}
+                    />
+                  </label>
+                ))}
+
+              {specProfile.kind === "generic" && (
+                <label className="block space-y-1.5 sm:col-span-2">
+                  <span className="text-xs font-medium">{specProfile.label ?? "Specifications"}</span>
+                  <textarea
+                    rows={3}
+                    value={genericSpecs}
+                    onChange={(event) => setGenericSpecs(event.target.value)}
+                    placeholder={specProfile.placeholder}
+                    className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+              )}
+
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-xs font-medium">Notes</span>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
+              <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+                Cancel
+              </button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                disabled={pending}
+                onClick={() => void submit()}
+                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+              >
+                {pending ? "Saving…" : asset ? "Save changes" : "Add asset"}
+              </motion.button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

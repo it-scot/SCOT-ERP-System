@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { TicketCard } from "@/components/erp/helpdesk/TicketCard";
@@ -12,7 +12,7 @@ export function DiTicketQueue({ actorUserId }: { actorUserId: string }) {
   const ticketsQuery = useTickets({
     actorUserId,
     actorRole: "DI",
-    sort: "priority",
+    sort: "queueNumber",
   });
   const [selected, setSelected] = useState<TicketListItem | null>(null);
 
@@ -21,9 +21,10 @@ export function DiTicketQueue({ actorUserId }: { actorUserId: string }) {
     return tickets
       .filter((ticket) => isDiQueueStatus(ticket.status))
       .sort((a, b) => {
-        const byUnread = (b.unreadCount ?? 0) - (a.unreadCount ?? 0);
-        if (byUnread !== 0) return byUnread;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        const aNum = a.queueNumber ?? Number.MAX_SAFE_INTEGER;
+        const bNum = b.queueNumber ?? Number.MAX_SAFE_INTEGER;
+        if (aNum !== bNum) return aNum - bNum;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       })
       .slice(0, 6);
   }, [ticketsQuery.data]);
@@ -70,8 +71,15 @@ export function DiTicketQueue({ actorUserId }: { actorUserId: string }) {
         </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {queue.map((ticket) => (
-            <TicketCard key={ticket.id} ticket={ticket} isDi onOpen={setSelected} />
+          {queue.map((ticket, index) => (
+            <motion.div
+              key={ticket.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: index * 0.04 }}
+            >
+              <TicketCard ticket={ticket} isDi onOpen={setSelected} />
+            </motion.div>
           ))}
         </div>
       )}

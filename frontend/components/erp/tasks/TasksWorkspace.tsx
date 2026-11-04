@@ -1,0 +1,245 @@
+"use client";
+
+import { AnimatePresence } from "framer-motion";
+import { Plus } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { PageHeader } from "@/components/erp/AppShell";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { AssignTaskDialog } from "@/components/erp/tasks/AssignTaskDialog";
+import { RefreshingIndicator } from "@/components/erp/tasks/RefreshingIndicator";
+import { TaskDrawer } from "@/components/erp/tasks/TaskDrawer";
+import { TaskSummaryCards } from "@/components/erp/tasks/TaskSummaryCards";
+import { TaskTable } from "@/components/erp/tasks/TaskTable";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
+import { useUsers } from "@/hooks/use-users";
+import { isStaffDashboard } from "@/lib/dashboard-view";
+import {
+  monthLabel,
+  TASK_STATUS_LABELS,
+  TASK_STATUSES,
+  type TaskStatus,
+  type TeamTask,
+} from "@/lib/tasks";
+
+const now = new Date();
+const DEFAULT_YEAR = now.getFullYear();
+const DEFAULT_MONTH = now.getMonth() + 1;
+
+export function TasksWorkspace() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { view, ready } = useDashboardView();
+  const actor = useDashboardActor();
+  const userId = actor.user?.id ?? null;
+  const isHod = view === "HOD";
+  const selectedId = searchParams.get("id");
+  const assignFromUrl = searchParams.get("assign") === "1";
+
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [status, setStatus] = useState<TaskStatus | "ALL">("ALL");
+  const [assignedToId, setAssignedToId] = useState("ALL");
+  const [year, setYear] = useState(DEFAULT_YEAR);
+  const [month, setMonth] = useState<number | "ALL">("ALL");
+
+  const filters = useMemo(
+    () => ({
+      status: status === "ALL" ? undefined : status,
+      assignedToId: assignedToId === "ALL" ? undefined : assignedToId,
+      year: month === "ALL" ? undefined : year,
+      month: month === "ALL" ? undefined : month,
+    }),
+    [assignedToId, month, status, year],
+  );
+
+  const myTasks = useMyTasks(isHod ? null : userId, filters);
+  const teamTasks = useTeamTasks(isHod ? userId : null, filters);
+  const summary = useTaskSummary(
+    isHod ? userId : null,
+    month === "ALL" ? DEFAULT_YEAR : year,
+    month === "ALL" ? DEFAULT_MONTH : month,
+  );
+  const teamMembers = useUsers(
+    isHod && actor.user?.departmentId ? { departmentId: actor.user.departmentId } : undefined,
+  );
+
+  const listQuery = isHod ? teamTasks : myTasks;
+  const tasks = listQuery.data ?? [];
+  const selected = useMemo(
+    () => tasks.find((row) => row.id === selectedId) ?? null,
+    [selectedId, tasks],
+  );
+  const employees = (teamMembers.data ?? []).filter(
+    (user) => user.id !== userId && user.status !== "RESIGNED" && user.status !== "TERMINATED",
+  );
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!isStaffDashboard(view)) router.replace("/");
+  }, [ready, router, view]);
+
+  useEffect(() => {
+    if (assignFromUrl && isHod) setAssignOpen(true);
+  }, [assignFromUrl, isHod]);
+
+  const open = (row: TeamTask) => {
+    router.push(`/tasks?id=${row.id}`);
+  };
+
+  const openAssign = () => {
+    setAssignOpen(true);
+    if (selectedId) router.replace("/tasks");
+  };
+
+  const closeAssign = () => {
+    setAssignOpen(false);
+    if (assignFromUrl) router.replace("/tasks");
+  };
+
+  if (!ready || !isStaffDashboard(view)) return <TasksSkeleton />;
+
+  const years = [DEFAULT_YEAR - 1, DEFAULT_YEAR, DEFAULT_YEAR + 1];
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-5">
+      <PageHeader
+        eyebrow={actor.workspace.eyebrow}
+        title={isHod ? "Team Tasks" : "My Tasks"}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <RefreshingIndicator active={listQuery.isFetching && !listQuery.isLoading} />
+          {isHod && (
+            <button
+              type="button"
+              onClick={openAssign}
+              className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+            >
+              <Plus className="size-4" />
+              Assign task
+            </button>
+          )}
+        </div>
+      </PageHeader>
+
+      {isHod && <TaskSummaryCards data={summary.data} loading={summary.isLoading} />}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={status}
+          onChange={(event) => setStatus(event.target.value as TaskStatus | "ALL")}
+          className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+          aria-label="Filter by status"
+        >
+          <option value="ALL">All statuses</option>
+          {TASK_STATUSES.map((value) => (
+            <option key={value} value={value}>
+              {TASK_STATUS_LABELS[value]}
+            </option>
+          ))}
+        </select>
+        {isHod && (
+          <select
+            value={assignedToId}
+            onChange={(event) => setAssignedToId(event.target.value)}
+            className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+            aria-label="Filter by employee"
+          >
+            <option value="ALL">All employees</option>
+            {employees.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.fullName}
+              </option>
+            ))}
+          </select>
+        )}
+        <select
+          value={month}
+          onChange={(event) =>
+            setMonth(event.target.value === "ALL" ? "ALL" : Number(event.target.value))
+          }
+          className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+          aria-label="Filter by month"
+        >
+          <option value="ALL">All months</option>
+          {Array.from({ length: 12 }, (_, index) => index + 1).map((value) => (
+            <option key={value} value={value}>
+              {monthLabel(year, value).split(" ")[0]}
+            </option>
+          ))}
+        </select>
+        <select
+          value={year}
+          onChange={(event) => setYear(Number(event.target.value))}
+          disabled={month === "ALL"}
+          className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+          aria-label="Filter by year"
+        >
+          {years.map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
+        <p className="font-sans text-xs text-slate-500">
+          {tasks.length} task{tasks.length === 1 ? "" : "s"}
+          {month === "ALL" ? "" : ` · ${monthLabel(year, month)}`}
+        </p>
+      </div>
+
+      {!userId ? (
+        <p className="rounded-2xl border border-slate-200/80 bg-white/90 p-6 text-sm text-slate-500 dark:border-border dark:bg-card/90">
+          Sign-in identity is still loading.
+        </p>
+      ) : (
+        <TaskTable
+          tasks={tasks}
+          loading={listQuery.isLoading}
+          error={listQuery.isError}
+          showAssignee={isHod}
+          emptyTitle={isHod ? "No team tasks found" : "No tasks assigned"}
+          emptyHint={
+            isHod
+              ? "Assign a task to a department employee to see it here."
+              : "Tasks assigned by your HOD will appear here."
+          }
+          onOpen={open}
+        />
+      )}
+
+      <AnimatePresence>
+        {selected && userId && (
+          <TaskDrawer
+            task={selected}
+            actorUserId={userId}
+            mode={isHod ? "team" : "own"}
+            onClose={() => router.push("/tasks")}
+          />
+        )}
+      </AnimatePresence>
+
+      {isHod && userId && (
+        <AssignTaskDialog
+          open={assignOpen}
+          hodUserId={userId}
+          departmentId={actor.user?.departmentId ?? null}
+          onClose={closeAssign}
+        />
+      )}
+    </div>
+  );
+}
+
+function TasksSkeleton() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-4">
+      <div className="h-10 w-48 animate-pulse rounded-lg bg-muted" />
+      <div className="grid gap-3 sm:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={index} className="h-24 animate-pulse rounded-2xl bg-muted" />
+        ))}
+      </div>
+      <div className="h-64 animate-pulse rounded-2xl bg-muted" />
+    </div>
+  );
+}

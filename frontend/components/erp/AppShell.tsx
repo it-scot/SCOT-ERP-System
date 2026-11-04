@@ -3,17 +3,22 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Armchair,
   BarChart3,
   Boxes,
+  CalendarCheck,
   CalendarDays,
   ChevronsLeft,
+  ClipboardCheck,
   ClipboardList,
+  ListTodo,
   Clock,
   GraduationCap,
   LayoutDashboard,
   LifeBuoy,
   Menu,
   Moon,
+  Package,
   Search,
   Settings,
   Sun,
@@ -25,6 +30,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useTheme } from "@/components/erp/ThemeProvider";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import { isAdminDashboard, isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
@@ -35,23 +41,35 @@ const extra = [
   { label: "Inventory", icon: Boxes },
 ];
 
-function navFor(view: DashboardView) {
+function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
   const staff = { to: "/staff", label: "Staff Directory", icon: Users };
   const manage = { to: "/staff", label: "Staff Management", icon: Users };
   const overview = { to: "/", label: "Overview", icon: LayoutDashboard };
   const profile = { to: "/profile", label: "My Profile", icon: UserRound };
   const attendance = { to: "/attendance", label: "My Attendance", icon: Clock };
+  const myLeaves = { to: "/leaves", label: "My Leaves", icon: CalendarCheck };
+  const leaveApprovals = { to: "/leaves/approvals", label: "Leave Approvals", icon: ClipboardCheck };
   const staffAttendance = { to: "/attendance", label: "Attendance", icon: Clock };
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
   const reports = { to: "/reports", label: "Reports", icon: BarChart3 };
-  const assets = { to: "/admin", label: "HR & Assets", icon: Boxes };
+  const itAssets = { to: "/assets", label: "IT Assets", icon: Boxes };
+  const nonItAssets = { to: "/inventory", label: "Non-IT Assets", icon: Armchair };
+  const myAssets = { to: "/my-assets", label: "My Assets", icon: Package };
+  const myTasks = { to: "/tasks", label: "My Tasks", icon: ListTodo };
+  const teamTasks = { to: "/tasks", label: "Team Tasks", icon: ListTodo };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
 
-  if (view === "HR") return [overview, manage, staffAttendance, assets, settings, helpdesk];
-  if (view === "DI") return [overview, helpdesk, workLog, reports, manage, staffAttendance, settings];
-  if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, settings, helpdesk];
-  return [overview, profile, attendance, staff, helpdesk];
+  if (view === "HR") return [overview, manage, leaveApprovals, staffAttendance, settings, helpdesk];
+  if (view === "DI") return [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings];
+  if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, nonItAssets, reports, settings, helpdesk];
+  const staffNav = [overview, profile, attendance, myLeaves];
+  if (view === "HOD") staffNav.push(teamTasks);
+  else staffNav.push(myTasks);
+  staffNav.push(myAssets);
+  if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
+  staffNav.push(staff, helpdesk);
+  return staffNav;
 }
 
 function IdentityAvatar({
@@ -87,8 +105,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
-  const nav = navFor(view);
   const staffDashboard = isStaffDashboard(view);
+  const hodPending = useHodPendingLeaves(staffDashboard ? actor.user?.id ?? null : null);
+  const hasTeam = (hodPending.data?.subordinateCount ?? 0) > 0;
+  const nav = navFor(view, { hasTeam });
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -113,7 +133,27 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path === "/settings" && !isAdminDashboard(view)) {
       router.replace("/");
     }
-    if ((path === "/work-log" || path === "/reports") && view !== "DI") {
+    if ((path === "/work-log" || path.startsWith("/assets")) && view !== "DI") {
+      router.replace("/");
+    }
+    if (path === "/reports" && view !== "DI" && view !== "ADMIN_LOGISTICS") {
+      router.replace("/");
+    }
+    if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {
+      router.replace("/");
+    }
+    if (path === "/admin" || path.startsWith("/admin/")) {
+      router.replace("/");
+    }
+    if (path.startsWith("/my-assets") && !isStaffDashboard(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/tasks") && !isStaffDashboard(view)) {
+      router.replace("/");
+    }
+    if (path === "/leaves/approvals") {
+      if (!isStaffDashboard(view) && view !== "HR") router.replace("/");
+    } else if ((path === "/leaves" || path.startsWith("/leaves/")) && !isStaffDashboard(view)) {
       router.replace("/");
     }
   }, [path, ready, router, view]);
@@ -159,7 +199,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <X className="size-4" />
           </button>
           {nav.map((n) => {
-            const active = path === n.to;
+            const active =
+              path === n.to ||
+              (n.to === "/assets" && path.startsWith("/assets")) ||
+              (n.to === "/inventory" && path.startsWith("/inventory")) ||
+              (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
+              (n.to === "/tasks" && path.startsWith("/tasks"));
             return (
               <Link
                 key={n.to}

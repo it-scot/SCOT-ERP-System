@@ -21,8 +21,9 @@ export class CreateTicketDto {
   @IsEnum(TicketCategory)
   category!: TicketCategory;
 
+  @IsOptional()
   @IsEnum(TicketPriority)
-  priority!: TicketPriority;
+  priority?: TicketPriority;
 
   @IsOptional()
   @IsString()

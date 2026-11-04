@@ -1,0 +1,127 @@
+"use client";
+
+import { AnimatePresence } from "framer-motion";
+import { CalendarPlus } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { PageHeader } from "@/components/erp/AppShell";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { ApplyLeaveDialog } from "@/components/erp/leave/ApplyLeaveDialog";
+import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
+import { LeaveDrawer } from "@/components/erp/leave/LeaveDrawer";
+import { LeaveTable } from "@/components/erp/leave/LeaveTable";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
+import { isStaffDashboard } from "@/lib/dashboard-view";
+import type { LeaveRequest } from "@/lib/leave";
+
+export function LeaveWorkspace() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { view, ready } = useDashboardView();
+  const actor = useDashboardActor();
+  const userId = actor.user?.id ?? null;
+  const detail = actor.detail;
+  const year = new Date().getFullYear();
+  const [applyOpen, setApplyOpen] = useState(false);
+  const selectedId = searchParams.get("id");
+  const applyFromUrl = searchParams.get("apply") === "1";
+
+  const balancesQuery = useMyLeaveBalances(userId, year);
+  const requestsQuery = useMyLeaveRequests(userId);
+  const requests = requestsQuery.data ?? [];
+  const selected = useMemo(
+    () => requests.find((row) => row.id === selectedId) ?? null,
+    [requests, selectedId],
+  );
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!isStaffDashboard(view)) router.replace("/");
+  }, [ready, router, view]);
+
+  useEffect(() => {
+    if (applyFromUrl) setApplyOpen(true);
+  }, [applyFromUrl]);
+
+  const open = (row: LeaveRequest) => {
+    router.push(`/leaves?id=${row.id}`);
+  };
+
+  const openApply = () => {
+    setApplyOpen(true);
+    if (selectedId) router.replace("/leaves");
+  };
+
+  const closeApply = () => {
+    setApplyOpen(false);
+    if (applyFromUrl) router.replace("/leaves");
+  };
+
+  if (!ready || !isStaffDashboard(view)) return <LeaveSkeleton />;
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-5">
+      <PageHeader eyebrow={actor.workspace.eyebrow} title="My Leaves">
+        <button
+          type="button"
+          onClick={openApply}
+          className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+        >
+          <CalendarPlus className="size-4" />
+          Apply leave
+        </button>
+      </PageHeader>
+
+      <LeaveBalanceStrip data={balancesQuery.data} loading={balancesQuery.isLoading} />
+
+      {!userId ? (
+        <p className="rounded-2xl border border-slate-200/80 bg-white/90 p-6 text-sm text-slate-500 dark:border-border dark:bg-card/90">
+          Sign-in identity is still loading.
+        </p>
+      ) : (
+        <LeaveTable
+          requests={requests}
+          loading={requestsQuery.isLoading}
+          error={requestsQuery.isError}
+          onOpen={open}
+        />
+      )}
+
+      <AnimatePresence>
+        {selected && userId && (
+          <LeaveDrawer
+            request={selected}
+            userId={userId}
+            onClose={() => router.push("/leaves")}
+          />
+        )}
+      </AnimatePresence>
+
+      {userId && (
+        <ApplyLeaveDialog
+          open={applyOpen}
+          userId={userId}
+          gender={detail?.gender}
+          maritalStatus={detail?.maritalStatus}
+          schedules={detail?.workSchedules}
+          onClose={closeApply}
+        />
+      )}
+    </div>
+  );
+}
+
+function LeaveSkeleton() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-4">
+      <div className="h-10 w-48 animate-pulse rounded-lg bg-muted" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, index) => (
+          <div key={index} className="h-24 animate-pulse rounded-2xl bg-muted" />
+        ))}
+      </div>
+      <div className="h-64 animate-pulse rounded-2xl bg-muted" />
+    </div>
+  );
+}

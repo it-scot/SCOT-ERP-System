@@ -1,0 +1,868 @@
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Role } from "@/lib/users";
+
+export type AssetCategory = "IT" | "NON_IT";
+export type AssetCondition = "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED";
+export type AssetStatus = "AVAILABLE" | "ASSIGNED" | "UNDER_REPAIR" | "RETIRED";
+export type AssetManagedBy = "DI" | "ADMIN";
+export type RepairType = "INTERNAL" | "EXTERNAL";
+export type RepairStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED" | "CANNOT_REPAIR";
+export type ProcurementStatus =
+  | "PENDING"
+  | "QUOTATIONS_ADDED"
+  | "SENT_TO_DI"
+  | "VERIFIED_BY_DI"
+  | "PURCHASED"
+  | "HANDED_OVER"
+  | "REJECTED";
+export type AssetMovementType =
+  | "CREATED"
+  | "UPDATED"
+  | "ASSIGNED"
+  | "RETURNED"
+  | "REPAIR_OPENED"
+  | "REPAIR_UPDATED"
+  | "STATUS_CHANGED"
+  | "RETIRED";
+
+export type AssetStaff = {
+  id: string;
+  fullName: string;
+  employeeId: string | null;
+  email: string;
+  role: Role;
+  department?: {
+    id: string;
+    name: string;
+    code: string | null;
+  } | null;
+};
+
+export type AssetTicketRef = {
+  id: string;
+  ticketNo: string;
+  title: string;
+  status: string;
+};
+
+export type AssetDepartmentRef = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+export type AssetAssignment = {
+  id: string;
+  assetId: string;
+  userId: string | null;
+  departmentId: string | null;
+  assignedAt: string;
+  returnedAt: string | null;
+  isTemporary: boolean;
+  assignedById: string;
+  repairRecordId: string | null;
+  notes: string | null;
+  createdAt: string;
+  user: AssetStaff | null;
+  department: AssetDepartmentRef | null;
+  assignedBy: AssetStaff;
+  asset?: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: AssetCategory;
+    status: AssetStatus;
+    managedBy: AssetManagedBy;
+  };
+};
+
+export type RepairRecord = {
+  id: string;
+  assetId: string;
+  linkedTicketId: string | null;
+  reportedById: string;
+  faultDescription: string;
+  repairType: RepairType;
+  supplier: string | null;
+  status: RepairStatus;
+  partsReplaced: unknown;
+  startedAt: string | null;
+  completedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reportedBy: AssetStaff;
+  linkedTicket: AssetTicketRef | null;
+  asset?: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: AssetCategory;
+    status: AssetStatus;
+    managedBy: AssetManagedBy;
+  };
+};
+
+export type AssetDepartment = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+export type Asset = {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: AssetCategory;
+  type: string;
+  brand: string;
+  model: string;
+  serialNumber: string;
+  specifications: Record<string, unknown> | null;
+  condition: AssetCondition;
+  status: AssetStatus;
+  purchaseDate: string;
+  notes: string | null;
+  managedBy: AssetManagedBy;
+  currentDepartmentId: string | null;
+  currentDepartment: AssetDepartment | null;
+  createdAt: string;
+  updatedAt: string;
+  assignments: AssetAssignment[];
+  repairs?: RepairRecord[];
+  _count: { assignments: number; repairs: number };
+};
+
+export type AssetMovement = {
+  id: string;
+  assetId: string;
+  type: AssetMovementType;
+  description: string;
+  actorId: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  asset?: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: AssetCategory;
+  };
+};
+
+export type Quotation = {
+  id: string;
+  procurementRequestId: string;
+  supplierName: string;
+  amount: number;
+  fileUrl: string | null;
+  fileName: string | null;
+  isSelected: boolean;
+  notes: string | null;
+  createdAt: string;
+};
+
+export type ProcurementComment = {
+  id: string;
+  procurementRequestId: string;
+  authorId: string;
+  message: string;
+  createdAt: string;
+  author: AssetStaff;
+};
+
+export type ProcurementRequest = {
+  id: string;
+  requestedById: string;
+  linkedTicketId: string | null;
+  title: string;
+  description: string;
+  specifications: string;
+  quantity: number;
+  status: ProcurementStatus;
+  verifiedById: string | null;
+  verifiedAt: string | null;
+  sentToDiAt: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  requestedBy: AssetStaff;
+  verifiedBy: AssetStaff | null;
+  linkedTicket: AssetTicketRef | null;
+  quotations: Quotation[];
+  comments: ProcurementComment[];
+};
+
+export type AssetsFilters = {
+  category?: AssetCategory;
+  status?: AssetStatus;
+  managedBy?: AssetManagedBy;
+  type?: string;
+  userId?: string;
+  search?: string;
+};
+
+export type CreateAssetPayload = {
+  assetCode: string;
+  name: string;
+  category: AssetCategory;
+  type: string;
+  brand: string;
+  model: string;
+  serialNumber: string;
+  specifications?: Record<string, unknown>;
+  condition?: AssetCondition;
+  purchaseDate: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateAssetPayload = {
+  assetCode?: string;
+  name?: string;
+  type?: string;
+  brand?: string;
+  model?: string;
+  serialNumber?: string;
+  specifications?: Record<string, unknown> | null;
+  condition?: AssetCondition;
+  status?: AssetStatus;
+  purchaseDate?: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type AssignAssetPayload = {
+  userId?: string;
+  departmentId?: string;
+  isTemporary?: boolean;
+  repairRecordId?: string;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type CreateRepairPayload = {
+  linkedTicketId?: string;
+  faultDescription: string;
+  repairType: RepairType;
+  supplier?: string;
+  status?: RepairStatus;
+  partsReplaced?: unknown;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateRepairPayload = {
+  faultDescription?: string;
+  repairType?: RepairType;
+  supplier?: string | null;
+  status?: RepairStatus;
+  partsReplaced?: unknown;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type CreateProcurementPayload = {
+  title: string;
+  description: string;
+  specifications: string;
+  quantity: number;
+  linkedTicketId?: string;
+  requestedById: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type QuotationItemPayload = {
+  supplierName: string;
+  amount: number;
+  fileUrl?: string;
+  fileName?: string;
+  notes?: string;
+};
+
+export type AddQuotationPayload = QuotationItemPayload & {
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type AddQuotationsBatchPayload = {
+  quotations: QuotationItemPayload[];
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateQuotationPayload = {
+  supplierName?: string;
+  amount?: number;
+  fileUrl?: string | null;
+  fileName?: string | null;
+  notes?: string | null;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export const IT_ASSET_TYPES = [
+  "Laptop",
+  "Desktop",
+  "Monitor",
+  "Mouse",
+  "Keyboard",
+  "Printer",
+  "SSD",
+  "Projector",
+  "Dock",
+  "Access Point",
+  "Other",
+] as const;
+
+export const NON_IT_ASSET_TYPES = [
+  "Desk",
+  "Chair",
+  "Cabinet",
+  "Table",
+  "Whiteboard",
+  "Air Conditioner",
+  "Other",
+] as const;
+
+export type AssetTypeOption = {
+  id: string | null;
+  name: string;
+  shortCode: string | null;
+  source: "builtin" | "custom" | "other";
+  isActive: boolean;
+  assetCount: number;
+  canDelete: boolean;
+};
+
+export type AssetTypesResponse = {
+  category: AssetCategory;
+  types: AssetTypeOption[];
+};
+
+export type AssetSpecField = {
+  key: string;
+  label: string;
+  placeholder?: string;
+};
+
+export type AssetSpecProfile =
+  | { kind: "fields"; fields: AssetSpecField[] }
+  | { kind: "generic"; label?: string; placeholder?: string }
+  | { kind: "none" };
+
+const COMPUTER_SPEC_FIELDS: AssetSpecField[] = [
+  { key: "processor", label: "Processor", placeholder: "Intel Core i7" },
+  { key: "ram", label: "RAM", placeholder: "16GB" },
+  { key: "storage", label: "Storage", placeholder: "512GB SSD" },
+];
+
+const SPEC_PROFILES: Record<string, AssetSpecProfile> = {
+  Laptop: { kind: "fields", fields: COMPUTER_SPEC_FIELDS },
+  Desktop: { kind: "fields", fields: COMPUTER_SPEC_FIELDS },
+  Monitor: {
+    kind: "fields",
+    fields: [
+      { key: "screenSize", label: "Screen size", placeholder: '24"' },
+      { key: "resolution", label: "Resolution", placeholder: "1920 × 1080" },
+    ],
+  },
+  Mouse: { kind: "none" },
+  Keyboard: { kind: "none" },
+  Printer: {
+    kind: "fields",
+    fields: [
+      { key: "printType", label: "Printer type", placeholder: "Laser / Inkjet" },
+      { key: "colorMode", label: "Color / Mono", placeholder: "Color" },
+    ],
+  },
+  SSD: {
+    kind: "fields",
+    fields: [
+      { key: "capacity", label: "Capacity", placeholder: "1TB" },
+      { key: "interface", label: "Interface", placeholder: "NVMe" },
+    ],
+  },
+  Projector: {
+    kind: "fields",
+    fields: [
+      { key: "lumens", label: "Brightness", placeholder: "4000 lumens" },
+      { key: "resolution", label: "Resolution", placeholder: "1080p" },
+    ],
+  },
+  Dock: {
+    kind: "fields",
+    fields: [{ key: "ports", label: "Ports / notes", placeholder: "USB-C, HDMI, Ethernet" }],
+  },
+  "Access Point": {
+    kind: "fields",
+    fields: [
+      { key: "wifiStandard", label: "Wi-Fi standard", placeholder: "Wi-Fi 6" },
+      { key: "speed", label: "Speed", placeholder: "AX3000" },
+    ],
+  },
+  Desk: { kind: "none" },
+  Chair: { kind: "none" },
+  Cabinet: {
+    kind: "fields",
+    fields: [
+      { key: "material", label: "Material", placeholder: "Steel / wood" },
+      { key: "dimensions", label: "Dimensions", placeholder: "900 × 450 × 1800 mm" },
+    ],
+  },
+  Table: {
+    kind: "fields",
+    fields: [
+      { key: "material", label: "Material", placeholder: "Teak / steel" },
+      { key: "dimensions", label: "Dimensions", placeholder: "1600 × 800 mm" },
+    ],
+  },
+  Whiteboard: {
+    kind: "fields",
+    fields: [
+      { key: "dimensions", label: "Dimensions", placeholder: "1200 × 900 mm" },
+      { key: "surface", label: "Surface", placeholder: "Magnetic" },
+    ],
+  },
+  "Air Conditioner": {
+    kind: "fields",
+    fields: [
+      { key: "capacity", label: "Capacity", placeholder: "18000 BTU" },
+      { key: "acType", label: "AC type", placeholder: "Split / Window" },
+    ],
+  },
+  Other: {
+    kind: "generic",
+    label: "Specifications",
+    placeholder: "Any useful details for this asset…",
+  },
+};
+
+export function assetSpecProfileForType(typeName: string): AssetSpecProfile {
+  const key = typeName.trim();
+  if (!key) return { kind: "none" };
+  if (SPEC_PROFILES[key]) return SPEC_PROFILES[key];
+  return {
+    kind: "generic",
+    label: "Specifications",
+    placeholder: "Any useful details for this asset…",
+  };
+}
+
+export type NextAssetCodeResponse = {
+  category: AssetCategory;
+  type: string;
+  shortCode: string;
+  nextNumber: number;
+  assetCode: string;
+};
+
+export function assetScopeRole(scope: AssetCategory): Role {
+  return scope === "IT" ? "DI" : "ADMIN_LOGISTICS";
+}
+
+export function assetScopePath(scope: AssetCategory) {
+  return scope === "IT" ? "/assets" : "/inventory";
+}
+
+export function assetTypeOptions(scope: AssetCategory): readonly string[] {
+  return scope === "IT" ? IT_ASSET_TYPES : NON_IT_ASSET_TYPES;
+}
+
+export function assetCategoryCodePrefix(scope: AssetCategory) {
+  return scope === "IT" ? "IT" : "NIT";
+}
+
+export function assetManagedByLabel(managedBy: AssetManagedBy) {
+  return managedBy === "DI" ? "Digital Infrastructure" : "Admin & Logistics";
+}
+
+export const ASSET_STATUSES: AssetStatus[] = [
+  "AVAILABLE",
+  "ASSIGNED",
+  "UNDER_REPAIR",
+  "RETIRED",
+];
+
+export const ASSET_CONDITIONS: AssetCondition[] = [
+  "EXCELLENT",
+  "GOOD",
+  "FAIR",
+  "DAMAGED",
+];
+
+export const REPAIR_STATUSES: RepairStatus[] = [
+  "PENDING",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANNOT_REPAIR",
+];
+
+export const REPAIR_TYPES: RepairType[] = ["INTERNAL", "EXTERNAL"];
+
+export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
+  AVAILABLE: "Available",
+  ASSIGNED: "Assigned",
+  UNDER_REPAIR: "Under Repair",
+  RETIRED: "Retired",
+};
+
+export const ASSET_CONDITION_LABELS: Record<AssetCondition, string> = {
+  EXCELLENT: "Excellent",
+  GOOD: "Good",
+  FAIR: "Fair",
+  DAMAGED: "Damaged",
+};
+
+export const REPAIR_STATUS_LABELS: Record<RepairStatus, string> = {
+  PENDING: "Pending",
+  IN_PROGRESS: "In-Progress",
+  COMPLETED: "Completed",
+  CANNOT_REPAIR: "Cannot repair",
+};
+
+export const REPAIR_TYPE_LABELS: Record<RepairType, string> = {
+  INTERNAL: "Internal",
+  EXTERNAL: "External",
+};
+
+export const PROCUREMENT_STATUS_LABELS: Record<ProcurementStatus, string> = {
+  PENDING: "Pending",
+  QUOTATIONS_ADDED: "Quotations added",
+  SENT_TO_DI: "Sent to DI",
+  VERIFIED_BY_DI: "Verified",
+  PURCHASED: "Purchased",
+  HANDED_OVER: "Handed over",
+  REJECTED: "Rejected",
+};
+
+export const PROCUREMENT_TIMELINE_STEPS: Array<{
+  status: Exclude<ProcurementStatus, "REJECTED">;
+  label: string;
+  emoji: string;
+}> = [
+  { status: "PENDING", label: "Pending", emoji: "📝" },
+  { status: "QUOTATIONS_ADDED", label: "Quotations added", emoji: "📄" },
+  { status: "SENT_TO_DI", label: "Sent to DI", emoji: "📤" },
+  { status: "VERIFIED_BY_DI", label: "Verified", emoji: "✅" },
+  { status: "PURCHASED", label: "Purchased", emoji: "🛒" },
+  { status: "HANDED_OVER", label: "Handed over", emoji: "📦" },
+];
+
+export function isProcurementEditable(status: ProcurementStatus) {
+  return status === "PENDING" || status === "QUOTATIONS_ADDED" || status === "REJECTED";
+}
+
+export function procurementTimelineIndex(status: ProcurementStatus) {
+  if (status === "REJECTED") return 2;
+  const index = PROCUREMENT_TIMELINE_STEPS.findIndex((step) => step.status === status);
+  return index >= 0 ? index : 0;
+}
+
+/** 0–1 fill for the connector line. Handed over fills fully. */
+export function procurementTimelineProgress(status: ProcurementStatus) {
+  if (status === "REJECTED") {
+    return 2 / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+  }
+  const index = procurementTimelineIndex(status);
+  return index / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+}
+
+export function currentAssignee(asset: Asset) {
+  return asset.assignments.find((row) => !row.returnedAt) ?? asset.assignments[0] ?? null;
+}
+
+export function assignmentLabel(assignment: AssetAssignment | null | undefined) {
+  if (!assignment) return "—";
+  if (assignment.department?.name) {
+    return `${assignment.department.name} (Dept)`;
+  }
+  return assignment.user?.fullName ?? "—";
+}
+
+/** Department id for list filtering: direct dept assignment or assignee’s department. */
+export function assignmentDepartmentId(assignment: AssetAssignment | null | undefined) {
+  if (!assignment) return null;
+  return assignment.departmentId ?? assignment.user?.department?.id ?? null;
+}
+
+/** Label for where the asset currently sits (stock pool vs holding department). */
+export function currentDepartmentLabel(asset: Asset) {
+  const assignee = currentAssignee(asset);
+  if (!assignee) {
+    return asset.managedBy === "DI" ? "Stock - DI" : "Stock - Admin";
+  }
+  return asset.currentDepartment?.name ?? "—";
+}
+
+export function formatAssetDate(value?: string | null) {
+  if (!value) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function formatAssetDateTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function formatMoney(amount: number) {
+  return new Intl.NumberFormat("en-LK", {
+    style: "currency",
+    currency: "LKR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function specText(specifications: Record<string, unknown> | null | undefined) {
+  if (!specifications) return "";
+  return Object.entries(specifications)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([key, value]) => `${key}: ${String(value)}`)
+    .join(" · ");
+}
+
+export function partsList(value: unknown): Array<{ name: string; quantity: number }> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as { name?: unknown; quantity?: unknown };
+      if (typeof row.name !== "string" || !row.name.trim()) return null;
+      const quantity = Number(row.quantity);
+      return { name: row.name.trim(), quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1 };
+    })
+    .filter((row): row is { name: string; quantity: number } => Boolean(row));
+}
+
+export function fetchAssets(filters?: AssetsFilters) {
+  return apiGet<Asset[]>("/assets", {
+    category: filters?.category,
+    status: filters?.status,
+    managedBy: filters?.managedBy,
+    type: filters?.type,
+    userId: filters?.userId,
+    search: filters?.search,
+  });
+}
+
+export function fetchAssetTypes(
+  category: AssetCategory,
+  options?: { includeInactive?: boolean },
+) {
+  return apiGet<AssetTypesResponse>("/assets/types", {
+    category,
+    includeInactive: options?.includeInactive ? "true" : undefined,
+  });
+}
+
+export type CreateAssetTypePayload = {
+  category: AssetCategory;
+  name: string;
+  shortCode?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export type UpdateAssetTypePayload = {
+  name?: string;
+  shortCode?: string;
+  isActive?: boolean;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function createAssetType(payload: CreateAssetTypePayload) {
+  return apiPost<AssetTypeOption>("/assets/types", payload);
+}
+
+export function updateAssetType(id: string, payload: UpdateAssetTypePayload) {
+  return apiPatch<AssetTypeOption>(`/assets/types/${id}`, payload);
+}
+
+export function deleteAssetType(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiDelete<{ ok: boolean }>(`/assets/types/${id}`, {
+    actorUserId: payload.actorUserId,
+    actorRole: payload.actorRole,
+  });
+}
+
+export function fetchNextAssetCode(category: AssetCategory, type: string) {
+  return apiGet<NextAssetCodeResponse>("/assets/next-code", { category, type });
+}
+
+export function fetchAsset(id: string) {
+  return apiGet<Asset>(`/assets/${id}`);
+}
+
+export function createAsset(payload: CreateAssetPayload) {
+  return apiPost<Asset>("/assets", payload);
+}
+
+export function updateAsset(id: string, payload: UpdateAssetPayload) {
+  return apiPatch<Asset>(`/assets/${id}`, payload);
+}
+
+export function assignAsset(assetId: string, payload: AssignAssetPayload) {
+  return apiPost<AssetAssignment>(`/assets/${assetId}/assign`, payload);
+}
+
+export function returnAssignment(
+  assignmentId: string,
+  payload: { notes?: string; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<AssetAssignment>(`/asset-assignments/${assignmentId}/return`, payload);
+}
+
+export function fetchAssignments(filters?: {
+  userId?: string;
+  assetId?: string;
+  activeOnly?: boolean;
+}) {
+  return apiGet<AssetAssignment[]>("/asset-assignments", {
+    userId: filters?.userId,
+    assetId: filters?.assetId,
+    activeOnly: filters?.activeOnly ? "true" : undefined,
+  });
+}
+
+export function createRepair(assetId: string, payload: CreateRepairPayload) {
+  return apiPost<RepairRecord>(`/assets/${assetId}/repairs`, payload);
+}
+
+export function updateRepair(repairId: string, payload: UpdateRepairPayload) {
+  return apiPatch<RepairRecord>(`/asset-repairs/${repairId}`, payload);
+}
+
+export function fetchRepairs(filters?: {
+  assetId?: string;
+  status?: RepairStatus;
+  repairType?: RepairType;
+}) {
+  return apiGet<RepairRecord[]>("/asset-repairs", {
+    assetId: filters?.assetId,
+    status: filters?.status,
+    repairType: filters?.repairType,
+  });
+}
+
+export function fetchAssetHistory(assetId: string) {
+  return apiGet<AssetMovement[]>(`/assets/${assetId}/history`);
+}
+
+export function fetchAssetMovements(filters?: { assetId?: string; userId?: string }) {
+  return apiGet<AssetMovement[]>("/assets/movements", {
+    assetId: filters?.assetId,
+    userId: filters?.userId,
+  });
+}
+
+export function fetchProcurement(filters?: {
+  status?: ProcurementStatus;
+  requestedById?: string;
+  linkedTicketId?: string;
+}) {
+  return apiGet<ProcurementRequest[]>("/procurement", {
+    status: filters?.status,
+    requestedById: filters?.requestedById,
+    linkedTicketId: filters?.linkedTicketId,
+  });
+}
+
+export function createProcurement(payload: CreateProcurementPayload) {
+  return apiPost<ProcurementRequest>("/procurement", payload);
+}
+
+export function addQuotation(requestId: string, payload: AddQuotationPayload) {
+  return apiPost<ProcurementRequest>(`/procurement/${requestId}/quotations`, payload);
+}
+
+export function addQuotationsBatch(requestId: string, payload: AddQuotationsBatchPayload) {
+  return apiPost<ProcurementRequest>(`/procurement/${requestId}/quotations/batch`, payload);
+}
+
+export function updateQuotation(
+  requestId: string,
+  quotationId: string,
+  payload: UpdateQuotationPayload,
+) {
+  return apiPatch<ProcurementRequest>(
+    `/procurement/${requestId}/quotations/${quotationId}`,
+    payload,
+  );
+}
+
+export function deleteQuotation(
+  requestId: string,
+  quotationId: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiDelete<ProcurementRequest>(`/procurement/${requestId}/quotations/${quotationId}`, {
+    actorUserId: payload.actorUserId,
+    actorRole: payload.actorRole,
+  });
+}
+
+export function selectQuotation(
+  requestId: string,
+  quotationId: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<ProcurementRequest>(
+    `/procurement/${requestId}/quotations/${quotationId}/select`,
+    payload,
+  );
+}
+
+export function updateProcurementStatus(
+  requestId: string,
+  payload: {
+    status: ProcurementStatus;
+    actorUserId: string;
+    actorRole: Role;
+    rejectionReason?: string;
+  },
+) {
+  return apiPatch<ProcurementRequest>(`/procurement/${requestId}/status`, payload);
+}
+
+export type CreateProcurementCommentPayload = {
+  message: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function fetchProcurementComments(requestId: string) {
+  return apiGet<ProcurementComment[]>(`/procurement/${requestId}/comments`);
+}
+
+export function addProcurementComment(
+  requestId: string,
+  payload: CreateProcurementCommentPayload,
+) {
+  return apiPost<ProcurementComment>(`/procurement/${requestId}/comments`, payload);
+}

@@ -139,6 +139,29 @@ export class LeaveService {
       data: { entitled: casual },
     });
   }
+
+  async ensureCompOffBalance(userId: string, year = new Date().getFullYear()) {
+    const leaveRow = await this.prisma.leaveBalance.findUnique({
+      where: {
+        userId_year_leaveType: {
+          userId,
+          year,
+          leaveType: LeaveType.COMP_OFF,
+        },
+      },
+    });
+
+    return this.prisma.compOffBalance.upsert({
+      where: { userId_year: { userId, year } },
+      create: {
+        userId,
+        year,
+        earnedDays: leaveRow?.entitled ?? 0,
+        usedDays: leaveRow?.used ?? 0,
+      },
+      update: {},
+    });
+  }
 }
 
 function round1(value: number): number {

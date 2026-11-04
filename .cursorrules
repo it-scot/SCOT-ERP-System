@@ -86,6 +86,15 @@ You are an expert Senior Full-Stack Engineer implementing the SCOT Campus Enterp
   - Thin width (6–8px)
   - Rounded corners
 
+### 10. Progress Timeline Style
+Whenever displaying a multi-step progress indicator (leave approval, ticket status, procurement status, etc.), use the unified timeline style:
+- Horizontal line with circular step indicators
+- Relevant emoji or icon inside each circle
+- Solid circle background so the connecting line does not show through
+- Filling line that progresses with completed steps
+- Clean appearance in both light and dark mode
+- Consistent spacing and sizing across the system
+
 ---
 
 ## ⚙️ BACKEND RULES (NestJS + Prisma)

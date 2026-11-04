@@ -1,0 +1,1369 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  AssetCategory,
+  AssetManagedBy,
+  AssetMovementType,
+  AssetStatus,
+  Prisma,
+  RepairStatus,
+  Role,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  builtinShortCode,
+  builtinTypesFor,
+  categoryPrefix,
+  deriveShortCode,
+  formatAssetCode,
+  isBuiltinType,
+  parseSequence,
+} from './asset-code.util';
+import { AssignAssetDto } from './dto/assign-asset.dto';
+import { CreateAssetDto } from './dto/create-asset.dto';
+import { CreateAssetTypeDto } from './dto/create-asset-type.dto';
+import { CreateRepairDto } from './dto/create-repair.dto';
+import { DeleteAssetTypeQueryDto } from './dto/delete-asset-type-query.dto';
+import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
+import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
+import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
+import { FindMovementsQueryDto } from './dto/find-movements-query.dto';
+import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
+import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
+import { ReturnAssignmentDto } from './dto/return-assignment.dto';
+import { UpdateAssetDto } from './dto/update-asset.dto';
+import { UpdateAssetTypeDto } from './dto/update-asset-type.dto';
+import { UpdateRepairDto } from './dto/update-repair.dto';
+
+const staffSelect = {
+  id: true,
+  fullName: true,
+  employeeId: true,
+  email: true,
+  role: true,
+  department: {
+    select: { id: true, name: true, code: true },
+  },
+} satisfies Prisma.UserSelect;
+
+const ticketSelect = {
+  id: true,
+  ticketNo: true,
+  title: true,
+  status: true,
+} satisfies Prisma.TicketSelect;
+
+const departmentSelect = {
+  id: true,
+  name: true,
+  code: true,
+} satisfies Prisma.DepartmentSelect;
+
+const assignmentSelect = {
+  id: true,
+  assetId: true,
+  userId: true,
+  departmentId: true,
+  assignedAt: true,
+  returnedAt: true,
+  isTemporary: true,
+  assignedById: true,
+  repairRecordId: true,
+  notes: true,
+  createdAt: true,
+  user: { select: staffSelect },
+  department: { select: departmentSelect },
+  assignedBy: { select: staffSelect },
+  asset: {
+    select: {
+      id: true,
+      assetCode: true,
+      name: true,
+      category: true,
+      status: true,
+      managedBy: true,
+    },
+  },
+} satisfies Prisma.AssetAssignmentSelect;
+
+const repairSelect = {
+  id: true,
+  assetId: true,
+  linkedTicketId: true,
+  reportedById: true,
+  faultDescription: true,
+  repairType: true,
+  supplier: true,
+  status: true,
+  partsReplaced: true,
+  startedAt: true,
+  completedAt: true,
+  notes: true,
+  createdAt: true,
+  updatedAt: true,
+  reportedBy: { select: staffSelect },
+  linkedTicket: { select: ticketSelect },
+  asset: {
+    select: {
+      id: true,
+      assetCode: true,
+      name: true,
+      category: true,
+      status: true,
+      managedBy: true,
+    },
+  },
+} satisfies Prisma.RepairRecordSelect;
+
+const assetSelect = {
+  id: true,
+  assetCode: true,
+  name: true,
+  category: true,
+  type: true,
+  brand: true,
+  model: true,
+  serialNumber: true,
+  specifications: true,
+  condition: true,
+  status: true,
+  purchaseDate: true,
+  notes: true,
+  managedBy: true,
+  currentDepartmentId: true,
+  currentDepartment: { select: departmentSelect },
+  createdAt: true,
+  updatedAt: true,
+  assignments: {
+    where: { returnedAt: null },
+    orderBy: { assignedAt: 'desc' },
+    take: 1,
+    select: assignmentSelect,
+  },
+  _count: { select: { assignments: true, repairs: true } },
+} satisfies Prisma.AssetSelect;
+
+@Injectable()
+export class AssetsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async listTypes(query: FindAssetTypesQueryDto) {
+    const category = query.category;
+    const includeInactive = Boolean(query.includeInactive);
+
+    await this.syncOrphanCustomTypes(category);
+
+    const [customRows, assetCounts] = await Promise.all([
+      this.prisma.assetCustomType.findMany({
+        where: {
+          category,
+          ...(includeInactive ? {} : { isActive: true }),
+        },
+        orderBy: { name: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          shortCode: true,
+          isActive: true,
+        },
+      }),
+      this.prisma.asset.groupBy({
+        by: ['type'],
+        where: { category },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const countByType = new Map(
+      assetCounts.map((row) => [row.type.toLowerCase(), row._count._all]),
+    );
+
+    const builtin = builtinTypesFor(category).map((name) => ({
+      id: null as string | null,
+      name,
+      shortCode: builtinShortCode(category, name)!,
+      source: 'builtin' as const,
+      isActive: true,
+      assetCount: countByType.get(name.toLowerCase()) ?? 0,
+      canDelete: false,
+    }));
+
+    const custom = customRows.map((row) => {
+      const assetCount = countByType.get(row.name.toLowerCase()) ?? 0;
+      return {
+        id: row.id,
+        name: row.name,
+        shortCode: row.shortCode,
+        source: 'custom' as const,
+        isActive: row.isActive,
+        assetCount,
+        canDelete: assetCount === 0,
+      };
+    });
+
+    return {
+      category,
+      types: [
+        ...builtin,
+        ...custom,
+        {
+          id: null,
+          name: 'Other',
+          shortCode: null,
+          source: 'other' as const,
+          isActive: true,
+          assetCount: 0,
+          canDelete: false,
+        },
+      ],
+    };
+  }
+
+  async createType(dto: CreateAssetTypeDto) {
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, dto.category);
+
+    const name = dto.name.trim();
+    if (!name || name.toLowerCase() === 'other') {
+      throw new BadRequestException('Enter a valid type name');
+    }
+    if (isBuiltinType(dto.category, name)) {
+      throw new BadRequestException('That type already exists as a built-in type');
+    }
+
+    const existing = await this.prisma.assetCustomType.findFirst({
+      where: {
+        category: dto.category,
+        name: { equals: name, mode: 'insensitive' },
+      },
+    });
+    if (existing) {
+      throw new ConflictException('A custom type with that name already exists');
+    }
+
+    const shortCode = dto.shortCode?.trim()
+      ? dto.shortCode.trim().toUpperCase()
+      : await this.allocateShortCode(dto.category, deriveShortCode(name));
+
+    try {
+      const row = await this.prisma.assetCustomType.create({
+        data: {
+          category: dto.category,
+          name,
+          shortCode,
+          isActive: true,
+        },
+      });
+      return this.typeResponse(row, 0);
+    } catch (error) {
+      throw uniqueOrThrow(error, 'Short code already in use for this category');
+    }
+  }
+
+  async updateType(id: string, dto: UpdateAssetTypeDto) {
+    const existing = await this.requireCustomType(id);
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, existing.category);
+
+    const nextName = dto.name?.trim();
+    if (nextName) {
+      if (nextName.toLowerCase() === 'other') {
+        throw new BadRequestException('Enter a valid type name');
+      }
+      if (isBuiltinType(existing.category, nextName)) {
+        throw new BadRequestException('That name conflicts with a built-in type');
+      }
+      const clash = await this.prisma.assetCustomType.findFirst({
+        where: {
+          category: existing.category,
+          name: { equals: nextName, mode: 'insensitive' },
+          NOT: { id },
+        },
+      });
+      if (clash) {
+        throw new ConflictException('A custom type with that name already exists');
+      }
+    }
+
+    const nextShort = dto.shortCode?.trim().toUpperCase();
+    if (nextShort) {
+      const clash = await this.prisma.assetCustomType.findFirst({
+        where: {
+          category: existing.category,
+          shortCode: { equals: nextShort, mode: 'insensitive' },
+          NOT: { id },
+        },
+      });
+      if (clash) {
+        throw new ConflictException('Short code already in use for this category');
+      }
+      const builtinClash = builtinTypesFor(existing.category).some(
+        (name) =>
+          builtinShortCode(existing.category, name)?.toUpperCase() === nextShort,
+      );
+      if (builtinClash) {
+        throw new ConflictException('Short code conflicts with a built-in type');
+      }
+    }
+
+    try {
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.assetCustomType.update({
+          where: { id },
+          data: {
+            ...(nextName ? { name: nextName } : {}),
+            ...(nextShort ? { shortCode: nextShort } : {}),
+            ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          },
+        });
+
+        if (nextName && nextName !== existing.name) {
+          await tx.asset.updateMany({
+            where: {
+              category: existing.category,
+              type: { equals: existing.name, mode: 'insensitive' },
+            },
+            data: { type: nextName },
+          });
+        }
+
+        return row;
+      });
+
+      const assetCount = await this.countAssetsForType(
+        existing.category,
+        updated.name,
+      );
+      return this.typeResponse(updated, assetCount);
+    } catch (error) {
+      throw uniqueOrThrow(error, 'Could not update asset type');
+    }
+  }
+
+  async deleteType(id: string, query: DeleteAssetTypeQueryDto) {
+    const existing = await this.requireCustomType(id);
+    await this.requireActor(query.actorUserId);
+    this.assertManager(query.actorRole, existing.category);
+
+    const assetCount = await this.countAssetsForType(
+      existing.category,
+      existing.name,
+    );
+    if (assetCount > 0) {
+      throw new BadRequestException(
+        `Cannot delete this type. ${assetCount} asset${assetCount === 1 ? ' is' : 's are'} using it.`,
+      );
+    }
+
+    await this.prisma.assetCustomType.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  async nextCode(query: NextAssetCodeQueryDto) {
+    const typeName = query.type.trim();
+    if (!typeName || typeName.toLowerCase() === 'other') {
+      throw new BadRequestException('Select a concrete asset type first');
+    }
+
+    const shortCode = await this.resolveShortCode(query.category, typeName);
+    const prefix = `${categoryPrefix(query.category)}-${shortCode}-`;
+    const existing = await this.prisma.asset.findMany({
+      where: {
+        assetCode: { startsWith: prefix, mode: 'insensitive' },
+      },
+      select: { assetCode: true },
+    });
+
+    let max = 0;
+    for (const row of existing) {
+      const sequence = parseSequence(row.assetCode, prefix);
+      if (sequence != null) max = Math.max(max, sequence);
+    }
+
+    const nextNumber = max + 1;
+    return {
+      category: query.category,
+      type: typeName,
+      shortCode,
+      nextNumber,
+      assetCode: formatAssetCode(query.category, shortCode, nextNumber),
+    };
+  }
+
+  async create(dto: CreateAssetDto) {
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, dto.category);
+
+    const status = dto.status ?? AssetStatus.AVAILABLE;
+    if (status === AssetStatus.ASSIGNED || status === AssetStatus.UNDER_REPAIR) {
+      throw new BadRequestException(
+        'New assets must start as AVAILABLE or RETIRED',
+      );
+    }
+
+    const typeName = dto.type.trim();
+    let assetCode = dto.assetCode.trim().toUpperCase();
+    if (!assetCode) {
+      const generated = await this.nextCode({
+        category: dto.category,
+        type: typeName,
+      });
+      assetCode = generated.assetCode;
+    }
+
+    const duplicate = await this.prisma.asset.findUnique({
+      where: { assetCode },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictException('Asset code already exists');
+    }
+
+    const stockDepartmentId = await this.stockDepartmentId(dto.category);
+
+    try {
+      const asset = await this.prisma.asset.create({
+        data: {
+          assetCode,
+          name: dto.name.trim(),
+          category: dto.category,
+          type: typeName,
+          brand: dto.brand.trim(),
+          model: dto.model.trim(),
+          serialNumber: dto.serialNumber.trim(),
+          specifications: toJson(dto.specifications),
+          condition: dto.condition,
+          status,
+          purchaseDate: dayStart(dto.purchaseDate),
+          notes: dto.notes?.trim() || null,
+          managedBy: managedByFor(dto.category),
+          currentDepartmentId: stockDepartmentId,
+        },
+        select: assetSelect,
+      });
+
+      await this.persistCustomType(dto.category, typeName);
+
+      await this.recordMovement({
+        assetId: asset.id,
+        type: AssetMovementType.CREATED,
+        description: `Asset ${asset.assetCode} registered`,
+        actorId: dto.actorUserId,
+        metadata: { status: asset.status, category: asset.category },
+      });
+
+      return asset;
+    } catch (error) {
+      throw uniqueOrThrow(error, 'Asset code already exists');
+    }
+  }
+
+  async findAll(query: FindAssetsQueryDto) {
+    const search = query.search?.trim();
+    return this.prisma.asset.findMany({
+      where: {
+        ...(query.category ? { category: query.category } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.managedBy ? { managedBy: query.managedBy } : {}),
+        ...(query.type ? { type: { equals: query.type, mode: 'insensitive' } } : {}),
+        ...(query.userId
+          ? { assignments: { some: { userId: query.userId, returnedAt: null } } }
+          : {}),
+        ...(search
+          ? {
+              OR: [
+                { assetCode: { contains: search, mode: 'insensitive' } },
+                { name: { contains: search, mode: 'insensitive' } },
+                { serialNumber: { contains: search, mode: 'insensitive' } },
+                { brand: { contains: search, mode: 'insensitive' } },
+                { model: { contains: search, mode: 'insensitive' } },
+                { type: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      select: assetSelect,
+      orderBy: [{ category: 'asc' }, { assetCode: 'asc' }],
+      take: 500,
+    });
+  }
+
+  async findOne(id: string) {
+    const asset = await this.prisma.asset.findUnique({
+      where: { id },
+      select: {
+        ...assetSelect,
+        repairs: {
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          select: repairSelect,
+        },
+      },
+    });
+    if (!asset) {
+      throw new NotFoundException('Asset not found');
+    }
+    return asset;
+  }
+
+  async update(id: string, dto: UpdateAssetDto) {
+    const existing = await this.requireAsset(id);
+    await this.requireActor(dto.actorUserId);
+    const nextCategory = dto.category ?? existing.category;
+    this.assertManager(dto.actorRole, nextCategory);
+    this.assertManager(dto.actorRole, existing.category);
+
+    if (dto.status === AssetStatus.ASSIGNED) {
+      const active = await this.activeAssignment(id);
+      if (!active) {
+        throw new BadRequestException(
+          'Cannot mark ASSIGNED without an active assignment',
+        );
+      }
+    }
+
+    try {
+      const asset = await this.prisma.asset.update({
+        where: { id },
+        data: {
+          ...(dto.assetCode !== undefined
+            ? { assetCode: dto.assetCode.trim() }
+            : {}),
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.category ? { category: dto.category } : {}),
+          ...(dto.type !== undefined ? { type: dto.type.trim() } : {}),
+          ...(dto.brand !== undefined ? { brand: dto.brand.trim() } : {}),
+          ...(dto.model !== undefined ? { model: dto.model.trim() } : {}),
+          ...(dto.serialNumber !== undefined
+            ? { serialNumber: dto.serialNumber.trim() }
+            : {}),
+          ...(dto.specifications !== undefined
+            ? { specifications: toJson(dto.specifications) }
+            : {}),
+          ...(dto.condition ? { condition: dto.condition } : {}),
+          ...(dto.status ? { status: dto.status } : {}),
+          ...(dto.purchaseDate
+            ? { purchaseDate: dayStart(dto.purchaseDate) }
+            : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+          managedBy: managedByFor(nextCategory),
+        },
+        select: assetSelect,
+      });
+
+      const movementType =
+        dto.status === AssetStatus.RETIRED
+          ? AssetMovementType.RETIRED
+          : dto.status && dto.status !== existing.status
+            ? AssetMovementType.STATUS_CHANGED
+            : AssetMovementType.UPDATED;
+
+      if (dto.type !== undefined) {
+        await this.persistCustomType(nextCategory, dto.type.trim());
+      }
+
+      await this.recordMovement({
+        assetId: id,
+        type: movementType,
+        description:
+          movementType === AssetMovementType.RETIRED
+            ? `Asset ${asset.assetCode} retired`
+            : movementType === AssetMovementType.STATUS_CHANGED
+              ? `Status changed from ${existing.status} to ${asset.status}`
+              : `Asset ${asset.assetCode} updated`,
+        actorId: dto.actorUserId,
+        metadata: { from: existing.status, to: asset.status },
+      });
+
+      return asset;
+    } catch (error) {
+      throw uniqueOrThrow(error, 'Asset code already exists');
+    }
+  }
+
+  async remove(id: string, actorUserId: string, actorRole: Role) {
+    const asset = await this.requireAsset(id);
+    await this.requireActor(actorUserId);
+    this.assertManager(actorRole, asset.category);
+
+    if (
+      asset.status === AssetStatus.ASSIGNED ||
+      asset.status === AssetStatus.UNDER_REPAIR
+    ) {
+      throw new BadRequestException(
+        'Return or complete the repair before deleting this asset',
+      );
+    }
+
+    await this.prisma.asset.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  async assign(assetId: string, dto: AssignAssetDto) {
+    const asset = await this.requireAsset(assetId);
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, asset.category);
+
+    const userId = dto.userId?.trim() || null;
+    const departmentId = dto.departmentId?.trim() || null;
+    if ((userId && departmentId) || (!userId && !departmentId)) {
+      throw new BadRequestException(
+        'Assign to either an employee or a department, not both',
+      );
+    }
+
+    let nextDepartmentId: string | null = null;
+    if (departmentId) {
+      if (dto.isTemporary) {
+        throw new BadRequestException(
+          'Temporary loans must be assigned to an employee',
+        );
+      }
+      await this.requireDepartment(departmentId);
+      nextDepartmentId = departmentId;
+    } else if (userId) {
+      const assignee = await this.requireUserWithDepartment(userId);
+      nextDepartmentId = assignee.departmentId;
+    }
+
+    if (asset.status === AssetStatus.RETIRED) {
+      throw new BadRequestException('Retired assets cannot be assigned');
+    }
+
+    const existing = await this.activeAssignment(assetId);
+    if (existing) {
+      throw new BadRequestException(
+        'This asset already has an active assignment. Return it first.',
+      );
+    }
+
+    if (dto.isTemporary && asset.status !== AssetStatus.AVAILABLE) {
+      throw new BadRequestException(
+        'Temporary replacements must be AVAILABLE assets',
+      );
+    }
+
+    if (
+      !dto.isTemporary &&
+      asset.status !== AssetStatus.AVAILABLE &&
+      asset.status !== AssetStatus.ASSIGNED
+    ) {
+      throw new BadRequestException(
+        'Only AVAILABLE assets can be assigned (use a temporary loan during repair)',
+      );
+    }
+
+    if (dto.repairRecordId) {
+      const repair = await this.prisma.repairRecord.findUnique({
+        where: { id: dto.repairRecordId },
+        select: { id: true },
+      });
+      if (!repair) {
+        throw new BadRequestException('Linked repair record was not found');
+      }
+    }
+
+    const [assignment] = await this.prisma.$transaction([
+      this.prisma.assetAssignment.create({
+        data: {
+          assetId,
+          userId,
+          departmentId,
+          assignedById: dto.actorUserId,
+          isTemporary: dto.isTemporary ?? false,
+          repairRecordId: dto.repairRecordId || null,
+          notes: dto.notes?.trim() || null,
+        },
+        select: assignmentSelect,
+      }),
+      this.prisma.asset.update({
+        where: { id: assetId },
+        data: {
+          status: AssetStatus.ASSIGNED,
+          currentDepartmentId: nextDepartmentId,
+        },
+      }),
+    ]);
+
+    const targetLabel = assignment.department?.name
+      ? `department ${assignment.department.name}`
+      : assignment.user?.fullName ?? 'staff';
+
+    await this.recordMovement({
+      assetId,
+      type: AssetMovementType.ASSIGNED,
+      description: dto.isTemporary
+        ? `Temporary assignment of ${asset.assetCode}`
+        : `Assigned ${asset.assetCode} to ${targetLabel}`,
+      actorId: dto.actorUserId,
+      metadata: {
+        userId,
+        departmentId,
+        isTemporary: dto.isTemporary ?? false,
+        repairRecordId: dto.repairRecordId || null,
+      },
+    });
+
+    return assignment;
+  }
+
+  async returnAssignment(assignmentId: string, dto: ReturnAssignmentDto) {
+    const assignment = await this.prisma.assetAssignment.findUnique({
+      where: { id: assignmentId },
+      include: { asset: { select: { id: true, assetCode: true, category: true, status: true } } },
+    });
+    if (!assignment) {
+      throw new NotFoundException('Assignment not found');
+    }
+    if (assignment.returnedAt) {
+      throw new BadRequestException('This assignment has already been returned');
+    }
+
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, assignment.asset.category);
+
+    const stockDepartmentId = await this.stockDepartmentId(
+      assignment.asset.category,
+    );
+
+    const returned = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.assetAssignment.update({
+        where: { id: assignmentId },
+        data: {
+          returnedAt: new Date(),
+          notes: dto.notes?.trim() || assignment.notes,
+        },
+        select: assignmentSelect,
+      });
+
+      const stillActive = await tx.assetAssignment.findFirst({
+        where: { assetId: assignment.assetId, returnedAt: null },
+        select: {
+          id: true,
+          userId: true,
+          departmentId: true,
+          user: { select: { departmentId: true } },
+        },
+      });
+
+      if (!stillActive) {
+        await tx.asset.update({
+          where: { id: assignment.assetId },
+          data: {
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR
+              ? { status: AssetStatus.AVAILABLE }
+              : {}),
+            currentDepartmentId: stockDepartmentId,
+          },
+        });
+      } else {
+        await tx.asset.update({
+          where: { id: assignment.assetId },
+          data: {
+            currentDepartmentId:
+              stillActive.departmentId ??
+              stillActive.user?.departmentId ??
+              stockDepartmentId,
+          },
+        });
+      }
+
+      return updated;
+    });
+
+    await this.recordMovement({
+      assetId: assignment.assetId,
+      type: AssetMovementType.RETURNED,
+      description: `Returned ${assignment.asset.assetCode}`,
+      actorId: dto.actorUserId,
+      metadata: {
+        userId: assignment.userId,
+        departmentId: assignment.departmentId,
+        assignmentId,
+        isTemporary: assignment.isTemporary,
+      },
+    });
+
+    return returned;
+  }
+
+  async findAssignments(query: FindAssignmentsQueryDto) {
+    return this.prisma.assetAssignment.findMany({
+      where: {
+        ...(query.userId ? { userId: query.userId } : {}),
+        ...(query.assetId ? { assetId: query.assetId } : {}),
+        ...(query.activeOnly ? { returnedAt: null } : {}),
+      },
+      select: assignmentSelect,
+      orderBy: { assignedAt: 'desc' },
+      take: 300,
+    });
+  }
+
+  async createRepair(assetId: string, dto: CreateRepairDto) {
+    const asset = await this.requireAsset(assetId);
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, asset.category);
+    await this.assertTicket(dto.linkedTicketId);
+
+    const status = dto.status ?? RepairStatus.PENDING;
+    const startedAt =
+      dto.startedAt
+        ? new Date(dto.startedAt)
+        : status === RepairStatus.IN_PROGRESS
+          ? new Date()
+          : null;
+
+    const repair = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.repairRecord.create({
+        data: {
+          assetId,
+          linkedTicketId: dto.linkedTicketId || null,
+          reportedById: dto.actorUserId,
+          faultDescription: dto.faultDescription.trim(),
+          repairType: dto.repairType,
+          supplier: dto.supplier?.trim() || null,
+          status,
+          partsReplaced: toJson(dto.partsReplaced),
+          startedAt,
+          notes: dto.notes?.trim() || null,
+        },
+        select: repairSelect,
+      });
+
+      await this.applyRepairAssetStatus(tx, assetId, status, dto.actorUserId);
+      return created;
+    });
+
+    await this.recordMovement({
+      assetId,
+      type: AssetMovementType.REPAIR_OPENED,
+      description: `Repair opened for ${asset.assetCode} (${status})`,
+      actorId: dto.actorUserId,
+      metadata: { repairId: repair.id, status },
+    });
+
+    return this.prisma.repairRecord.findUniqueOrThrow({
+      where: { id: repair.id },
+      select: repairSelect,
+    });
+  }
+
+  async updateRepair(repairId: string, dto: UpdateRepairDto) {
+    const repair = await this.prisma.repairRecord.findUnique({
+      where: { id: repairId },
+      include: { asset: { select: { id: true, assetCode: true, category: true } } },
+    });
+    if (!repair) {
+      throw new NotFoundException('Repair record not found');
+    }
+
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, repair.asset.category);
+
+    if (dto.linkedTicketId !== undefined) {
+      await this.assertTicket(dto.linkedTicketId || undefined);
+    }
+
+    const nextStatus = dto.status ?? repair.status;
+    const startedAt = dto.startedAt
+      ? new Date(dto.startedAt)
+      : !repair.startedAt && nextStatus === RepairStatus.IN_PROGRESS
+        ? new Date()
+        : undefined;
+    const completedAt = dto.completedAt
+      ? new Date(dto.completedAt)
+      : !repair.completedAt &&
+          (nextStatus === RepairStatus.COMPLETED ||
+            nextStatus === RepairStatus.CANNOT_REPAIR)
+        ? new Date()
+        : undefined;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.repairRecord.update({
+        where: { id: repairId },
+        data: {
+          ...(dto.linkedTicketId !== undefined
+            ? { linkedTicketId: dto.linkedTicketId || null }
+            : {}),
+          ...(dto.faultDescription !== undefined
+            ? { faultDescription: dto.faultDescription.trim() }
+            : {}),
+          ...(dto.repairType ? { repairType: dto.repairType } : {}),
+          ...(dto.supplier !== undefined
+            ? { supplier: dto.supplier?.trim() || null }
+            : {}),
+          ...(dto.status ? { status: dto.status } : {}),
+          ...(dto.partsReplaced !== undefined
+            ? { partsReplaced: toJson(dto.partsReplaced) }
+            : {}),
+          ...(startedAt !== undefined ? { startedAt } : {}),
+          ...(completedAt !== undefined ? { completedAt } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+        },
+      });
+
+      if (dto.status && dto.status !== repair.status) {
+        await this.applyRepairAssetStatus(
+          tx,
+          repair.assetId,
+          dto.status,
+          dto.actorUserId,
+          repairId,
+        );
+      }
+    });
+
+    await this.recordMovement({
+      assetId: repair.assetId,
+      type: AssetMovementType.REPAIR_UPDATED,
+      description: `Repair on ${repair.asset.assetCode} updated (${nextStatus})`,
+      actorId: dto.actorUserId,
+      metadata: { repairId, from: repair.status, to: nextStatus },
+    });
+
+    return this.prisma.repairRecord.findUniqueOrThrow({
+      where: { id: repairId },
+      select: repairSelect,
+    });
+  }
+
+  async findRepairs(query: FindRepairsQueryDto) {
+    return this.prisma.repairRecord.findMany({
+      where: {
+        ...(query.assetId ? { assetId: query.assetId } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.repairType ? { repairType: query.repairType } : {}),
+      },
+      select: repairSelect,
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+    });
+  }
+
+  async history(assetId: string) {
+    await this.requireAsset(assetId);
+    return this.prisma.assetMovement.findMany({
+      where: { assetId },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  }
+
+  async movements(query: FindMovementsQueryDto) {
+    return this.prisma.assetMovement.findMany({
+      where: {
+        ...(query.assetId ? { assetId: query.assetId } : {}),
+        ...(query.userId
+          ? {
+              OR: [
+                { actorId: query.userId },
+                {
+                  metadata: {
+                    path: ['userId'],
+                    equals: query.userId,
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        asset: {
+          select: { id: true, assetCode: true, name: true, category: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+    });
+  }
+
+  private async applyRepairAssetStatus(
+    tx: Prisma.TransactionClient,
+    assetId: string,
+    status: RepairStatus,
+    actorId: string,
+    repairId?: string,
+  ) {
+    if (status === RepairStatus.IN_PROGRESS) {
+      await tx.asset.update({
+        where: { id: assetId },
+        data: { status: AssetStatus.UNDER_REPAIR },
+      });
+      await tx.assetMovement.create({
+        data: {
+          assetId,
+          type: AssetMovementType.STATUS_CHANGED,
+          description: 'Asset moved to UNDER_REPAIR',
+          actorId,
+          metadata: { status: AssetStatus.UNDER_REPAIR },
+        },
+      });
+      return;
+    }
+
+    if (status !== RepairStatus.COMPLETED) {
+      return;
+    }
+
+    if (repairId) {
+      await tx.assetAssignment.updateMany({
+        where: {
+          repairRecordId: repairId,
+          isTemporary: true,
+          returnedAt: null,
+        },
+        data: { returnedAt: new Date() },
+      });
+    }
+
+    const asset = await tx.asset.findUnique({
+      where: { id: assetId },
+      select: { category: true },
+    });
+    const stockDepartmentId = asset
+      ? await this.stockDepartmentId(asset.category)
+      : null;
+
+    const active = await tx.assetAssignment.findFirst({
+      where: { assetId, returnedAt: null },
+      select: {
+        id: true,
+        userId: true,
+        departmentId: true,
+        user: { select: { departmentId: true } },
+      },
+    });
+
+    const nextStatus = active ? AssetStatus.ASSIGNED : AssetStatus.AVAILABLE;
+    await tx.asset.update({
+      where: { id: assetId },
+      data: {
+        status: nextStatus,
+        currentDepartmentId: active
+          ? active.departmentId ??
+            active.user?.departmentId ??
+            stockDepartmentId
+          : stockDepartmentId,
+      },
+    });
+    await tx.assetMovement.create({
+      data: {
+        assetId,
+        type: AssetMovementType.STATUS_CHANGED,
+        description: `Repair completed; asset set to ${nextStatus}`,
+        actorId,
+        metadata: { status: nextStatus },
+      },
+    });
+  }
+
+  private async recordMovement(data: {
+    assetId: string;
+    type: AssetMovementType;
+    description: string;
+    actorId?: string;
+    metadata?: Prisma.InputJsonValue;
+  }) {
+    await this.prisma.assetMovement.create({
+      data: {
+        assetId: data.assetId,
+        type: data.type,
+        description: data.description,
+        actorId: data.actorId,
+        metadata: data.metadata,
+      },
+    });
+  }
+
+  private typeResponse(
+    row: {
+      id: string;
+      name: string;
+      shortCode: string;
+      isActive: boolean;
+      category: AssetCategory;
+    },
+    assetCount: number,
+  ) {
+    return {
+      id: row.id,
+      category: row.category,
+      name: row.name,
+      shortCode: row.shortCode,
+      source: 'custom' as const,
+      isActive: row.isActive,
+      assetCount,
+      canDelete: assetCount === 0,
+    };
+  }
+
+  private async countAssetsForType(category: AssetCategory, typeName: string) {
+    return this.prisma.asset.count({
+      where: {
+        category,
+        type: { equals: typeName, mode: 'insensitive' },
+      },
+    });
+  }
+
+  private async requireCustomType(id: string) {
+    const row = await this.prisma.assetCustomType.findUnique({
+      where: { id },
+    });
+    if (!row) {
+      throw new NotFoundException('Custom asset type not found');
+    }
+    return row;
+  }
+
+  private async syncOrphanCustomTypes(category: AssetCategory) {
+    const assetTypes = await this.prisma.asset.findMany({
+      where: { category },
+      distinct: ['type'],
+      select: { type: true },
+    });
+
+    for (const row of assetTypes) {
+      const name = row.type.trim();
+      if (!name || isBuiltinType(category, name)) continue;
+      const existing = await this.prisma.assetCustomType.findFirst({
+        where: {
+          category,
+          name: { equals: name, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (existing) continue;
+      try {
+        const shortCode = await this.allocateShortCode(
+          category,
+          deriveShortCode(name),
+        );
+        await this.prisma.assetCustomType.create({
+          data: { category, name, shortCode, isActive: true },
+        });
+      } catch {
+        // Concurrent create or unique race — ignore
+      }
+    }
+  }
+
+  private async resolveShortCode(category: AssetCategory, typeName: string) {
+    const exactBuiltin = builtinTypesFor(category).find(
+      (name) => name.toLowerCase() === typeName.trim().toLowerCase(),
+    );
+    if (exactBuiltin) {
+      return builtinShortCode(category, exactBuiltin)!;
+    }
+
+    const existing = await this.prisma.assetCustomType.findFirst({
+      where: {
+        category,
+        name: { equals: typeName.trim(), mode: 'insensitive' },
+      },
+      select: { shortCode: true },
+    });
+    if (existing) return existing.shortCode;
+
+    return this.allocateShortCode(category, deriveShortCode(typeName));
+  }
+
+  private async allocateShortCode(category: AssetCategory, preferred: string) {
+    let candidate =
+      preferred.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'CUS';
+    if (candidate.length > 4) candidate = candidate.slice(0, 4);
+
+    const taken = new Set<string>();
+    for (const name of builtinTypesFor(category)) {
+      const code = builtinShortCode(category, name);
+      if (code) taken.add(code.toUpperCase());
+    }
+    const customs = await this.prisma.assetCustomType.findMany({
+      where: { category },
+      select: { shortCode: true },
+    });
+    for (const row of customs) taken.add(row.shortCode.toUpperCase());
+
+    if (!taken.has(candidate)) return candidate;
+    for (let i = 2; i < 100; i += 1) {
+      const next = `${candidate.slice(0, 3)}${i}`.slice(0, 4);
+      if (!taken.has(next)) return next;
+    }
+    return `C${Date.now().toString(36).slice(-3)}`.toUpperCase();
+  }
+
+  private async persistCustomType(category: AssetCategory, typeName: string) {
+    const name = typeName.trim();
+    if (!name || isBuiltinType(category, name)) return;
+
+    const existing = await this.prisma.assetCustomType.findFirst({
+      where: { category, name: { equals: name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existing) return;
+
+    const shortCode = await this.allocateShortCode(
+      category,
+      deriveShortCode(name),
+    );
+    try {
+      await this.prisma.assetCustomType.create({
+        data: { category, name, shortCode, isActive: true },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private assertManager(role: Role, category: AssetCategory) {
+    const expected =
+      category === AssetCategory.IT ? Role.DI : Role.ADMIN_LOGISTICS;
+    if (role !== expected) {
+      throw new ForbiddenException(
+        category === AssetCategory.IT
+          ? 'Only DI can manage IT assets'
+          : 'Only Admin & Logistics can manage non-IT assets',
+      );
+    }
+  }
+
+  private async requireAsset(id: string) {
+    const asset = await this.prisma.asset.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        assetCode: true,
+        category: true,
+        status: true,
+        managedBy: true,
+      },
+    });
+    if (!asset) {
+      throw new NotFoundException('Asset not found');
+    }
+    return asset;
+  }
+
+  private async requireActor(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new BadRequestException('Staff member not found');
+    }
+    return user;
+  }
+
+  private async requireDepartment(departmentId: string) {
+    const department = await this.prisma.department.findUnique({
+      where: { id: departmentId },
+      select: { id: true, name: true, isActive: true },
+    });
+    if (!department) {
+      throw new BadRequestException('Department not found');
+    }
+    if (!department.isActive) {
+      throw new BadRequestException('That department is inactive');
+    }
+    return department;
+  }
+
+  private async requireUserWithDepartment(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, departmentId: true, fullName: true },
+    });
+    if (!user) {
+      throw new BadRequestException('Staff member not found');
+    }
+    if (!user.departmentId) {
+      throw new BadRequestException(
+        'That staff member has no department — set a department on their profile first',
+      );
+    }
+    return user as { id: string; departmentId: string; fullName: string };
+  }
+
+  /** Stock holding department: Digital Infrastructure for IT, Admin & Logistic for Non-IT. */
+  private async stockDepartmentId(category: AssetCategory) {
+    const code = category === AssetCategory.IT ? 'DI' : 'ADM-LOG';
+    const department = await this.prisma.department.findFirst({
+      where: {
+        OR: [
+          { code },
+          {
+            name:
+              category === AssetCategory.IT
+                ? 'Digital Infrastructure'
+                : 'Admin & Logistic',
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!department) {
+      throw new BadRequestException(
+        `Stock department (${code}) is missing — seed departments first`,
+      );
+    }
+    return department.id;
+  }
+
+  private async activeAssignment(assetId: string) {
+    return this.prisma.assetAssignment.findFirst({
+      where: { assetId, returnedAt: null },
+      select: { id: true },
+    });
+  }
+
+  private async assertTicket(ticketId?: string) {
+    if (!ticketId) return;
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: { id: true },
+    });
+    if (!ticket) {
+      throw new BadRequestException('Linked ticket was not found');
+    }
+  }
+}
+
+function managedByFor(category: AssetCategory): AssetManagedBy {
+  return category === AssetCategory.IT
+    ? AssetManagedBy.DI
+    : AssetManagedBy.ADMIN;
+}
+
+function dayStart(value: string) {
+  return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+}
+
+function toJson(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  if (value === undefined || value === null) {
+    return Prisma.JsonNull;
+  }
+  return value as Prisma.InputJsonValue;
+}
+
+function uniqueOrThrow(error: unknown, message: string): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  ) {
+    throw new ConflictException(message);
+  }
+  throw error;
+}

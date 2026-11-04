@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { DiReportsWorkspace } from "@/components/erp/di/DiReportsWorkspace";
+import { ReportsWorkspace } from "@/components/erp/ReportsWorkspace";
 
 export const metadata: Metadata = {
-  title: "Department reports",
-  description: "Digital Infrastructure ticket and work-log reports.",
+  title: "Reports",
+  description: "Campus department and asset reports with PDF export.",
 };
 
 export default function ReportsPage() {
-  return <DiReportsWorkspace />;
+  return <ReportsWorkspace />;
 }

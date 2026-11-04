@@ -1,5 +1,6 @@
 export const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 export const DOCUMENT_ACCEPT = "application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const PDF_ACCEPT = "application/pdf,.pdf";
 export const TICKET_ATTACHMENT_ACCEPT =
   "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,application/pdf,.pdf";
 
@@ -59,6 +60,26 @@ export function assertDocumentFile(file: File, maxSizeMB: number) {
   if (file.size > maxSizeMB * 1024 * 1024) {
     throw new Error(`Documents must be ${maxSizeMB} MB or smaller`);
   }
+}
+
+export function assertPdfFile(file: File, maxSizeMB: number) {
+  const ext = fileExtension(file.name);
+  const mimeOk = file.type === "application/pdf" || ext === "pdf";
+  if (!mimeOk) {
+    throw new Error("Quotation files must be PDF");
+  }
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    throw new Error(`PDF files must be ${maxSizeMB} MB or smaller`);
+  }
+}
+
+export function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read the file"));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function dataUrlBytes(dataUrl: string) {

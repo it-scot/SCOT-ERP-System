@@ -55,6 +55,9 @@ export type TicketListItem = {
   updatedAt: string;
   closedAt: string | null;
   solvingType: TicketSolvingType | null;
+  queueNumber: number | null;
+  queueDate: string | null;
+  ticketsAhead: number | null;
   createdBy: TicketPerson;
   assignees: TicketPerson[];
   feedback: Pick<TicketFeedback, "id" | "issueFixed" | "rating"> | null;
@@ -101,7 +104,7 @@ export type TicketsFilters = {
   status?: TicketStatus;
   priority?: TicketPriority;
   category?: TicketCategory;
-  sort?: "priority" | "createdAt";
+  sort?: "priority" | "createdAt" | "queueNumber";
   order?: "asc" | "desc";
 };
 
@@ -109,7 +112,7 @@ export type CreateTicketPayload = {
   title: string;
   description: string;
   category: TicketCategory;
-  priority: TicketPriority;
+  priority?: TicketPriority;
   attachmentUrl?: string;
   attachmentFileName?: string;
   createdById: string;
@@ -171,6 +174,17 @@ export const TICKET_STATUS_FLOW: TicketStatus[] = [
   "CLOSED",
 ];
 
+export const TICKET_TIMELINE_STEPS: Array<{
+  status: Exclude<TicketStatus, "REOPENED">;
+  label: string;
+  emoji: string;
+}> = [
+  { status: "OPEN", label: "Open", emoji: "📝" },
+  { status: "IN_PROGRESS", label: "In-Progress", emoji: "🔧" },
+  { status: "RESOLVED", label: "Resolved", emoji: "✅" },
+  { status: "CLOSED", label: "Closed", emoji: "🎉" },
+];
+
 export function nextTicketStatus(status: TicketStatus): TicketStatus | null {
   if (status === "REOPENED") return "IN_PROGRESS";
   if (status === "OPEN") return "IN_PROGRESS";
@@ -183,8 +197,21 @@ export function ticketStatusIndex(status: TicketStatus) {
   return Math.max(0, TICKET_STATUS_FLOW.indexOf(status));
 }
 
+/** 0–1 fill for the connector line. Closed fills fully. */
+export function ticketTimelineProgress(status: TicketStatus) {
+  const index = ticketStatusIndex(status);
+  return index / (TICKET_TIMELINE_STEPS.length - 1);
+}
+
 export function isDiQueueStatus(status: TicketStatus) {
   return status === "OPEN" || status === "IN_PROGRESS" || status === "REOPENED";
+}
+
+export function formatQueuePosition(ticket: Pick<TicketListItem, "queueNumber" | "ticketsAhead">) {
+  if (ticket.queueNumber == null) return null;
+  const ahead = ticket.ticketsAhead ?? Math.max(0, ticket.queueNumber - 1);
+  if (ahead === 0) return `Your queue number: #${ticket.queueNumber} (you are next)`;
+  return `Your queue number: #${ticket.queueNumber} (${ahead} ticket${ahead === 1 ? "" : "s"} ahead of you)`;
 }
 
 export function canRaiseTicket(role: Role) {
@@ -350,4 +377,18 @@ export function updateTicketSolvingType(
   payload: { solvingType: TicketSolvingType; actorUserId: string; actorRole: Role },
 ) {
   return apiPatch<TicketDetail>(`/tickets/${id}/solving-type`, payload);
+}
+
+export function updateTicketPriority(
+  id: string,
+  payload: { priority: TicketPriority; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<TicketDetail>(`/tickets/${id}/priority`, payload);
+}
+
+export function updateTicketQueueNumber(
+  id: string,
+  payload: { queueNumber: number; actorUserId: string; actorRole: Role },
+) {
+  return apiPatch<TicketDetail>(`/tickets/${id}/queue`, payload);
 }

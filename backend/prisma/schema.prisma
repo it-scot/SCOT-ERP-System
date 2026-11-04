@@ -48,6 +48,12 @@ enum MaritalStatus {
   OTHER
 }
 
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
 enum LetterType {
   APPOINTMENT
   CONFIRMATION
@@ -75,6 +81,22 @@ enum LeaveType {
   BEREAVEMENT
   NO_PAY
   COMP_OFF
+  SHORT_LEAVE
+  HALF_DAY
+}
+
+enum LeaveStatus {
+  PENDING_HOD
+  PENDING_HR
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ShortLeaveDuration {
+  MIN_30
+  HOUR_1
+  HOUR_1_5
 }
 
 enum TicketCategory {
@@ -109,6 +131,23 @@ enum NotificationType {
   TICKET_OPENED
   TICKET_CLOSED
   TICKET_REOPENED
+  QUEUE_UPDATED
+  QUEUE_NEXT
+  TICKET_IN_PROGRESS
+  TICKET_RESOLVED
+  LEAVE_HOD_APPROVED
+  LEAVE_HR_APPROVED
+  LEAVE_REJECTED
+  TASK_ASSIGNED
+  TASK_COMPLETED
+  TASK_REVIEWED
+  PROCUREMENT_CREATED
+  PROCUREMENT_SENT_TO_DI
+  PROCUREMENT_VERIFIED
+  PROCUREMENT_REJECTED
+  PROCUREMENT_PURCHASED
+  PROCUREMENT_HANDED_OVER
+  PROCUREMENT_COMMENT
 }
 
 enum WorkLogType {
@@ -121,6 +160,76 @@ enum WorkLogType {
   OTHER
 }
 
+enum AssetCategory {
+  IT
+  NON_IT
+}
+
+enum AssetCondition {
+  EXCELLENT
+  GOOD
+  FAIR
+  DAMAGED
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  UNDER_REPAIR
+  RETIRED
+}
+
+enum AssetManagedBy {
+  DI
+  ADMIN
+}
+
+enum RepairType {
+  INTERNAL
+  EXTERNAL
+}
+
+enum RepairStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANNOT_REPAIR
+}
+
+enum ProcurementStatus {
+  PENDING
+  QUOTATIONS_ADDED
+  SENT_TO_DI
+  VERIFIED_BY_DI
+  PURCHASED
+  HANDED_OVER
+  REJECTED
+}
+
+enum AssetMovementType {
+  CREATED
+  UPDATED
+  ASSIGNED
+  RETURNED
+  REPAIR_OPENED
+  REPAIR_UPDATED
+  STATUS_CHANGED
+  RETIRED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  REVIEWED
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -130,8 +239,11 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  employees User[]
-  shifts    Shift[]
+  employees          User[]
+  shifts             Shift[]
+  tasks              Task[]
+  assetAssignments   AssetAssignment[]
+  assetsCurrentlyAt  Asset[]            @relation("AssetCurrentDepartment")
 
   @@map("departments")
 }
@@ -166,6 +278,7 @@ model User {
   nic                           String?
   dateOfBirth                   DateTime?
   maritalStatus                 MaritalStatus?
+  gender                        Gender?
   phone                         String?
   address                       String?
   emergencyContactName          String?
@@ -196,6 +309,10 @@ model User {
   uploadedLetters               Letter[]         @relation("LetterUploader")
   attendance                    Attendance[]
   leaveBalances                 LeaveBalance[]
+  leaveRequests                 LeaveRequest[]    @relation("LeaveApplicant")
+  hodLeaveApprovals             LeaveRequest[]    @relation("LeaveHodApprover")
+  hrLeaveApprovals              LeaveRequest[]    @relation("LeaveHrApprover")
+  compOffBalances               CompOffBalance[]
   ticketsOpened                 Ticket[]          @relation("TicketOpener")
   ticketAssignments             TicketAssignee[]
   ticketMessages                TicketMessage[]
@@ -203,6 +320,14 @@ model User {
   ticketReadStates              TicketReadState[]
   notifications                 Notification[]
   workLogs                      WorkLog[]
+  assetAssignments              AssetAssignment[]    @relation("AssetAssignee")
+  assetAssignmentsMade          AssetAssignment[]    @relation("AssetAssigner")
+  repairsReported               RepairRecord[]       @relation("RepairReporter")
+  procurementRequests           ProcurementRequest[] @relation("ProcurementRequester")
+  procurementVerifications      ProcurementRequest[] @relation("ProcurementVerifier")
+  procurementComments           ProcurementComment[]
+  tasksAssigned                 Task[]               @relation("TaskAssignee")
+  tasksCreated                  Task[]               @relation("TaskAssigner")
 
   @@map("users")
 }
@@ -278,6 +403,53 @@ model LeaveBalance {
   @@map("leave_balances")
 }
 
+model CompOffBalance {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  year       Int
+  earnedDays Float    @default(0)
+  usedDays   Float    @default(0)
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, year])
+  @@index([userId, year])
+  @@map("comp_off_balances")
+}
+
+model LeaveRequest {
+  id                 String              @id @default(cuid())
+  user               User                @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  type               LeaveType
+  startDate          DateTime            @db.Date
+  endDate            DateTime            @db.Date
+  durationHours      Float
+  shortLeaveDuration ShortLeaveDuration?
+  isHalfDay          Boolean             @default(false)
+  reason             String              @db.Text
+  attachmentUrl      String?             @db.Text
+  status             LeaveStatus         @default(PENDING_HOD)
+  hodApprovedAt      DateTime?
+  hodApprovedBy      User?               @relation("LeaveHodApprover", fields: [hodApprovedById], references: [id])
+  hodApprovedById    String?
+  hrApprovedAt       DateTime?
+  hrApprovedBy       User?               @relation("LeaveHrApprover", fields: [hrApprovedById], references: [id])
+  hrApprovedById     String?
+  rejectionReason    String?
+  balanceDeducted    Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  notifications      Notification[]
+
+  @@index([userId, status])
+  @@index([userId, startDate, endDate])
+  @@index([status])
+  @@map("leave_requests")
+}
+
 model SystemSettings {
   id                String   @id @default("default")
   maxPhotoSizeMB    Float    @default(2)
@@ -301,6 +473,8 @@ model Ticket {
   attachmentFileName   String?
   createdBy            User           @relation("TicketOpener", fields: [createdById], references: [id])
   createdById          String
+  queueNumber          Int?
+  queueDate            DateTime?      @db.Date
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
   closedAt             DateTime?
@@ -310,10 +484,13 @@ model Ticket {
   readStates           TicketReadState[]
   notifications        Notification[]
   workLogs             WorkLog[]
+  repairRecords        RepairRecord[]
+  procurementRequests  ProcurementRequest[]
 
   @@index([createdById])
   @@index([status, priority])
   @@index([createdAt])
+  @@index([queueDate, queueNumber])
   @@map("tickets")
 }
 
@@ -392,17 +569,218 @@ model WorkLog {
 }
 
 model Notification {
-  id        String           @id @default(cuid())
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId    String
-  type      NotificationType
-  title     String
-  message   String
-  ticket    Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
-  ticketId  String?
-  isRead    Boolean          @default(false)
-  createdAt DateTime         @default(now())
+  id                   String              @id @default(cuid())
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId               String
+  type                 NotificationType
+  title                String
+  message              String
+  ticket               Ticket?             @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId             String?
+  leaveRequest         LeaveRequest?       @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  leaveRequestId       String?
+  task                 Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  taskId               String?
+  procurementRequest   ProcurementRequest? @relation(fields: [procurementRequestId], references: [id], onDelete: SetNull)
+  procurementRequestId String?
+  isRead               Boolean             @default(false)
+  createdAt            DateTime            @default(now())
 
   @@index([userId, isRead, createdAt])
   @@map("notifications")
+}
+
+model Asset {
+  id                   String          @id @default(cuid())
+  assetCode            String          @unique
+  name                 String
+  category             AssetCategory
+  type                 String
+  brand                String
+  model                String
+  serialNumber         String
+  specifications       Json?
+  condition            AssetCondition  @default(GOOD)
+  status               AssetStatus     @default(AVAILABLE)
+  purchaseDate         DateTime        @db.Date
+  notes                String?         @db.Text
+  managedBy            AssetManagedBy
+  /// Current holding department (stock DI/Admin, assignee dept, or assigned department).
+  currentDepartment    Department?     @relation("AssetCurrentDepartment", fields: [currentDepartmentId], references: [id], onDelete: SetNull)
+  currentDepartmentId  String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  assignments          AssetAssignment[]
+  repairs              RepairRecord[]
+  movements            AssetMovement[]
+
+  @@index([category, status])
+  @@index([managedBy, status])
+  @@index([serialNumber])
+  @@index([category, type])
+  @@index([currentDepartmentId])
+  @@map("assets")
+}
+
+/// Persisted custom asset types (beyond the built-in IT / Non-IT lists).
+model AssetCustomType {
+  id        String        @id @default(cuid())
+  category  AssetCategory
+  name      String
+  shortCode String
+  isActive  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([category, name])
+  @@unique([category, shortCode])
+  @@map("asset_custom_types")
+}
+
+model AssetAssignment {
+  id             String        @id @default(cuid())
+  asset          Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId        String
+  /// Employee assignee (IT always; Non-IT optional). Exactly one of userId / departmentId.
+  user           User?         @relation("AssetAssignee", fields: [userId], references: [id])
+  userId         String?
+  /// Department assignee (Non-IT only).
+  department     Department?   @relation(fields: [departmentId], references: [id])
+  departmentId   String?
+  assignedAt     DateTime      @default(now())
+  returnedAt     DateTime?
+  isTemporary    Boolean       @default(false)
+  assignedBy     User          @relation("AssetAssigner", fields: [assignedById], references: [id])
+  assignedById   String
+  repairRecord   RepairRecord? @relation(fields: [repairRecordId], references: [id], onDelete: SetNull)
+  repairRecordId String?
+  notes          String?       @db.Text
+  createdAt      DateTime      @default(now())
+
+  @@index([assetId, returnedAt])
+  @@index([userId, returnedAt])
+  @@index([departmentId, returnedAt])
+  @@map("asset_assignments")
+}
+
+model RepairRecord {
+  id               String           @id @default(cuid())
+  asset            Asset            @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId          String
+  linkedTicket     Ticket?          @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId   String?
+  reportedBy       User             @relation("RepairReporter", fields: [reportedById], references: [id])
+  reportedById     String
+  faultDescription String           @db.Text
+  repairType       RepairType
+  supplier         String?
+  status           RepairStatus     @default(PENDING)
+  partsReplaced    Json?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  notes            String?          @db.Text
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  temporaryLoans   AssetAssignment[]
+
+  @@index([assetId, status])
+  @@index([status])
+  @@map("repair_records")
+}
+
+model ProcurementRequest {
+  id               String            @id @default(cuid())
+  requestedBy      User              @relation("ProcurementRequester", fields: [requestedById], references: [id])
+  requestedById    String
+  linkedTicket     Ticket?           @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId   String?
+  title            String
+  description      String            @db.Text
+  specifications   String            @db.Text
+  quantity         Int
+  status           ProcurementStatus @default(PENDING)
+  verifiedBy       User?             @relation("ProcurementVerifier", fields: [verifiedById], references: [id])
+  verifiedById     String?
+  verifiedAt       DateTime?
+  sentToDiAt       DateTime?
+  rejectionReason  String?           @db.Text
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  quotations       Quotation[]
+  comments         ProcurementComment[]
+  notifications    Notification[]
+
+  @@index([status])
+  @@index([requestedById])
+  @@map("procurement_requests")
+}
+
+model ProcurementComment {
+  id                   String             @id @default(cuid())
+  procurementRequest   ProcurementRequest @relation(fields: [procurementRequestId], references: [id], onDelete: Cascade)
+  procurementRequestId String
+  author               User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId             String
+  message              String             @db.Text
+  createdAt            DateTime           @default(now())
+
+  @@index([procurementRequestId, createdAt])
+  @@map("procurement_comments")
+}
+
+model Quotation {
+  id                    String             @id @default(cuid())
+  procurementRequest    ProcurementRequest @relation(fields: [procurementRequestId], references: [id], onDelete: Cascade)
+  procurementRequestId  String
+  supplierName          String
+  amount                Float
+  fileUrl               String?
+  fileName              String?
+  isSelected            Boolean            @default(false)
+  notes                 String?            @db.Text
+  createdAt             DateTime           @default(now())
+
+  @@index([procurementRequestId, isSelected])
+  @@map("quotations")
+}
+
+model AssetMovement {
+  id          String             @id @default(cuid())
+  asset       Asset              @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId     String
+  type        AssetMovementType
+  description String
+  actorId     String?
+  metadata    Json?
+  createdAt   DateTime           @default(now())
+
+  @@index([assetId, createdAt])
+  @@index([type, createdAt])
+  @@map("asset_movements")
+}
+
+model Task {
+  id           String       @id @default(cuid())
+  title        String
+  description  String?      @db.Text
+  assignedTo   User         @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  assignedToId String
+  assignedBy   User         @relation("TaskAssigner", fields: [assignedById], references: [id])
+  assignedById String
+  department   Department   @relation(fields: [departmentId], references: [id])
+  departmentId String
+  dueDate      DateTime     @db.Date
+  priority     TaskPriority @default(MEDIUM)
+  status       TaskStatus   @default(PENDING)
+  attachments  Json?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  completedAt  DateTime?
+  notifications Notification[]
+
+  @@index([assignedToId, status])
+  @@index([assignedById, status])
+  @@index([departmentId, dueDate])
+  @@index([status, dueDate])
+  @@map("tasks")
 }

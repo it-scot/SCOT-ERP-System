@@ -18,6 +18,8 @@ import { FindTicketQueryDto } from './dto/find-ticket-query.dto';
 import { FindTicketsQueryDto } from './dto/find-tickets-query.dto';
 import { MarkTicketReadDto } from './dto/mark-ticket-read.dto';
 import { UpdateSolvingTypeDto } from './dto/update-solving-type.dto';
+import { UpdateTicketPriorityDto } from './dto/update-ticket-priority.dto';
+import { UpdateTicketQueueDto } from './dto/update-ticket-queue.dto';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto';
 import { TicketsService } from './tickets.service';
 
@@ -69,6 +71,16 @@ export class TicketsController {
   @Patch(':id/solving-type')
   updateSolvingType(@Param('id') id: string, @Body() dto: UpdateSolvingTypeDto) {
     return this.ticketsService.updateSolvingType(id, dto);
+  }
+
+  @Patch(':id/priority')
+  updatePriority(@Param('id') id: string, @Body() dto: UpdateTicketPriorityDto) {
+    return this.ticketsService.updatePriority(id, dto);
+  }
+
+  @Patch(':id/queue')
+  updateQueueNumber(@Param('id') id: string, @Body() dto: UpdateTicketQueueDto) {
+    return this.ticketsService.updateQueueNumber(id, dto);
   }
 
   @Patch(':id/read')

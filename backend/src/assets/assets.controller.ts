@@ -1,0 +1,134 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { AssetsService } from './assets.service';
+import { AssignAssetDto } from './dto/assign-asset.dto';
+import { CreateAssetDto } from './dto/create-asset.dto';
+import { CreateAssetTypeDto } from './dto/create-asset-type.dto';
+import { CreateRepairDto } from './dto/create-repair.dto';
+import { DeleteAssetQueryDto } from './dto/delete-asset-query.dto';
+import { DeleteAssetTypeQueryDto } from './dto/delete-asset-type-query.dto';
+import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
+import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
+import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
+import { FindMovementsQueryDto } from './dto/find-movements-query.dto';
+import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
+import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
+import { ReturnAssignmentDto } from './dto/return-assignment.dto';
+import { UpdateAssetDto } from './dto/update-asset.dto';
+import { UpdateAssetTypeDto } from './dto/update-asset-type.dto';
+import { UpdateRepairDto } from './dto/update-repair.dto';
+
+@Controller()
+export class AssetsController {
+  constructor(private readonly assets: AssetsService) {}
+
+  @Post('assets')
+  @HttpCode(HttpStatus.CREATED)
+  create(@Body() dto: CreateAssetDto) {
+    return this.assets.create(dto);
+  }
+
+  @Get('assets')
+  findAll(@Query() query: FindAssetsQueryDto) {
+    return this.assets.findAll(query);
+  }
+
+  @Get('assets/types')
+  listTypes(@Query() query: FindAssetTypesQueryDto) {
+    return this.assets.listTypes(query);
+  }
+
+  @Post('assets/types')
+  @HttpCode(HttpStatus.CREATED)
+  createType(@Body() dto: CreateAssetTypeDto) {
+    return this.assets.createType(dto);
+  }
+
+  @Patch('assets/types/:id')
+  updateType(@Param('id') id: string, @Body() dto: UpdateAssetTypeDto) {
+    return this.assets.updateType(id, dto);
+  }
+
+  @Delete('assets/types/:id')
+  deleteType(
+    @Param('id') id: string,
+    @Query() query: DeleteAssetTypeQueryDto,
+  ) {
+    return this.assets.deleteType(id, query);
+  }
+
+  @Get('assets/next-code')
+  nextCode(@Query() query: NextAssetCodeQueryDto) {
+    return this.assets.nextCode(query);
+  }
+
+  @Get('assets/movements')
+  movements(@Query() query: FindMovementsQueryDto) {
+    return this.assets.movements(query);
+  }
+
+  @Get('assets/:id')
+  findOne(@Param('id') id: string) {
+    return this.assets.findOne(id);
+  }
+
+  @Get('assets/:id/history')
+  history(@Param('id') id: string) {
+    return this.assets.history(id);
+  }
+
+  @Patch('assets/:id')
+  update(@Param('id') id: string, @Body() dto: UpdateAssetDto) {
+    return this.assets.update(id, dto);
+  }
+
+  @Delete('assets/:id')
+  remove(@Param('id') id: string, @Query() query: DeleteAssetQueryDto) {
+    return this.assets.remove(id, query.actorUserId, query.actorRole);
+  }
+
+  @Post('assets/:id/assign')
+  @HttpCode(HttpStatus.CREATED)
+  assign(@Param('id') id: string, @Body() dto: AssignAssetDto) {
+    return this.assets.assign(id, dto);
+  }
+
+  @Post('assets/:id/repairs')
+  @HttpCode(HttpStatus.CREATED)
+  createRepair(@Param('id') id: string, @Body() dto: CreateRepairDto) {
+    return this.assets.createRepair(id, dto);
+  }
+
+  @Get('asset-assignments')
+  findAssignments(@Query() query: FindAssignmentsQueryDto) {
+    return this.assets.findAssignments(query);
+  }
+
+  @Patch('asset-assignments/:id/return')
+  returnAssignment(
+    @Param('id') id: string,
+    @Body() dto: ReturnAssignmentDto,
+  ) {
+    return this.assets.returnAssignment(id, dto);
+  }
+
+  @Get('asset-repairs')
+  findRepairs(@Query() query: FindRepairsQueryDto) {
+    return this.assets.findRepairs(query);
+  }
+
+  @Patch('asset-repairs/:id')
+  updateRepair(@Param('id') id: string, @Body() dto: UpdateRepairDto) {
+    return this.assets.updateRepair(id, dto);
+  }
+}
