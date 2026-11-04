@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  addProcurementComment,
   addQuotation,
   addQuotationsBatch,
   assignAsset,
@@ -14,6 +15,7 @@ import {
   fetchAssets,
   fetchAssignments,
   fetchProcurement,
+  fetchProcurementComments,
   fetchRepairs,
   returnAssignment,
   selectQuotation,
@@ -26,7 +28,9 @@ import {
   type AssignAssetPayload,
   type AssetsFilters,
   type CreateAssetPayload,
+  type CreateProcurementCommentPayload,
   type CreateProcurementPayload,
+  type ProcurementComment,
   type CreateRepairPayload,
   type ProcurementStatus,
   type RepairStatus,
@@ -38,6 +42,7 @@ import {
 import type { Role } from "@/lib/users";
 
 export const PROCUREMENT_POLL_MS = 12_000;
+export const PROCUREMENT_COMMENT_POLL_MS = 10_000;
 
 export const assetKeys = {
   all: ["assets"] as const,
@@ -52,6 +57,7 @@ export const assetKeys = {
   history: (id: string) => ["assets", "history", id] as const,
   procurement: (filters?: { status?: ProcurementStatus; requestedById?: string }) =>
     ["assets", "procurement", filters ?? {}] as const,
+  comments: (requestId: string) => ["assets", "procurement", "comments", requestId] as const,
 };
 
 function invalidateAssets(queryClient: ReturnType<typeof useQueryClient>) {
@@ -131,6 +137,43 @@ export function useProcurement(
     queryFn: () => fetchProcurement(filters),
     enabled: options?.enabled ?? true,
     refetchInterval: options?.refetchInterval ?? PROCUREMENT_POLL_MS,
+  });
+}
+
+export function useProcurementComments(requestId: string | null, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: assetKeys.comments(requestId ?? ""),
+    queryFn: () => fetchProcurementComments(requestId!),
+    enabled: Boolean(requestId) && (options?.enabled ?? true),
+    refetchInterval: PROCUREMENT_COMMENT_POLL_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useAddProcurementComment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      requestId,
+      ...payload
+    }: { requestId: string } & CreateProcurementCommentPayload) =>
+      addProcurementComment(requestId, payload),
+    onSuccess: (comment, variables) => {
+      const requestId = comment.procurementRequestId || variables.requestId;
+      const key = assetKeys.comments(requestId);
+      queryClient.setQueryData(key, (current: ProcurementComment[] | undefined) => {
+        const list = Array.isArray(current) ? current : [];
+        if (list.some((item) => item.id === comment.id)) return list;
+        return [comment, ...list];
+      });
+      void queryClient.invalidateQueries({ queryKey: key });
+      // Refresh shared procurement payloads so the other role picks up notes on poll.
+      void queryClient.invalidateQueries({ queryKey: ["assets", "procurement"] });
+      toast.success("Comment added");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not add comment");
+    },
   });
 }
 

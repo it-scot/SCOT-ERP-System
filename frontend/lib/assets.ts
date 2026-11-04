@@ -140,6 +140,15 @@ export type Quotation = {
   createdAt: string;
 };
 
+export type ProcurementComment = {
+  id: string;
+  procurementRequestId: string;
+  authorId: string;
+  message: string;
+  createdAt: string;
+  author: AssetStaff;
+};
+
 export type ProcurementRequest = {
   id: string;
   requestedById: string;
@@ -159,6 +168,7 @@ export type ProcurementRequest = {
   verifiedBy: AssetStaff | null;
   linkedTicket: AssetTicketRef | null;
   quotations: Quotation[];
+  comments: ProcurementComment[];
 };
 
 export type AssetsFilters = {
@@ -608,4 +618,21 @@ export function updateProcurementStatus(
   },
 ) {
   return apiPatch<ProcurementRequest>(`/procurement/${requestId}/status`, payload);
+}
+
+export type CreateProcurementCommentPayload = {
+  message: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function fetchProcurementComments(requestId: string) {
+  return apiGet<ProcurementComment[]>(`/procurement/${requestId}/comments`);
+}
+
+export function addProcurementComment(
+  requestId: string,
+  payload: CreateProcurementCommentPayload,
+) {
+  return apiPost<ProcurementComment>(`/procurement/${requestId}/comments`, payload);
 }

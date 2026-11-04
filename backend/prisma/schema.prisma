@@ -141,6 +141,13 @@ enum NotificationType {
   TASK_ASSIGNED
   TASK_COMPLETED
   TASK_REVIEWED
+  PROCUREMENT_CREATED
+  PROCUREMENT_SENT_TO_DI
+  PROCUREMENT_VERIFIED
+  PROCUREMENT_REJECTED
+  PROCUREMENT_PURCHASED
+  PROCUREMENT_HANDED_OVER
+  PROCUREMENT_COMMENT
 }
 
 enum WorkLogType {
@@ -316,6 +323,7 @@ model User {
   repairsReported               RepairRecord[]       @relation("RepairReporter")
   procurementRequests           ProcurementRequest[] @relation("ProcurementRequester")
   procurementVerifications      ProcurementRequest[] @relation("ProcurementVerifier")
+  procurementComments           ProcurementComment[]
   tasksAssigned                 Task[]               @relation("TaskAssignee")
   tasksCreated                  Task[]               @relation("TaskAssigner")
 
@@ -559,20 +567,22 @@ model WorkLog {
 }
 
 model Notification {
-  id             String           @id @default(cuid())
-  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId         String
-  type           NotificationType
-  title          String
-  message        String
-  ticket         Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
-  ticketId       String?
-  leaveRequest   LeaveRequest?    @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
-  leaveRequestId String?
-  task           Task?            @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  taskId         String?
-  isRead         Boolean          @default(false)
-  createdAt      DateTime         @default(now())
+  id                   String              @id @default(cuid())
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId               String
+  type                 NotificationType
+  title                String
+  message              String
+  ticket               Ticket?             @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  ticketId             String?
+  leaveRequest         LeaveRequest?       @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  leaveRequestId       String?
+  task                 Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  taskId               String?
+  procurementRequest   ProcurementRequest? @relation(fields: [procurementRequestId], references: [id], onDelete: SetNull)
+  procurementRequestId String?
+  isRead               Boolean             @default(false)
+  createdAt            DateTime            @default(now())
 
   @@index([userId, isRead, createdAt])
   @@map("notifications")
@@ -670,10 +680,25 @@ model ProcurementRequest {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   quotations       Quotation[]
+  comments         ProcurementComment[]
+  notifications    Notification[]
 
   @@index([status])
   @@index([requestedById])
   @@map("procurement_requests")
+}
+
+model ProcurementComment {
+  id                   String             @id @default(cuid())
+  procurementRequest   ProcurementRequest @relation(fields: [procurementRequestId], references: [id], onDelete: Cascade)
+  procurementRequestId String
+  author               User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId             String
+  message              String             @db.Text
+  createdAt            DateTime           @default(now())
+
+  @@index([procurementRequestId, createdAt])
+  @@map("procurement_comments")
 }
 
 model Quotation {

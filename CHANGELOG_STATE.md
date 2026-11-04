@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-04 — Ticket progress timeline aligned with procurement style
+2026-11-04 — Procurement notes newest-first
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings, IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history), and department **team tasks**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD assigns tasks to department employees, reviews completed work, and sees a monthly department summary. Employees update their own task status (Pending → In Progress → Completed). Status changes poll every 12 seconds so the other side updates without a refresh. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits + editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus existing department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (Non-IT register, assignments, procurement PDFs), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
@@ -34,7 +34,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketPriority`: LOW, MEDIUM, HIGH, CRITICAL
 - `TicketStatus`: OPEN, IN_PROGRESS, RESOLVED, REOPENED, CLOSED
 - `TicketSolvingType`: ONSITE, REMOTE
-- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED, TASK_ASSIGNED, TASK_COMPLETED, TASK_REVIEWED
+- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED, TASK_ASSIGNED, TASK_COMPLETED, TASK_REVIEWED, PROCUREMENT_CREATED, PROCUREMENT_SENT_TO_DI, PROCUREMENT_VERIFIED, PROCUREMENT_REJECTED, PROCUREMENT_PURCHASED, PROCUREMENT_HANDED_OVER, PROCUREMENT_COMMENT
 - `WorkLogType`: MAINTENANCE, INSTALLATION, MEETING, NETWORK, HARDWARE, SOFTWARE, OTHER
 - `AssetCategory`: IT, NON_IT
 - `AssetCondition`: EXCELLENT, GOOD, FAIR, DAMAGED
@@ -63,7 +63,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketMessage` (`ticket_messages`) — live chat between opener, DI, and assigned DI staff
 - `TicketReadState` (`ticket_read_states`) — per-user `lastReadAt` for unread chat counts (`ticketId` + `userId` unique)
 - `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
-- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject; employee notified when a task is assigned or reviewed; HOD notified when a task is completed). Optional `ticketId`, `leaveRequestId`, and `taskId`
+- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject; employee notified when a task is assigned or reviewed; HOD notified when a task is completed; DI ↔ Admin procurement status and notes). Optional `ticketId`, `leaveRequestId`, `taskId`, and `procurementRequestId`
 - `Task` (`tasks`) — HOD-assigned department work: title, description, assignee, assigner, department, due date, priority, status, JSON attachments, timestamps, `completedAt`
 - `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
 - `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes. `managedBy` is derived: IT → DI, Non-IT → ADMIN
@@ -71,6 +71,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `RepairRecord` (`repair_records`) — fault + repair lifecycle; optional linked ticket; JSON `partsReplaced`; INTERNAL / EXTERNAL
 - `ProcurementRequest` (`procurement_requests`) — DI purchase request; optional linked ticket; quantity + specifications; verification stamp; `sentToDiAt` and optional `rejectionReason`
 - `Quotation` (`quotations`) — supplier quote on a procurement request; optional PDF `fileUrl` / `fileName`; only one `isSelected` per request
+- `ProcurementComment` (`procurement_comments`) — short DI/Admin notes on a procurement request (author + message + timestamp)
 - `AssetMovement` (`asset_movements`) — audit/history row written on create, update, assign, return, repair, and status changes
 
 ### Leave entitlement rules (stored on create)
@@ -184,7 +185,9 @@ Dashboard switcher identities:
 - `PATCH /api/procurement/:id/quotations/:quotationId` — Admin edit a quotation while editable
 - `DELETE /api/procurement/:id/quotations/:quotationId?actorUserId=&actorRole=` — Admin remove a quotation while editable
 - `PATCH /api/procurement/:id/quotations/:quotationId/select` — Admin selects while preparing; DI selects after `SENT_TO_DI`
-- `PATCH /api/procurement/:id/status` — Admin `SENT_TO_DI` (locks quotes), `PURCHASED`, `HANDED_OVER`. DI `VERIFIED_BY_DI` (selected quote required) or `REJECTED` with `rejectionReason` (returns to Admin to revise and resend)
+- `PATCH /api/procurement/:id/status` — Admin `SENT_TO_DI` (locks quotes), `PURCHASED`, `HANDED_OVER`. DI `VERIFIED_BY_DI` (selected quote required) or `REJECTED` with `rejectionReason` (returns to Admin to revise and resend). Status changes notify the other party in-app
+- `GET /api/procurement/:id/comments` — list notes on a request
+- `POST /api/procurement/:id/comments` — DI or Admin add a short note (also notifies the other side)
 - `POST /api/tasks` — HOD creates a task for a staff member in their department (`assignedById` must be HOD). Optional attachments (JPG/PNG/WEBP/PDF, max 5)
 - `GET /api/tasks/my?userId=&status=&year=&month=` — tasks assigned to the caller
 - `GET /api/tasks/team?hodUserId=&status=&assignedToId=&year=&month=` — HOD department task list
@@ -214,8 +217,8 @@ Dashboard switcher identities:
 - `/staff` — Staff Directory (employee/HOD) or Staff Management (admin: create/edit + letters)
 - `/settings` — Upload size limits + leave policy editor (admin dashboards only)
 - `/admin` — redirects to `/` (HR Employees & Assets mock page removed)
-- `/assets` — DI only. IT asset workspace: Overview, Register, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`
-- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs). Procurement lists DI requests with live polling; `?quote=` opens the multi-quotation dialog. Other dashboards redirect to `/`
+- `/assets` — DI only. IT asset workspace: Overview, Register, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`, `?request=` highlights a procurement card (notification deep link)
+- `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs). Procurement lists DI requests with live polling; `?quote=` opens the multi-quotation dialog; `?request=` highlights a procurement card. Other dashboards redirect to `/`
 - `/helpdesk` — live IT Helpdesk. Employees / HR / Admin / HOD see only their own tickets (table + queue number, no priority, no campus board). DI sees the numbered queue, can set priority, and can reorder queue numbers. `?ticket=` opens a ticket drawer; `?feedback=1` also opens the opener’s feedback form.
 - `/` DI Dashboard — live IT ticket queue cards (unread badge, last-message preview, open chat) plus links to IT Assets, Work log, and Reports
 - `/` Admin & Logistics Dashboard — Non-IT asset count, open procurement count, and links to `/inventory` and `/reports`
@@ -223,6 +226,9 @@ Dashboard switcher identities:
 - `/reports` — DI: IT Asset reports (register, assignments, repairs, procurement) plus Department ticket/work-log reports. Admin & Logistics: Non-IT register, assignments, and procurement. All include SCOT header, title, generated date, filters, and PDF download. Other dashboards redirect to `/`
 
 ## Recent Changes Log
+- 2026-11-04 — Procurement Notes list now shows newest first (`createdAt` desc). New posts are prepended to the cache so they appear at the top immediately.
+- 2026-11-04 — Fixed procurement Notes visibility across DI and Admin. Comments API was already returning the full thread; the UI only fetched while Notes was expanded and deep-link `defaultOpen` did not re-open after mount. Notes now always load (10s poll), stay in sync with the shared procurement list payload (`comments` on each request), invalidate/refetch after post, and open when deep-linked. Author name + timestamp remain on every note.
+- 2026-11-04 — Procurement in-app notifications and notes. Status changes (create, Send to DI, verify, reject, purchased, handed over) notify the other party via the header bell with request title, new status, and actor. Clicking opens `/assets` or `/inventory` procurement with `?request=` highlight. Lightweight Notes section on each request (author, time, message) with 10s polling; posting also notifies the counterpart. Schema: `ProcurementComment`, `Notification.procurementRequestId`, new `PROCUREMENT_*` notification types.
 - 2026-11-04 — Ticket status progress bar redesigned to match the procurement timeline: horizontal line with emoji steps (📝 Open, 🔧 In-Progress, ✅ Resolved, 🎉 Closed), solid circle pads so the connector never shows through, animated fill, and a vertical layout on mobile. `.cursorrules` now requires this unified progress timeline style for leave, tickets, procurement, and similar flows.
 - 2026-11-04 — Procurement timeline dark mode: solid circle pads and opaque step fills so the progress line no longer shows through the status circles. Light mode look unchanged.
 - 2026-11-04 — Procurement status timeline redesigned as a progress line (horizontal on desktop, vertical on mobile) with step emojis, animated fill, and correct highlighting. **Handed over** marks every step complete (including the last). Rejected still highlights the Sent to DI step with the reason.

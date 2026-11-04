@@ -2,7 +2,8 @@
 
 import { motion } from "framer-motion";
 import { FileText, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
 import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
@@ -12,6 +13,7 @@ import {
   type ProcurementRequest,
   type Quotation,
 } from "@/lib/assets";
+import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 type ConfirmKind = "send" | "purchase" | "handover" | null;
@@ -21,6 +23,9 @@ export function AdminProcurementPanel({
   loading,
   error,
   busyId,
+  actorUserId,
+  actorRole,
+  highlightedRequestId,
   onAddQuote,
   onEditQuote,
   onDeleteQuote,
@@ -33,6 +38,9 @@ export function AdminProcurementPanel({
   loading: boolean;
   error: boolean;
   busyId?: string | null;
+  actorUserId: string;
+  actorRole: Role;
+  highlightedRequestId?: string | null;
   onAddQuote: (requestId: string) => void;
   onEditQuote: (request: ProcurementRequest, quotation: Quotation) => void;
   onDeleteQuote: (requestId: string, quotationId: string) => void;
@@ -41,6 +49,12 @@ export function AdminProcurementPanel({
   onPurchase: (requestId: string) => Promise<void> | void;
   onHandOver: (requestId: string) => Promise<void> | void;
 }) {
+  const highlightRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!highlightedRequestId || !highlightRef.current) return;
+    highlightRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightedRequestId, requests.length]);
   const [confirm, setConfirm] = useState<{ kind: ConfirmKind; requestId: string } | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -123,11 +137,18 @@ export function AdminProcurementPanel({
             const canHandOver = request.status === "PURCHASED";
             const locked = !editable;
 
+            const highlighted = highlightedRequestId === request.id;
             return (
               <motion.article
                 key={request.id}
+                ref={highlighted ? highlightRef : undefined}
                 layout
-                className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
+                className={cn(
+                  "rounded-2xl border bg-white/90 p-4 shadow-sm backdrop-blur-md dark:bg-card/90",
+                  highlighted
+                    ? "border-gold ring-2 ring-amber-200/70 dark:ring-amber-900/50"
+                    : "border-slate-200/80 dark:border-border",
+                )}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -270,6 +291,14 @@ export function AdminProcurementPanel({
                     </button>
                   )}
                 </div>
+
+                <ProcurementComments
+                  requestId={request.id}
+                  actorUserId={actorUserId}
+                  actorRole={actorRole}
+                  defaultOpen={highlighted}
+                  initialComments={request.comments}
+                />
               </motion.article>
             );
           })}

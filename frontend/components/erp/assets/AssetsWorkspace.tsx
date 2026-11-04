@@ -79,6 +79,7 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const procOpen = searchParams.get("new") === "1";
   const editId = searchParams.get("edit");
   const quoteId = searchParams.get("quote");
+  const focusRequestId = searchParams.get("request");
   const loanTemporary = searchParams.get("temp") === "1";
   const loanRepairId = searchParams.get("repairId");
   const loanUserId = searchParams.get("user");
@@ -260,7 +261,9 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           loading={procurementQuery.isLoading}
           error={procurementQuery.isError}
           actorUserId={actorUserId}
+          actorRole={actorRole}
           busyId={procurementBusyId}
+          highlightedRequestId={focusRequestId}
           onCreate={() => setParams({ new: "1" })}
           onSelect={(requestId, quotationId) =>
             selectQuote.mutate({
@@ -294,6 +297,9 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           loading={procurementQuery.isLoading}
           error={procurementQuery.isError}
           busyId={procurementBusyId}
+          actorUserId={actorUserId}
+          actorRole={actorRole}
+          highlightedRequestId={focusRequestId}
           onAddQuote={(requestId) => setParams({ quote: requestId })}
           onEditQuote={(request, quotation) => setEditingQuote({ request, quotation })}
           onDeleteQuote={(requestId, quotationId) =>

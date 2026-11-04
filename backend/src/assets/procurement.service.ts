@@ -4,10 +4,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProcurementStatus, Role, TicketStatus } from '@prisma/client';
+import {
+  NotificationType,
+  Prisma,
+  ProcurementStatus,
+  Role,
+  TicketStatus,
+} from '@prisma/client';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddQuotationDto } from './dto/add-quotation.dto';
 import { AddQuotationsBatchDto } from './dto/add-quotations-batch.dto';
+import { CreateProcurementCommentDto } from './dto/create-procurement-comment.dto';
 import { CreateProcurementDto } from './dto/create-procurement.dto';
 import { DeleteQuotationDto } from './dto/delete-quotation.dto';
 import { FindProcurementQueryDto } from './dto/find-procurement-query.dto';
@@ -26,6 +34,16 @@ const ACTIVE_TICKET: TicketStatus[] = [
   TicketStatus.IN_PROGRESS,
   TicketStatus.REOPENED,
 ];
+
+const STATUS_LABEL: Record<ProcurementStatus, string> = {
+  PENDING: 'Pending',
+  QUOTATIONS_ADDED: 'Quotations added',
+  SENT_TO_DI: 'Sent to DI',
+  VERIFIED_BY_DI: 'Verified',
+  PURCHASED: 'Purchased',
+  HANDED_OVER: 'Handed over',
+  REJECTED: 'Rejected',
+};
 
 const staffSelect = {
   id: true,
@@ -54,6 +72,15 @@ const quotationSelect = {
   createdAt: true,
 } satisfies Prisma.QuotationSelect;
 
+const commentSelect = {
+  id: true,
+  procurementRequestId: true,
+  authorId: true,
+  message: true,
+  createdAt: true,
+  author: { select: staffSelect },
+} satisfies Prisma.ProcurementCommentSelect;
+
 const requestSelect = {
   id: true,
   requestedById: true,
@@ -76,6 +103,11 @@ const requestSelect = {
     orderBy: { createdAt: 'asc' },
     select: quotationSelect,
   },
+  comments: {
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+    select: commentSelect,
+  },
 } satisfies Prisma.ProcurementRequestSelect;
 
 const ALLOWED: Record<ProcurementStatus, ProcurementStatus[]> = {
@@ -90,15 +122,18 @@ const ALLOWED: Record<ProcurementStatus, ProcurementStatus[]> = {
 
 @Injectable()
 export class ProcurementService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async create(dto: CreateProcurementDto) {
     this.assertDi(dto.actorRole);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     await this.requireUser(dto.requestedById);
     await this.assertTicket(dto.linkedTicketId, true);
 
-    return this.prisma.procurementRequest.create({
+    const request = await this.prisma.procurementRequest.create({
       data: {
         requestedById: dto.requestedById,
         linkedTicketId: dto.linkedTicketId || null,
@@ -109,6 +144,16 @@ export class ProcurementService {
       },
       select: requestSelect,
     });
+
+    await this.notifyAdmins({
+      type: NotificationType.PROCUREMENT_CREATED,
+      title: 'New procurement request',
+      message: `${actor.fullName} created “${request.title}” (${STATUS_LABEL.PENDING}).`,
+      procurementRequestId: request.id,
+      excludeUserId: actor.id,
+    });
+
+    return request;
   }
 
   async findAll(query: FindProcurementQueryDto) {
@@ -133,6 +178,60 @@ export class ProcurementService {
       throw new NotFoundException('Procurement request not found');
     }
     return request;
+  }
+
+  async listComments(requestId: string) {
+    await this.requireRequest(requestId);
+    return this.prisma.procurementComment.findMany({
+      where: { procurementRequestId: requestId },
+      select: commentSelect,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  }
+
+  async addComment(requestId: string, dto: CreateProcurementCommentDto) {
+    this.assertProcurementActor(dto.actorRole);
+    const actor = await this.requireUser(dto.actorUserId);
+    const request = await this.requireRequest(requestId);
+    const message = dto.message.trim();
+    if (!message) {
+      throw new BadRequestException('Comment cannot be empty');
+    }
+
+    const comment = await this.prisma.procurementComment.create({
+      data: {
+        procurementRequestId: requestId,
+        authorId: actor.id,
+        message,
+      },
+      select: commentSelect,
+    });
+
+    const preview =
+      message.length > 120 ? `${message.slice(0, 117).trimEnd()}…` : message;
+
+    if (dto.actorRole === Role.DI) {
+      await this.notifyAdmins({
+        type: NotificationType.PROCUREMENT_COMMENT,
+        title: 'Procurement comment',
+        message: `${actor.fullName} on “${request.title}”: ${preview}`,
+        procurementRequestId: requestId,
+        excludeUserId: actor.id,
+      });
+    } else {
+      if (request.requestedById !== actor.id) {
+        await this.notifications.create({
+          userId: request.requestedById,
+          type: NotificationType.PROCUREMENT_COMMENT,
+          title: 'Procurement comment',
+          message: `${actor.fullName} on “${request.title}”: ${preview}`,
+          procurementRequestId: requestId,
+        });
+      }
+    }
+
+    return comment;
   }
 
   async addQuotation(requestId: string, dto: AddQuotationDto) {
@@ -309,7 +408,7 @@ export class ProcurementService {
 
   async updateStatus(id: string, dto: UpdateProcurementStatusDto) {
     this.assertStatusActor(dto.actorRole, dto.status);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(id);
 
     const allowed = ALLOWED[request.status];
@@ -356,7 +455,7 @@ export class ProcurementService {
       }
     }
 
-    return this.prisma.procurementRequest.update({
+    const updated = await this.prisma.procurementRequest.update({
       where: { id },
       data: {
         status: dto.status,
@@ -389,6 +488,111 @@ export class ProcurementService {
       },
       select: requestSelect,
     });
+
+    await this.notifyStatusChange({
+      request: updated,
+      status: dto.status,
+      actorName: actor.fullName,
+      actorId: actor.id,
+      rejectionReason: dto.rejectionReason?.trim(),
+    });
+
+    return updated;
+  }
+
+  private async notifyStatusChange(input: {
+    request: { id: string; title: string; requestedById: string };
+    status: ProcurementStatus;
+    actorName: string;
+    actorId: string;
+    rejectionReason?: string;
+  }) {
+    const label = STATUS_LABEL[input.status];
+    const base = `${input.actorName} updated “${input.request.title}” → ${label}`;
+
+    if (input.status === ProcurementStatus.SENT_TO_DI) {
+      await this.notifications.create({
+        userId: input.request.requestedById,
+        type: NotificationType.PROCUREMENT_SENT_TO_DI,
+        title: 'Quotations ready for review',
+        message: `${base}.`,
+        procurementRequestId: input.request.id,
+      });
+      return;
+    }
+
+    if (input.status === ProcurementStatus.VERIFIED_BY_DI) {
+      await this.notifyAdmins({
+        type: NotificationType.PROCUREMENT_VERIFIED,
+        title: 'Quotation verified',
+        message: `${base}.`,
+        procurementRequestId: input.request.id,
+        excludeUserId: input.actorId,
+      });
+      return;
+    }
+
+    if (input.status === ProcurementStatus.REJECTED) {
+      const reason = input.rejectionReason
+        ? ` Reason: ${input.rejectionReason}`
+        : '';
+      await this.notifyAdmins({
+        type: NotificationType.PROCUREMENT_REJECTED,
+        title: 'Quotation rejected',
+        message: `${base}.${reason}`,
+        procurementRequestId: input.request.id,
+        excludeUserId: input.actorId,
+      });
+      return;
+    }
+
+    if (input.status === ProcurementStatus.PURCHASED) {
+      await this.notifications.create({
+        userId: input.request.requestedById,
+        type: NotificationType.PROCUREMENT_PURCHASED,
+        title: 'Marked as purchased',
+        message: `${base}.`,
+        procurementRequestId: input.request.id,
+      });
+      return;
+    }
+
+    if (input.status === ProcurementStatus.HANDED_OVER) {
+      await this.notifications.create({
+        userId: input.request.requestedById,
+        type: NotificationType.PROCUREMENT_HANDED_OVER,
+        title: 'Marked as handed over',
+        message: `${base}.`,
+        procurementRequestId: input.request.id,
+      });
+    }
+  }
+
+  private async notifyAdmins(input: {
+    type: NotificationType;
+    title: string;
+    message: string;
+    procurementRequestId: string;
+    excludeUserId?: string;
+  }) {
+    const admins = await this.prisma.user.findMany({
+      where: {
+        role: Role.ADMIN_LOGISTICS,
+        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+
+    for (const admin of admins) {
+      if (input.excludeUserId && admin.id === input.excludeUserId) continue;
+      await this.notifications.create({
+        userId: admin.id,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        procurementRequestId: input.procurementRequestId,
+      });
+    }
   }
 
   private async markQuotationsAdded(
@@ -469,7 +673,7 @@ export class ProcurementService {
   private async requireUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, fullName: true, role: true },
     });
     if (!user) {
       throw new BadRequestException('Staff member not found');
@@ -480,7 +684,7 @@ export class ProcurementService {
   private async requireRequest(id: string) {
     const request = await this.prisma.procurementRequest.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, title: true, requestedById: true },
     });
     if (!request) {
       throw new NotFoundException('Procurement request not found');

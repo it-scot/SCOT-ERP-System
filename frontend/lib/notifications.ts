@@ -14,7 +14,14 @@ export type NotificationType =
   | "LEAVE_REJECTED"
   | "TASK_ASSIGNED"
   | "TASK_COMPLETED"
-  | "TASK_REVIEWED";
+  | "TASK_REVIEWED"
+  | "PROCUREMENT_CREATED"
+  | "PROCUREMENT_SENT_TO_DI"
+  | "PROCUREMENT_VERIFIED"
+  | "PROCUREMENT_REJECTED"
+  | "PROCUREMENT_PURCHASED"
+  | "PROCUREMENT_HANDED_OVER"
+  | "PROCUREMENT_COMMENT";
 
 export type AppNotification = {
   id: string;
@@ -25,6 +32,7 @@ export type AppNotification = {
   ticketId: string | null;
   leaveRequestId: string | null;
   taskId: string | null;
+  procurementRequestId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -32,6 +40,11 @@ export type AppNotification = {
     ticketNo: string;
     title: string;
     status: TicketStatus;
+  } | null;
+  procurementRequest: {
+    id: string;
+    title: string;
+    status: string;
   } | null;
 };
 
@@ -69,9 +82,30 @@ export function isTaskNotification(type: NotificationType) {
   return type === "TASK_ASSIGNED" || type === "TASK_COMPLETED" || type === "TASK_REVIEWED";
 }
 
+export function isProcurementNotification(type: NotificationType) {
+  return (
+    type === "PROCUREMENT_CREATED" ||
+    type === "PROCUREMENT_SENT_TO_DI" ||
+    type === "PROCUREMENT_VERIFIED" ||
+    type === "PROCUREMENT_REJECTED" ||
+    type === "PROCUREMENT_PURCHASED" ||
+    type === "PROCUREMENT_HANDED_OVER" ||
+    type === "PROCUREMENT_COMMENT"
+  );
+}
+
 export function taskNotificationHref(taskId: string | null | undefined) {
   if (!taskId) return "/tasks";
   return `/tasks?id=${taskId}`;
+}
+
+export function procurementRequestHref(
+  role: string | null | undefined,
+  requestId: string | null | undefined,
+) {
+  const base = role === "ADMIN_LOGISTICS" ? "/inventory" : "/assets";
+  if (!requestId) return `${base}?tab=procurement`;
+  return `${base}?tab=procurement&request=${requestId}`;
 }
 
 export function leaveRequestHref(leaveRequestId: string | null | undefined) {

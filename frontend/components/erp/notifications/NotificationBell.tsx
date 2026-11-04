@@ -11,12 +11,16 @@ import {
   useMarkNotificationRead,
   useNotifications,
 } from "@/hooks/use-notifications";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   helpdeskTicketHref,
   isFeedbackNotification,
   isLeaveNotification,
+  isProcurementNotification,
   isTaskNotification,
   leaveRequestHref,
+  procurementRequestHref,
   taskNotificationHref,
 } from "@/lib/notifications";
 import { formatTicketDate } from "@/lib/tickets";
@@ -24,6 +28,8 @@ import { cn } from "@/lib/utils";
 
 export function NotificationBell({ userId }: { userId: string | null }) {
   const router = useRouter();
+  const { setView } = useDashboardView();
+  const actor = useDashboardActor();
   const [open, setOpen] = useState(false);
   const query = useNotifications(userId);
   const markRead = useMarkNotificationRead(userId);
@@ -108,7 +114,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                 You&apos;re all caught up
               </p>
               <p className="mt-1 font-sans text-xs text-slate-500">
-                Ticket updates, leave decisions, and queue alerts will show up here.
+                Ticket updates, leave decisions, procurement, and queue alerts will show up here.
               </p>
             </div>
           ) : (
@@ -130,6 +136,13 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     }
                     if (item.taskId || isTaskNotification(item.type)) {
                       router.push(taskNotificationHref(item.taskId));
+                      return;
+                    }
+                    if (item.procurementRequestId || isProcurementNotification(item.type)) {
+                      const role = actor.user?.role ?? null;
+                      if (role === "ADMIN_LOGISTICS") setView("ADMIN_LOGISTICS");
+                      if (role === "DI") setView("DI");
+                      router.push(procurementRequestHref(role, item.procurementRequestId));
                       return;
                     }
                     if (!item.ticketId) return;

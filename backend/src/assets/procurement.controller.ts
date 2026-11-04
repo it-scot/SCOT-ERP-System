@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { AddQuotationDto } from './dto/add-quotation.dto';
 import { AddQuotationsBatchDto } from './dto/add-quotations-batch.dto';
+import { CreateProcurementCommentDto } from './dto/create-procurement-comment.dto';
 import { CreateProcurementDto } from './dto/create-procurement.dto';
 import { DeleteQuotationDto } from './dto/delete-quotation.dto';
 import { FindProcurementQueryDto } from './dto/find-procurement-query.dto';
@@ -33,6 +34,17 @@ export class ProcurementController {
   @Get()
   findAll(@Query() query: FindProcurementQueryDto) {
     return this.procurement.findAll(query);
+  }
+
+  @Get(':id/comments')
+  listComments(@Param('id') id: string) {
+    return this.procurement.listComments(id);
+  }
+
+  @Post(':id/comments')
+  @HttpCode(HttpStatus.CREATED)
+  addComment(@Param('id') id: string, @Body() dto: CreateProcurementCommentDto) {
+    return this.procurement.addComment(id, dto);
   }
 
   @Get(':id')

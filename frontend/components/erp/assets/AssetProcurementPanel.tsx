@@ -2,12 +2,14 @@
 
 import { motion } from "framer-motion";
 import { FileText } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
 import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import { formatMoney, type ProcurementRequest } from "@/lib/assets";
+import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 type ConfirmKind = "verify" | "reject" | null;
@@ -17,7 +19,9 @@ export function AssetProcurementPanel({
   loading,
   error,
   actorUserId,
+  actorRole,
   busyId,
+  highlightedRequestId,
   onCreate,
   onSelect,
   onVerify,
@@ -27,14 +31,21 @@ export function AssetProcurementPanel({
   loading: boolean;
   error: boolean;
   actorUserId: string;
+  actorRole: Role;
   busyId?: string | null;
+  highlightedRequestId?: string | null;
   onCreate: () => void;
   onSelect: (requestId: string, quotationId: string) => void;
   onVerify: (requestId: string) => Promise<void> | void;
   onReject: (requestId: string, reason: string) => Promise<void> | void;
 }) {
-  void actorUserId;
+  const highlightRef = useRef<HTMLElement | null>(null);
   const [confirm, setConfirm] = useState<{ kind: ConfirmKind; requestId: string } | null>(null);
+
+  useEffect(() => {
+    if (!highlightedRequestId || !highlightRef.current) return;
+    highlightRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightedRequestId, requests.length]);
   const [rejectReason, setRejectReason] = useState("");
   const [working, setWorking] = useState(false);
 
@@ -110,11 +121,18 @@ export function AssetProcurementPanel({
             const selected = request.quotations.find((quote) => quote.isSelected);
             const canVerify = canAct && Boolean(selected);
 
+            const highlighted = highlightedRequestId === request.id;
             return (
               <motion.article
                 key={request.id}
+                ref={highlighted ? highlightRef : undefined}
                 layout
-                className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
+                className={cn(
+                  "rounded-2xl border bg-white/90 p-4 shadow-sm backdrop-blur-md dark:bg-card/90",
+                  highlighted
+                    ? "border-gold ring-2 ring-amber-200/70 dark:ring-amber-900/50"
+                    : "border-slate-200/80 dark:border-border",
+                )}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -212,6 +230,14 @@ export function AssetProcurementPanel({
                     </button>
                   </div>
                 )}
+
+                <ProcurementComments
+                  requestId={request.id}
+                  actorUserId={actorUserId}
+                  actorRole={actorRole}
+                  defaultOpen={highlighted}
+                  initialComments={request.comments}
+                />
               </motion.article>
             );
           })}
