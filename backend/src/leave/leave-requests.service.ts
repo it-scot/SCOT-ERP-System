@@ -68,6 +68,7 @@ const requestInclude = {
       role: true,
       supervisorId: true,
       department: { select: { id: true, name: true, code: true } },
+      _count: { select: { subordinates: true } },
     },
   },
   hodApprovedBy: {
@@ -85,6 +86,7 @@ type LeaveRequestWithUser = Prisma.LeaveRequestGetPayload<{
 type Applicant = Prisma.UserGetPayload<{
   select: {
     id: true;
+    role: true;
     gender: true;
     maritalStatus: true;
     staffType: true;
@@ -108,6 +110,7 @@ export class LeaveRequestsService {
     const parsed = this.parseCreateInput(dto, applicant);
 
     await this.assertCreateRules(applicant, parsed);
+    const skipHod = await this.applicantSkipsHod(applicant.id, applicant.role);
 
     const created = await this.prisma.leaveRequest.create({
       data: {
@@ -120,7 +123,7 @@ export class LeaveRequestsService {
         isHalfDay: parsed.isHalfDay,
         reason: parsed.reason,
         attachmentUrl: parsed.attachmentUrl,
-        status: LeaveStatus.PENDING_HOD,
+        status: skipHod ? LeaveStatus.PENDING_HR : LeaveStatus.PENDING_HOD,
       },
       include: requestInclude,
     });
@@ -130,6 +133,7 @@ export class LeaveRequestsService {
 
   async findMine(userId: string, year?: number) {
     await this.loadApplicant(userId);
+    await this.promoteHodSelfLeaves();
 
     const where: Prisma.LeaveRequestWhereInput = { userId };
     if (year) {
@@ -273,12 +277,14 @@ export class LeaveRequestsService {
 
   async findPendingForHod(hodUserId: string) {
     await this.loadActor(hodUserId);
+    await this.promoteHodSelfLeaves();
 
     const [subordinateCount, rows] = await this.prisma.$transaction([
       this.prisma.user.count({ where: { supervisorId: hodUserId } }),
       this.prisma.leaveRequest.findMany({
         where: {
           status: LeaveStatus.PENDING_HOD,
+          userId: { not: hodUserId },
           user: { supervisorId: hodUserId },
         },
         include: requestInclude,
@@ -300,6 +306,7 @@ export class LeaveRequestsService {
     if (actor.role !== Role.HR) {
       throw new ForbiddenException('Only HR can view the HR leave queue');
     }
+    await this.promoteHodSelfLeaves();
 
     const rows = await this.prisma.leaveRequest.findMany({
       where: {
@@ -841,6 +848,9 @@ export class LeaveRequestsService {
     if (!row) {
       throw new NotFoundException(`Leave request ${id} not found`);
     }
+    if (row.userId === actorUserId) {
+      throw new ForbiddenException('You cannot approve your own leave');
+    }
     if (row.user.supervisorId !== actorUserId) {
       throw new ForbiddenException('You can only act on leave from your direct reports');
     }
@@ -921,6 +931,7 @@ export class LeaveRequestsService {
       where: { id: userId },
       select: {
         id: true,
+        role: true,
         gender: true,
         maritalStatus: true,
         staffType: true,
@@ -936,10 +947,33 @@ export class LeaveRequestsService {
     return user;
   }
 
+  private async applicantSkipsHod(userId: string, role: Role) {
+    if (role === Role.HOD) return true;
+    const reports = await this.prisma.user.count({ where: { supervisorId: userId } });
+    return reports > 0;
+  }
+
+  private async promoteHodSelfLeaves() {
+    await this.prisma.leaveRequest.updateMany({
+      where: {
+        status: LeaveStatus.PENDING_HOD,
+        OR: [
+          { user: { role: Role.HOD } },
+          { user: { subordinates: { some: {} } } },
+        ],
+      },
+      data: { status: LeaveStatus.PENDING_HR },
+    });
+  }
+
   private toResponse(row: LeaveRequestWithUser) {
+    const { user, ...rest } = row;
+    const { _count, ...publicUser } = user;
     return {
-      ...row,
+      ...rest,
+      user: publicUser,
       billedDays: hoursToDays(row.durationHours),
+      skipsHodApproval: user.role === Role.HOD || (_count?.subordinates ?? 0) > 0,
     };
   }
 }

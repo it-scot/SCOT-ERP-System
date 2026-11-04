@@ -5,6 +5,7 @@ import { Download, Paperclip, X } from "lucide-react";
 import { useState } from "react";
 import { LeaveProgress } from "@/components/erp/leave/LeaveProgress";
 import { LeaveStatusBadge } from "@/components/erp/leave/LeaveStatusBadge";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCancelLeave, useLeaveRequest } from "@/hooks/use-leave";
 import {
   formatLeaveDate,
@@ -12,6 +13,7 @@ import {
   formatLeaveDateTime,
   formatLeaveDuration,
   isPendingLeave,
+  leaveSkipsHod,
   LEAVE_TYPE_LABELS,
   type LeaveRequest,
 } from "@/lib/leave";
@@ -38,11 +40,19 @@ export function LeaveDrawer({
   onApprove?: () => void;
   onReject?: () => void;
 }) {
+  const actor = useDashboardActor();
   const detailQuery = useLeaveRequest(request.id, userId);
   const cancel = useCancelLeave(userId);
   const [confirm, setConfirm] = useState(false);
-  const detail = detailQuery.data ?? request;
+  const detail = {
+    ...request,
+    ...detailQuery.data,
+    user: detailQuery.data?.user ?? request.user,
+  };
   const pending = isPendingLeave(detail.status);
+  const ownerRole =
+    detail.user?.role ?? (mode === "own" ? (actor.user?.role ?? actor.view) : undefined);
+  const skipHod = leaveSkipsHod(detail, ownerRole);
   const canReview =
     mode === "review" &&
     ((reviewFor === "hr" && detail.status === "PENDING_HR") ||
@@ -112,7 +122,11 @@ export function LeaveDrawer({
             <span className="font-sans text-xs text-slate-500">{formatLeaveDuration(detail)}</span>
           </div>
 
-          <LeaveProgress status={detail.status} hodApprovedAt={detail.hodApprovedAt} />
+          <LeaveProgress
+            status={detail.status}
+            hodApprovedAt={detail.hodApprovedAt}
+            skipHod={skipHod}
+          />
 
           {detail.status === "REJECTED" && detail.rejectionReason && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 dark:border-rose-900 dark:bg-rose-950/40">

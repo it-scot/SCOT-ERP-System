@@ -5,7 +5,7 @@ import { FilePenLine, PartyPopper, ThumbsUp, X } from "lucide-react";
 import type { LeaveStatus } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 
-const STEPS = [
+const FULL_STEPS = [
   { key: "submitted", label: "Submitted", emoji: "📝", Icon: FilePenLine },
   { key: "hod", label: "HOD approved", emoji: "✅", Icon: ThumbsUp },
   { key: "hr", label: "HR approved", emoji: "🎉", Icon: PartyPopper },
@@ -14,17 +14,21 @@ const STEPS = [
 export function LeaveProgress({
   status,
   hodApprovedAt,
+  skipHod = false,
 }: {
   status: LeaveStatus;
   hodApprovedAt?: string | null;
+  skipHod?: boolean;
 }) {
-  const current = stepIndex(status, hodApprovedAt);
+  const steps = FULL_STEPS.filter((step) => !(skipHod && step.key === "hod"));
+  const current = skipHod ? skipHodStepIndex(status) : stepIndex(status, hodApprovedAt);
   const failed = status === "REJECTED" || status === "CANCELLED";
-  const pct = current / (STEPS.length - 1);
+  const last = steps.length - 1;
+  const pct = last === 0 ? 1 : current / last;
 
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-4 dark:border-border dark:bg-muted/30 sm:px-4">
-      <ol className="relative grid grid-cols-3">
+      <ol className={cn("relative grid", skipHod ? "grid-cols-2" : "grid-cols-3")}>
         <div className="pointer-events-none absolute top-5 right-[16%] left-[16%] h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-border sm:top-6">
           <motion.div
             className={cn(
@@ -36,7 +40,7 @@ export function LeaveProgress({
             transition={{ duration: 0.55, ease: "easeOut" }}
           />
         </div>
-        {STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const done = index <= current;
           const active = index === current && !failed && status !== "APPROVED";
           const rejectedHere = failed && index === current;
@@ -123,5 +127,11 @@ function stepIndex(status: LeaveStatus, hodApprovedAt?: string | null) {
   if (status === "REJECTED" || status === "CANCELLED") {
     return hodApprovedAt ? 1 : 0;
   }
+  return 0;
+}
+
+function skipHodStepIndex(status: LeaveStatus) {
+  if (status === "APPROVED") return 1;
+  if (status === "REJECTED") return 1;
   return 0;
 }

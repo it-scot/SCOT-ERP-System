@@ -53,7 +53,11 @@ export function LeaveApprovalsWorkspace() {
     if (!isHodQueue && !isHr) router.replace("/");
   }, [isHodQueue, isHr, ready, router]);
 
-  const items = isHr ? (hrQuery.data?.items ?? []) : (hodQuery.data?.items ?? []);
+  const items = useMemo(() => {
+    const rows = isHr ? (hrQuery.data?.items ?? []) : (hodQuery.data?.items ?? []);
+    if (isHr || !userId) return rows;
+    return rows.filter((row) => row.userId !== userId);
+  }, [hodQuery.data?.items, hrQuery.data?.items, isHr, userId]);
   const fromList = useMemo(
     () => items.find((row) => row.id === selectedId) ?? null,
     [items, selectedId],

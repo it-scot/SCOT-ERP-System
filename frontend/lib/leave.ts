@@ -109,6 +109,7 @@ export type LeaveRequest = {
   createdAt: string;
   updatedAt: string;
   billedDays: number;
+  skipsHodApproval?: boolean;
   user?: LeaveRequestUser;
   hodApprovedBy?: LeaveApprover;
   hrApprovedBy?: LeaveApprover;
@@ -348,6 +349,16 @@ export function formatLeaveDuration(row: Pick<LeaveRequest, "type" | "shortLeave
 
 export function isPendingLeave(status: LeaveStatus) {
   return status === "PENDING_HOD" || status === "PENDING_HR";
+}
+
+export function leaveSkipsHod(
+  request: Pick<LeaveRequest, "skipsHodApproval" | "hodApprovedAt" | "hodApprovedById" | "status" | "user">,
+  ownerRole?: string | null,
+) {
+  if (request.skipsHodApproval) return true;
+  if (request.user?.role === "HOD" || ownerRole === "HOD") return true;
+  const noHodStamp = !request.hodApprovedAt && !request.hodApprovedById;
+  return noHodStamp && (request.status === "PENDING_HR" || request.status === "APPROVED");
 }
 
 export function occupiesFullDay(type: LeaveType, isHalfDay: boolean) {

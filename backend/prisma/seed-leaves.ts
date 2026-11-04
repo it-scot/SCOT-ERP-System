@@ -215,7 +215,7 @@ export async function seedLeaveRequests(
       startDate: d(2026, 12, 17),
       endDate: d(2026, 12, 21),
       reason: 'Paternity leave following the birth of a child.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_HR,
     },
     {
       email: 'hasitha.perera@scot.lk',
