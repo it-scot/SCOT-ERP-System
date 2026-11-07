@@ -1,9 +1,31 @@
 "use client";
 
-import { Download, FileText } from "lucide-react";
+import { motion } from "framer-motion";
+import {
+  Archive,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  FileCheck2,
+  FileOutput,
+  FileText,
+  Laptop,
+  Package,
+  RotateCcw,
+  UserRound,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
+import {
+  AssetConditionBadge,
+  AssetStatusBadge,
+  ProcurementStatusBadge,
+  RepairStatusBadge,
+} from "@/components/erp/assets/AssetStatusBadge";
+import { SearchableReportFilter } from "@/components/erp/assets/SearchableReportFilter";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   useAssetAssignments,
@@ -12,6 +34,8 @@ import {
   useProcurement,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useDepartments } from "@/hooks/use-departments";
+import { useUsers } from "@/hooks/use-users";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
 import {
   ASSET_CONDITION_LABELS,
@@ -25,12 +49,17 @@ import {
   formatAssetDate,
   formatAssetDateTime,
   formatMoney,
+  type Asset,
+  type AssetAssignment,
   type AssetCategory,
   type AssetDocumentType,
   type AssetStatus,
+  type ProcurementRequest,
   type ProcurementStatus,
+  type RepairRecord,
   type RepairStatus,
 } from "@/lib/assets";
+import { cn } from "@/lib/utils";
 
 const DI_KINDS = ["register", "assignments", "repairs", "procurement"] as const;
 const ADMIN_KINDS = ["register", "assignments", "procurement"] as const;
@@ -38,22 +67,32 @@ const ADMIN_KINDS = ["register", "assignments", "procurement"] as const;
 type ReportKind = (typeof DI_KINDS)[number];
 
 const KIND_LABELS: Record<ReportKind, string> = {
-  register: "Asset register",
-  assignments: "Assignment summary",
-  repairs: "Repair history",
-  procurement: "Procurement status",
+  register: "Asset Register",
+  assignments: "Assignment Summary",
+  repairs: "Repair History",
+  procurement: "Procurement Status",
 };
 
 const field =
   "h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+const card =
+  "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90";
 
 export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const isAdmin = scope === "NON_IT";
   const kinds = isAdmin ? ADMIN_KINDS : DI_KINDS;
   const actor = useDashboardActor();
   const actorUserId = actor.user?.id ?? null;
+  const departmentsQuery = useDepartments();
+  const usersQuery = useUsers();
   const [kind, setKind] = useState<ReportKind>("register");
   const [status, setStatus] = useState("ALL");
+  const [type, setType] = useState("ALL");
+  const [departmentId, setDepartmentId] = useState("ALL");
+  const [employeeId, setEmployeeId] = useState("ALL");
+  const [assetId, setAssetId] = useState("ALL");
+  const [requestedById, setRequestedById] = useState("ALL");
   const [exporting, setExporting] = useState(false);
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
 
@@ -76,13 +115,148 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const noun = isAdmin ? "Non-IT" : "IT";
   const title = `${noun} ${KIND_LABELS[kind]}`;
 
-  const preview = useMemo(() => {
+  const summary = useMemo(() => {
+    const counts: Record<AssetStatus, number> = {
+      AVAILABLE: 0,
+      ASSIGNED: 0,
+      UNDER_REPAIR: 0,
+      RETIRED: 0,
+    };
+    for (const asset of assets) {
+      counts[asset.status] += 1;
+    }
+    return {
+      total: assets.filter((asset) => asset.status !== "RETIRED").length,
+      available: counts.AVAILABLE,
+      assigned: counts.ASSIGNED,
+      underRepair: counts.UNDER_REPAIR,
+      retired: counts.RETIRED,
+    };
+  }, [assets]);
+
+  const typeOptions = useMemo(() => {
+    return Array.from(new Set(assets.map((asset) => asset.type).filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b),
+    );
+  }, [assets]);
+
+  const employeeOptions = useMemo(() => {
+    const staff = (usersQuery.data ?? []).filter(
+      (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
+    );
+    return staff
+      .map((user) => ({
+        id: user.id,
+        label: user.fullName,
+        detail: [
+          user.department?.name,
+          user.employeeId ? `ID ${user.employeeId}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        searchText: `${user.fullName} ${user.email} ${user.employeeId ?? ""} ${user.department?.name ?? ""}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [usersQuery.data]);
+
+  const assetOptions = useMemo(() => {
+    return [...assets]
+      .sort((a, b) => a.assetCode.localeCompare(b.assetCode))
+      .map((asset) => ({
+        id: asset.id,
+        label: `${asset.assetCode} · ${asset.name}`,
+        detail: asset.type,
+        searchText: `${asset.assetCode} ${asset.name} ${asset.type} ${asset.brand} ${asset.model}`,
+      }));
+  }, [assets]);
+
+  const requesterOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; label: string; detail?: string; searchText: string }>();
+    for (const row of requests) {
+      if (byId.has(row.requestedById)) continue;
+      byId.set(row.requestedById, {
+        id: row.requestedById,
+        label: row.requestedBy.fullName,
+        detail: row.requestedBy.employeeId
+          ? `ID ${row.requestedBy.employeeId}`
+          : row.requestedBy.email,
+        searchText: `${row.requestedBy.fullName} ${row.requestedBy.email} ${row.requestedBy.employeeId ?? ""}`,
+      });
+    }
+    return Array.from(byId.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [requests]);
+
+  const filteredAssets = useMemo(() => {
+    return assets.filter((asset) => {
+      if (status !== "ALL" && asset.status !== status) return false;
+      if (type !== "ALL" && asset.type !== type) return false;
+      if (departmentId !== "ALL" && asset.currentDepartmentId !== departmentId) return false;
+      if (employeeId !== "ALL") {
+        const assignee = currentAssignee(asset);
+        if (!assignee?.userId || assignee.userId !== employeeId) return false;
+      }
+      return true;
+    });
+  }, [assets, departmentId, employeeId, status, type]);
+
+  const filteredAssignments = useMemo(() => {
+    return assignments.filter((row) => {
+      if (status === "ACTIVE" && row.returnedAt) return false;
+      if (type !== "ALL") {
+        const asset = assets.find((item) => item.id === row.assetId);
+        if (asset?.type !== type) return false;
+      }
+      if (employeeId !== "ALL" && row.userId !== employeeId) return false;
+      return true;
+    });
+  }, [assignments, assets, employeeId, status, type]);
+
+  const filteredRepairs = useMemo(() => {
+    return repairs.filter((row) => {
+      if (status !== "ALL" && row.status !== status) return false;
+      if (assetId !== "ALL" && row.assetId !== assetId) return false;
+      return true;
+    });
+  }, [assetId, repairs, status]);
+
+  const filteredRequests = useMemo(() => {
+    return requests.filter((row) => {
+      if (status !== "ALL" && row.status !== status) return false;
+      if (requestedById !== "ALL" && row.requestedById !== requestedById) return false;
+      return true;
+    });
+  }, [requestedById, requests, status]);
+
+  const pdfPreview = useMemo(() => {
+    const employeeLabel =
+      employeeId === "ALL"
+        ? "All employees"
+        : (employeeOptions.find((option) => option.id === employeeId)?.label ?? "—");
+    const assetLabel =
+      assetId === "ALL"
+        ? "All assets"
+        : (assetOptions.find((option) => option.id === assetId)?.label ?? "—");
+    const requesterLabel =
+      requestedById === "ALL"
+        ? "All"
+        : (requesterOptions.find((option) => option.id === requestedById)?.label ?? "—");
+
     if (kind === "register") {
-      const rows = assets.filter((asset) => status === "ALL" || asset.status === status);
       return {
-        filters: [`Category: ${noun}`, `Status: ${status === "ALL" ? "All" : ASSET_STATUS_LABELS[status as AssetStatus]}`],
+        filters: [
+          `Category: ${noun}`,
+          `Status: ${status === "ALL" ? "All" : ASSET_STATUS_LABELS[status as AssetStatus]}`,
+          `Type: ${type === "ALL" ? "All" : type}`,
+          `Department: ${
+            departmentId === "ALL"
+              ? "All"
+              : (departmentsQuery.data?.find((department) => department.id === departmentId)?.name ??
+                "—")
+          }`,
+          `Employee: ${employeeLabel}`,
+        ],
         columns: ["Code", "Name", "Type", "Serial", "Assigned to", "Status", "Condition"],
-        rows: rows.map((asset) => [
+        rows: filteredAssets.map((asset) => [
           asset.assetCode,
           asset.name,
           asset.type,
@@ -95,14 +269,18 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
       };
     }
     if (kind === "assignments") {
-      const rows = assignments.filter((row) => (status === "ACTIVE" ? !row.returnedAt : true));
       return {
-        filters: [`Category: ${noun}`, status === "ACTIVE" ? "Current assignments only" : "All assignment history"],
+        filters: [
+          `Category: ${noun}`,
+          status === "ACTIVE" ? "Current assignments only" : "All assignment history",
+          `Type: ${type === "ALL" ? "All" : type}`,
+          `Employee: ${employeeLabel}`,
+        ],
         columns: ["Code", "Asset", "Assigned to", "Issued", "Returned", "Type"],
-        rows: rows.map((row) => [
+        rows: filteredAssignments.map((row) => [
           row.asset?.assetCode ?? "—",
           row.asset?.name ?? "—",
-          row.user.fullName,
+          assignmentLabel(row),
           formatAssetDateTime(row.assignedAt),
           row.returnedAt ? formatAssetDateTime(row.returnedAt) : "Current",
           row.isTemporary ? "Temporary" : "Standard",
@@ -111,11 +289,14 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
       };
     }
     if (kind === "repairs") {
-      const rows = repairs.filter((row) => status === "ALL" || row.status === status);
       return {
-        filters: [`Category: ${noun}`, `Status: ${status === "ALL" ? "All" : REPAIR_STATUS_LABELS[status as RepairStatus]}`],
+        filters: [
+          `Category: ${noun}`,
+          `Status: ${status === "ALL" ? "All" : REPAIR_STATUS_LABELS[status as RepairStatus]}`,
+          `Asset: ${assetLabel}`,
+        ],
         columns: ["Asset", "Fault", "Type", "Status", "Opened", "Ticket"],
-        rows: rows.map((row) => [
+        rows: filteredRepairs.map((row) => [
           row.asset?.assetCode ?? "—",
           row.faultDescription,
           row.repairType === "INTERNAL" ? "Internal" : "External",
@@ -126,11 +307,13 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         filename: "scot-it-repair-history",
       };
     }
-    const rows = requests.filter((row) => status === "ALL" || row.status === status);
     return {
-      filters: [`Status: ${status === "ALL" ? "All" : PROCUREMENT_STATUS_LABELS[status as ProcurementStatus]}`],
+      filters: [
+        `Status: ${status === "ALL" ? "All" : PROCUREMENT_STATUS_LABELS[status as ProcurementStatus]}`,
+        `Requested by: ${requesterLabel}`,
+      ],
       columns: ["Title", "Qty", "Requested by", "Status", "Selected quote", "Ticket"],
-      rows: rows.map((row) => {
+      rows: filteredRequests.map((row) => {
         const selected = row.quotations.find((quote) => quote.isSelected);
         return [
           row.title,
@@ -143,7 +326,25 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
       }),
       filename: "scot-procurement-status",
     };
-  }, [assignments, assets, isAdmin, kind, noun, repairs, requests, status]);
+  }, [
+    assetId,
+    assetOptions,
+    departmentId,
+    departmentsQuery.data,
+    employeeId,
+    employeeOptions,
+    filteredAssets,
+    filteredAssignments,
+    filteredRepairs,
+    filteredRequests,
+    isAdmin,
+    kind,
+    noun,
+    requestedById,
+    requesterOptions,
+    status,
+    type,
+  ]);
 
   const loading =
     assetsQuery.isLoading ||
@@ -151,15 +352,24 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
     repairsQuery.isLoading ||
     procurementQuery.isLoading;
 
+  const rowCount =
+    kind === "register"
+      ? filteredAssets.length
+      : kind === "assignments"
+        ? filteredAssignments.length
+        : kind === "repairs"
+          ? filteredRepairs.length
+          : filteredRequests.length;
+
   const exportPdf = async () => {
     setExporting(true);
     try {
       await downloadAssetReportPdf({
         title,
-        filename: preview.filename,
-        filters: preview.filters,
-        columns: preview.columns,
-        rows: preview.rows,
+        filename: pdfPreview.filename,
+        filters: pdfPreview.filters,
+        columns: pdfPreview.columns,
+        rows: pdfPreview.rows,
       });
       toast.success("Report downloaded");
     } catch (error) {
@@ -169,21 +379,89 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
     }
   };
 
+  const summaryCards: Array<{
+    label: string;
+    value: number;
+    icon: LucideIcon;
+    tone: string;
+  }> = [
+    {
+      label: `Total ${noun}`,
+      value: summary.total,
+      icon: isAdmin ? Package : Laptop,
+      tone: "bg-[#071b3c]/10 text-[#071b3c] dark:bg-primary/15 dark:text-primary",
+    },
+    {
+      label: "Assigned",
+      value: summary.assigned,
+      icon: UserRound,
+      tone: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
+    },
+    {
+      label: "Available",
+      value: summary.available,
+      icon: CheckCircle2,
+      tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+    },
+    {
+      label: "Under Repair",
+      value: summary.underRepair,
+      icon: Wrench,
+      tone: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+    },
+    {
+      label: "Retired",
+      value: summary.retired,
+      icon: Archive,
+      tone: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-200",
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
-        <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          Asset documents
-        </h2>
-        <p className="mt-1 font-sans text-xs text-slate-500">
-          Generate Handover, Return, or Clearance PDFs with selectable assets. Numbers use AH / AR / AC prefixes.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {summaryCards.map((item, index) => (
+          <motion.div
+            key={item.label}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.04, duration: 0.3 }}
+            whileHover={{ y: -2 }}
+            className={`${card} transition-shadow duration-300 hover:shadow-md`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-sans text-xs text-slate-500">{item.label}</p>
+                <p className="mt-2 font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {loading ? "…" : item.value}
+                </p>
+              </div>
+              <span className={cn("grid size-9 place-items-center rounded-xl", item.tone)}>
+                <item.icon className="size-4" />
+              </span>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+
+      <section className={`${card} p-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <ClipboardList className="size-4 text-steel dark:text-primary" />
+              Asset documents
+            </h2>
+            <p className="mt-1 font-sans text-xs text-slate-500">
+              Generate Handover, Return, or Clearance PDFs. Document numbers use AH / AR / AC prefixes.
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 inline-flex flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1 dark:border-border dark:bg-muted/40">
           {(
             [
-              { id: "HANDOVER" as const, label: "Handover Asset" },
-              { id: "RETURN" as const, label: "Return Asset" },
-              { id: "CLEARANCE" as const, label: "Clearance Asset" },
+              { id: "HANDOVER" as const, label: "Handover", icon: FileOutput },
+              { id: "RETURN" as const, label: "Return", icon: RotateCcw },
+              { id: "CLEARANCE" as const, label: "Clearance", icon: FileCheck2 },
             ] as const
           ).map((item) => (
             <button
@@ -191,16 +469,16 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
               type="button"
               disabled={!actorUserId}
               onClick={() => setDocumentKind(item.id)}
-              className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              className="btn-outline inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border-transparent bg-card px-3 text-xs font-medium shadow-sm hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-card"
             >
-              <FileText className="size-3.5" />
+              <item.icon className="size-3.5" />
               {item.label}
             </button>
           ))}
         </div>
       </section>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
         {kinds.map((option) => (
           <button
             key={option}
@@ -208,97 +486,211 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
             onClick={() => {
               setKind(option);
               setStatus("ALL");
+              setType("ALL");
+              setDepartmentId("ALL");
+              setEmployeeId("ALL");
+              setAssetId("ALL");
+              setRequestedById("ALL");
             }}
-            className={`h-9 rounded-lg border px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] ${
+            className={cn(
+              "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
               kind === option
-                ? "border-gold bg-navy text-navy-foreground"
-                : "border-slate-200/80 bg-white/80 dark:border-border dark:bg-card"
-            }`}
+                ? "bg-card text-slate-900 shadow-sm dark:text-slate-100"
+                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
+            )}
           >
             {KIND_LABELS[option]}
           </button>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
         {kind === "register" && (
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className={field} aria-label="Status">
-            <option value="ALL">All statuses</option>
-            {ASSET_STATUSES.map((value) => (
-              <option key={value} value={value}>
-                {ASSET_STATUS_LABELS[value]}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+              className={field}
+              aria-label="Status"
+            >
+              <option value="ALL">All statuses</option>
+              {ASSET_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {ASSET_STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+            <select
+              value={type}
+              onChange={(event) => setType(event.target.value)}
+              className={field}
+              aria-label="Asset type"
+            >
+              <option value="ALL">All types</option>
+              {typeOptions.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+            <select
+              value={departmentId}
+              onChange={(event) => setDepartmentId(event.target.value)}
+              disabled={departmentsQuery.isLoading}
+              className={field}
+              aria-label="Department"
+            >
+              <option value="ALL">All departments</option>
+              {(departmentsQuery.data ?? [])
+                .filter((department) => department.isActive)
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+            </select>
+            <SearchableReportFilter
+              options={employeeOptions}
+              value={employeeId}
+              onChange={setEmployeeId}
+              allLabel="All employees"
+              placeholder="Search employee…"
+              emptyText="No employees found."
+              loading={usersQuery.isLoading}
+            />
+          </>
         )}
         {kind === "assignments" && (
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className={field} aria-label="Assignment filter">
-            <option value="ALL">All history</option>
-            <option value="ACTIVE">Current only</option>
-          </select>
+          <>
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+              className={field}
+              aria-label="Assignment filter"
+            >
+              <option value="ALL">All history</option>
+              <option value="ACTIVE">Current only</option>
+            </select>
+            <select
+              value={type}
+              onChange={(event) => setType(event.target.value)}
+              className={field}
+              aria-label="Asset type"
+            >
+              <option value="ALL">All types</option>
+              {typeOptions.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+            <SearchableReportFilter
+              options={employeeOptions}
+              value={employeeId}
+              onChange={setEmployeeId}
+              allLabel="All employees"
+              placeholder="Search employee…"
+              emptyText="No employees found."
+              loading={usersQuery.isLoading}
+            />
+          </>
         )}
         {kind === "repairs" && (
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className={field} aria-label="Repair status">
-            <option value="ALL">All statuses</option>
-            {REPAIR_STATUSES.map((value) => (
-              <option key={value} value={value}>
-                {REPAIR_STATUS_LABELS[value]}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+              className={field}
+              aria-label="Repair status"
+            >
+              <option value="ALL">All statuses</option>
+              {REPAIR_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {REPAIR_STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+            <SearchableReportFilter
+              options={assetOptions}
+              value={assetId}
+              onChange={setAssetId}
+              allLabel="All assets"
+              placeholder="Search asset…"
+              emptyText="No assets found."
+              loading={assetsQuery.isLoading}
+            />
+          </>
         )}
         {kind === "procurement" && (
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className={field} aria-label="Procurement status">
-            <option value="ALL">All statuses</option>
-            {Object.entries(PROCUREMENT_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+              className={field}
+              aria-label="Procurement status"
+            >
+              <option value="ALL">All statuses</option>
+              {Object.entries(PROCUREMENT_STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <SearchableReportFilter
+              options={requesterOptions}
+              value={requestedById}
+              onChange={setRequestedById}
+              allLabel="All"
+              placeholder="Search requester…"
+              emptyText="No requesters found."
+              loading={procurementQuery.isLoading}
+            />
+          </>
         )}
         <button
           type="button"
           disabled={loading || exporting}
           onClick={() => void exportPdf()}
-          className="btn-primary ml-auto inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+          className="btn-primary ml-auto inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-4 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
         >
           <Download className="size-3.5" />
           {exporting ? "Preparing PDF…" : "Download PDF"}
         </button>
       </div>
 
-      <p className="font-sans text-xs text-slate-500">
-        {title} · {preview.filters.join(" · ")} · {preview.rows.length} row{preview.rows.length === 1 ? "" : "s"}
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h3 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {title}
+          </h3>
+          <p className="mt-0.5 font-sans text-xs text-slate-500">
+            {pdfPreview.filters.join(" · ")} · {rowCount} row{rowCount === 1 ? "" : "s"}
+          </p>
+        </div>
+      </div>
 
       {loading ? (
         <div className="h-40 animate-pulse rounded-2xl bg-muted" />
-      ) : preview.rows.length === 0 ? (
+      ) : rowCount === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
-          <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">No rows for these filters</p>
+          <FileText className="mx-auto size-8 text-slate-300 dark:text-slate-600" />
+          <p className="mt-3 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+            No rows for these filters
+          </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-border dark:bg-card/90">
-          <table className="min-w-[720px] w-full text-left text-sm">
-            <thead className="border-b bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
-              <tr>
-                {preview.columns.map((column) => (
-                  <th key={column} className="px-4 py-3 font-medium">
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="font-sans text-slate-700 dark:text-slate-300">
-              {preview.rows.map((row, index) => (
-                <tr key={`${kind}-${index}`} className="border-b last:border-0 dark:border-border/60">
-                  {row.map((cell, cellIndex) => (
-                    <td key={cellIndex} className="px-4 py-3">
-                      {cell === "Temporary" ? <StatusPill status="Temporary" /> : cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
+          <div className="overflow-x-auto">
+            {kind === "register" && (
+              <RegisterTable rows={filteredAssets} />
+            )}
+            {kind === "assignments" && (
+              <AssignmentsTable rows={filteredAssignments} />
+            )}
+            {kind === "repairs" && <RepairsTable rows={filteredRepairs} />}
+            {kind === "procurement" && <ProcurementTable rows={filteredRequests} />}
+          </div>
         </div>
       )}
 
@@ -314,5 +706,176 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         />
       )}
     </div>
+  );
+}
+
+function RegisterTable({ rows }: { rows: Asset[] }) {
+  return (
+    <table className="min-w-[880px] w-full text-left text-sm">
+      <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
+        <tr>
+          {["Code", "Name", "Type", "Serial", "Assigned to", "Status", "Condition"].map(
+            (column) => (
+              <th key={column} className="px-4 py-3 font-medium">
+                {column}
+              </th>
+            ),
+          )}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100 dark:divide-border/60">
+        {rows.map((asset) => (
+          <tr
+            key={asset.id}
+            className="transition-colors hover:bg-muted/40"
+          >
+            <td className="px-4 py-3 font-mono text-xs text-slate-500">{asset.assetCode}</td>
+            <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+              {asset.name}
+            </td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{asset.type}</td>
+            <td className="px-4 py-3 font-mono text-xs text-slate-500">{asset.serialNumber}</td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+              {assignmentLabel(currentAssignee(asset))}
+            </td>
+            <td className="px-4 py-3">
+              <AssetStatusBadge status={asset.status} />
+            </td>
+            <td className="px-4 py-3">
+              <AssetConditionBadge condition={asset.condition} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function AssignmentsTable({ rows }: { rows: AssetAssignment[] }) {
+  return (
+    <table className="min-w-[880px] w-full text-left text-sm">
+      <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
+        <tr>
+          {["Code", "Asset", "Assigned to", "Issued", "Returned", "Type"].map((column) => (
+            <th key={column} className="px-4 py-3 font-medium">
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100 dark:divide-border/60">
+        {rows.map((row) => (
+          <tr key={row.id} className="transition-colors hover:bg-muted/40">
+            <td className="px-4 py-3 font-mono text-xs text-slate-500">
+              {row.asset?.assetCode ?? "—"}
+            </td>
+            <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+              {row.asset?.name ?? "—"}
+            </td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+              {assignmentLabel(row)}
+            </td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+              {formatAssetDateTime(row.assignedAt)}
+            </td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+              {row.returnedAt ? formatAssetDateTime(row.returnedAt) : (
+                <StatusPill status="Current" />
+              )}
+            </td>
+            <td className="px-4 py-3">
+              {row.isTemporary ? <StatusPill status="Temporary" /> : "Standard"}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function RepairsTable({ rows }: { rows: RepairRecord[] }) {
+  return (
+    <table className="min-w-[880px] w-full text-left text-sm">
+      <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
+        <tr>
+          {["Asset", "Fault", "Type", "Status", "Opened", "Ticket"].map((column) => (
+            <th key={column} className="px-4 py-3 font-medium">
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100 dark:divide-border/60">
+        {rows.map((row) => (
+          <tr key={row.id} className="transition-colors hover:bg-muted/40">
+            <td className="px-4 py-3 font-mono text-xs text-slate-500">
+              {row.asset?.assetCode ?? "—"}
+            </td>
+            <td className="max-w-xs px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+              <span className="line-clamp-2">{row.faultDescription}</span>
+            </td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+              {row.repairType === "INTERNAL" ? "Internal" : "External"}
+            </td>
+            <td className="px-4 py-3">
+              <RepairStatusBadge status={row.status} />
+            </td>
+            <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+              {formatAssetDate(row.createdAt)}
+            </td>
+            <td className="px-4 py-3 font-mono text-xs text-slate-500">
+              {row.linkedTicket?.ticketNo ?? "—"}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ProcurementTable({ rows }: { rows: ProcurementRequest[] }) {
+  return (
+    <table className="min-w-[880px] w-full text-left text-sm">
+      <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
+        <tr>
+          {["Title", "Qty", "Requested by", "Status", "Selected quote", "Ticket"].map(
+            (column) => (
+              <th key={column} className="px-4 py-3 font-medium">
+                {column}
+              </th>
+            ),
+          )}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100 dark:divide-border/60">
+        {rows.map((row) => {
+          const selected = row.quotations.find((quote) => quote.isSelected);
+          return (
+            <tr key={row.id} className="transition-colors hover:bg-muted/40">
+              <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+                {row.title}
+              </td>
+              <td className="px-4 py-3 tabular-nums text-slate-700 dark:text-slate-300">
+                {row.quantity}
+              </td>
+              <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                {row.requestedBy.fullName}
+              </td>
+              <td className="px-4 py-3">
+                <ProcurementStatusBadge status={row.status} />
+              </td>
+              <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                {selected
+                  ? `${selected.supplierName} · ${formatMoney(selected.amount)}`
+                  : "—"}
+              </td>
+              <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                {row.linkedTicket?.ticketNo ?? "—"}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
