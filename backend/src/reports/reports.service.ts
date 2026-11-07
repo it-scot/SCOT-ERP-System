@@ -1,7 +1,13 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Role, TicketStatus, WorkLogType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { dayEndExclusiveUtc, dayStartUtc } from '../work-logs/date-range';
+import {
+  dayEndExclusiveColombo,
+  dayEndExclusiveUtc,
+  dayStartColombo,
+  dayStartUtc,
+  isoDateInColombo,
+} from '../work-logs/date-range';
 import {
   FindDepartmentReportQueryDto,
   ReportScope,
@@ -33,9 +39,12 @@ export class ReportsService {
       throw new BadRequestException('Signed-in staff member not found');
     }
 
-    const from = dayStartUtc(query.from);
-    const toExclusive = dayEndExclusiveUtc(query.to);
-    if (toExclusive <= from) {
+    const ticketFrom = dayStartColombo(query.from);
+    const ticketToExclusive = dayEndExclusiveColombo(query.to);
+    const logFrom = dayStartUtc(query.from);
+    const logToExclusive = dayEndExclusiveUtc(query.to);
+
+    if (ticketToExclusive <= ticketFrom) {
       throw new BadRequestException('End date must be on or after the start date');
     }
 
@@ -44,27 +53,34 @@ export class ReportsService {
     const includeLogs =
       query.type === ReportScope.WORK_LOGS || query.type === ReportScope.BOTH;
 
+    const liveStatus = includeTickets ? await this.liveTicketStatus() : null;
     const ticketSummary = includeTickets
-      ? await this.ticketSummary(from, toExclusive)
+      ? await this.ticketSummary(ticketFrom, ticketToExclusive)
       : null;
     const ticketsOverTime = includeTickets
-      ? await this.ticketsOverTime(from, toExclusive)
+      ? await this.ticketsOverTime(ticketFrom, ticketToExclusive)
       : [];
     const staff = includeTickets
-      ? await this.staffPerformance(from, toExclusive)
+      ? await this.staffPerformance(ticketFrom, ticketToExclusive)
       : [];
     const workLogSummary = includeLogs
-      ? await this.workLogSummary(from, toExclusive)
+      ? await this.workLogSummary(logFrom, logToExclusive)
       : null;
     const activity =
       query.type === ReportScope.BOTH
-        ? await this.combinedActivity(from, toExclusive)
+        ? await this.combinedActivity(
+            ticketFrom,
+            ticketToExclusive,
+            logFrom,
+            logToExclusive,
+          )
         : [];
 
     return {
       from: query.from,
       to: query.to,
       type: query.type,
+      liveStatus,
       ticketSummary,
       ticketsOverTime,
       staff,
@@ -73,15 +89,38 @@ export class ReportsService {
     };
   }
 
+  /** Current helpdesk queue counts — same source as DI ticket queue summary. */
+  private async liveTicketStatus() {
+    const [open, inProgress, resolved, reopened, closed] = await Promise.all([
+      this.prisma.ticket.count({ where: { status: TicketStatus.OPEN } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.IN_PROGRESS } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.RESOLVED } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.REOPENED } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.CLOSED } }),
+    ]);
+    return {
+      open,
+      inProgress,
+      resolved,
+      reopened,
+      closed,
+      total: open + inProgress + resolved + reopened + closed,
+    };
+  }
+
+  /**
+   * Period activity from the real `tickets` / `ticket_feedback` tables.
+   * Counts are separate events (not a partition of one ticket set):
+   * - opened: createdAt in range (Asia/Colombo day)
+   * - resolved: currently RESOLVED with updatedAt in range (awaiting opener feedback)
+   * - closed: closedAt in range
+   * - reopened: feedback with issueFixed=false created in range
+   */
   private async ticketSummary(from: Date, toExclusive: Date) {
-    const [opened, closedTickets, resolvedOpen, reopenFeedback] =
-      await Promise.all([
+    const [opened, resolved, closedTickets, reopenFeedback] = await Promise.all(
+      [
         this.prisma.ticket.count({
           where: { createdAt: { gte: from, lt: toExclusive } },
-        }),
-        this.prisma.ticket.findMany({
-          where: { closedAt: { gte: from, lt: toExclusive } },
-          select: { createdAt: true, closedAt: true },
         }),
         this.prisma.ticket.count({
           where: {
@@ -89,13 +128,18 @@ export class ReportsService {
             updatedAt: { gte: from, lt: toExclusive },
           },
         }),
+        this.prisma.ticket.findMany({
+          where: { closedAt: { gte: from, lt: toExclusive } },
+          select: { createdAt: true, closedAt: true },
+        }),
         this.prisma.ticketFeedback.count({
           where: {
             issueFixed: false,
             createdAt: { gte: from, lt: toExclusive },
           },
         }),
-      ]);
+      ],
+    );
 
     const closed = closedTickets.length;
     const resolutionHours = closedTickets
@@ -115,7 +159,7 @@ export class ReportsService {
 
     return {
       opened,
-      resolved: resolvedOpen + closed,
+      resolved,
       reopened: reopenFeedback,
       closed,
       avgResolutionHours,
@@ -123,7 +167,7 @@ export class ReportsService {
   }
 
   private async ticketsOverTime(from: Date, toExclusive: Date) {
-    const [openedRows, resolvedRows] = await Promise.all([
+    const [openedRows, closedRows, resolvedRows] = await Promise.all([
       this.prisma.ticket.findMany({
         where: { createdAt: { gte: from, lt: toExclusive } },
         select: { createdAt: true },
@@ -131,6 +175,13 @@ export class ReportsService {
       this.prisma.ticket.findMany({
         where: { closedAt: { gte: from, lt: toExclusive } },
         select: { closedAt: true },
+      }),
+      this.prisma.ticket.findMany({
+        where: {
+          status: TicketStatus.RESOLVED,
+          updatedAt: { gte: from, lt: toExclusive },
+        },
+        select: { updatedAt: true },
       }),
     ]);
 
@@ -150,24 +201,25 @@ export class ReportsService {
     };
 
     const bucketKey = (value: Date) => {
-      if (!useWeekly) return isoDateUtc(value);
-      const monday = startOfWeekUtc(value);
-      return isoDateUtc(monday);
+      const day = isoDateInColombo(value);
+      if (!useWeekly) return day;
+      return isoDateInColombo(startOfWeekColombo(value));
     };
 
     for (const row of openedRows) {
       ensure(bucketKey(row.createdAt)).opened += 1;
     }
-    for (const row of resolvedRows) {
+    for (const row of closedRows) {
       if (!row.closedAt) continue;
       ensure(bucketKey(row.closedAt)).resolved += 1;
     }
+    for (const row of resolvedRows) {
+      ensure(bucketKey(row.updatedAt)).resolved += 1;
+    }
 
-    // Fill empty buckets so the chart has a continuous axis
     const cursor = new Date(from);
     while (cursor < toExclusive) {
-      const key = bucketKey(cursor);
-      ensure(key);
+      ensure(bucketKey(cursor));
       cursor.setUTCDate(cursor.getUTCDate() + (useWeekly ? 7 : 1));
     }
 
@@ -175,30 +227,30 @@ export class ReportsService {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, counts]) => ({
         date,
-        label: useWeekly ? `Week of ${formatShortDate(date)}` : formatShortDate(date),
+        label: useWeekly
+          ? `Week of ${formatShortDate(date)}`
+          : formatShortDate(date),
         opened: counts.opened,
         resolved: counts.resolved,
       }));
   }
 
   private async staffPerformance(from: Date, toExclusive: Date) {
-    const departmentId = await this.diDepartmentId();
+    // Only DI-role technicians (same people who work the helpdesk queue)
     const staff = await this.prisma.user.findMany({
       where: {
+        role: Role.DI,
         status: { notIn: ['RESIGNED', 'TERMINATED'] },
-        OR: [
-          { role: Role.DI },
-          ...(departmentId ? [{ departmentId }] : []),
-        ],
       },
       select: {
         id: true,
         fullName: true,
         employeeId: true,
-        role: true,
       },
       orderBy: { fullName: 'asc' },
     });
+
+    if (staff.length === 0) return [];
 
     const assigned = await this.prisma.ticketAssignee.findMany({
       where: { userId: { in: staff.map((person) => person.id) } },
@@ -207,8 +259,10 @@ export class ReportsService {
         ticket: {
           select: {
             id: true,
+            status: true,
             createdAt: true,
             closedAt: true,
+            updatedAt: true,
             feedback: {
               where: { createdAt: { gte: from, lt: toExclusive } },
               select: { issueFixed: true, rating: true },
@@ -220,17 +274,32 @@ export class ReportsService {
 
     return staff.map((person) => {
       const rows = assigned.filter((row) => row.userId === person.id);
-      const solved = rows.filter(
-        (row) =>
-          row.ticket.closedAt &&
-          row.ticket.closedAt >= from &&
-          row.ticket.closedAt < toExclusive,
+      const solved = rows.filter((row) => {
+        const ticket = row.ticket;
+        if (
+          ticket.closedAt &&
+          ticket.closedAt >= from &&
+          ticket.closedAt < toExclusive
+        ) {
+          return true;
+        }
+        return (
+          ticket.status === TicketStatus.RESOLVED &&
+          ticket.updatedAt >= from &&
+          ticket.updatedAt < toExclusive
+        );
+      });
+      // Deduplicate by ticket id (multiple assignee rows shouldn't happen per user)
+      const uniqueSolved = Array.from(
+        new Map(solved.map((row) => [row.ticket.id, row])).values(),
       );
-      const hours = solved.map(
-        (row) =>
-          (row.ticket.closedAt!.getTime() - row.ticket.createdAt.getTime()) /
-          (1000 * 60 * 60),
-      );
+      const hours = uniqueSolved
+        .filter((row) => row.ticket.closedAt)
+        .map(
+          (row) =>
+            (row.ticket.closedAt!.getTime() - row.ticket.createdAt.getTime()) /
+            (1000 * 60 * 60),
+        );
       const feedback = rows.flatMap((row) => row.ticket.feedback);
       const reopened = feedback.filter((item) => !item.issueFixed).length;
       const ratings = feedback.map((item) => item.rating);
@@ -238,7 +307,7 @@ export class ReportsService {
         userId: person.id,
         fullName: person.fullName,
         employeeId: person.employeeId,
-        ticketsSolved: solved.length,
+        ticketsSolved: uniqueSolved.length,
         avgResolutionHours:
           hours.length === 0
             ? 0
@@ -256,8 +325,18 @@ export class ReportsService {
   }
 
   private async workLogSummary(from: Date, toExclusive: Date) {
+    // All work logs owned by DI-role staff (same table as /work-logs)
+    const diUsers = await this.prisma.user.findMany({
+      where: { role: Role.DI },
+      select: { id: true },
+    });
+    const diIds = diUsers.map((user) => user.id);
+
     const logs = await this.prisma.workLog.findMany({
-      where: { date: { gte: from, lt: toExclusive } },
+      where: {
+        userId: { in: diIds },
+        date: { gte: from, lt: toExclusive },
+      },
       select: { workType: true, minutesSpent: true },
     });
     const byType = WORK_LOG_TYPES.map((workType) => {
@@ -280,10 +359,21 @@ export class ReportsService {
     };
   }
 
-  private async combinedActivity(from: Date, toExclusive: Date) {
+  private async combinedActivity(
+    ticketFrom: Date,
+    ticketToExclusive: Date,
+    logFrom: Date,
+    logToExclusive: Date,
+  ) {
+    const diUsers = await this.prisma.user.findMany({
+      where: { role: Role.DI },
+      select: { id: true },
+    });
+    const diIds = diUsers.map((user) => user.id);
+
     const [opened, closed, logs] = await Promise.all([
       this.prisma.ticket.findMany({
-        where: { createdAt: { gte: from, lt: toExclusive } },
+        where: { createdAt: { gte: ticketFrom, lt: ticketToExclusive } },
         select: {
           id: true,
           ticketNo: true,
@@ -295,7 +385,7 @@ export class ReportsService {
         take: 80,
       }),
       this.prisma.ticket.findMany({
-        where: { closedAt: { gte: from, lt: toExclusive } },
+        where: { closedAt: { gte: ticketFrom, lt: ticketToExclusive } },
         select: {
           id: true,
           ticketNo: true,
@@ -306,7 +396,10 @@ export class ReportsService {
         take: 80,
       }),
       this.prisma.workLog.findMany({
-        where: { date: { gte: from, lt: toExclusive } },
+        where: {
+          userId: { in: diIds },
+          date: { gte: logFrom, lt: logToExclusive },
+        },
         select: {
           id: true,
           date: true,
@@ -348,14 +441,6 @@ export class ReportsService {
       .sort((a, b) => b.at.getTime() - a.at.getTime())
       .slice(0, 60);
   }
-
-  private async diDepartmentId() {
-    const department = await this.prisma.department.findFirst({
-      where: { OR: [{ code: 'DI' }, { name: 'Digital Infrastructure' }] },
-      select: { id: true },
-    });
-    return department?.id ?? null;
-  }
 }
 
 function round1(value: number) {
@@ -370,22 +455,20 @@ function formatMinutes(minutes: number) {
   return `${hours}h ${rest}m`;
 }
 
-function isoDateUtc(value: Date) {
-  const year = value.getUTCFullYear();
-  const month = String(value.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(value.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+function startOfWeekColombo(value: Date) {
+  const day = isoDateInColombo(value);
+  const [year, month, date] = day.split('-').map(Number);
+  // Build Colombo midnight for that calendar day, then find Monday
+  const colomboMidnightUtc = dayStartColombo(
+    `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`,
+  );
+  const shifted = new Date(colomboMidnightUtc.getTime() + COLOMBO_OFFSET_MS);
+  const weekday = shifted.getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  return new Date(colomboMidnightUtc.getTime() + mondayOffset * 24 * 60 * 60 * 1000);
 }
 
-function startOfWeekUtc(value: Date) {
-  const date = new Date(
-    Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()),
-  );
-  const weekday = date.getUTCDay();
-  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
-  date.setUTCDate(date.getUTCDate() + mondayOffset);
-  return date;
-}
+const COLOMBO_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
 function formatShortDate(iso: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);

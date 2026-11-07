@@ -12,6 +12,16 @@ export type TicketReportSummary = {
   avgResolutionHours: number;
 };
 
+/** Live helpdesk status counts from the real `tickets` table (no date filter). */
+export type LiveTicketStatus = {
+  open: number;
+  inProgress: number;
+  resolved: number;
+  reopened: number;
+  closed: number;
+  total: number;
+};
+
 export type TicketsOverTimePoint = {
   date: string;
   label: string;
@@ -55,6 +65,7 @@ export type DepartmentReport = {
   from: string;
   to: string;
   type: ReportScope;
+  liveStatus: LiveTicketStatus | null;
   ticketSummary: TicketReportSummary | null;
   ticketsOverTime: TicketsOverTimePoint[];
   staff: StaffPerformanceRow[];

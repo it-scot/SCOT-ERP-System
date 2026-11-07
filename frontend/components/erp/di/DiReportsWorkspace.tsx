@@ -52,6 +52,7 @@ import {
 } from "@/lib/di-reports";
 import {
   formatMinutesSpent,
+  last30DaysRange,
   thisMonthRange,
   thisWeekRange,
   WORK_LOG_TYPE_LABELS,
@@ -104,10 +105,12 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const actorUserId = actor.user?.id ?? null;
-  const month = thisMonthRange();
-  const [preset, setPreset] = useState<"week" | "month" | "custom">("month");
-  const [from, setFrom] = useState(month.from);
-  const [to, setTo] = useState(month.to);
+  const initialRange = last30DaysRange();
+  const [preset, setPreset] = useState<"week" | "month" | "days30" | "custom">(
+    "days30",
+  );
+  const [from, setFrom] = useState(initialRange.from);
+  const [to, setTo] = useState(initialRange.to);
   const [type, setType] = useState<ReportScope>("BOTH");
   const [exporting, setExporting] = useState(false);
 
@@ -116,7 +119,7 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
     if (view !== "DI") router.replace("/");
   }, [embedded, ready, router, view]);
 
-  const applyPreset = (next: "week" | "month" | "custom") => {
+  const applyPreset = (next: "week" | "month" | "days30" | "custom") => {
     setPreset(next);
     if (next === "week") {
       const range = thisWeekRange();
@@ -125,6 +128,11 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
     }
     if (next === "month") {
       const range = thisMonthRange();
+      setFrom(range.from);
+      setTo(range.to);
+    }
+    if (next === "days30") {
+      const range = last30DaysRange();
       setFrom(range.from);
       setTo(range.to);
     }
@@ -211,7 +219,8 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
         )}
         <p className="mb-5 flex items-start gap-2 font-sans text-sm text-slate-500 dark:text-slate-400">
           <BarChart3 className="mt-0.5 size-4 shrink-0 text-steel dark:text-primary" />
-          Ticket and work-log activity for Digital Infrastructure. Filters apply to charts, tables, and the PDF.
+          Live counts come from the same Helpdesk tickets and DI work logs as the rest of the system.
+          Date filters apply to period charts, tables, and the PDF.
         </p>
 
         <div className="mb-5 flex flex-wrap gap-2">
@@ -226,41 +235,37 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
               {exporting ? "Preparing PDF…" : "Download PDF"}
             </button>
           )}
-          {(["week", "month", "custom"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => applyPreset(option)}
-              className={cn(
-                "h-9 cursor-pointer rounded-lg border px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98]",
-                preset === option
-                  ? "border-gold bg-navy text-navy-foreground"
-                  : "border-slate-200/80 bg-white/80 dark:border-border dark:bg-card",
-              )}
-            >
-              {option === "week" ? "This week" : option === "month" ? "This month" : "Custom"}
-            </button>
-          ))}
-          <input
-            type="date"
-            value={from}
-            onChange={(event) => {
-              setPreset("custom");
-              setFrom(event.target.value);
-            }}
+          <select
+            value={preset}
+            onChange={(event) =>
+              applyPreset(event.target.value as "week" | "month" | "days30" | "custom")
+            }
             className={field}
-            aria-label="From date"
-          />
-          <input
-            type="date"
-            value={to}
-            onChange={(event) => {
-              setPreset("custom");
-              setTo(event.target.value);
-            }}
-            className={field}
-            aria-label="To date"
-          />
+            aria-label="Date range"
+          >
+            <option value="days30">Last 30 days</option>
+            <option value="week">This week</option>
+            <option value="month">This month</option>
+            <option value="custom">Custom</option>
+          </select>
+          {preset === "custom" && (
+            <>
+              <input
+                type="date"
+                value={from}
+                onChange={(event) => setFrom(event.target.value)}
+                className={field}
+                aria-label="From date"
+              />
+              <input
+                type="date"
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+                className={field}
+                aria-label="To date"
+              />
+            </>
+          )}
           <select
             value={type}
             onChange={(event) => setType(event.target.value as ReportScope)}
@@ -297,11 +302,87 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
           <p className={`${card} text-sm text-slate-500`}>No report data for this range.</p>
         ) : (
           <div className="space-y-6">
+            {report.liveStatus && (
+              <section>
+                <h2 className="mb-1 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  Current helpdesk
+                </h2>
+                <p className="mb-3 font-sans text-xs text-slate-500">
+                  Live status counts from all tickets (same source as the DI ticket queue)
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  {(
+                    [
+                      {
+                        label: "Open",
+                        value: report.liveStatus.open,
+                        icon: FolderOpen,
+                        tone: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
+                      },
+                      {
+                        label: "In progress",
+                        value: report.liveStatus.inProgress,
+                        icon: Timer,
+                        tone: "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300",
+                      },
+                      {
+                        label: "Resolved",
+                        value: report.liveStatus.resolved,
+                        icon: CheckCircle2,
+                        tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+                      },
+                      {
+                        label: "Reopened",
+                        value: report.liveStatus.reopened,
+                        icon: RefreshCcw,
+                        tone: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+                      },
+                      {
+                        label: "Closed",
+                        value: report.liveStatus.closed,
+                        icon: Ticket,
+                        tone: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-200",
+                      },
+                    ] as const
+                  ).map((item, index) => (
+                    <motion.div
+                      key={item.label}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.04, duration: 0.3 }}
+                      whileHover={{ y: -2 }}
+                      className={`${card} transition-shadow duration-300 hover:shadow-md`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-sans text-xs text-slate-500">{item.label}</p>
+                          <p className="mt-2 font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                            {item.value}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "grid size-9 place-items-center rounded-xl",
+                            item.tone,
+                          )}
+                        >
+                          <item.icon className="size-4" />
+                        </span>
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {report.ticketSummary && (
               <section>
-                <h2 className="mb-3 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  Ticket summary
+                <h2 className="mb-1 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  Period ticket activity
                 </h2>
+                <p className="mb-3 font-sans text-xs text-slate-500">
+                  Events in {from} → {to} (opened / resolved awaiting feedback / closed / reopened)
+                </p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   {(
                     [

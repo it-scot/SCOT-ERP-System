@@ -12,9 +12,18 @@ export async function seedWorkLogs(
     select: { id: true },
   });
 
+  const day = (daysAgo: number) => {
+    const value = new Date();
+    value.setHours(0, 0, 0, 0);
+    value.setDate(value.getDate() - daysAgo);
+    return new Date(
+      Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()),
+    );
+  };
+
   const logs = [
     {
-      date: new Date('2026-10-27'),
+      date: day(3),
       workType: WorkLogType.MAINTENANCE,
       title: 'Core switch firmware check',
       description:
@@ -22,7 +31,7 @@ export async function seedWorkLogs(
       minutesSpent: 90,
     },
     {
-      date: new Date('2026-10-28'),
+      date: day(2),
       workType: WorkLogType.MEETING,
       title: 'Weekly DI standup',
       description:
@@ -30,7 +39,7 @@ export async function seedWorkLogs(
       minutesSpent: 45,
     },
     {
-      date: new Date('2026-10-28'),
+      date: day(2),
       workType: WorkLogType.NETWORK,
       title: 'Lecture Hall 3 AP survey',
       description:
@@ -38,7 +47,7 @@ export async function seedWorkLogs(
       minutesSpent: 120,
     },
     {
-      date: new Date('2026-10-29'),
+      date: day(1),
       workType: WorkLogType.SOFTWARE,
       title: 'SSO timeout review',
       description:
