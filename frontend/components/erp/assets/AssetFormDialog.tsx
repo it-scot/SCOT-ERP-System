@@ -174,7 +174,6 @@ export function AssetFormDialog({
       if (asset) {
         await updateAsset.mutateAsync({
           id: asset.id,
-          assetCode: assetCode.trim(),
           name: name.trim(),
           type: submitType,
           brand: brand.trim(),
@@ -218,7 +217,6 @@ export function AssetFormDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
         >
           <motion.div
             role="dialog"
@@ -281,8 +279,10 @@ export function AssetFormDialog({
                 <span className="text-xs font-medium">Asset code</span>
                 <input
                   value={assetCode}
-                  readOnly={!isEdit && codeLocked}
+                  disabled={isEdit}
+                  readOnly={isEdit || codeLocked}
                   onChange={(event) => {
+                    if (isEdit) return;
                     setCodeLocked(false);
                     setAssetCode(event.target.value.toUpperCase());
                   }}
@@ -291,11 +291,11 @@ export function AssetFormDialog({
                       ? `${assetCategoryCodePrefix(scope)}-LAP-003`
                       : `${assetCategoryCodePrefix(scope)}-DSK-002`
                   }
-                  className={`${field} font-mono ${!isEdit && codeLocked ? "bg-muted/60 text-slate-700 dark:text-slate-200" : ""}`}
+                  className={`${field} font-mono ${isEdit || codeLocked ? "bg-muted/60 text-slate-700 dark:text-slate-200" : ""} disabled:cursor-not-allowed disabled:opacity-80`}
                 />
                 <span className="block font-sans text-[11px] text-slate-500">
                   {isEdit
-                    ? "Changing the code is allowed when editing, but it must stay unique."
+                    ? "Asset code cannot be changed."
                     : codeLocked
                       ? nextCodeQuery.isFetching
                         ? "Generating next code…"

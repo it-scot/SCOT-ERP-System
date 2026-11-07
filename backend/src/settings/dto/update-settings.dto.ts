@@ -22,6 +22,12 @@ export class UpdateSettingsDto {
   @MaxLength(20_000)
   leavePolicyText?: string;
 
+  /** SCOT Campus letterhead logo as a data URL (JPG/PNG/WEBP). Pass empty string to clear. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(8_000_000)
+  campusLogoUrl?: string | null;
+
   @IsEnum(Role)
   actorRole!: Role;
 }

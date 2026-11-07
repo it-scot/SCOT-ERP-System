@@ -25,20 +25,22 @@ export function AssetAssignmentsPanel({
   loading,
   error,
   scope,
-  returningId,
   onOpen,
   onAssign,
-  onReturn,
+  onHandover,
+  onReturnEmployee,
+  onClearance,
 }: {
   assignments: AssetAssignment[];
   assets: Asset[];
   loading: boolean;
   error: boolean;
   scope: AssetCategory;
-  returningId: string | null;
   onOpen: (assetId: string) => void;
   onAssign: () => void;
-  onReturn: (assignmentId: string) => void;
+  onHandover: () => void;
+  onReturnEmployee: (userId: string) => void;
+  onClearance: () => void;
 }) {
   const noun = scope === "IT" ? "IT" : "Non-IT";
   const usersQuery = useUsers();
@@ -168,13 +170,29 @@ export function AssetAssignmentsPanel({
               </option>
             ))}
         </select>
-        <button
-          type="button"
-          onClick={onAssign}
-          className="ml-auto inline-flex h-9 items-center rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] sm:ml-0"
-        >
-          Assign asset
-        </button>
+        <div className="ml-auto flex flex-wrap items-center gap-2 sm:ml-0">
+          <button
+            type="button"
+            onClick={onHandover}
+            className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border"
+          >
+            Handover PDF
+          </button>
+          <button
+            type="button"
+            onClick={onClearance}
+            className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border"
+          >
+            Clearance
+          </button>
+          <button
+            type="button"
+            onClick={onAssign}
+            className="inline-flex h-9 items-center rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
+          >
+            Assign asset
+          </button>
+        </div>
       </div>
 
       <p className="font-sans text-xs text-slate-500">
@@ -296,42 +314,29 @@ export function AssetAssignmentsPanel({
           <div className="grid gap-3 sm:grid-cols-2">
             {departmentHoldings.map((row) => {
               const asset = assets.find((item) => item.id === row.assetId);
-              const busy = returningId === row.id;
               return (
-                <div
+                <button
                   key={row.id}
-                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
+                  type="button"
+                  onClick={() => onOpen(row.assetId)}
+                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onOpen(row.assetId)}
-                    className="w-full text-left"
-                  >
-                    <p className="font-mono text-xs text-slate-500">
-                      {row.asset?.assetCode ?? asset?.assetCode}
-                    </p>
-                    <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {row.asset?.name ?? asset?.name}
-                    </p>
-                    <p className="mt-1 font-sans text-xs text-slate-500">
-                      {row.department?.name ?? "Department"} · Issued{" "}
-                      {formatAssetDateTime(row.assignedAt)}
-                    </p>
-                    {row.isTemporary && (
-                      <div className="mt-2">
-                        <StatusPill status="Temporary" />
-                      </div>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onReturn(row.id)}
-                    className="mt-3 h-8 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:border-border"
-                  >
-                    {busy ? "Returning…" : "Return"}
-                  </button>
-                </div>
+                  <p className="font-mono text-xs text-slate-500">
+                    {row.asset?.assetCode ?? asset?.assetCode}
+                  </p>
+                  <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {row.asset?.name ?? asset?.name}
+                  </p>
+                  <p className="mt-1 font-sans text-xs text-slate-500">
+                    {row.department?.name ?? "Department"} · Issued{" "}
+                    {formatAssetDateTime(row.assignedAt)}
+                  </p>
+                  {row.isTemporary && (
+                    <div className="mt-2">
+                      <StatusPill status="Temporary" />
+                    </div>
+                  )}
+                </button>
               );
             })}
           </div>
@@ -345,10 +350,12 @@ export function AssetAssignmentsPanel({
             employee={selectedEmployee}
             assets={assets}
             scope={scope}
-            returningId={returningId}
             onClose={() => setSelectedUserId(null)}
             onOpenAsset={onOpen}
-            onReturn={onReturn}
+            onRecordReturn={() => {
+              onReturnEmployee(selectedEmployee.userId);
+              setSelectedUserId(null);
+            }}
           />
         )}
       </AnimatePresence>

@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import { assertUpload } from '../files/file-policy';
 import { DEFAULT_LEAVE_POLICY } from '../hr/leave-policy.default';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
@@ -39,7 +40,16 @@ export class SettingsService {
       );
     }
 
-    await this.get();
+    const current = await this.get();
+
+    if (dto.campusLogoUrl !== undefined && dto.campusLogoUrl) {
+      assertUpload({
+        kind: 'photo',
+        dataUrl: dto.campusLogoUrl,
+        maxSizeMB: current.maxPhotoSizeMB,
+      });
+    }
+
     return this.prisma.systemSettings.update({
       where: { id: 'default' },
       data: {
@@ -51,6 +61,13 @@ export class SettingsService {
           : {}),
         ...(dto.leavePolicyText !== undefined
           ? { leavePolicyText: dto.leavePolicyText }
+          : {}),
+        ...(dto.campusLogoUrl !== undefined
+          ? {
+              campusLogoUrl: dto.campusLogoUrl?.trim()
+                ? dto.campusLogoUrl.trim()
+                : null,
+            }
           : {}),
       },
     });

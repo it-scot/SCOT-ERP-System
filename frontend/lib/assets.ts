@@ -731,6 +731,75 @@ export function assignAsset(assetId: string, payload: AssignAssetPayload) {
   return apiPost<AssetAssignment>(`/assets/${assetId}/assign`, payload);
 }
 
+export type AssetDocumentType = "HANDOVER" | "RETURN" | "CLEARANCE";
+export type AssetDocumentStatus = "DRAFT" | "CONFIRMED";
+
+export type AssetDocument = {
+  id: string;
+  documentNo: string;
+  type: AssetDocumentType;
+  status: AssetDocumentStatus;
+  category: AssetCategory;
+  employeeId: string;
+  issuedById: string;
+  assetIds: string[];
+  assignmentIds: string[] | null;
+  notes: string | null;
+  confirmedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  employee: {
+    id: string;
+    fullName: string;
+    employeeId: string | null;
+    email: string;
+    department: { id: string; name: string; code: string | null } | null;
+  };
+  issuedBy: {
+    id: string;
+    fullName: string;
+    employeeId: string | null;
+    email: string;
+    role: Role;
+  };
+  assets?: Array<{
+    id: string;
+    assetCode: string;
+    name: string;
+    serialNumber: string;
+    condition: AssetCondition;
+    category: AssetCategory;
+    status: AssetStatus;
+    type?: string;
+  }>;
+};
+
+export type CreateAssetDocumentPayload = {
+  type: AssetDocumentType;
+  category: AssetCategory;
+  employeeUserId: string;
+  assetIds: string[];
+  assignmentIds?: string[];
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function createAssetDocument(payload: CreateAssetDocumentPayload) {
+  return apiPost<AssetDocument>("/assets/documents", payload);
+}
+
+export function confirmAssetDocument(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiPost<AssetDocument>(`/assets/documents/${id}/confirm`, payload);
+}
+
+export function fetchAssetDocument(id: string) {
+  return apiGet<AssetDocument>(`/assets/documents/${id}`);
+}
+
 export function returnAssignment(
   assignmentId: string,
   payload: { notes?: string; actorUserId: string; actorRole: Role },

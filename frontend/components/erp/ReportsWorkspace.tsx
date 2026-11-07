@@ -25,7 +25,7 @@ export function ReportsWorkspace() {
       <div className="mx-auto max-w-7xl">
         <PageHeader eyebrow="Admin & Logistics" title="Reports">
           <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-            Non-IT register, current assignments, and campus procurement. Download a navy/gold PDF of the filtered table.
+            Non-IT register, assignments, procurement, plus Handover / Return / Clearance documents.
           </p>
         </PageHeader>
         <AssetReportsPanel scope="NON_IT" />
@@ -37,7 +37,7 @@ export function ReportsWorkspace() {
     <div className="mx-auto max-w-7xl">
       <PageHeader eyebrow="Digital Infrastructure" title="Reports">
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          Department ticket/work-log reports, plus IT asset, assignment, repair, and procurement PDFs.
+          Department ticket/work-log reports, IT asset PDFs, and Handover / Return / Clearance documents.
         </p>
       </PageHeader>
       <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-muted p-1">

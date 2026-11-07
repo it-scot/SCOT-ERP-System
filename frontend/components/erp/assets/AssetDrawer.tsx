@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Pencil, RotateCcw, Wrench, X } from "lucide-react";
+import { Pencil, Wrench, X } from "lucide-react";
 import {
   AssetConditionBadge,
   AssetStatusBadge,
@@ -28,7 +28,6 @@ export function AssetDrawer({
   onAssign,
   onRepair,
   onLoanReplacement,
-  onReturn,
 }: {
   asset: Asset;
   onClose: () => void;
@@ -36,7 +35,6 @@ export function AssetDrawer({
   onAssign: () => void;
   onRepair: () => void;
   onLoanReplacement?: () => void;
-  onReturn: (assignmentId: string) => void;
 }) {
   const detailQuery = useAsset(asset.id);
   const historyQuery = useAssetHistory(asset.id);
@@ -113,15 +111,6 @@ export function AssetDrawer({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
               >
                 Assign
-              </button>
-            )}
-            {assignee && !assignee.returnedAt && (
-              <button
-                type="button"
-                onClick={() => onReturn(assignee.id)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98]"
-              >
-                <RotateCcw className="size-3.5" /> Return
               </button>
             )}
             {detail.status !== "RETIRED" && (

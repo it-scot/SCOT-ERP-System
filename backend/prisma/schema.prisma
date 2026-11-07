@@ -148,6 +148,20 @@ enum NotificationType {
   PROCUREMENT_PURCHASED
   PROCUREMENT_HANDED_OVER
   PROCUREMENT_COMMENT
+  ASSET_HANDOVER
+  ASSET_RETURN
+  ASSET_CLEARANCE
+}
+
+enum AssetDocumentType {
+  HANDOVER
+  RETURN
+  CLEARANCE
+}
+
+enum AssetDocumentStatus {
+  DRAFT
+  CONFIRMED
 }
 
 enum WorkLogType {
@@ -328,6 +342,8 @@ model User {
   procurementComments           ProcurementComment[]
   tasksAssigned                 Task[]               @relation("TaskAssignee")
   tasksCreated                  Task[]               @relation("TaskAssigner")
+  assetDocumentsReceived        AssetDocument[]      @relation("AssetDocumentEmployee")
+  assetDocumentsIssued          AssetDocument[]      @relation("AssetDocumentIssuer")
 
   @@map("users")
 }
@@ -455,6 +471,8 @@ model SystemSettings {
   maxPhotoSizeMB    Float    @default(2)
   maxDocumentSizeMB Float    @default(5)
   leavePolicyText   String   @default("") @db.Text
+  /// SCOT Campus letterhead logo (data URL) for asset documents / PDFs
+  campusLogoUrl     String?  @db.Text
   updatedAt         DateTime @updatedAt
 
   @@map("system_settings")
@@ -583,6 +601,8 @@ model Notification {
   taskId               String?
   procurementRequest   ProcurementRequest? @relation(fields: [procurementRequestId], references: [id], onDelete: SetNull)
   procurementRequestId String?
+  assetDocument        AssetDocument?      @relation(fields: [assetDocumentId], references: [id], onDelete: SetNull)
+  assetDocumentId      String?
   isRead               Boolean             @default(false)
   createdAt            DateTime            @default(now())
 
@@ -757,6 +777,33 @@ model AssetMovement {
   @@index([assetId, createdAt])
   @@index([type, createdAt])
   @@map("asset_movements")
+}
+
+/// Official asset paperwork: handover (AH), return (AR), clearance (AC).
+model AssetDocument {
+  id            String              @id @default(cuid())
+  documentNo    String              @unique
+  type          AssetDocumentType
+  status        AssetDocumentStatus @default(DRAFT)
+  category      AssetCategory
+  employee      User                @relation("AssetDocumentEmployee", fields: [employeeId], references: [id])
+  employeeId    String
+  issuedBy      User                @relation("AssetDocumentIssuer", fields: [issuedById], references: [id])
+  issuedById    String
+  /// Selected asset ids included on the PDF
+  assetIds      Json
+  /// Active assignment ids (return / clearance)
+  assignmentIds Json?
+  notes         String?             @db.Text
+  confirmedAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  notifications Notification[]
+
+  @@index([type, createdAt])
+  @@index([employeeId, createdAt])
+  @@index([category, type])
+  @@map("asset_documents")
 }
 
 model Task {

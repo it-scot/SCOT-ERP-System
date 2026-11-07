@@ -1,8 +1,9 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   useAssetAssignments,
@@ -10,6 +11,7 @@ import {
   useAssets,
   useProcurement,
 } from "@/hooks/use-assets";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
 import {
   ASSET_CONDITION_LABELS,
@@ -24,6 +26,7 @@ import {
   formatAssetDateTime,
   formatMoney,
   type AssetCategory,
+  type AssetDocumentType,
   type AssetStatus,
   type ProcurementStatus,
   type RepairStatus,
@@ -47,9 +50,12 @@ const field =
 export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const isAdmin = scope === "NON_IT";
   const kinds = isAdmin ? ADMIN_KINDS : DI_KINDS;
+  const actor = useDashboardActor();
+  const actorUserId = actor.user?.id ?? null;
   const [kind, setKind] = useState<ReportKind>("register");
   const [status, setStatus] = useState("ALL");
   const [exporting, setExporting] = useState(false);
+  const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
 
   const assetsQuery = useAssets({ category: scope });
   const assignmentsQuery = useAssetAssignments();
@@ -164,7 +170,36 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
+        <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          Asset documents
+        </h2>
+        <p className="mt-1 font-sans text-xs text-slate-500">
+          Generate Handover, Return, or Clearance PDFs with selectable assets. Numbers use AH / AR / AC prefixes.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {(
+            [
+              { id: "HANDOVER" as const, label: "Handover Asset" },
+              { id: "RETURN" as const, label: "Return Asset" },
+              { id: "CLEARANCE" as const, label: "Clearance Asset" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={!actorUserId}
+              onClick={() => setDocumentKind(item.id)}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-border"
+            >
+              <FileText className="size-3.5" />
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="flex flex-wrap items-center gap-2">
         {kinds.map((option) => (
           <button
@@ -265,6 +300,18 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {actorUserId && (
+        <AssetDocumentDialog
+          open={Boolean(documentKind)}
+          kind={documentKind ?? "HANDOVER"}
+          scope={scope}
+          actorUserId={actorUserId}
+          assets={assets}
+          assignments={assignmentsQuery.data ?? []}
+          onClose={() => setDocumentKind(null)}
+        />
       )}
     </div>
   );

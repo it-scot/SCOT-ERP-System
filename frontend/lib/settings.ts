@@ -6,6 +6,7 @@ export type SystemSettings = {
   maxPhotoSizeMB: number;
   maxDocumentSizeMB: number;
   leavePolicyText: string;
+  campusLogoUrl: string | null;
   updatedAt: string;
 };
 
@@ -13,6 +14,7 @@ export type UpdateSettingsPayload = {
   maxPhotoSizeMB?: number;
   maxDocumentSizeMB?: number;
   leavePolicyText?: string;
+  campusLogoUrl?: string | null;
   actorRole: Role;
 };
 

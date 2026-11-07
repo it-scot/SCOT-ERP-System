@@ -12,6 +12,7 @@ import { AssetProcurementPanel } from "@/components/erp/assets/AssetProcurementP
 import { AssetRegister } from "@/components/erp/assets/AssetRegister";
 import { AssetRepairsPanel } from "@/components/erp/assets/AssetRepairsPanel";
 import { AssetsOverview } from "@/components/erp/assets/AssetsOverview";
+import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
 import { AssignAssetDialog } from "@/components/erp/assets/AssignAssetDialog";
 import { ProcurementFormDialog } from "@/components/erp/assets/ProcurementFormDialog";
 import { QuotationEditDialog } from "@/components/erp/assets/QuotationEditDialog";
@@ -25,7 +26,6 @@ import {
   useAssets,
   useDeleteQuotation,
   useProcurement,
-  useReturnAssignment,
   useSelectQuotation,
   useUpdateProcurement,
   useUpdateRepair,
@@ -38,6 +38,7 @@ import {
   currentAssignee,
   type Asset,
   type AssetCategory,
+  type AssetDocumentType,
   type ProcurementRequest,
   type Quotation,
   type RepairRecord,
@@ -89,7 +90,6 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const repairsQuery = useAssetRepairs();
   const movementsQuery = useAssetMovements();
   const procurementQuery = useProcurement();
-  const returnAssignment = useReturnAssignment();
   const updateRepair = useUpdateRepair();
   const selectQuote = useSelectQuotation();
   const verify = useVerifyProcurement();
@@ -99,6 +99,8 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
     request: ProcurementRequest;
     quotation: Quotation;
   } | null>(null);
+  const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
+  const [documentUserId, setDocumentUserId] = useState<string | null>(null);
 
   const assets = assetsQuery.data ?? [];
   const requests = procurementQuery.data ?? [];
@@ -145,15 +147,6 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const openAsset = (asset: Asset | string) =>
     setParams({ asset: typeof asset === "string" ? asset : asset.id });
   const closeAsset = () => setParams({ asset: null });
-
-  const handleReturn = (assignmentId: string) => {
-    if (!actorUserId) return;
-    returnAssignment.mutate({
-      assignmentId,
-      actorUserId,
-      actorRole,
-    });
-  };
 
   const handleLoanReplacement = (repair: RepairRecord) => {
     const broken = assets.find((asset) => asset.id === repair.assetId);
@@ -237,14 +230,20 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           loading={assignmentsQuery.isLoading}
           error={assignmentsQuery.isError}
           scope={scope}
-          returningId={
-            returnAssignment.isPending
-              ? returnAssignment.variables?.assignmentId ?? null
-              : null
-          }
           onOpen={openAsset}
           onAssign={() => setParams({ assign: "1" })}
-          onReturn={handleReturn}
+          onHandover={() => {
+            setDocumentUserId(null);
+            setDocumentKind("HANDOVER");
+          }}
+          onReturnEmployee={(userId) => {
+            setDocumentUserId(userId);
+            setDocumentKind("RETURN");
+          }}
+          onClearance={() => {
+            setDocumentUserId(null);
+            setDocumentKind("CLEARANCE");
+          }}
         />
       )}
       {tab === "repairs" && (
@@ -372,6 +371,19 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
             scope={scope}
             onClose={() => setParams({ assign: null, temp: null, repairId: null, user: null })}
           />
+          <AssetDocumentDialog
+            open={Boolean(documentKind)}
+            kind={documentKind ?? "HANDOVER"}
+            scope={scope}
+            actorUserId={actorUserId}
+            assets={assets}
+            assignments={assignmentsQuery.data ?? []}
+            presetUserId={documentUserId}
+            onClose={() => {
+              setDocumentKind(null);
+              setDocumentUserId(null);
+            }}
+          />
           <RepairFormDialog
             open={repairOpen}
             actorUserId={actorUserId}
@@ -429,7 +441,6 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
                   }
                 : undefined
             }
-            onReturn={handleReturn}
           />
         )}
       </AnimatePresence>

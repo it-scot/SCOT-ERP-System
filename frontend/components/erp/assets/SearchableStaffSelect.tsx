@@ -19,6 +19,7 @@ export function SearchableStaffSelect({
   value,
   onChange,
   loading,
+  disabled,
   placeholder = "Search staff…",
   emptyText = "No staff found.",
 }: {
@@ -26,6 +27,7 @@ export function SearchableStaffSelect({
   value: string;
   onChange: (userId: string) => void;
   loading?: boolean;
+  disabled?: boolean;
   placeholder?: string;
   emptyText?: string;
 }) {
@@ -40,13 +42,14 @@ export function SearchableStaffSelect({
   const selected = activeStaff.find((user) => user.id === value) ?? null;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={disabled ? false : open} onOpenChange={(next) => !disabled && setOpen(next)}>
       <PopoverTrigger asChild>
         <button
           type="button"
           role="combobox"
           aria-expanded={open}
-          className="flex h-10 w-full items-center justify-between rounded-lg border border-input bg-card px-3 text-left text-sm outline-none focus:ring-2 focus:ring-ring"
+          disabled={disabled || loading}
+          className="flex h-10 w-full items-center justify-between rounded-lg border border-input bg-card px-3 text-left text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
         >
           <span className={cn("min-w-0 truncate", !selected && "text-muted-foreground")}>
             {selected ? (

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { Input } from "@/components/ui/input";
@@ -9,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
 import { isAdminDashboard } from "@/lib/dashboard-view";
+import { assertPhotoFile, PHOTO_ACCEPT } from "@/lib/files";
+import { fileToCompressedDataUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 
 export function UploadSettings() {
@@ -16,9 +19,12 @@ export function UploadSettings() {
   const { view, ready } = useDashboardView();
   const settingsQuery = useSettings();
   const updateSettings = useUpdateSettings();
+  const logoInputRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState(String(DEFAULT_SETTINGS.maxPhotoSizeMB));
   const [document, setDocument] = useState(String(DEFAULT_SETTINGS.maxDocumentSizeMB));
   const [policy, setPolicy] = useState("");
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
 
   useEffect(() => {
     if (!ready) return;
@@ -32,6 +38,7 @@ export function UploadSettings() {
     setPhoto(String(settingsQuery.data.maxPhotoSizeMB));
     setDocument(String(settingsQuery.data.maxDocumentSizeMB));
     setPolicy(settingsQuery.data.leavePolicyText ?? "");
+    setLogoPreview(settingsQuery.data.campusLogoUrl ?? null);
   }, [settingsQuery.data]);
 
   if (!ready || !isAdminDashboard(view)) {
@@ -51,6 +58,38 @@ export function UploadSettings() {
       leavePolicyText: policy,
       actorRole: view,
     });
+  };
+
+  const onLogoSelected = async (file: File | null) => {
+    if (!file || !settingsQuery.data) return;
+    setLogoBusy(true);
+    try {
+      assertPhotoFile(file, settingsQuery.data.maxPhotoSizeMB);
+      const dataUrl = await fileToCompressedDataUrl(file, 640, 640, 0.85);
+      setLogoPreview(dataUrl);
+      await updateSettings.mutateAsync({
+        campusLogoUrl: dataUrl,
+        actorRole: view,
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not upload logo");
+    } finally {
+      setLogoBusy(false);
+      if (logoInputRef.current) logoInputRef.current.value = "";
+    }
+  };
+
+  const clearLogo = async () => {
+    setLogoBusy(true);
+    try {
+      setLogoPreview(null);
+      await updateSettings.mutateAsync({
+        campusLogoUrl: null,
+        actorRole: view,
+      });
+    } finally {
+      setLogoBusy(false);
+    }
   };
 
   return (
@@ -108,6 +147,61 @@ export function UploadSettings() {
           </section>
         </div>
       </div>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Campus logo
+            </h2>
+            <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+              Used on Asset Handover, Return, and Clearance PDF letterheads. JPG, PNG, or WEBP.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept={PHOTO_ACCEPT}
+              className="hidden"
+              onChange={(event) => void onLogoSelected(event.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button"
+              disabled={logoBusy || updateSettings.isPending}
+              onClick={() => logoInputRef.current?.click()}
+              className="h-9 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+            >
+              {logoBusy ? "Uploading…" : logoPreview ? "Replace logo" : "Upload logo"}
+            </button>
+            {logoPreview && (
+              <button
+                type="button"
+                disabled={logoBusy || updateSettings.isPending}
+                onClick={() => void clearLogo()}
+                className="h-9 rounded-lg border border-slate-200 bg-card px-4 text-sm font-medium hover:bg-muted disabled:opacity-50 dark:border-border"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+        {logoPreview ? (
+          <div className="mt-4 flex items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-border dark:bg-muted/30">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={logoPreview}
+              alt="SCOT Campus logo"
+              className="h-16 w-16 rounded-lg border border-slate-200 object-contain bg-white dark:border-border"
+            />
+            <p className="font-sans text-xs text-slate-500">
+              This logo appears in the navy letterhead of asset documents.
+            </p>
+          </div>
+        ) : (
+          <p className="mt-2 font-sans text-xs text-slate-500">No logo uploaded yet.</p>
+        )}
+      </section>
 
       <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">

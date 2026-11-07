@@ -24,18 +24,16 @@ export function EmployeeAssetsDrawer({
   employee,
   assets,
   scope,
-  returningId,
   onClose,
   onOpenAsset,
-  onReturn,
+  onRecordReturn,
 }: {
   employee: EmployeeAssignmentRow;
   assets: Asset[];
   scope: AssetCategory;
-  returningId: string | null;
   onClose: () => void;
   onOpenAsset: (assetId: string) => void;
-  onReturn: (assignmentId: string) => void;
+  onRecordReturn: () => void;
 }) {
   const noun = scope === "IT" ? "IT" : "Non-IT";
   const count = employee.assignments.length;
@@ -86,6 +84,17 @@ export function EmployeeAssetsDrawer({
           </button>
         </div>
 
+        <div className="border-b border-slate-200/80 px-5 py-3 dark:border-border">
+          <button
+            type="button"
+            disabled={count === 0}
+            onClick={onRecordReturn}
+            className="h-9 w-full rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+          >
+            Record return
+          </button>
+        </div>
+
         <div className="flex-1 space-y-3 overflow-y-auto px-5 py-5">
           {count === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-14 text-center dark:border-border dark:bg-card/70">
@@ -100,42 +109,29 @@ export function EmployeeAssetsDrawer({
               const code = row.asset?.assetCode ?? asset?.assetCode ?? "—";
               const name = row.asset?.name ?? asset?.name ?? "Asset";
               const type = asset?.type ?? "—";
-              const busy = returningId === row.id;
 
               return (
-                <div
+                <button
                   key={row.id}
-                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
+                  type="button"
+                  onClick={() => onOpenAsset(row.assetId)}
+                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onOpenAsset(row.assetId)}
-                    className="flex w-full items-start justify-between gap-3 text-left hover:opacity-90"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-mono text-xs text-slate-500">{code}</p>
-                      <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {name}
-                      </p>
-                      <p className="mt-1 font-sans text-xs text-slate-500">
-                        {type} · Issued {formatAssetDateTime(row.assignedAt)}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {asset && <AssetStatusBadge status={asset.status} />}
-                        {row.isTemporary && <StatusPill status="Temporary" />}
-                      </div>
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs text-slate-500">{code}</p>
+                    <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {name}
+                    </p>
+                    <p className="mt-1 font-sans text-xs text-slate-500">
+                      {type} · Issued {formatAssetDateTime(row.assignedAt)}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {asset && <AssetStatusBadge status={asset.status} />}
+                      {row.isTemporary && <StatusPill status="Temporary" />}
                     </div>
-                    <ChevronRight className="mt-1 size-4 shrink-0 text-slate-400" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onReturn(row.id)}
-                    className="mt-3 h-8 w-full rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium text-slate-700 hover:bg-muted hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:border-border dark:text-slate-200"
-                  >
-                    {busy ? "Returning…" : "Return asset"}
-                  </button>
-                </div>
+                  </div>
+                  <ChevronRight className="mt-1 size-4 shrink-0 text-slate-400" />
+                </button>
               );
             })
           )}

@@ -21,7 +21,10 @@ export type NotificationType =
   | "PROCUREMENT_REJECTED"
   | "PROCUREMENT_PURCHASED"
   | "PROCUREMENT_HANDED_OVER"
-  | "PROCUREMENT_COMMENT";
+  | "PROCUREMENT_COMMENT"
+  | "ASSET_HANDOVER"
+  | "ASSET_RETURN"
+  | "ASSET_CLEARANCE";
 
 export type AppNotification = {
   id: string;
@@ -33,6 +36,7 @@ export type AppNotification = {
   leaveRequestId: string | null;
   taskId: string | null;
   procurementRequestId: string | null;
+  assetDocumentId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
