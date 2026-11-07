@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-07 — Assets Overview redesign (charts + activity)
+2026-11-07 — Department Reports tab charts redesign
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings (including campus logo), IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history, official asset documents), and department **team tasks**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD assigns tasks to department employees, reviews completed work, and sees a monthly department summary. Employees update their own task status (Pending → In Progress → Completed). Status changes poll every 12 seconds so the other side updates without a refresh. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Staff Management, Attendance (any staff), and Settings (upload limits, campus logo, editable leave policy). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard also has IT Assets (register, assign/return with handover/return/clearance PDFs, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and Reports (IT asset / assignment / repair / procurement PDFs plus asset documents and department ticket/work-log reports). Admin & Logistics has Non-IT Assets and Reports (same document types for Non-IT), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
@@ -167,7 +167,7 @@ Dashboard switcher identities:
 - `GET /api/work-logs` — DI only; list own work logs (optional `from`, `to`, `workType`)
 - `PATCH /api/work-logs/:id` — DI only; update own work log
 - `DELETE /api/work-logs/:id` — DI only; delete own work log
-- `GET /api/reports/department` — DI only; date range + type (`TICKETS` / `WORK_LOGS` / `BOTH`). Ticket summary, DI staff performance, work-log totals by type, combined activity when Both
+- `GET /api/reports/department` — DI only; date range + type (`TICKETS` / `WORK_LOGS` / `BOTH`). Ticket summary, `ticketsOverTime` series, DI staff performance, work-log totals by type, combined activity when Both
 - `POST /api/assets` — create asset (DI for IT, Admin & Logistics for Non-IT). `managedBy` is set from category; custom types are persisted for reuse; duplicate `assetCode` rejected
 - `GET /api/assets` — list assets. Optional filters: `category`, `status`, `managedBy`, `type`, `userId` (active assignee), `search`
 - `GET /api/assets/types?category=&includeInactive=` — built-in + custom types (short codes, asset counts); inactive customs hidden from the Add Asset dropdown unless `includeInactive=true`
@@ -239,6 +239,7 @@ Dashboard switcher identities:
 - `/settings` — Upload limits, **campus logo** for asset document letterheads, and leave policy (admin dashboards)
 
 ## Recent Changes Log
+- 2026-11-07 — DI Reports **Department** tab redesigned: icon ticket summary cards; ticket-status donut; opened/resolved over-time bar chart; staff-solved horizontal bars; staff table with initials; combined activity with icons + relative timestamps. API adds `ticketsOverTime` (daily, or weekly when range exceeds 31 days). Filters (week/month/custom + scope) drive all charts.
 - 2026-11-07 — Assets **Overview** redesigned (DI IT + Admin Non-IT): icon summary cards with hover motion; donut chart for status distribution (counts + %); horizontal bar chart for assets by type; recent activity with movement icons, relative timestamps (exact on hover), and fade-in; quick actions use themed buttons + icons.
 - 2026-11-07 — Repairs tab (DI + Admin): entire repair card is clickable to open asset detail (pointer cursor + hover border/shadow); status / loan action buttons still work without opening the card.
 - 2026-11-07 — Button styles polished system-wide within the navy/gold theme. Shared Tailwind utilities: `btn-primary` (steel `#224c94` + white → gold `#f4b700` + black on hover), `btn-outline` / `btn-secondary` (visible border + tint hover in light/dark), `btn-ghost` (subtle accent hover). Shared `Button` variants use these; ERP primary/outline CTAs migrated. Base `button` cursor is pointer when enabled and not-allowed when disabled. ~180–200ms transitions; layouts unchanged.

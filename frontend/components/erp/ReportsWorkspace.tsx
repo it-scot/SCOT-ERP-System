@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 export function ReportsWorkspace() {
   const router = useRouter();
   const { view, ready } = useDashboardView();
-  const [tab, setTab] = useState<"department" | "assets">("assets");
+  const [tab, setTab] = useState<"department" | "assets">("department");
 
   useEffect(() => {
     if (!ready) return;
@@ -43,8 +43,8 @@ export function ReportsWorkspace() {
       <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-muted p-1">
         {(
           [
-            { id: "assets", label: "IT Assets" },
             { id: "department", label: "Department" },
+            { id: "assets", label: "IT Assets" },
           ] as const
         ).map((item) => (
           <button

@@ -12,6 +12,13 @@ export type TicketReportSummary = {
   avgResolutionHours: number;
 };
 
+export type TicketsOverTimePoint = {
+  date: string;
+  label: string;
+  opened: number;
+  resolved: number;
+};
+
 export type StaffPerformanceRow = {
   userId: string;
   fullName: string;
@@ -49,6 +56,7 @@ export type DepartmentReport = {
   to: string;
   type: ReportScope;
   ticketSummary: TicketReportSummary | null;
+  ticketsOverTime: TicketsOverTimePoint[];
   staff: StaffPerformanceRow[];
   workLogSummary: WorkLogReportSummary | null;
   activity: ReportActivityItem[];

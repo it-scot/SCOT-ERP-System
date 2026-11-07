@@ -47,6 +47,9 @@ export class ReportsService {
     const ticketSummary = includeTickets
       ? await this.ticketSummary(from, toExclusive)
       : null;
+    const ticketsOverTime = includeTickets
+      ? await this.ticketsOverTime(from, toExclusive)
+      : [];
     const staff = includeTickets
       ? await this.staffPerformance(from, toExclusive)
       : [];
@@ -63,6 +66,7 @@ export class ReportsService {
       to: query.to,
       type: query.type,
       ticketSummary,
+      ticketsOverTime,
       staff,
       workLogSummary,
       activity,
@@ -116,6 +120,65 @@ export class ReportsService {
       closed,
       avgResolutionHours,
     };
+  }
+
+  private async ticketsOverTime(from: Date, toExclusive: Date) {
+    const [openedRows, resolvedRows] = await Promise.all([
+      this.prisma.ticket.findMany({
+        where: { createdAt: { gte: from, lt: toExclusive } },
+        select: { createdAt: true },
+      }),
+      this.prisma.ticket.findMany({
+        where: { closedAt: { gte: from, lt: toExclusive } },
+        select: { closedAt: true },
+      }),
+    ]);
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const spanDays = Math.max(
+      1,
+      Math.ceil((toExclusive.getTime() - from.getTime()) / dayMs),
+    );
+    const useWeekly = spanDays > 31;
+    const buckets = new Map<string, { opened: number; resolved: number }>();
+
+    const ensure = (key: string) => {
+      if (!buckets.has(key)) {
+        buckets.set(key, { opened: 0, resolved: 0 });
+      }
+      return buckets.get(key)!;
+    };
+
+    const bucketKey = (value: Date) => {
+      if (!useWeekly) return isoDateUtc(value);
+      const monday = startOfWeekUtc(value);
+      return isoDateUtc(monday);
+    };
+
+    for (const row of openedRows) {
+      ensure(bucketKey(row.createdAt)).opened += 1;
+    }
+    for (const row of resolvedRows) {
+      if (!row.closedAt) continue;
+      ensure(bucketKey(row.closedAt)).resolved += 1;
+    }
+
+    // Fill empty buckets so the chart has a continuous axis
+    const cursor = new Date(from);
+    while (cursor < toExclusive) {
+      const key = bucketKey(cursor);
+      ensure(key);
+      cursor.setUTCDate(cursor.getUTCDate() + (useWeekly ? 7 : 1));
+    }
+
+    return Array.from(buckets.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, counts]) => ({
+        date,
+        label: useWeekly ? `Week of ${formatShortDate(date)}` : formatShortDate(date),
+        opened: counts.opened,
+        resolved: counts.resolved,
+      }));
   }
 
   private async staffPerformance(from: Date, toExclusive: Date) {
@@ -305,4 +368,34 @@ function formatMinutes(minutes: number) {
   if (hours === 0) return `${rest}m`;
   if (rest === 0) return `${hours}h`;
   return `${hours}h ${rest}m`;
+}
+
+function isoDateUtc(value: Date) {
+  const year = value.getUTCFullYear();
+  const month = String(value.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(value.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function startOfWeekUtc(value: Date) {
+  const date = new Date(
+    Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()),
+  );
+  const weekday = date.getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  date.setUTCDate(date.getUTCDate() + mondayOffset);
+  return date;
+}
+
+function formatShortDate(iso: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
 }
