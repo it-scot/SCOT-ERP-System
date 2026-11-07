@@ -109,6 +109,7 @@ const SUMMARY_TONES = {
   available: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
   assigned: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
   repair: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  retired: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-200",
 } as const;
 
 export function AssetsOverview({
@@ -208,6 +209,13 @@ export function AssetsOverview({
       tone: SUMMARY_TONES.repair,
       hint: "In workshop",
     },
+    {
+      label: "Retired",
+      value: counts.RETIRED,
+      icon: Archive,
+      tone: SUMMARY_TONES.retired,
+      hint: "Soft-deleted",
+    },
   ];
 
   const chartEmpty = !loading && assets.length === 0;
@@ -216,7 +224,7 @@ export function AssetsOverview({
   return (
     <TooltipProvider delayDuration={200}>
       <div className="space-y-6">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {cards.map((card, index) => (
             <motion.div
               key={card.label}

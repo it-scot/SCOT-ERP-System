@@ -1,20 +1,12 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
-  Archive,
-  CheckCircle2,
   ClipboardList,
   Download,
   FileCheck2,
   FileOutput,
   FileText,
-  Laptop,
-  Package,
   RotateCcw,
-  UserRound,
-  Wrench,
-  type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -114,25 +106,6 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
 
   const noun = isAdmin ? "Non-IT" : "IT";
   const title = `${noun} ${KIND_LABELS[kind]}`;
-
-  const summary = useMemo(() => {
-    const counts: Record<AssetStatus, number> = {
-      AVAILABLE: 0,
-      ASSIGNED: 0,
-      UNDER_REPAIR: 0,
-      RETIRED: 0,
-    };
-    for (const asset of assets) {
-      counts[asset.status] += 1;
-    }
-    return {
-      total: assets.filter((asset) => asset.status !== "RETIRED").length,
-      available: counts.AVAILABLE,
-      assigned: counts.ASSIGNED,
-      underRepair: counts.UNDER_REPAIR,
-      retired: counts.RETIRED,
-    };
-  }, [assets]);
 
   const typeOptions = useMemo(() => {
     return Array.from(new Set(assets.map((asset) => asset.type).filter(Boolean))).sort((a, b) =>
@@ -407,71 +380,8 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
     }
   };
 
-  const summaryCards: Array<{
-    label: string;
-    value: number;
-    icon: LucideIcon;
-    tone: string;
-  }> = [
-    {
-      label: `Total ${noun}`,
-      value: summary.total,
-      icon: isAdmin ? Package : Laptop,
-      tone: "bg-[#071b3c]/10 text-[#071b3c] dark:bg-primary/15 dark:text-primary",
-    },
-    {
-      label: "Assigned",
-      value: summary.assigned,
-      icon: UserRound,
-      tone: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
-    },
-    {
-      label: "Available",
-      value: summary.available,
-      icon: CheckCircle2,
-      tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
-    },
-    {
-      label: "Under Repair",
-      value: summary.underRepair,
-      icon: Wrench,
-      tone: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
-    },
-    {
-      label: "Retired",
-      value: summary.retired,
-      icon: Archive,
-      tone: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-200",
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {summaryCards.map((item, index) => (
-          <motion.div
-            key={item.label}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.04, duration: 0.3 }}
-            whileHover={{ y: -2 }}
-            className={`${card} transition-shadow duration-300 hover:shadow-md`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="font-sans text-xs text-slate-500">{item.label}</p>
-                <p className="mt-2 font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  {loading ? "…" : item.value}
-                </p>
-              </div>
-              <span className={cn("grid size-9 place-items-center rounded-xl", item.tone)}>
-                <item.icon className="size-4" />
-              </span>
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
       <section className={`${card} p-5`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
