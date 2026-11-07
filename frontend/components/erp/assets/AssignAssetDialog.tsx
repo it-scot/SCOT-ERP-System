@@ -10,11 +10,23 @@ import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSe
 import { useAssignAsset } from "@/hooks/use-assets";
 import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
-import { assetScopeRole, type Asset, type AssetCategory, type RepairRecord } from "@/lib/assets";
+import {
+  ASSET_CONDITION_LABELS,
+  ASSET_CONDITIONS,
+  assetScopeRole,
+  defaultHandoverCondition,
+  type Asset,
+  type AssetCategory,
+  type AssetCondition,
+  type RepairRecord,
+} from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+const conditionSelectClass =
+  "h-8 min-w-[7.5rem] rounded-lg border border-input bg-card px-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring dark:bg-card";
 
 type AssignTarget = "employee" | "department";
 
@@ -47,6 +59,7 @@ export function AssignAssetDialog({
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
   const [assetIds, setAssetIds] = useState<string[]>([]);
+  const [conditions, setConditions] = useState<Record<string, AssetCondition>>({});
   const [target, setTarget] = useState<AssignTarget>("employee");
   const [userId, setUserId] = useState("");
   const [departmentId, setDepartmentId] = useState("");
@@ -57,6 +70,10 @@ export function AssignAssetDialog({
   const available = useMemo(
     () => assets.filter((asset) => asset.status === "AVAILABLE"),
     [assets],
+  );
+  const selectedAssets = useMemo(
+    () => available.filter((asset) => assetIds.includes(asset.id)),
+    [available, assetIds],
   );
   const openRepairs = useMemo(
     () => repairs.filter((repair) => repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
@@ -72,6 +89,14 @@ export function AssignAssetDialog({
         ? [presetAssetId]
         : [];
     setAssetIds(preset);
+    setConditions(() => {
+      const next: Record<string, AssetCondition> = {};
+      for (const id of preset) {
+        const asset = available.find((row) => row.id === id);
+        if (asset) next[id] = defaultHandoverCondition(asset);
+      }
+      return next;
+    });
     setTarget("employee");
     setUserId(presetUserId ?? "");
     setDepartmentId("");
@@ -83,6 +108,17 @@ export function AssignAssetDialog({
         : "",
     );
   }, [available, open, presetAssetId, presetRepairId, presetTemporary, presetUserId]);
+
+  useEffect(() => {
+    if (!open) return;
+    setConditions((current) => {
+      const next: Record<string, AssetCondition> = {};
+      for (const asset of selectedAssets) {
+        next[asset.id] = current[asset.id] ?? defaultHandoverCondition(asset);
+      }
+      return next;
+    });
+  }, [open, selectedAssets]);
 
   useEffect(() => {
     if (target === "department") {
@@ -111,6 +147,12 @@ export function AssignAssetDialog({
         ...(target === "department" ? { departmentId } : { userId }),
         isTemporary: target === "department" ? false : isTemporary,
         repairRecordId: target === "department" ? undefined : repairRecordId || undefined,
+        conditionsByAssetId: Object.fromEntries(
+          selectedAssets.map((asset) => [
+            asset.id,
+            conditions[asset.id] ?? defaultHandoverCondition(asset),
+          ]),
+        ),
         notes: notes.trim() || undefined,
         actorUserId,
         actorRole,
@@ -251,6 +293,49 @@ export function AssignAssetDialog({
                   emptyText={`No available ${noun} assets found.`}
                 />
               </div>
+
+              {selectedAssets.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-slate-200/80 p-3 dark:border-border">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Condition at assign
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Never assigned before defaults to Excellent; previously assigned defaults to Good.
+                  </p>
+                  <div className="max-h-40 space-y-2 overflow-y-auto">
+                    {selectedAssets.map((asset) => (
+                      <div
+                        key={asset.id}
+                        className="flex flex-col gap-2 rounded-lg bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-mono text-[11px] text-slate-500">{asset.assetCode}</p>
+                          <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                            {asset.name}
+                          </p>
+                        </div>
+                        <select
+                          value={conditions[asset.id] ?? defaultHandoverCondition(asset)}
+                          onChange={(event) =>
+                            setConditions((current) => ({
+                              ...current,
+                              [asset.id]: event.target.value as AssetCondition,
+                            }))
+                          }
+                          className={conditionSelectClass}
+                          aria-label={`Condition for ${asset.assetCode}`}
+                        >
+                          {ASSET_CONDITIONS.map((value) => (
+                            <option key={value} value={value}>
+                              {ASSET_CONDITION_LABELS[value]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Notes</span>

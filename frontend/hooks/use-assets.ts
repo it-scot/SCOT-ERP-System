@@ -34,6 +34,7 @@ import {
   type AddQuotationPayload,
   type AddQuotationsBatchPayload,
   type AssignAssetPayload,
+  type AssetCondition,
   type AssetsFilters,
   type AssetCategory,
   type CreateAssetDocumentPayload,
@@ -337,15 +338,22 @@ export function useAssignAsset() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (
-      payload: AssignAssetPayload & { assetId?: string; assetIds?: string[] },
+      payload: AssignAssetPayload & {
+        assetId?: string;
+        assetIds?: string[];
+        conditionsByAssetId?: Record<string, AssetCondition>;
+      },
     ) => {
-      const { assetId, assetIds, ...body } = payload;
+      const { assetId, assetIds, conditionsByAssetId, ...body } = payload;
       const ids = assetIds?.length ? assetIds : assetId ? [assetId] : [];
       if (!ids.length) {
         throw new Error("Select at least one asset");
       }
       for (const id of ids) {
-        await assignAsset(id, body);
+        await assignAsset(id, {
+          ...body,
+          condition: conditionsByAssetId?.[id] ?? body.condition,
+        });
       }
       return ids.length;
     },

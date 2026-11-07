@@ -796,6 +796,8 @@ model AssetDocument {
   assetIds      Json
   /// Active assignment ids (return / clearance)
   assignmentIds Json?
+  /// Selected condition per assetId at document generation (`{ [assetId]: AssetCondition }`)
+  conditions    Json?
   notes         String?             @db.Text
   confirmedAt   DateTime?
   createdAt     DateTime            @default(now())

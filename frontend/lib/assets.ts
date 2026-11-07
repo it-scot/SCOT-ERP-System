@@ -239,6 +239,7 @@ export type AssignAssetPayload = {
   departmentId?: string;
   isTemporary?: boolean;
   repairRecordId?: string;
+  condition?: AssetCondition;
   notes?: string;
   actorUserId: string;
   actorRole: Role;
@@ -832,6 +833,7 @@ export type AssetDocument = {
   issuedById: string;
   assetIds: string[];
   assignmentIds: string[] | null;
+  conditions?: Record<string, AssetCondition> | null;
   notes: string | null;
   confirmedAt: string | null;
   createdAt: string;
@@ -868,6 +870,7 @@ export type CreateAssetDocumentPayload = {
   employeeUserId: string;
   assetIds: string[];
   assignmentIds?: string[];
+  conditions?: Array<{ assetId: string; condition: AssetCondition }>;
   notes?: string;
   actorUserId: string;
   actorRole: Role;
@@ -890,9 +893,19 @@ export function fetchAssetDocument(id: string) {
 
 export function returnAssignment(
   assignmentId: string,
-  payload: { notes?: string; actorUserId: string; actorRole: Role },
+  payload: {
+    condition?: AssetCondition;
+    notes?: string;
+    actorUserId: string;
+    actorRole: Role;
+  },
 ) {
   return apiPatch<AssetAssignment>(`/asset-assignments/${assignmentId}/return`, payload);
+}
+
+/** Handover / assign default: never assigned → Excellent, otherwise Good. */
+export function defaultHandoverCondition(asset: Pick<Asset, "_count">): AssetCondition {
+  return (asset._count?.assignments ?? 0) === 0 ? "EXCELLENT" : "GOOD";
 }
 
 export function fetchAssignments(filters?: {

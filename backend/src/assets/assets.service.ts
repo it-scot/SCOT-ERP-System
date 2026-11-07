@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AssetCategory,
+  AssetCondition,
   AssetManagedBy,
   AssetMovementType,
   AssetStatus,
@@ -709,6 +710,9 @@ export class AssetsService {
       }
     }
 
+    const nextCondition =
+      dto.condition ?? (await this.defaultAssignCondition(assetId));
+
     const [assignment] = await this.prisma.$transaction([
       this.prisma.assetAssignment.create({
         data: {
@@ -727,6 +731,7 @@ export class AssetsService {
         data: {
           status: AssetStatus.ASSIGNED,
           currentDepartmentId: nextDepartmentId,
+          condition: nextCondition,
         },
       }),
     ]);
@@ -747,6 +752,7 @@ export class AssetsService {
         departmentId,
         isTemporary: dto.isTemporary ?? false,
         repairRecordId: dto.repairRecordId || null,
+        condition: nextCondition,
       },
     });
 
@@ -800,6 +806,7 @@ export class AssetsService {
               ? { status: AssetStatus.AVAILABLE }
               : {}),
             currentDepartmentId: stockDepartmentId,
+            ...(dto.condition ? { condition: dto.condition } : {}),
           },
         });
       } else {
@@ -810,6 +817,7 @@ export class AssetsService {
               stillActive.departmentId ??
               stillActive.user?.departmentId ??
               stockDepartmentId,
+            ...(dto.condition ? { condition: dto.condition } : {}),
           },
         });
       }
@@ -825,6 +833,7 @@ export class AssetsService {
       metadata: {
         userId: assignment.userId,
         departmentId: assignment.departmentId,
+        condition: dto.condition ?? null,
         assignmentId,
         isTemporary: assignment.isTemporary,
       },
@@ -1295,6 +1304,14 @@ export class AssetsService {
       throw new NotFoundException('Asset not found');
     }
     return asset;
+  }
+
+  /** First-ever assign → Excellent; previously assigned → Good. */
+  private async defaultAssignCondition(assetId: string): Promise<AssetCondition> {
+    const prior = await this.prisma.assetAssignment.count({
+      where: { assetId },
+    });
+    return prior === 0 ? AssetCondition.EXCELLENT : AssetCondition.GOOD;
   }
 
   private async requireActor(userId: string) {

@@ -14,10 +14,13 @@ import { useUsers } from "@/hooks/use-users";
 import { downloadAssetDocumentPdf } from "@/lib/asset-document-pdf";
 import {
   ASSET_CONDITION_LABELS,
+  ASSET_CONDITIONS,
   assetScopeRole,
+  defaultHandoverCondition,
   type Asset,
   type AssetAssignment,
   type AssetCategory,
+  type AssetCondition,
   type AssetDocument,
   type AssetDocumentType,
 } from "@/lib/assets";
@@ -29,23 +32,26 @@ const KIND_META: Record<
 > = {
   HANDOVER: {
     title: "Asset handover",
-    blurb: "Select an employee and available assets, generate the PDF, then mark as issued.",
+    blurb: "Select an employee and available assets, set condition, generate the PDF, then mark as issued.",
     confirmLabel: "Mark as issued",
     generateHint: "HR is notified when the PDF is generated.",
   },
   RETURN: {
     title: "Record return",
-    blurb: "Select assets to return, generate the return PDF, then click OK to confirm in the system.",
+    blurb: "Select assets to return, set condition for each, generate the return PDF, then click OK to confirm.",
     confirmLabel: "OK — confirm return",
     generateHint: "Assets stay assigned until you confirm with OK.",
   },
   CLEARANCE: {
     title: "Asset clearance",
-    blurb: "Select assets for clearance, generate the PDF, then confirm to return them to stock.",
+    blurb: "Select assets for clearance, mark any damage, generate the PDF, then confirm to return them to stock.",
     confirmLabel: "Confirm clearance",
-    generateHint: "HR is notified after clearance is confirmed.",
+    generateHint: "HR is notified after clearance is confirmed (including any damaged assets).",
   },
 };
+
+const conditionSelectClass =
+  "h-8 min-w-[7.5rem] rounded-lg border border-input bg-card px-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 dark:bg-card";
 
 export function AssetDocumentDialog({
   open,
@@ -76,6 +82,7 @@ export function AssetDocumentDialog({
 
   const [userId, setUserId] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [conditions, setConditions] = useState<Record<string, AssetCondition>>({});
   const [notes, setNotes] = useState("");
   const [draft, setDraft] = useState<AssetDocument | null>(null);
   const [pdfReady, setPdfReady] = useState(false);
@@ -124,17 +131,23 @@ export function AssetDocumentDialog({
               specifications: null,
               purchaseDate: "",
               notes: null,
+              deletionReason: null,
               managedBy: scope === "IT" ? "DI" : "ADMIN",
               currentDepartmentId: null,
               currentDepartment: null,
               createdAt: "",
               updatedAt: "",
               assignments: [],
-              _count: { assignments: 0, repairs: 0 },
+              _count: { assignments: 1, repairs: 0 },
             } satisfies Asset),
         };
       });
   }, [assignments, assets, kind, scope, userId]);
+
+  const defaultConditionFor = (asset: Asset): AssetCondition => {
+    if (kind === "HANDOVER") return defaultHandoverCondition(asset);
+    return asset.condition;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -142,6 +155,7 @@ export function AssetDocumentDialog({
     setNotes("");
     setDraft(null);
     setPdfReady(false);
+    setConditions({});
   }, [open, presetUserId, kind]);
 
   useEffect(() => {
@@ -149,7 +163,15 @@ export function AssetDocumentDialog({
     setSelectedIds(selectable.map((row) => row.key));
     setDraft(null);
     setPdfReady(false);
-  }, [open, selectable, userId]);
+    setConditions((current) => {
+      const next: Record<string, AssetCondition> = {};
+      for (const row of selectable) {
+        next[row.assetId] = current[row.assetId] ?? defaultConditionFor(row.asset);
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- defaults recompute when selectable/kind changes
+  }, [open, selectable, userId, kind]);
 
   const selectedRows = selectable.filter((row) => selectedIds.includes(row.key));
 
@@ -165,6 +187,12 @@ export function AssetDocumentDialog({
     setSelectedIds((current) =>
       current.length === selectable.length ? [] : selectable.map((row) => row.key),
     );
+    setDraft(null);
+    setPdfReady(false);
+  };
+
+  const setCondition = (assetId: string, condition: AssetCondition) => {
+    setConditions((current) => ({ ...current, [assetId]: condition }));
     setDraft(null);
     setPdfReady(false);
   };
@@ -189,6 +217,10 @@ export function AssetDocumentDialog({
           kind === "HANDOVER"
             ? undefined
             : selectedRows.map((row) => row.assignmentId!).filter(Boolean),
+        conditions: selectedRows.map((row) => ({
+          assetId: row.assetId,
+          condition: conditions[row.assetId] ?? defaultConditionFor(row.asset),
+        })),
         notes: notes.trim() || undefined,
         actorUserId,
         actorRole,
@@ -198,7 +230,10 @@ export function AssetDocumentDialog({
         assetCode: asset.assetCode,
         name: asset.name,
         serialNumber: asset.serialNumber,
-        condition: asset.condition,
+        condition:
+          conditions[asset.id] ??
+          (document.conditions?.[asset.id] as AssetCondition | undefined) ??
+          asset.condition,
       }));
       try {
         await downloadAssetDocumentPdf({
@@ -326,38 +361,65 @@ export function AssetDocumentDialog({
                       : `No active ${noun} assignments for this employee`}
                   </p>
                 ) : (
-                  <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-slate-200/80 p-2 dark:border-border">
+                  <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-slate-200/80 p-2 dark:border-border">
                     {selectable.map((row) => {
                       const checked = selectedIds.includes(row.key);
+                      const condition =
+                        conditions[row.assetId] ?? defaultConditionFor(row.asset);
                       return (
-                        <label
+                        <div
                           key={row.key}
                           className={cn(
-                            "flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 hover:bg-muted/60",
+                            "flex flex-col gap-2 rounded-lg px-3 py-2 sm:flex-row sm:items-center sm:gap-3",
                             checked && "bg-muted/40",
-                            draft && "pointer-events-none opacity-70",
+                            draft && "opacity-70",
                           )}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggle(row.key)}
-                            disabled={Boolean(draft)}
-                            className="mt-1 size-4 rounded border-input"
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block font-mono text-[11px] text-slate-500">
-                              {row.asset.assetCode}
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggle(row.key)}
+                              disabled={Boolean(draft)}
+                              className="mt-1 size-4 rounded border-input"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-mono text-[11px] text-slate-500">
+                                {row.asset.assetCode}
+                              </span>
+                              <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
+                                {row.asset.name}
+                              </span>
+                              <span className="block text-xs text-slate-500">
+                                {row.asset.serialNumber}
+                                {kind === "HANDOVER"
+                                  ? ` · Default ${ASSET_CONDITION_LABELS[defaultConditionFor(row.asset)]}`
+                                  : ` · Current ${ASSET_CONDITION_LABELS[row.asset.condition]}`}
+                              </span>
                             </span>
-                            <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
-                              {row.asset.name}
+                          </label>
+                          <label className="flex shrink-0 items-center gap-2 sm:pl-0 pl-7">
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                              Condition
                             </span>
-                            <span className="block text-xs text-slate-500">
-                              {row.asset.serialNumber} ·{" "}
-                              {ASSET_CONDITION_LABELS[row.asset.condition]}
-                            </span>
-                          </span>
-                        </label>
+                            <select
+                              value={condition}
+                              disabled={Boolean(draft) || !checked}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={(event) =>
+                                setCondition(row.assetId, event.target.value as AssetCondition)
+                              }
+                              className={conditionSelectClass}
+                              aria-label={`Condition for ${row.asset.assetCode}`}
+                            >
+                              {ASSET_CONDITIONS.map((value) => (
+                                <option key={value} value={value}>
+                                  {ASSET_CONDITION_LABELS[value]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
                       );
                     })}
                   </div>

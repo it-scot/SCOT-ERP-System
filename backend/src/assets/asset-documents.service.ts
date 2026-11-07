@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   AssetCategory,
+  AssetCondition,
   AssetDocumentStatus,
   AssetDocumentType,
   AssetStatus,
@@ -34,6 +35,7 @@ const documentSelect = {
   issuedById: true,
   assetIds: true,
   assignmentIds: true,
+  conditions: true,
   notes: true,
   confirmedAt: true,
   createdAt: true,
@@ -85,6 +87,7 @@ export class AssetDocumentsService {
         condition: true,
         category: true,
         status: true,
+        _count: { select: { assignments: true } },
       },
     });
     if (assets.length !== assetIds.length) {
@@ -97,6 +100,8 @@ export class AssetDocumentsService {
         );
       }
     }
+
+    const conditionsMap = buildConditionsMap(dto.conditions, assets, dto.type);
 
     let assignmentIds: string[] | null = null;
 
@@ -153,10 +158,21 @@ export class AssetDocumentsService {
         issuedById: dto.actorUserId,
         assetIds,
         assignmentIds: assignmentIds ?? undefined,
+        conditions: conditionsMap,
         notes: dto.notes?.trim() || null,
       },
       select: documentSelect,
     });
+
+    const assetsWithCondition = assets.map((asset) => ({
+      id: asset.id,
+      assetCode: asset.assetCode,
+      name: asset.name,
+      serialNumber: asset.serialNumber,
+      condition: conditionsMap[asset.id] ?? asset.condition,
+      category: asset.category,
+      status: asset.status,
+    }));
 
     if (dto.type === AssetDocumentType.HANDOVER) {
       await this.notifyHr({
@@ -173,7 +189,7 @@ export class AssetDocumentsService {
 
     return {
       ...document,
-      assets,
+      assets: assetsWithCondition,
     };
   }
 
@@ -196,6 +212,7 @@ export class AssetDocumentsService {
 
     const assetIds = asStringArray(document.assetIds);
     const assignmentIds = asStringArray(document.assignmentIds);
+    const conditionsMap = asConditionsMap(document.conditions);
 
     if (document.type === AssetDocumentType.HANDOVER) {
       for (const assetId of assetIds) {
@@ -205,18 +222,28 @@ export class AssetDocumentsService {
           actorUserId: dto.actorUserId,
           actorRole: dto.actorRole,
           notes: document.notes,
+          condition: conditionsMap[assetId],
         });
       }
     } else {
       if (!assignmentIds.length) {
         throw new BadRequestException('No assignments linked to this document');
       }
+      const assignments = await this.prisma.assetAssignment.findMany({
+        where: { id: { in: assignmentIds } },
+        select: { id: true, assetId: true },
+      });
+      const assignmentAsset = new Map(
+        assignments.map((row) => [row.id, row.assetId]),
+      );
       for (const assignmentId of assignmentIds) {
+        const assetId = assignmentAsset.get(assignmentId);
         await this.returnOne({
           assignmentId,
           actorUserId: dto.actorUserId,
           actorRole: dto.actorRole,
           notes: document.notes,
+          condition: assetId ? conditionsMap[assetId] : undefined,
         });
       }
     }
@@ -231,17 +258,27 @@ export class AssetDocumentsService {
     });
 
     if (document.type === AssetDocumentType.CLEARANCE) {
-      const codes = (
-        await this.prisma.asset.findMany({
-          where: { id: { in: assetIds } },
-          select: { assetCode: true },
-          take: 5,
-        })
-      ).map((row) => row.assetCode);
+      const clearedAssets = await this.prisma.asset.findMany({
+        where: { id: { in: assetIds } },
+        select: { id: true, assetCode: true, name: true, condition: true },
+      });
+      const codes = clearedAssets.slice(0, 5).map((row) => row.assetCode);
+      const damaged = clearedAssets.filter(
+        (row) =>
+          (conditionsMap[row.id] ?? row.condition) === AssetCondition.DAMAGED ||
+          row.condition === AssetCondition.DAMAGED,
+      );
+      const damagedLine = damaged.length
+        ? ` Damaged: ${damaged
+            .map((row) => `${row.assetCode} (${row.name})`)
+            .join(', ')}.`
+        : '';
       await this.notifyHr({
         type: NotificationType.ASSET_CLEARANCE,
-        title: 'Asset clearance completed',
-        message: `${confirmed.issuedBy.fullName} cleared ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} for ${confirmed.employee.fullName} (${confirmed.documentNo}${codes.length ? `: ${codes.join(', ')}` : ''}${assetIds.length > codes.length ? '…' : ''}).`,
+        title: damaged.length
+          ? 'Asset clearance completed (damage reported)'
+          : 'Asset clearance completed',
+        message: `${confirmed.issuedBy.fullName} cleared ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} for ${confirmed.employee.fullName} (${confirmed.documentNo}${codes.length ? `: ${codes.join(', ')}` : ''}${assetIds.length > codes.length ? '…' : ''}).${damagedLine}`,
         assetDocumentId: confirmed.id,
         excludeUserId: dto.actorUserId,
       });
@@ -266,6 +303,7 @@ export class AssetDocumentsService {
     if (!document) {
       throw new NotFoundException('Asset document not found');
     }
+    const conditionsMap = asConditionsMap(document.conditions);
     const assets = await this.prisma.asset.findMany({
       where: { id: { in: asStringArray(document.assetIds) } },
       select: {
@@ -279,7 +317,13 @@ export class AssetDocumentsService {
         type: true,
       },
     });
-    return { ...document, assets };
+    return {
+      ...document,
+      assets: assets.map((asset) => ({
+        ...asset,
+        condition: conditionsMap[asset.id] ?? asset.condition,
+      })),
+    };
   }
 
   private async nextDocumentNo(type: AssetDocumentType) {
@@ -305,6 +349,7 @@ export class AssetDocumentsService {
     actorUserId: string;
     actorRole: Role;
     notes?: string | null;
+    condition?: AssetCondition;
   }) {
     const asset = await this.prisma.asset.findUnique({
       where: { id: input.assetId },
@@ -343,6 +388,7 @@ export class AssetDocumentsService {
         data: {
           status: AssetStatus.ASSIGNED,
           currentDepartmentId: employee.departmentId,
+          ...(input.condition ? { condition: input.condition } : {}),
         },
       }),
     ]);
@@ -353,6 +399,7 @@ export class AssetDocumentsService {
     actorUserId: string;
     actorRole: Role;
     notes?: string | null;
+    condition?: AssetCondition;
   }) {
     const assignment = await this.prisma.assetAssignment.findUnique({
       where: { id: input.assignmentId },
@@ -396,6 +443,7 @@ export class AssetDocumentsService {
               ? { status: AssetStatus.AVAILABLE }
               : {}),
             currentDepartmentId: stockDepartmentId,
+            ...(input.condition ? { condition: input.condition } : {}),
           },
         });
       } else {
@@ -406,6 +454,7 @@ export class AssetDocumentsService {
               stillActive.departmentId ??
               stillActive.user?.departmentId ??
               stockDepartmentId,
+            ...(input.condition ? { condition: input.condition } : {}),
           },
         });
       }
@@ -514,3 +563,53 @@ function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === 'string');
 }
+
+function asConditionsMap(value: unknown): Record<string, AssetCondition> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, AssetCondition> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (
+      raw === AssetCondition.EXCELLENT ||
+      raw === AssetCondition.GOOD ||
+      raw === AssetCondition.FAIR ||
+      raw === AssetCondition.DAMAGED
+    ) {
+      out[key] = raw;
+    }
+  }
+  return out;
+}
+
+function buildConditionsMap(
+  input:
+    | Array<{ assetId: string; condition: AssetCondition }>
+    | undefined,
+  assets: Array<{
+    id: string;
+    condition: AssetCondition;
+    _count: { assignments: number };
+  }>,
+  type: AssetDocumentType,
+): Record<string, AssetCondition> {
+  const provided = new Map(
+    (input ?? []).map((row) => [row.assetId.trim(), row.condition]),
+  );
+  const map: Record<string, AssetCondition> = {};
+  for (const asset of assets) {
+    const chosen = provided.get(asset.id);
+    if (chosen) {
+      map[asset.id] = chosen;
+      continue;
+    }
+    if (type === AssetDocumentType.HANDOVER) {
+      map[asset.id] =
+        asset._count.assignments === 0
+          ? AssetCondition.EXCELLENT
+          : AssetCondition.GOOD;
+    } else {
+      map[asset.id] = asset.condition;
+    }
+  }
+  return map;
+}
+

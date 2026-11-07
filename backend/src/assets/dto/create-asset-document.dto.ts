@@ -1,4 +1,5 @@
-import { AssetCategory, AssetDocumentType, Role } from '@prisma/client';
+import { AssetCategory, AssetCondition, AssetDocumentType, Role } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -6,7 +7,16 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
+
+export class AssetDocumentConditionItemDto {
+  @IsString()
+  assetId!: string;
+
+  @IsEnum(AssetCondition)
+  condition!: AssetCondition;
+}
 
 export class CreateAssetDocumentDto {
   @IsEnum(AssetDocumentType)
@@ -28,6 +38,13 @@ export class CreateAssetDocumentDto {
   @IsArray()
   @IsString({ each: true })
   assignmentIds?: string[];
+
+  /** Per-asset condition chosen on the document UI (applied on confirm). */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AssetDocumentConditionItemDto)
+  conditions?: AssetDocumentConditionItemDto[];
 
   @IsOptional()
   @IsString()
