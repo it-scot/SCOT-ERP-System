@@ -82,7 +82,7 @@ export function LeaveRejectDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+                className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
               >
                 Keep pending
               </button>

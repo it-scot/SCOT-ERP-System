@@ -106,7 +106,7 @@ export function LeaveBalancesPanel({
         <button
           type="button"
           onClick={() => void overviewQuery.refetch()}
-          className="mt-4 h-9 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+          className="btn-primary mt-4 h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           Retry
         </button>
@@ -173,7 +173,7 @@ export function LeaveBalancesPanel({
             type="button"
             disabled={exporting}
             onClick={() => void exportPdf()}
-            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+            className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             <Download className="size-3.5" />
             {exporting ? "Preparing PDF…" : "Download PDF"}

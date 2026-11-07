@@ -88,7 +88,7 @@ export function ProfileFiles({
           type="button"
           disabled={saving}
           onClick={() => inputRef.current?.click()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#071b3c] px-3 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+          className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
         >
           <Upload className="size-3.5" />
           {hasCv ? "Replace CV" : "Upload CV"}
@@ -111,7 +111,7 @@ export function ProfileFiles({
           <button
             type="button"
             onClick={download}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/80 px-3 text-sm font-medium text-slate-700 transition-all hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:text-slate-200"
+            className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
           >
             <Download className="size-3.5" />
             Download

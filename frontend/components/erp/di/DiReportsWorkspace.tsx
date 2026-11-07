@@ -92,7 +92,7 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
             type="button"
             disabled={!report || exporting}
             onClick={() => void exportPdf()}
-            className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+            className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
           >
             <Download className="size-4" />
             {exporting ? "Preparing PDF…" : "Download PDF"}
@@ -110,7 +110,7 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
             type="button"
             disabled={!report || exporting}
             onClick={() => void exportPdf()}
-            className="flex h-9 items-center gap-2 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+            className="btn-primary flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
           >
             <Download className="size-3.5" />
             {exporting ? "Preparing PDF…" : "Download PDF"}

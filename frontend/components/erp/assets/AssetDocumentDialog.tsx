@@ -394,7 +394,7 @@ export function AssetDocumentDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted dark:border-border"
+                className="btn-outline h-9 rounded-lg px-3 text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
@@ -402,7 +402,7 @@ export function AssetDocumentDialog({
                 type="button"
                 disabled={busy || !selectedRows.length || !userId || Boolean(draft && pdfReady)}
                 onClick={() => void generatePdf()}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-50 dark:border-border"
+                className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 <FileText className="size-3.5" />
                 {busy && !draft ? "Generating…" : draft ? "PDF generated" : "Generate PDF"}
@@ -411,7 +411,7 @@ export function AssetDocumentDialog({
                 type="button"
                 disabled={busy || !draft || !pdfReady}
                 onClick={() => void confirm()}
-                className="h-9 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                className="btn-primary h-9 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 {busy && draft ? "Confirming…" : meta.confirmLabel}
               </button>

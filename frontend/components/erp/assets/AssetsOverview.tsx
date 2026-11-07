@@ -65,21 +65,21 @@ export function AssetsOverview({
         <button
           type="button"
           onClick={onAdd}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
+          className="btn-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           <Plus className="size-4" /> Add asset
         </button>
         <button
           type="button"
           onClick={onAssign}
-          className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 text-sm font-medium hover:bg-muted dark:border-border"
+          className="btn-outline inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium cursor-pointer"
         >
           Assign
         </button>
         <button
           type="button"
           onClick={onRepair}
-          className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 text-sm font-medium hover:bg-muted dark:border-border"
+          className="btn-outline inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium cursor-pointer"
         >
           Record repair
         </button>

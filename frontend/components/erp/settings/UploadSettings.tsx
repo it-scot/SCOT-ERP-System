@@ -100,7 +100,7 @@ export function UploadSettings() {
             type="button"
             disabled={updateSettings.isPending || settingsQuery.isLoading}
             onClick={saveLimits}
-            className="h-9 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+            className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {updateSettings.isPending ? "Saving…" : "Save limits"}
           </button>
@@ -170,7 +170,7 @@ export function UploadSettings() {
               type="button"
               disabled={logoBusy || updateSettings.isPending}
               onClick={() => logoInputRef.current?.click()}
-              className="h-9 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+              className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
               {logoBusy ? "Uploading…" : logoPreview ? "Replace logo" : "Upload logo"}
             </button>
@@ -179,7 +179,7 @@ export function UploadSettings() {
                 type="button"
                 disabled={logoBusy || updateSettings.isPending}
                 onClick={() => void clearLogo()}
-                className="h-9 rounded-lg border border-slate-200 bg-card px-4 text-sm font-medium hover:bg-muted disabled:opacity-50 dark:border-border"
+                className="btn-outline h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
               >
                 Remove
               </button>
@@ -217,7 +217,7 @@ export function UploadSettings() {
             type="button"
             disabled={updateSettings.isPending || settingsQuery.isLoading}
             onClick={savePolicy}
-            className="h-9 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+            className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {updateSettings.isPending ? "Saving…" : "Save policy"}
           </button>

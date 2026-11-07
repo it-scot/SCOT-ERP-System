@@ -72,7 +72,7 @@ export function AssetRepairsPanel({
         <button
           type="button"
           onClick={onCreate}
-          className="inline-flex h-9 items-center rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
+          className="btn-primary inline-flex h-9 items-center rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           Record repair
         </button>
@@ -120,7 +120,7 @@ export function AssetRepairsPanel({
                       type="button"
                       disabled={updatingId === repair.id}
                       onClick={() => onStatus(repair, next)}
-                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Mark {REPAIR_STATUS_LABELS[next]}
                     </button>
@@ -130,7 +130,7 @@ export function AssetRepairsPanel({
                       type="button"
                       disabled={updatingId === repair.id}
                       onClick={() => onStatus(repair, "CANNOT_REPAIR")}
-                      className="h-8 rounded-lg border px-3 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                      className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-60 cursor-pointer"
                     >
                       Cannot repair
                     </button>

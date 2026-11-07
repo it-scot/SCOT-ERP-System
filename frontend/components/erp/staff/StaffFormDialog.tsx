@@ -329,7 +329,7 @@ export function StaffFormDialog({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="h-9 rounded-lg border border-slate-200/80 px-3 text-sm font-medium dark:border-border"
+            className="btn-outline h-9 rounded-lg px-3 text-sm font-medium cursor-pointer"
           >
             Cancel
           </button>
@@ -337,7 +337,7 @@ export function StaffFormDialog({
             type="button"
             disabled={saving}
             onClick={() => void submit()}
-            className="h-9 rounded-lg bg-[#071b3c] px-3 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:bg-primary"
+            className="btn-primary h-9 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {saving ? "Saving…" : editing ? "Save changes" : "Create staff"}
           </button>

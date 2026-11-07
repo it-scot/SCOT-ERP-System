@@ -145,7 +145,7 @@ export function TaskDrawer({
                 type="button"
                 disabled={updateStatus.isPending}
                 onClick={() => updateStatus.mutate({ id: detail.id, status: nextStatus })}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : TASK_NEXT_LABEL[detail.status]}
               </button>
@@ -155,7 +155,7 @@ export function TaskDrawer({
                 type="button"
                 disabled={review.isPending}
                 onClick={() => review.mutate(detail.id)}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {review.isPending ? "Reviewing…" : "Mark as reviewed"}
               </button>

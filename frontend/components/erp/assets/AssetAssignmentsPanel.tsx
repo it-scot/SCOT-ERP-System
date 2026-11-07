@@ -367,7 +367,7 @@ export function AssetAssignmentsPanel({
                               event.stopPropagation();
                               setSelectedUserId(row.userId);
                             }}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium text-slate-700 transition-all hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:text-slate-200"
+                            className="btn-outline inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                           >
                             <Eye className="size-3.5" />
                             View
@@ -423,7 +423,7 @@ export function AssetAssignmentsPanel({
                     type="button"
                     disabled={currentPage <= 1}
                     onClick={() => setPage((value) => Math.max(1, value - 1))}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-card px-3 text-xs disabled:opacity-50 dark:border-border"
+                    className="btn-outline inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs disabled:opacity-50 cursor-pointer"
                   >
                     <ChevronLeft className="size-3.5" />
                     Previous
@@ -435,7 +435,7 @@ export function AssetAssignmentsPanel({
                     type="button"
                     disabled={currentPage >= pageCount}
                     onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-card px-3 text-xs disabled:opacity-50 dark:border-border"
+                    className="btn-outline inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs disabled:opacity-50 cursor-pointer"
                   >
                     Next
                     <ChevronRight className="size-3.5" />
@@ -596,9 +596,7 @@ function ToolbarButton({
       onClick={onClick}
       className={cn(
         "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98]",
-        primary
-          ? "bg-steel text-primary-foreground"
-          : "border border-slate-200 bg-card hover:bg-muted dark:border-border",
+        primary ? "btn-primary" : "btn-outline",
       )}
     >
       <Icon className="size-3.5" />

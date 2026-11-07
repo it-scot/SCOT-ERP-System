@@ -113,21 +113,21 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
       <div className="mt-6 flex flex-wrap gap-3">
         <Link
           href="/staff"
-          className="inline-flex h-10 items-center rounded-lg bg-steel px-4 font-sans text-sm font-medium text-primary-foreground transition-all hover:scale-[1.02] active:scale-[0.98]"
+          className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           Open staff directory
         </Link>
         {view === "HR" && (
           <Link
             href="/leaves/approvals"
-            className="inline-flex h-10 items-center rounded-lg bg-steel px-4 font-sans text-sm font-medium text-primary-foreground transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+            className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
           >
             Leave Approvals
           </Link>
         )}
         <Link
           href="/helpdesk"
-          className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+          className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
         >
           Helpdesk
         </Link>
@@ -135,13 +135,13 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
           <>
             <Link
               href="/inventory"
-              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+              className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
             >
               Non-IT Assets
             </Link>
             <Link
               href="/reports"
-              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+              className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
             >
               Reports
             </Link>
@@ -151,19 +151,19 @@ function RoleDashboard({ view }: { view: Exclude<DashboardView, "EMPLOYEE" | "HO
           <>
             <Link
               href="/assets"
-              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+              className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
             >
               IT Assets
             </Link>
             <Link
               href="/work-log"
-              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+              className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
             >
               Work log
             </Link>
             <Link
               href="/reports"
-              className="inline-flex h-10 items-center rounded-lg border border-slate-200/80 px-4 font-sans text-sm font-medium hover:bg-muted dark:border-border"
+              className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
             >
               Reports
             </Link>

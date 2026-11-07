@@ -137,7 +137,7 @@ export function EmployeeAssetsDrawer({
             type="button"
             disabled={count === 0}
             onClick={onRecordReturn}
-            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+            className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             <RotateCcw className="size-3.5" />
             Record return

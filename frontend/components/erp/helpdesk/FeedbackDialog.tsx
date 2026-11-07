@@ -189,7 +189,7 @@ export function FeedbackDialog({
           </label>
         </div>
         <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
-          <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+          <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
             Later
           </button>
           <motion.button
@@ -197,7 +197,7 @@ export function FeedbackDialog({
             whileTap={{ scale: 0.97 }}
             disabled={submitFeedback.isPending}
             onClick={() => void submit()}
-            className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60 cursor-pointer"
           >
             {submitFeedback.isPending ? "Sending…" : "Submit feedback"}
           </motion.button>

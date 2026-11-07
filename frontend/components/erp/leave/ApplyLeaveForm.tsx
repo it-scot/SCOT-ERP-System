@@ -327,7 +327,7 @@ export function ApplyLeaveForm({
           whileTap={{ scale: 0.97 }}
           disabled={!canSubmit}
           onClick={() => void submit()}
-          className="h-10 rounded-lg bg-steel px-5 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
+          className="btn-primary h-10 rounded-lg px-5 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
           {apply.isPending ? "Submitting…" : "Submit leave request"}
         </motion.button>

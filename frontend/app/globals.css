@@ -191,6 +191,85 @@
 }
 @utility bg-gradient-navy { background-image: var(--gradient-navy); }
 
+/* Primary: steel blue → gold hover */
+@utility btn-primary {
+  background-color: var(--steel);
+  color: #ffffff;
+  cursor: pointer;
+  transition-property: background-color, color, transform, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: #f4b700;
+    color: #000000;
+  }
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* Secondary / outline: visible border + tint on hover */
+@utility btn-outline {
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition-property: background-color, border-color, color, transform, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: color-mix(in oklch, var(--steel) 55%, var(--border));
+    background-color: color-mix(in oklch, var(--steel) 10%, var(--card));
+    color: var(--foreground);
+  }
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* Soft filled secondary */
+@utility btn-secondary {
+  border: 1px solid transparent;
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+  cursor: pointer;
+  transition-property: background-color, border-color, color, transform, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: color-mix(in oklch, var(--steel) 40%, transparent);
+    background-color: color-mix(in oklch, var(--steel) 12%, var(--secondary));
+    color: var(--foreground);
+  }
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* Ghost / icon: subtle surface on hover */
+@utility btn-ghost {
+  background-color: transparent;
+  cursor: pointer;
+  transition-property: background-color, color, transform, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
 @layer base {
   * { border-color: var(--color-border); }
   body {
@@ -199,6 +278,15 @@
     font-family: var(--font-sans);
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
+  }
+  button:enabled,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  button:disabled,
+  button[disabled],
+  [aria-disabled="true"] {
+    cursor: not-allowed;
   }
 }
 

@@ -203,14 +203,14 @@ export function AssetRegister({
         <button
           type="button"
           onClick={() => setManageTypesOpen(true)}
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium text-slate-700 hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border dark:text-slate-200"
+          className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           <Tags className="size-3.5" /> Manage types
         </button>
         <button
           type="button"
           onClick={onAdd}
-          className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] sm:ml-0"
+          className="btn-primary ml-auto inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] sm:ml-0 cursor-pointer"
         >
           <Plus className="size-3.5" /> Add asset
         </button>

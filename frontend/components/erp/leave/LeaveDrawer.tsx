@@ -176,7 +176,7 @@ export function LeaveDrawer({
             <button
               type="button"
               onClick={() => downloadFromUrl(detail.attachmentUrl!, `leave-${detail.id}`)}
-              className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
+              className="btn-outline inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm cursor-pointer"
             >
               <Paperclip className="size-4" />
               View attachment
@@ -198,7 +198,7 @@ export function LeaveDrawer({
               type="button"
               disabled={approving}
               onClick={onApprove}
-              className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
+              className="btn-primary h-9 rounded-lg px-4 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
             >
               {approving ? "Approving…" : approveLabel}
             </button>
@@ -216,7 +216,7 @@ export function LeaveDrawer({
                   <button
                     type="button"
                     onClick={() => setConfirm(false)}
-                    className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+                    className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
                   >
                     Keep request
                   </button>

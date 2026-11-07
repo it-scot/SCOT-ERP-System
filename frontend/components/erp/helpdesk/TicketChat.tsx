@@ -185,7 +185,7 @@ export function TicketChat({
         <button
           type="submit"
           disabled={disabled || sendMessage.isPending || !body.trim()}
-          className="grid size-10 place-items-center rounded-lg bg-steel text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+          className="btn-primary grid size-10 place-items-center rounded-lg transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           aria-label="Send message"
         >
           <Send className="size-4" />

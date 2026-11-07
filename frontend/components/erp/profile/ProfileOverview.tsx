@@ -63,7 +63,7 @@ export function ProfileOverview({
             type="button"
             disabled={!dirty || saving}
             onClick={() => void save()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#071b3c] px-3 text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-primary"
+            className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Save className="size-3.5" />
             {saving ? "Saving…" : "Save bio"}

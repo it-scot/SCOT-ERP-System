@@ -637,10 +637,8 @@ function ActionButton({
       onClick={onClick}
       className={cn(
         "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98]",
-        variant === "primary" &&
-          "bg-steel text-primary-foreground shadow-sm",
-        variant === "ghost" &&
-          "border border-slate-200 bg-card hover:bg-muted dark:border-border",
+        variant === "primary" && "btn-primary shadow-sm",
+        variant === "ghost" && "btn-outline",
         variant === "warning" &&
           "border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
         variant === "danger" &&

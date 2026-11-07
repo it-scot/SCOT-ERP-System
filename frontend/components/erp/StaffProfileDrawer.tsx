@@ -224,7 +224,7 @@ export function StaffProfileDrawer({
                         href={detail.cvUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex h-10 items-center rounded-lg bg-steel px-4 font-sans text-sm font-medium text-primary-foreground transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+                        className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                       >
                         Open CV
                       </a>
@@ -256,7 +256,7 @@ export function StaffProfileDrawer({
             <button
               type="button"
               onClick={onEdit}
-              className="h-10 w-full rounded-lg bg-[#071b3c] text-sm font-medium text-white transition-all hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+              className="btn-primary h-10 w-full rounded-lg text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
               Edit staff
             </button>
@@ -264,7 +264,7 @@ export function StaffProfileDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="h-10 w-full rounded-lg border border-slate-200/80 text-sm font-medium transition-all hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border"
+            className="btn-outline h-10 w-full rounded-lg text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
           >
             Close
           </button>

@@ -191,7 +191,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
               type="button"
               disabled={!actorUserId}
               onClick={() => setDocumentKind(item.id)}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-border"
+              className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
               <FileText className="size-3.5" />
               {item.label}
@@ -258,7 +258,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           type="button"
           disabled={loading || exporting}
           onClick={() => void exportPdf()}
-          className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+          className="btn-primary ml-auto inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
           <Download className="size-3.5" />
           {exporting ? "Preparing PDF…" : "Download PDF"}

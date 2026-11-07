@@ -224,7 +224,7 @@ export function TicketDrawer({
                     downloadFromUrl(detail.attachmentUrl, detail.attachmentFileName);
                   }
                 }}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                className="btn-outline mt-4 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 <Paperclip className="size-3.5" />
                 {detail?.attachmentFileName ?? ticket.attachmentFileName}
@@ -294,7 +294,7 @@ export function TicketDrawer({
                 <button
                   type="submit"
                   disabled={updateQueue.isPending || queueDraft === String(queueNumber)}
-                  className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                  className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
                   {updateQueue.isPending ? "Updating…" : "Update"}
                 </button>
@@ -358,7 +358,7 @@ export function TicketDrawer({
               <button
                 type="button"
                 onClick={() => setShowFeedback(true)}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 Give feedback
               </button>
@@ -381,7 +381,7 @@ export function TicketDrawer({
                     actorRole,
                   })
                 }
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : `Move to ${TICKET_STATUS_LABELS[next]}`}
               </button>
