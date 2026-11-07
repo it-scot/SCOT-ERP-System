@@ -1,12 +1,13 @@
 "use client";
 
+import { motion } from "framer-motion";
+import { Download, Filter } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
 import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
-import { LeavePolicyCard } from "@/components/erp/attendance/LeavePolicyCard";
+import { LeavePolicyDownloadButton } from "@/components/erp/attendance/LeavePolicyCard";
 import { SummaryStrip } from "@/components/erp/attendance/SummaryStrip";
 import {
   Select,
@@ -97,9 +98,7 @@ export function AdminAttendancePanel({
   const selectedStaff = employees.find((user) => user.id === employeeId);
   const dataLoading = viewingAll ? registerQuery.isLoading : monthQuery.isLoading;
   const dataError = viewingAll ? registerQuery.isError : monthQuery.isError;
-  const dataErrorMessage = viewingAll
-    ? registerQuery.error
-    : monthQuery.error;
+  const dataErrorMessage = viewingAll ? registerQuery.error : monthQuery.error;
   const refetch = () => {
     if (viewingAll) void registerQuery.refetch();
     else void monthQuery.refetch();
@@ -129,8 +128,47 @@ export function AdminAttendancePanel({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 xl:items-end">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md sm:p-5 dark:border-border dark:bg-card/90"
+      >
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="mt-0.5 grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+              <Filter className="size-4" />
+            </span>
+            <div>
+              <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                Filters
+              </h2>
+              <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                {registerRows.length} rows · {MONTH_LABELS[month - 1]} {year}
+                {departmentLabel !== "All departments" ? ` · ${departmentLabel}` : ""}
+                {employeeLabel !== "All employees" ? ` · ${employeeLabel}` : ""}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <LeavePolicyDownloadButton
+              pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}
+              fileName={settingsQuery.data?.leavePolicyFileName}
+              loading={settingsQuery.isLoading}
+              variant="muted"
+            />
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void exportPdf()}
+              className="btn-primary inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="size-3.5" />
+              {exporting ? "Preparing PDF…" : "Download PDF"}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <FilterField label="Department">
             <Select
               value={departmentId}
@@ -196,22 +234,8 @@ export function AdminAttendancePanel({
               </SelectContent>
             </Select>
           </FilterField>
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={() => void exportPdf()}
-            className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:col-span-2 xl:col-span-1 cursor-pointer"
-          >
-            <Download className="size-3.5" />
-            {exporting ? "Preparing PDF…" : "Download PDF"}
-          </button>
         </div>
-        <p className="mt-3 font-sans text-xs text-slate-500 dark:text-slate-400">
-          {registerRows.length} rows · {MONTH_LABELS[month - 1]} {year}
-          {departmentLabel !== "All departments" ? ` · ${departmentLabel}` : ""}
-          {employeeLabel !== "All employees" ? ` · ${employeeLabel}` : ""}
-        </p>
-      </div>
+      </motion.div>
 
       {!viewingAll &&
         (leaveQuery.isLoading ? (
@@ -253,21 +277,25 @@ export function AdminAttendancePanel({
       ) : (
         <>
           {summary ? <SummaryStrip summary={summary} /> : null}
-          {!viewingAll && monthQuery.data ? <AttendanceCharts data={monthQuery.data} /> : null}
+          {summary ? (
+            <AttendanceCharts
+              year={year}
+              month={month}
+              summary={summary}
+              dailyTrend={viewingAll ? undefined : monthQuery.data?.dailyTrend}
+              yearTrend={viewingAll ? undefined : monthQuery.data?.yearTrend}
+              records={viewingAll ? registerRows : undefined}
+            />
+          ) : null}
           <AttendanceTable
             key={`${departmentId}-${employeeId}-${year}-${month}`}
             records={registerRows}
             showStaff
             emptyTitle="No attendance records match these filters"
-            emptyHint="Try another department, employee, or month."
+            emptyHint="Try another department, employee, or month to see punch data."
           />
         </>
       )}
-
-      <LeavePolicyCard
-        text={settingsQuery.data?.leavePolicyText}
-        loading={settingsQuery.isLoading}
-      />
     </div>
   );
 }
@@ -301,7 +329,15 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
 function AttendanceSkeleton() {
   return (
     <div className="space-y-4">
-      <div className="h-16 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div key={index} className="h-24 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+        ))}
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div className="h-72 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+        <div className="h-72 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+      </div>
       <div className="h-80 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
     </div>
   );

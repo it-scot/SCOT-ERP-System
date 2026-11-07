@@ -9,7 +9,6 @@ import {
   StaffType,
   Title,
 } from '@prisma/client';
-import { DEFAULT_LEAVE_POLICY } from '../src/hr/leave-policy.default';
 import { isWeeklyHoliday } from '../src/hr/work-schedule.util';
 import { seedAssets } from './seed-assets';
 import { seedAttendanceAndLeave } from './seed-attendance';
@@ -794,14 +793,11 @@ async function main(): Promise<void> {
 
   await prisma.systemSettings.upsert({
     where: { id: 'default' },
-    update: {
-      leavePolicyText: DEFAULT_LEAVE_POLICY,
-    },
+    update: {},
     create: {
       id: 'default',
       maxPhotoSizeMB: 2,
       maxDocumentSizeMB: 5,
-      leavePolicyText: DEFAULT_LEAVE_POLICY,
     },
   });
 

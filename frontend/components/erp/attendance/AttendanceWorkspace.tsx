@@ -8,7 +8,7 @@ import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
 import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
 import { LeaveBalancesPanel } from "@/components/erp/attendance/LeaveBalancesPanel";
-import { LeavePolicyCard } from "@/components/erp/attendance/LeavePolicyCard";
+import { LeavePolicyDownloadButton } from "@/components/erp/attendance/LeavePolicyCard";
 import { SummaryStrip } from "@/components/erp/attendance/SummaryStrip";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import {
@@ -67,6 +67,11 @@ export function AttendanceWorkspace() {
       <PageHeader eyebrow={eyebrow} title={title}>
         {isEmployee && (
           <div className="flex flex-wrap items-center gap-2">
+            <LeavePolicyDownloadButton
+              pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}
+              fileName={settingsQuery.data?.leavePolicyFileName}
+              loading={settingsQuery.isLoading}
+            />
             <Select value={String(year)} onValueChange={(value) => setYear(Number(value))}>
               <SelectTrigger className="w-[110px] bg-white/80 dark:bg-card">
                 <SelectValue />
@@ -157,18 +162,19 @@ export function AttendanceWorkspace() {
           ) : attendanceQuery.data ? (
             <>
               <SummaryStrip summary={attendanceQuery.data.summary} />
-              <AttendanceCharts data={attendanceQuery.data} />
+              <AttendanceCharts
+                year={attendanceQuery.data.year}
+                month={attendanceQuery.data.month}
+                summary={attendanceQuery.data.summary}
+                dailyTrend={attendanceQuery.data.dailyTrend}
+                yearTrend={attendanceQuery.data.yearTrend}
+              />
               <AttendanceTable
                 key={`${userId}-${year}-${month}`}
                 records={attendanceQuery.data.records}
               />
             </>
           ) : null}
-
-          <LeavePolicyCard
-            text={settingsQuery.data?.leavePolicyText}
-            loading={settingsQuery.isLoading}
-          />
         </>
       )}
     </div>
@@ -191,7 +197,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-full border px-3 text-sm transition-all hover:scale-[1.02] active:scale-[0.98]",
+        "inline-flex h-9 items-center gap-2 rounded-full border px-3 text-sm transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer",
         active
           ? "border-[#071b3c] bg-[#071b3c] text-white dark:border-primary dark:bg-primary"
           : "border-slate-200 bg-white/80 text-slate-600 dark:border-border dark:bg-card dark:text-slate-300",
@@ -221,7 +227,11 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
 function AttendanceSkeleton() {
   return (
     <div className="space-y-4">
-      <div className="h-16 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div key={index} className="h-24 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+        ))}
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="h-64 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
         <div className="h-64 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />

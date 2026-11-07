@@ -1,7 +1,6 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { assertUpload } from '../files/file-policy';
-import { DEFAULT_LEAVE_POLICY } from '../hr/leave-policy.default';
+import { assertUpload, parseDataUrl } from '../files/file-policy';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 
@@ -12,25 +11,15 @@ export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async get() {
-    const settings = await this.prisma.systemSettings.upsert({
+    return this.prisma.systemSettings.upsert({
       where: { id: 'default' },
       update: {},
       create: {
         id: 'default',
         maxPhotoSizeMB: 2,
         maxDocumentSizeMB: 5,
-        leavePolicyText: DEFAULT_LEAVE_POLICY,
       },
     });
-
-    if (!settings.leavePolicyText.trim()) {
-      return this.prisma.systemSettings.update({
-        where: { id: 'default' },
-        data: { leavePolicyText: DEFAULT_LEAVE_POLICY },
-      });
-    }
-
-    return settings;
   }
 
   async update(dto: UpdateSettingsDto) {
@@ -50,6 +39,18 @@ export class SettingsService {
       });
     }
 
+    if (dto.leavePolicyPdfUrl !== undefined && dto.leavePolicyPdfUrl) {
+      assertLeavePolicyPdf({
+        dataUrl: dto.leavePolicyPdfUrl,
+        fileName: dto.leavePolicyFileName,
+        maxSizeMB: current.maxDocumentSizeMB,
+      });
+    }
+
+    const clearingPolicy =
+      dto.leavePolicyPdfUrl !== undefined &&
+      (!dto.leavePolicyPdfUrl || !dto.leavePolicyPdfUrl.trim());
+
     return this.prisma.systemSettings.update({
       where: { id: 'default' },
       data: {
@@ -59,8 +60,21 @@ export class SettingsService {
         ...(dto.maxDocumentSizeMB !== undefined
           ? { maxDocumentSizeMB: dto.maxDocumentSizeMB }
           : {}),
-        ...(dto.leavePolicyText !== undefined
-          ? { leavePolicyText: dto.leavePolicyText }
+        ...(dto.leavePolicyPdfUrl !== undefined
+          ? {
+              leavePolicyPdfUrl: clearingPolicy
+                ? null
+                : dto.leavePolicyPdfUrl!.trim(),
+              leavePolicyFileName: clearingPolicy
+                ? null
+                : (dto.leavePolicyFileName?.trim() || 'leave-policy.pdf'),
+            }
+          : {}),
+        ...(dto.leavePolicyFileName !== undefined &&
+        dto.leavePolicyPdfUrl === undefined
+          ? {
+              leavePolicyFileName: dto.leavePolicyFileName?.trim() || null,
+            }
           : {}),
         ...(dto.campusLogoUrl !== undefined
           ? {
@@ -71,5 +85,28 @@ export class SettingsService {
           : {}),
       },
     });
+  }
+}
+
+function assertLeavePolicyPdf(options: {
+  dataUrl: string;
+  fileName?: string | null;
+  maxSizeMB: number;
+}) {
+  const name = options.fileName?.trim() ?? '';
+  if (name && !name.toLowerCase().endsWith('.pdf')) {
+    throw new BadRequestException('Leave policy must be a PDF file');
+  }
+
+  assertUpload({
+    kind: 'document',
+    fileName: name || 'leave-policy.pdf',
+    dataUrl: options.dataUrl,
+    maxSizeMB: options.maxSizeMB,
+  });
+
+  const parsed = parseDataUrl(options.dataUrl);
+  if (parsed?.mime && parsed.mime !== 'application/pdf') {
+    throw new BadRequestException('Leave policy must be a PDF file');
   }
 }

@@ -467,13 +467,17 @@ model LeaveRequest {
 }
 
 model SystemSettings {
-  id                String   @id @default("default")
-  maxPhotoSizeMB    Float    @default(2)
-  maxDocumentSizeMB Float    @default(5)
-  leavePolicyText   String   @default("") @db.Text
+  id                  String   @id @default("default")
+  maxPhotoSizeMB      Float    @default(2)
+  maxDocumentSizeMB   Float    @default(5)
+  /// Legacy inline policy text (no longer edited in Settings UI)
+  leavePolicyText     String   @default("") @db.Text
+  /// Uploaded Leave Policy PDF (data URL) for staff download
+  leavePolicyPdfUrl   String?  @db.Text
+  leavePolicyFileName String?
   /// SCOT Campus letterhead logo (data URL) for asset documents / PDFs
-  campusLogoUrl     String?  @db.Text
-  updatedAt         DateTime @updatedAt
+  campusLogoUrl       String?  @db.Text
+  updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
 }

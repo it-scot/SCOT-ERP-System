@@ -66,7 +66,7 @@ export function assertPdfFile(file: File, maxSizeMB: number) {
   const ext = fileExtension(file.name);
   const mimeOk = file.type === "application/pdf" || ext === "pdf";
   if (!mimeOk) {
-    throw new Error("Quotation files must be PDF");
+    throw new Error("File must be a PDF");
   }
   if (file.size > maxSizeMB * 1024 * 1024) {
     throw new Error(`PDF files must be ${maxSizeMB} MB or smaller`);

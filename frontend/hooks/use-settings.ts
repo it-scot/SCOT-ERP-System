@@ -23,8 +23,10 @@ export function useUpdateSettings() {
       toast.success(
         payload.campusLogoUrl !== undefined
           ? "Campus logo saved"
-          : payload.leavePolicyText !== undefined
-            ? "Leave policy saved"
+          : payload.leavePolicyPdfUrl !== undefined
+            ? payload.leavePolicyPdfUrl
+              ? "Leave policy PDF saved"
+              : "Leave policy PDF removed"
             : "Upload limits saved",
       );
     },
