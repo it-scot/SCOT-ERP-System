@@ -25,6 +25,10 @@ import {
 import { PageHeader } from "@/components/erp/AppShell";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import {
+  ChartTooltipShell,
+  donutTooltipProps,
+} from "@/components/erp/charts/ChartTooltip";
+import {
   OverviewEmptyChart,
   OverviewPanel,
   OverviewQuickLinks,
@@ -244,18 +248,17 @@ export function AdminOverview() {
                         ))}
                       </Pie>
                       <RechartsTooltip
+                        {...donutTooltipProps}
                         content={({ active, payload }) => {
                           if (!active || !payload?.[0]) return null;
                           const row = payload[0].payload as (typeof statusDonut)[number];
                           return (
-                            <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                              <p className="font-medium text-slate-900 dark:text-slate-100">
-                                {row.name}
-                              </p>
-                              <p className="mt-0.5 text-slate-500">
+                            <ChartTooltipShell>
+                              <p className="font-medium">{row.name}</p>
+                              <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                                 {row.value} · {row.percent}%
                               </p>
-                            </div>
+                            </ChartTooltipShell>
                           );
                         }}
                       />
@@ -452,6 +455,19 @@ function ProcurementPulse({
                 <Cell key={entry.name} fill={entry.color} />
               ))}
             </Pie>
+            <RechartsTooltip
+              {...donutTooltipProps}
+              content={({ active, payload }) => {
+                if (!active || !payload?.[0]) return null;
+                const row = payload[0].payload as (typeof rows)[number];
+                return (
+                  <ChartTooltipShell>
+                    <p className="font-medium">{row.name}</p>
+                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">{row.value}</p>
+                  </ChartTooltipShell>
+                );
+              }}
+            />
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">

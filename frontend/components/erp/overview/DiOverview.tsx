@@ -23,6 +23,10 @@ import {
 } from "recharts";
 import { PageHeader } from "@/components/erp/AppShell";
 import {
+  ChartTooltipShell,
+  donutTooltipProps,
+} from "@/components/erp/charts/ChartTooltip";
+import {
   OverviewEmptyChart,
   OverviewPanel,
   OverviewQuickLinks,
@@ -257,18 +261,17 @@ export function DiOverview() {
                         ))}
                       </Pie>
                       <RechartsTooltip
+                        {...donutTooltipProps}
                         content={({ active, payload }) => {
                           if (!active || !payload?.[0]) return null;
                           const row = payload[0].payload as (typeof statusDonut)[number];
                           return (
-                            <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                              <p className="font-medium text-slate-900 dark:text-slate-100">
-                                {row.name}
-                              </p>
-                              <p className="mt-0.5 text-slate-500">
+                            <ChartTooltipShell>
+                              <p className="font-medium">{row.name}</p>
+                              <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                                 {row.value} · {row.percent}%
                               </p>
-                            </div>
+                            </ChartTooltipShell>
                           );
                         }}
                       />

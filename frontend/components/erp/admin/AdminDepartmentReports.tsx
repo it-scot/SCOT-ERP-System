@@ -25,6 +25,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  cartesianTooltipProps,
+  ChartTooltipShell,
+  donutTooltipProps,
+} from "@/components/erp/charts/ChartTooltip";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useAssetMovements, useAssets, useProcurement } from "@/hooks/use-assets";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
@@ -363,16 +368,17 @@ export function AdminDepartmentReports() {
                           ))}
                         </Pie>
                         <RechartsTooltip
+                          {...donutTooltipProps}
                           content={({ active, payload }) => {
                             if (!active || !payload?.[0]) return null;
                             const row = payload[0].payload as (typeof statusDonut)[number];
                             return (
-                              <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
+                              <ChartTooltipShell>
                                 <p className="font-medium">{row.name}</p>
-                                <p className="mt-0.5 text-slate-500">
+                                <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                                   {row.value} · {row.percent}%
                                 </p>
-                              </div>
+                              </ChartTooltipShell>
                             );
                           }}
                         />
@@ -440,14 +446,17 @@ export function AdminDepartmentReports() {
                         tick={{ fontSize: 11 }}
                       />
                       <RechartsTooltip
+                        {...cartesianTooltipProps}
                         content={({ active, payload }) => {
                           if (!active || !payload?.[0]) return null;
                           const row = payload[0].payload as (typeof typeChart)[number];
                           return (
-                            <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
+                            <ChartTooltipShell>
                               <p className="font-medium">{row.name}</p>
-                              <p className="mt-0.5 text-slate-500">{row.value} assets</p>
-                            </div>
+                              <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                                {row.value} assets
+                              </p>
+                            </ChartTooltipShell>
                           );
                         }}
                       />
@@ -484,14 +493,15 @@ export function AdminDepartmentReports() {
                       <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-20} textAnchor="end" height={60} />
                       <YAxis allowDecimals={false} width={28} tick={{ fontSize: 11 }} />
                       <RechartsTooltip
+                        {...cartesianTooltipProps}
                         content={({ active, payload }) => {
                           if (!active || !payload?.[0]) return null;
                           const row = payload[0].payload as (typeof procurementChart)[number];
                           return (
-                            <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
+                            <ChartTooltipShell>
                               <p className="font-medium">{row.name}</p>
-                              <p className="mt-0.5 text-slate-500">{row.value}</p>
-                            </div>
+                              <p className="mt-0.5 text-slate-500 dark:text-slate-400">{row.value}</p>
+                            </ChartTooltipShell>
                           );
                         }}
                       />

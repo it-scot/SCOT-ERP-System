@@ -30,6 +30,11 @@ import {
 } from "recharts";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import {
+  cartesianTooltipProps,
+  ChartTooltipShell,
+  donutTooltipProps,
+} from "@/components/erp/charts/ChartTooltip";
+import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -333,18 +338,17 @@ export function AssetsOverview({
                         ))}
                       </Pie>
                       <RechartsTooltip
+                        {...donutTooltipProps}
                         content={({ active, payload }) => {
                           if (!active || !payload?.[0]) return null;
                           const row = payload[0].payload as (typeof statusChartData)[number];
                           return (
-                            <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                              <p className="font-medium text-slate-900 dark:text-slate-100">
-                                {row.name}
-                              </p>
-                              <p className="mt-0.5 text-slate-500">
+                            <ChartTooltipShell>
+                              <p className="font-medium">{row.name}</p>
+                              <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                                 {row.value} · {row.percent}%
                               </p>
-                            </div>
+                            </ChartTooltipShell>
                           );
                         }}
                       />
@@ -435,19 +439,18 @@ export function AssetsOverview({
                       tick={{ fill: "currentColor" }}
                     />
                     <RechartsTooltip
+                      {...cartesianTooltipProps}
                       cursor={{ fill: "rgba(34, 76, 148, 0.08)" }}
                       content={({ active, payload }) => {
                         if (!active || !payload?.[0]) return null;
                         const row = payload[0].payload as { name: string; value: number };
                         return (
-                          <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                            <p className="font-medium text-slate-900 dark:text-slate-100">
-                              {row.name}
-                            </p>
-                            <p className="mt-0.5 text-slate-500">
+                          <ChartTooltipShell>
+                            <p className="font-medium">{row.name}</p>
+                            <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                               {row.value} asset{row.value === 1 ? "" : "s"}
                             </p>
-                          </div>
+                          </ChartTooltipShell>
                         );
                       }}
                     />

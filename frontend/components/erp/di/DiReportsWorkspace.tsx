@@ -32,8 +32,13 @@ import {
   YAxis,
 } from "recharts";
 import { PageHeader } from "@/components/erp/AppShell";
-import { StatusPill } from "@/components/erp/StatusPill";
+import {
+  cartesianTooltipProps,
+  ChartTooltipShell,
+  donutTooltipProps,
+} from "@/components/erp/charts/ChartTooltip";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { StatusPill } from "@/components/erp/StatusPill";
 import {
   Tooltip,
   TooltipContent,
@@ -490,18 +495,17 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
                               ))}
                             </Pie>
                             <RechartsTooltip
+                              {...donutTooltipProps}
                               content={({ active, payload }) => {
                                 if (!active || !payload?.[0]) return null;
                                 const row = payload[0].payload as (typeof statusDonut)[number];
                                 return (
-                                  <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                                    <p className="font-medium text-slate-900 dark:text-slate-100">
-                                      {row.name}
-                                    </p>
-                                    <p className="mt-0.5 text-slate-500">
+                                  <ChartTooltipShell>
+                                    <p className="font-medium">{row.name}</p>
+                                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                                       {row.value} · {row.percent}%
                                     </p>
-                                  </div>
+                                  </ChartTooltipShell>
                                 );
                               }}
                             />
@@ -581,16 +585,18 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
                             tick={{ fill: "currentColor", fontSize: 11 }}
                           />
                           <RechartsTooltip
+                            {...cartesianTooltipProps}
                             cursor={{ fill: "rgba(34, 76, 148, 0.06)" }}
                             content={({ active, payload, label }) => {
                               if (!active || !payload?.length) return null;
                               return (
-                                <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                                  <p className="mb-1 font-medium text-slate-900 dark:text-slate-100">
-                                    {String(label)}
-                                  </p>
+                                <ChartTooltipShell>
+                                  <p className="mb-1 font-medium">{String(label)}</p>
                                   {payload.map((entry) => (
-                                    <p key={String(entry.dataKey)} className="text-slate-500">
+                                    <p
+                                      key={String(entry.dataKey)}
+                                      className="text-slate-500 dark:text-slate-400"
+                                    >
                                       <span
                                         className="mr-1.5 inline-block size-2 rounded-full"
                                         style={{ background: String(entry.color) }}
@@ -598,7 +604,7 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
                                       {entry.name}: {entry.value as number}
                                     </p>
                                   ))}
-                                </div>
+                                </ChartTooltipShell>
                               );
                             }}
                           />
@@ -678,19 +684,18 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
                             tick={{ fill: "currentColor", fontSize: 11 }}
                           />
                           <RechartsTooltip
+                            {...cartesianTooltipProps}
                             cursor={{ fill: "rgba(34, 76, 148, 0.06)" }}
                             content={({ active, payload }) => {
                               if (!active || !payload?.[0]) return null;
                               const row = payload[0].payload as (typeof staffSolvedChart)[number];
                               return (
-                                <div className="rounded-lg border border-slate-200 bg-card px-3 py-2 text-xs shadow-md dark:border-border">
-                                  <p className="font-medium text-slate-900 dark:text-slate-100">
-                                    {row.fullName}
-                                  </p>
-                                  <p className="mt-0.5 text-slate-500">
+                                <ChartTooltipShell>
+                                  <p className="font-medium">{row.fullName}</p>
+                                  <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                                     {row.solved} ticket{row.solved === 1 ? "" : "s"} solved
                                   </p>
-                                </div>
+                                </ChartTooltipShell>
                               );
                             }}
                           />

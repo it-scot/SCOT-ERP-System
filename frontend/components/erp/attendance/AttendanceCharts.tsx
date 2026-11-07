@@ -21,10 +21,15 @@ export function AttendanceCharts({ data }: { data: AttendanceMonthResponse }) {
   const axis = dark ? "#94a3b8" : "#64748b";
   const grid = dark ? "rgba(148,163,184,0.18)" : "rgba(15,23,42,0.08)";
   const tooltipStyle = {
-    background: dark ? "#1e293b" : "#ffffff",
-    border: dark ? "1px solid rgba(255,255,255,0.12)" : "1px solid #e2e8f0",
-    borderRadius: 12,
+    background: dark ? "#0f172a" : "#ffffff",
+    border: dark ? "1px solid #475569" : "1px solid #e2e8f0",
+    borderRadius: 8,
     fontSize: 12,
+    color: dark ? "#f1f5f9" : "#0f172a",
+    boxShadow: dark
+      ? "0 10px 15px -3px rgba(0,0,0,0.45), 0 4px 6px -4px rgba(0,0,0,0.35)"
+      : "0 10px 15px -3px rgba(15,23,42,0.12), 0 4px 6px -4px rgba(15,23,42,0.08)",
+    opacity: 1,
   };
 
   const daily = data.dailyTrend.map((row) => ({
