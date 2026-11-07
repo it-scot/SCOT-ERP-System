@@ -228,18 +228,30 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   }, [requestedById, requests, status]);
 
   const pdfPreview = useMemo(() => {
+    const categorySlug = isAdmin ? "non-it" : "it";
     const employeeLabel =
       employeeId === "ALL"
         ? "All employees"
         : (employeeOptions.find((option) => option.id === employeeId)?.label ?? "—");
-    const assetLabel =
+    const departmentName =
+      departmentId === "ALL"
+        ? null
+        : (departmentsQuery.data?.find((department) => department.id === departmentId)?.name ??
+          null);
+    const assetOption = assetOptions.find((option) => option.id === assetId);
+    const assetLabel = assetId === "ALL" ? "All assets" : (assetOption?.label ?? "—");
+    const assetCodeContext =
       assetId === "ALL"
-        ? "All assets"
-        : (assetOptions.find((option) => option.id === assetId)?.label ?? "—");
+        ? null
+        : (assets.find((asset) => asset.id === assetId)?.assetCode ?? assetOption?.label ?? null);
     const requesterLabel =
       requestedById === "ALL"
         ? "All"
         : (requesterOptions.find((option) => option.id === requestedById)?.label ?? "—");
+    const employeeContext = employeeId === "ALL" ? null : employeeLabel;
+    const typeContext = type === "ALL" ? null : type;
+    const statusContext =
+      status === "ALL" || status === "ACTIVE" ? null : String(status).toLowerCase().replace(/_/g, "-");
 
     if (kind === "register") {
       return {
@@ -247,12 +259,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           `Category: ${noun}`,
           `Status: ${status === "ALL" ? "All" : ASSET_STATUS_LABELS[status as AssetStatus]}`,
           `Type: ${type === "ALL" ? "All" : type}`,
-          `Department: ${
-            departmentId === "ALL"
-              ? "All"
-              : (departmentsQuery.data?.find((department) => department.id === departmentId)?.name ??
-                "—")
-          }`,
+          `Department: ${departmentName ?? "All"}`,
           `Employee: ${employeeLabel}`,
         ],
         columns: ["Code", "Name", "Type", "Serial", "Assigned to", "Status", "Condition"],
@@ -265,7 +272,15 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           ASSET_STATUS_LABELS[asset.status],
           ASSET_CONDITION_LABELS[asset.condition],
         ]),
-        filename: `scot-${isAdmin ? "non-it" : "it"}-asset-register`,
+        filename: [
+          "scot",
+          categorySlug,
+          "asset-register",
+          employeeContext,
+          departmentName,
+          typeContext,
+          statusContext,
+        ],
       };
     }
     if (kind === "assignments") {
@@ -285,7 +300,14 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           row.returnedAt ? formatAssetDateTime(row.returnedAt) : "Current",
           row.isTemporary ? "Temporary" : "Standard",
         ]),
-        filename: `scot-${isAdmin ? "non-it" : "it"}-assignments`,
+        filename: [
+          "scot",
+          categorySlug,
+          "assignment-summary",
+          employeeContext,
+          typeContext,
+          status === "ACTIVE" ? "active" : null,
+        ],
       };
     }
     if (kind === "repairs") {
@@ -304,7 +326,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           formatAssetDate(row.createdAt),
           row.linkedTicket?.ticketNo ?? "—",
         ]),
-        filename: "scot-it-repair-history",
+        filename: ["scot", "it", "repair-history", assetCodeContext, statusContext],
       };
     }
     return {
@@ -324,9 +346,15 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           row.linkedTicket?.ticketNo ?? "—",
         ];
       }),
-      filename: "scot-procurement-status",
+      filename: [
+        "scot",
+        "procurement-status",
+        requestedById === "ALL" ? null : requesterLabel,
+        statusContext,
+      ],
     };
   }, [
+    assets,
     assetId,
     assetOptions,
     departmentId,

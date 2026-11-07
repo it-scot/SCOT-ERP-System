@@ -7,6 +7,7 @@ import {
   formatMinutes,
   type AttendanceRegisterRecord,
 } from "@/lib/attendance";
+import { buildPdfFilename } from "@/lib/pdf-filename";
 
 export async function downloadAttendancePdf(input: {
   rows: AttendanceRegisterRecord[];
@@ -121,7 +122,22 @@ export async function downloadAttendancePdf(input: {
     },
   });
 
-  const stamp = new Date().toISOString().slice(0, 10);
   const monthPad = String(input.month).padStart(2, "0");
-  doc.save(`scot-staff-attendance-${input.year}-${monthPad}-${stamp}.pdf`);
+  const deptContext =
+    input.departmentLabel && !/^all(\s|$)/i.test(input.departmentLabel.trim())
+      ? input.departmentLabel
+      : null;
+  const employeeContext =
+    input.employeeLabel && !/^all(\s|$)/i.test(input.employeeLabel.trim())
+      ? input.employeeLabel
+      : null;
+  doc.save(
+    buildPdfFilename(
+      "scot",
+      "staff-attendance",
+      `${input.year}-${monthPad}`,
+      deptContext,
+      employeeContext,
+    ),
+  );
 }

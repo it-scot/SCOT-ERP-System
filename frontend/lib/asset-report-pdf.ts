@@ -1,6 +1,9 @@
+import { buildPdfFilename } from "@/lib/pdf-filename";
+
 export async function downloadAssetReportPdf(input: {
   title: string;
-  filename: string;
+  /** Descriptive stem parts (e.g. scot, it, asset-register, employee). Timestamp is appended. */
+  filename: string | string[];
   filters: string[];
   columns: string[];
   rows: string[][];
@@ -84,6 +87,6 @@ export async function downloadAssetReportPdf(input: {
     },
   });
 
-  const stamp = new Date().toISOString().slice(0, 10);
-  doc.save(`${input.filename}-${stamp}.pdf`);
+  const filenameParts = Array.isArray(input.filename) ? input.filename : [input.filename];
+  doc.save(buildPdfFilename(...filenameParts));
 }

@@ -1,4 +1,5 @@
 import { REPORT_SCOPE_LABELS, type DepartmentReport } from "@/lib/di-reports";
+import { buildPdfFilename } from "@/lib/pdf-filename";
 import { formatLogDate, formatMinutesSpent, WORK_LOG_TYPE_LABELS } from "@/lib/work-logs";
 
 export async function downloadDepartmentReportPdf(report: DepartmentReport) {
@@ -150,6 +151,15 @@ export async function downloadDepartmentReportPdf(report: DepartmentReport) {
     });
   }
 
-  const stamp = new Date().toISOString().slice(0, 10);
-  doc.save(`scot-di-report-${report.from}-to-${report.to}-${stamp}.pdf`);
+  doc.save(
+    buildPdfFilename(
+      "scot",
+      "di",
+      "department-report",
+      report.from,
+      "to",
+      report.to,
+      report.type !== "BOTH" ? REPORT_SCOPE_LABELS[report.type] : null,
+    ),
+  );
 }

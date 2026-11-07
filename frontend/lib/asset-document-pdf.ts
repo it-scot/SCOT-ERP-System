@@ -2,6 +2,7 @@ import {
   ASSET_CONDITION_LABELS,
   type AssetCondition,
 } from "@/lib/assets";
+import { buildPdfFilename } from "@/lib/pdf-filename";
 
 export type AssetDocumentPdfKind = "HANDOVER" | "RETURN" | "CLEARANCE";
 
@@ -198,7 +199,15 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
     );
   }
 
-  doc.save(`${input.documentNo}.pdf`);
+  doc.save(
+    buildPdfFilename(
+      "scot",
+      "asset",
+      input.kind.toLowerCase(),
+      input.employee.fullName,
+      input.documentNo,
+    ),
+  );
 }
 
 function logoFormat(dataUrl: string): "PNG" | "JPEG" | "WEBP" {

@@ -1,4 +1,5 @@
 import { pickBalance, type LeaveOverviewRow } from "@/lib/leave";
+import { buildPdfFilename } from "@/lib/pdf-filename";
 import { formatProfileDate } from "@/lib/users";
 
 export type LeaveReportRow = {
@@ -129,6 +130,15 @@ export async function downloadLeaveBalancesPdf(input: {
     },
   });
 
-  const stamp = new Date().toISOString().slice(0, 10);
-  doc.save(`scot-leave-balances-${input.year}-${stamp}.pdf`);
+  const deptContext =
+    input.departmentLabel && !/^all(\s|$)/i.test(input.departmentLabel.trim())
+      ? input.departmentLabel
+      : null;
+  const employeeContext =
+    input.employeeLabel && !/^all(\s|$)/i.test(input.employeeLabel.trim())
+      ? input.employeeLabel
+      : null;
+  doc.save(
+    buildPdfFilename("scot", "leave-balances", String(input.year), deptContext, employeeContext),
+  );
 }
