@@ -28,14 +28,15 @@ export function AssetsOverview({
   onRepair: () => void;
   onOpenAsset: (asset: Asset) => void;
 }) {
-  const assigned = assets.filter((asset) => asset.status === "ASSIGNED").length;
-  const available = assets.filter((asset) => asset.status === "AVAILABLE").length;
-  const repair = assets.filter((asset) => asset.status === "UNDER_REPAIR").length;
+  const activeAssets = assets.filter((asset) => asset.status !== "RETIRED");
+  const assigned = activeAssets.filter((asset) => asset.status === "ASSIGNED").length;
+  const available = activeAssets.filter((asset) => asset.status === "AVAILABLE").length;
+  const repair = activeAssets.filter((asset) => asset.status === "UNDER_REPAIR").length;
   const recent = movements.filter((row) => row.asset?.category === scope).slice(0, 8);
   const noun = scope === "IT" ? "IT" : "Non-IT";
 
   const cards = [
-    { label: `Total ${noun} assets`, value: assets.length, icon: scope === "IT" ? Laptop : Armchair },
+    { label: `Total ${noun} assets`, value: activeAssets.length, icon: scope === "IT" ? Laptop : Armchair },
     { label: "Assigned", value: assigned, icon: RotateCcw },
     { label: "Available", value: available, icon: Plus },
     { label: "Under repair", value: repair, icon: Wrench },

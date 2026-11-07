@@ -1,7 +1,32 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, Search, Users } from "lucide-react";
+import {
+  AirVent,
+  Archive,
+  Armchair,
+  Building2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Cpu,
+  Eye,
+  FileCheck2,
+  FileText,
+  Keyboard,
+  Laptop,
+  Monitor,
+  Mouse,
+  Package,
+  Plus,
+  Printer,
+  Search,
+  Sofa,
+  Table2,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   EmployeeAssetsDrawer,
@@ -18,6 +43,41 @@ import {
   type AssetCategory,
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 12;
+
+const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
+  { match: /laptop|notebook/i, icon: Laptop },
+  { match: /desktop|pc|tower/i, icon: Cpu },
+  { match: /monitor|display|screen/i, icon: Monitor },
+  { match: /keyboard/i, icon: Keyboard },
+  { match: /mouse/i, icon: Mouse },
+  { match: /printer|toner|scanner/i, icon: Printer },
+  { match: /desk|table/i, icon: Table2 },
+  { match: /chair|aeron/i, icon: Armchair },
+  { match: /sofa|couch/i, icon: Sofa },
+  { match: /cabinet|drawer|filing/i, icon: Archive },
+  { match: /air.?condition|ac\b|split/i, icon: AirVent },
+];
+
+function assetTypeIcon(type?: string | null): LucideIcon {
+  if (!type) return Package;
+  return TYPE_ICONS.find((row) => row.match.test(type))?.icon ?? Package;
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+}
+
+type DepartmentGroup = {
+  departmentId: string;
+  name: string;
+  code: string | null;
+  rows: AssetAssignment[];
+};
 
 export function AssetAssignmentsPanel({
   assignments,
@@ -47,7 +107,9 @@ export function AssetAssignmentsPanel({
   const departmentsQuery = useDepartments();
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("ALL");
+  const [page, setPage] = useState(1);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [openDeptId, setOpenDeptId] = useState<string | null>(null);
   const debouncedSearch = useDebouncedValue(search, 250);
 
   const scopedActive = useMemo(() => {
@@ -87,10 +149,34 @@ export function AssetAssignmentsPanel({
     });
   }, [scopedActive, usersQuery.data]);
 
-  const departmentHoldings = useMemo(
-    () => scopedActive.filter((row) => row.departmentId && !row.userId),
-    [scopedActive],
-  );
+  const departmentGroups = useMemo(() => {
+    const holdings = scopedActive.filter((row) => row.departmentId && !row.userId);
+    const byDept = new Map<string, DepartmentGroup>();
+
+    for (const row of holdings) {
+      const id = row.departmentId!;
+      const existing = byDept.get(id);
+      if (existing) {
+        existing.rows.push(row);
+        continue;
+      }
+      byDept.set(id, {
+        departmentId: id,
+        name: row.department?.name ?? "Department",
+        code: row.department?.code ?? null,
+        rows: [row],
+      });
+    }
+
+    return Array.from(byDept.values())
+      .map((group) => ({
+        ...group,
+        rows: [...group.rows].sort((a, b) =>
+          (a.asset?.assetCode ?? "").localeCompare(b.asset?.assetCode ?? ""),
+        ),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [scopedActive]);
 
   const filteredEmployees = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -110,8 +196,22 @@ export function AssetAssignmentsPanel({
     });
   }, [debouncedSearch, departmentId, employeeRows, usersQuery.data]);
 
+  const pageCount = Math.max(1, Math.ceil(filteredEmployees.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pagedEmployees = filteredEmployees.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+  const rangeStart =
+    filteredEmployees.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(currentPage * PAGE_SIZE, filteredEmployees.length);
+
   const selectedEmployee =
     employeeRows.find((row) => row.userId === selectedUserId) ?? null;
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, departmentId]);
 
   useEffect(() => {
     if (selectedUserId && !employeeRows.some((row) => row.userId === selectedUserId)) {
@@ -119,13 +219,18 @@ export function AssetAssignmentsPanel({
     }
   }, [employeeRows, selectedUserId]);
 
+  const toggleDepartment = (id: string) => {
+    setOpenDeptId((prev) => (prev === id ? null : id));
+  };
+
   const dataLoading = loading || usersQuery.isLoading;
+  const totalDeptAssets = departmentGroups.reduce((sum, group) => sum + group.rows.length, 0);
 
   if (dataLoading) {
     return (
       <div className="space-y-3">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="h-20 animate-pulse rounded-2xl bg-muted" />
+          <div key={index} className="h-12 animate-pulse rounded-xl bg-muted" />
         ))}
       </div>
     );
@@ -142,14 +247,14 @@ export function AssetAssignmentsPanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[180px] flex-1">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search employees…"
+            placeholder="Search by name or staff ID…"
             className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-xs outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -171,172 +276,283 @@ export function AssetAssignmentsPanel({
             ))}
         </select>
         <div className="ml-auto flex flex-wrap items-center gap-2 sm:ml-0">
-          <button
-            type="button"
-            onClick={onHandover}
-            className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border"
-          >
-            Handover PDF
-          </button>
-          <button
-            type="button"
-            onClick={onClearance}
-            className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border"
-          >
-            Clearance
-          </button>
-          <button
-            type="button"
-            onClick={onAssign}
-            className="inline-flex h-9 items-center rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
-          >
-            Assign asset
-          </button>
+          <ToolbarButton icon={FileText} label="Handover" onClick={onHandover} />
+          <ToolbarButton icon={FileCheck2} label="Clearance" onClick={onClearance} />
+          <ToolbarButton icon={Plus} label="Assign asset" onClick={onAssign} primary />
         </div>
       </div>
 
-      <p className="font-sans text-xs text-slate-500">
-        {filteredEmployees.length} employee{filteredEmployees.length === 1 ? "" : "s"} with{" "}
-        {noun} assets
-      </p>
-
-      {filteredEmployees.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
-          <Users className="mx-auto size-8 text-slate-300 dark:text-slate-600" />
-          <p className="mt-3 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-            No employees match these filters
-          </p>
-          <p className="mt-1 font-sans text-xs text-slate-500">
-            Assign a {noun} asset to get started.
+      <section className="space-y-3">
+        <div>
+          <h3 className="flex items-center gap-2 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <Users className="size-4 text-steel" />
+            Employees with {noun} assets
+          </h3>
+          <p className="mt-0.5 font-sans text-xs text-slate-500">
+            {filteredEmployees.length} employee{filteredEmployees.length === 1 ? "" : "s"} ·{" "}
+            {PAGE_SIZE} per page · open a row to record returns
           </p>
         </div>
-      ) : (
-        <>
-          <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90 md:block">
-            <div className="overflow-x-auto">
-              <table className="min-w-[720px] w-full text-left">
-                <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Employee</th>
-                    <th className="px-4 py-3 font-medium">Department</th>
-                    <th className="px-4 py-3 font-medium">Assets assigned</th>
-                    <th className="w-12 px-2 py-3">
-                      <span className="sr-only">Open</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="font-sans text-sm text-slate-700 dark:text-slate-300">
-                  {filteredEmployees.map((row) => (
-                    <tr
-                      key={row.userId}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedUserId(row.userId)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setSelectedUserId(row.userId);
-                        }
-                      }}
-                      className={cn(
-                        "cursor-pointer border-b border-slate-100 last:border-0 transition-colors hover:bg-muted/60 dark:border-border/60 dark:hover:bg-muted/40",
-                        selectedUserId === row.userId && "bg-muted/50",
-                      )}
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-slate-900 dark:text-slate-100">
-                          {row.fullName}
-                        </p>
-                        {row.employeeId && (
-                          <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                            ID {row.employeeId}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">{row.departmentName ?? "—"}</td>
-                      <td className="px-4 py-3">
-                        <span className="inline-flex min-w-8 items-center justify-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
-                          {row.assignments.length}
-                        </span>
-                      </td>
-                      <td className="px-2 py-3 text-right">
-                        <span className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-500">
-                          View
-                          <ChevronRight className="size-3.5" />
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
 
-          <div className="grid gap-3 md:hidden">
-            {filteredEmployees.map((row) => (
-              <motion.button
-                key={row.userId}
-                type="button"
-                onClick={() => setSelectedUserId(row.userId)}
-                whileTap={{ scale: 0.99 }}
-                className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+        {filteredEmployees.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
+            <Users className="mx-auto size-8 text-slate-300 dark:text-slate-600" />
+            <p className="mt-3 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+              No employees match these filters
+            </p>
+            <p className="mt-1 font-sans text-xs text-slate-500">
+              Assign a {noun} asset to get started.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md md:block dark:border-border dark:bg-card/90">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 bg-slate-50/80 dark:border-border dark:bg-muted/40">
+                      <th className="px-4 py-3 font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                        Employee
+                      </th>
+                      <th className="px-4 py-3 font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                        Department
+                      </th>
+                      <th className="px-4 py-3 font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                        Assets assigned
+                      </th>
+                      <th className="px-4 py-3 text-right font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                        Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedEmployees.map((row) => (
+                      <tr
+                        key={row.userId}
+                        onClick={() => setSelectedUserId(row.userId)}
+                        className={cn(
+                          "cursor-pointer border-b border-slate-100 transition-colors last:border-0 hover:bg-muted/40 dark:border-border/60 dark:hover:bg-muted/30",
+                          selectedUserId === row.userId &&
+                            "bg-blue-50/60 dark:bg-primary/10",
+                        )}
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-[11px] font-bold text-white">
+                              {initials(row.fullName)}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {row.fullName}
+                              </p>
+                              <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                                {row.employeeId ? `ID ${row.employeeId}` : "—"}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-sans text-sm text-slate-700 dark:text-slate-300">
+                          {row.departmentName ?? "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex min-w-8 items-center justify-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+                            {row.assignments.length}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedUserId(row.userId);
+                            }}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium text-slate-700 transition-all hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:text-slate-200"
+                          >
+                            <Eye className="size-3.5" />
+                            View
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Mobile compact list */}
+            <div className="space-y-2 md:hidden">
+              {pagedEmployees.map((row) => (
+                <button
+                  key={row.userId}
+                  type="button"
+                  onClick={() => setSelectedUserId(row.userId)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-3 text-left shadow-sm backdrop-blur-md transition-colors hover:bg-muted/40 dark:border-border dark:bg-card/90",
+                    selectedUserId === row.userId &&
+                      "border-steel/40 bg-blue-50/50 dark:border-primary/40 dark:bg-primary/10",
+                  )}
+                >
+                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-[11px] font-bold text-white">
+                    {initials(row.fullName)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {row.fullName}
                     </p>
-                    <p className="mt-1 font-sans text-xs text-slate-500">
+                    <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
                       {row.departmentName ?? "No department"}
                       {row.employeeId ? ` · ID ${row.employeeId}` : ""}
                     </p>
                   </div>
-                  <span className="inline-flex min-w-8 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+                  <span className="inline-flex min-w-8 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
                     {row.assignments.length}
                   </span>
-                </div>
-              </motion.button>
-            ))}
-          </div>
-        </>
-      )}
+                  <ChevronRight className="size-4 shrink-0 text-slate-400" />
+                </button>
+              ))}
+            </div>
 
-      {departmentHoldings.length > 0 && (
-        <section className="space-y-3 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-sans text-xs text-slate-500">
+                Showing {rangeStart}–{rangeEnd} of {filteredEmployees.length}
+              </p>
+              {pageCount > 1 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage((value) => Math.max(1, value - 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-card px-3 text-xs disabled:opacity-50 dark:border-border"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                    Previous
+                  </button>
+                  <span className="font-sans text-xs text-slate-500">
+                    {currentPage} / {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentPage >= pageCount}
+                    onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-card px-3 text-xs disabled:opacity-50 dark:border-border"
+                  >
+                    Next
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+
+      {departmentGroups.length > 0 && (
+        <section className="space-y-3 pt-1">
           <div>
-            <h3 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <h3 className="flex items-center gap-2 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <Building2 className="size-4 text-steel" />
               Department holdings
             </h3>
             <p className="mt-0.5 font-sans text-xs text-slate-500">
-              {noun} assets assigned directly to a department (not an employee)
+              {totalDeptAssets} {noun} asset{totalDeptAssets === 1 ? "" : "s"} across{" "}
+              {departmentGroups.length} department{departmentGroups.length === 1 ? "" : "s"} ·
+              expand a department to browse
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {departmentHoldings.map((row) => {
-              const asset = assets.find((item) => item.id === row.assetId);
+
+          <div className="space-y-2">
+            {departmentGroups.map((group) => {
+              const isOpen = openDeptId === group.departmentId;
               return (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => onOpen(row.assetId)}
-                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
+                <div
+                  key={group.departmentId}
+                  className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
                 >
-                  <p className="font-mono text-xs text-slate-500">
-                    {row.asset?.assetCode ?? asset?.assetCode}
-                  </p>
-                  <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {row.asset?.name ?? asset?.name}
-                  </p>
-                  <p className="mt-1 font-sans text-xs text-slate-500">
-                    {row.department?.name ?? "Department"} · Issued{" "}
-                    {formatAssetDateTime(row.assignedAt)}
-                  </p>
-                  {row.isTemporary && (
-                    <div className="mt-2">
-                      <StatusPill status="Temporary" />
+                  <button
+                    type="button"
+                    onClick={() => toggleDepartment(group.departmentId)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-slate-200 bg-card text-steel dark:border-border">
+                        <Building2 className="size-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {group.name}
+                        </p>
+                        {group.code && (
+                          <p className="font-mono text-[11px] text-slate-500">{group.code}</p>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-card px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:border-border dark:text-slate-300">
+                        <ClipboardList className="size-3" />
+                        {group.rows.length}
+                      </span>
+                      <motion.span
+                        animate={{ rotate: isOpen ? 180 : 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="grid size-7 place-items-center rounded-md text-slate-500"
+                      >
+                        <ChevronDown className="size-4" />
+                      </motion.span>
+                    </div>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        key="content"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.22, ease: "easeInOut" }}
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-1.5 border-t border-slate-200/80 px-3 py-3 dark:border-border">
+                          {group.rows.map((row) => {
+                            const asset = assets.find((item) => item.id === row.assetId);
+                            const type = asset?.type ?? "";
+                            const Icon = assetTypeIcon(type);
+                            return (
+                              <button
+                                key={row.id}
+                                type="button"
+                                onClick={() => onOpen(row.assetId)}
+                                className="flex w-full items-center gap-3 rounded-xl border border-transparent px-2 py-2 text-left transition-colors hover:border-slate-200/80 hover:bg-muted/50 dark:hover:border-border"
+                              >
+                                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300">
+                                  <Icon className="size-3.5" />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                                    <span className="font-mono text-xs text-slate-500">
+                                      {row.asset?.assetCode ?? asset?.assetCode}
+                                    </span>
+                                    <span className="mx-1.5 text-slate-300 dark:text-slate-600">
+                                      ·
+                                    </span>
+                                    {row.asset?.name ?? asset?.name}
+                                  </p>
+                                  <p className="mt-0.5 font-sans text-[11px] text-slate-500">
+                                    {type || "Asset"} · Issued{" "}
+                                    {formatAssetDateTime(row.assignedAt)}
+                                  </p>
+                                </div>
+                                {row.isTemporary && <StatusPill status="Temporary" />}
+                                <ChevronRight className="size-4 shrink-0 text-slate-300" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               );
             })}
           </div>
@@ -360,5 +576,33 @@ export function AssetAssignmentsPanel({
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+function ToolbarButton({
+  icon: Icon,
+  label,
+  onClick,
+  primary,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98]",
+        primary
+          ? "bg-steel text-primary-foreground"
+          : "border border-slate-200 bg-card hover:bg-muted dark:border-border",
+      )}
+    >
+      <Icon className="size-3.5" />
+      {label}
+    </button>
   );
 }

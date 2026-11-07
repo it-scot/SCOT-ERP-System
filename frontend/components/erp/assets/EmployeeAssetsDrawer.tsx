@@ -1,7 +1,24 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronRight, Package, X } from "lucide-react";
+import {
+  AirVent,
+  Archive,
+  Armchair,
+  ChevronRight,
+  Cpu,
+  Keyboard,
+  Laptop,
+  Monitor,
+  Mouse,
+  Package,
+  Printer,
+  RotateCcw,
+  Sofa,
+  Table2,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
@@ -19,6 +36,32 @@ export type EmployeeAssignmentRow = {
   departmentName: string | null;
   assignments: AssetAssignment[];
 };
+
+const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
+  { match: /laptop|notebook/i, icon: Laptop },
+  { match: /desktop|pc|tower/i, icon: Cpu },
+  { match: /monitor|display|screen/i, icon: Monitor },
+  { match: /keyboard/i, icon: Keyboard },
+  { match: /mouse/i, icon: Mouse },
+  { match: /printer|toner|scanner/i, icon: Printer },
+  { match: /desk|table/i, icon: Table2 },
+  { match: /chair|aeron/i, icon: Armchair },
+  { match: /sofa|couch/i, icon: Sofa },
+  { match: /cabinet|drawer|filing/i, icon: Archive },
+  { match: /air.?condition|ac\b|split/i, icon: AirVent },
+];
+
+function assetTypeIcon(type?: string | null): LucideIcon {
+  if (!type) return Package;
+  return TYPE_ICONS.find((row) => row.match.test(type))?.icon ?? Package;
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+}
 
 export function EmployeeAssetsDrawer({
   employee,
@@ -59,20 +102,25 @@ export function EmployeeAssetsDrawer({
         className="fixed inset-y-0 right-0 z-[75] flex w-full max-w-lg flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-border">
-          <div className="min-w-0">
-            <p className="font-sans text-xs text-slate-500">
-              {employee.departmentName ?? "No department"}
-              {employee.employeeId ? ` · ID ${employee.employeeId}` : ""}
-            </p>
-            <h2
-              id="employee-assets-title"
-              className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
-            >
-              {employee.fullName}
-            </h2>
-            <p className="mt-1 font-sans text-xs text-slate-500">
-              {count} {noun} asset{count === 1 ? "" : "s"} assigned
-            </p>
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-sm font-bold text-white shadow-sm">
+              {initials(employee.fullName)}
+            </span>
+            <div className="min-w-0">
+              <p className="font-sans text-xs text-slate-500">
+                {employee.departmentName ?? "No department"}
+                {employee.employeeId ? ` · ID ${employee.employeeId}` : ""}
+              </p>
+              <h2
+                id="employee-assets-title"
+                className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
+              >
+                {employee.fullName}
+              </h2>
+              <p className="mt-1 font-sans text-xs text-slate-500">
+                {count} {noun} asset{count === 1 ? "" : "s"} assigned
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -89,8 +137,9 @@ export function EmployeeAssetsDrawer({
             type="button"
             disabled={count === 0}
             onClick={onRecordReturn}
-            className="h-9 w-full rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
           >
+            <RotateCcw className="size-3.5" />
             Record return
           </button>
         </div>
@@ -104,34 +153,45 @@ export function EmployeeAssetsDrawer({
               </p>
             </div>
           ) : (
-            employee.assignments.map((row) => {
+            employee.assignments.map((row, index) => {
               const asset = assets.find((item) => item.id === row.assetId);
               const code = row.asset?.assetCode ?? asset?.assetCode ?? "—";
               const name = row.asset?.name ?? asset?.name ?? "Asset";
               const type = asset?.type ?? "—";
+              const Icon = assetTypeIcon(type);
 
               return (
-                <button
+                <motion.button
                   key={row.id}
                   type="button"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: Math.min(index * 0.05, 0.25) }}
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.99 }}
                   onClick={() => onOpenAsset(row.assetId)}
-                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
+                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-colors hover:border-steel/30 hover:bg-muted/50 dark:border-border dark:bg-card/90"
                 >
-                  <div className="min-w-0">
-                    <p className="font-mono text-xs text-slate-500">{code}</p>
-                    <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {name}
-                    </p>
-                    <p className="mt-1 font-sans text-xs text-slate-500">
-                      {type} · Issued {formatAssetDateTime(row.assignedAt)}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {asset && <AssetStatusBadge status={asset.status} />}
-                      {row.isTemporary && <StatusPill status="Temporary" />}
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300">
+                      <Icon className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs text-slate-500">{code}</p>
+                      <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {name}
+                      </p>
+                      <p className="mt-1 font-sans text-xs text-slate-500">
+                        {type} · Issued {formatAssetDateTime(row.assignedAt)}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {asset && <AssetStatusBadge status={asset.status} />}
+                        {row.isTemporary && <StatusPill status="Temporary" />}
+                      </div>
                     </div>
                   </div>
                   <ChevronRight className="mt-1 size-4 shrink-0 text-slate-400" />
-                </button>
+                </motion.button>
               );
             })
           )}

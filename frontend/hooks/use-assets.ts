@@ -11,6 +11,7 @@ import {
   createAssetType,
   createProcurement,
   createRepair,
+  deleteAsset,
   deleteAssetType,
   deleteQuotation,
   fetchAsset,
@@ -305,6 +306,29 @@ export function useUpdateAsset() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not update asset");
+    },
+  });
+}
+
+export function useDeleteAsset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...payload
+    }: {
+      id: string;
+      actorUserId: string;
+      actorRole: Role;
+      reason?: string;
+    }) => deleteAsset(id, payload),
+    onSuccess: (asset) => {
+      queryClient.setQueryData(assetKeys.detail(asset.id), asset);
+      invalidateAssets(queryClient);
+      toast.success(`${asset.assetCode} retired`);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not delete asset");
     },
   });
 }

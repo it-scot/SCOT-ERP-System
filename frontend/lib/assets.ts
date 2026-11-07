@@ -123,6 +123,7 @@ export type Asset = {
   status: AssetStatus;
   purchaseDate: string;
   notes: string | null;
+  deletionReason: string | null;
   managedBy: AssetManagedBy;
   currentDepartmentId: string | null;
   currentDepartment: AssetDepartment | null;
@@ -627,6 +628,82 @@ export function formatAssetDateTime(value?: string | null) {
   });
 }
 
+/** Relative time for activity feeds (e.g. "2 hours ago"). */
+export function formatRelativeTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const diffMs = date.getTime() - Date.now();
+  const abs = Math.abs(diffMs);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const week = 7 * day;
+  const month = 30 * day;
+  const year = 365 * day;
+  if (abs < minute) return "just now";
+  if (abs < hour) return rtf.format(Math.round(diffMs / minute), "minute");
+  if (abs < day) return rtf.format(Math.round(diffMs / hour), "hour");
+  if (abs < week) return rtf.format(Math.round(diffMs / day), "day");
+  if (abs < month) return rtf.format(Math.round(diffMs / week), "week");
+  if (abs < year) return rtf.format(Math.round(diffMs / month), "month");
+  return rtf.format(Math.round(diffMs / year), "year");
+}
+
+const SPEC_EMOJI: Record<string, string> = {
+  processor: "🧠",
+  cpu: "🧠",
+  ram: "🧬",
+  memory: "🧬",
+  storage: "💾",
+  disk: "💾",
+  display: "🖥️",
+  screen: "🖥️",
+  size: "📐",
+  resolution: "🖥️",
+  type: "🏷️",
+  color: "🎨",
+  duplex: "🖨️",
+  capacity: "❄️",
+  brand: "🏷️",
+  model: "📦",
+};
+
+const SPEC_LABEL: Record<string, string> = {
+  processor: "Processor",
+  cpu: "Processor",
+  ram: "RAM",
+  memory: "Memory",
+  storage: "Storage",
+  disk: "Storage",
+  display: "Display",
+  screen: "Display",
+  size: "Size",
+  resolution: "Resolution",
+  type: "Type",
+  color: "Color",
+  duplex: "Duplex",
+  capacity: "Capacity",
+};
+
+export function specEntries(
+  specifications: Record<string, unknown> | null | undefined,
+): Array<{ key: string; label: string; emoji: string; value: string }> {
+  if (!specifications) return [];
+  return Object.entries(specifications)
+    .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== "")
+    .map(([key, value]) => {
+      const normalized = key.trim().toLowerCase();
+      return {
+        key,
+        label: SPEC_LABEL[normalized] ?? key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()),
+        emoji: SPEC_EMOJI[normalized] ?? "✨",
+        value: String(value),
+      };
+    });
+}
+
 export function formatMoney(amount: number) {
   return new Intl.NumberFormat("en-LK", {
     style: "currency",
@@ -725,6 +802,17 @@ export function createAsset(payload: CreateAssetPayload) {
 
 export function updateAsset(id: string, payload: UpdateAssetPayload) {
   return apiPatch<Asset>(`/assets/${id}`, payload);
+}
+
+export function deleteAsset(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role; reason?: string },
+) {
+  return apiDelete<Asset>(`/assets/${id}`, {
+    actorUserId: payload.actorUserId,
+    actorRole: payload.actorRole,
+    reason: payload.reason?.trim() || undefined,
+  });
 }
 
 export function assignAsset(assetId: string, payload: AssignAssetPayload) {

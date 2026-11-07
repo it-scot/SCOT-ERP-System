@@ -119,7 +119,12 @@ export class AssetsController {
 
   @Delete('assets/:id')
   remove(@Param('id') id: string, @Query() query: DeleteAssetQueryDto) {
-    return this.assets.remove(id, query.actorUserId, query.actorRole);
+    return this.assets.remove(
+      id,
+      query.actorUserId,
+      query.actorRole,
+      query.reason,
+    );
   }
 
   @Post('assets/:id/assign')

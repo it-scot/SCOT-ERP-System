@@ -624,6 +624,8 @@ model Asset {
   status               AssetStatus     @default(AVAILABLE)
   purchaseDate         DateTime        @db.Date
   notes                String?         @db.Text
+  /// Optional reason captured when soft-deleting (status → RETIRED).
+  deletionReason       String?         @db.Text
   managedBy            AssetManagedBy
   /// Current holding department (stock DI/Admin, assignee dept, or assigned department).
   currentDepartment    Department?     @relation("AssetCurrentDepartment", fields: [currentDepartmentId], references: [id], onDelete: SetNull)

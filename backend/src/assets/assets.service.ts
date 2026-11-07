@@ -134,6 +134,7 @@ const assetSelect = {
   status: true,
   purchaseDate: true,
   notes: true,
+  deletionReason: true,
   managedBy: true,
   currentDepartmentId: true,
   currentDepartment: { select: departmentSelect },
@@ -586,22 +587,62 @@ export class AssetsService {
     }
   }
 
-  async remove(id: string, actorUserId: string, actorRole: Role) {
+  async remove(
+    id: string,
+    actorUserId: string,
+    actorRole: Role,
+    reason?: string,
+  ) {
     const asset = await this.requireAsset(id);
     await this.requireActor(actorUserId);
     this.assertManager(actorRole, asset.category);
 
-    if (
-      asset.status === AssetStatus.ASSIGNED ||
-      asset.status === AssetStatus.UNDER_REPAIR
-    ) {
+    if (asset.status !== AssetStatus.AVAILABLE) {
+      if (asset.status === AssetStatus.ASSIGNED) {
+        throw new BadRequestException(
+          'Cannot delete an assigned asset. Return it first.',
+        );
+      }
+      if (asset.status === AssetStatus.UNDER_REPAIR) {
+        throw new BadRequestException(
+          'Cannot delete an asset that is under repair. Complete or cancel the repair first.',
+        );
+      }
+      if (asset.status === AssetStatus.RETIRED) {
+        throw new BadRequestException('This asset is already retired');
+      }
       throw new BadRequestException(
-        'Return or complete the repair before deleting this asset',
+        'Only AVAILABLE assets can be deleted',
       );
     }
 
-    await this.prisma.asset.delete({ where: { id } });
-    return { ok: true };
+    const deletionReason = reason?.trim() || null;
+
+    const updated = await this.prisma.asset.update({
+      where: { id },
+      data: {
+        status: AssetStatus.RETIRED,
+        deletionReason,
+      },
+      select: assetSelect,
+    });
+
+    await this.recordMovement({
+      assetId: id,
+      type: AssetMovementType.RETIRED,
+      description: deletionReason
+        ? `Asset ${updated.assetCode} soft-deleted: ${deletionReason}`
+        : `Asset ${updated.assetCode} soft-deleted (retired)`,
+      actorId: actorUserId,
+      metadata: {
+        from: AssetStatus.AVAILABLE,
+        to: AssetStatus.RETIRED,
+        softDelete: true,
+        reason: deletionReason,
+      },
+    });
+
+    return updated;
   }
 
   async assign(assetId: string, dto: AssignAssetDto) {
