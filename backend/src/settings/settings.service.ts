@@ -31,12 +31,19 @@ export class SettingsService {
 
     const current = await this.get();
 
-    if (dto.campusLogoUrl !== undefined && dto.campusLogoUrl) {
-      assertUpload({
-        kind: 'photo',
-        dataUrl: dto.campusLogoUrl,
-        maxSizeMB: current.maxPhotoSizeMB,
-      });
+    if (dto.campusLogoUrl !== undefined) {
+      if (dto.actorRole !== Role.DI) {
+        throw new ForbiddenException(
+          'Only DI can upload or change the campus logo',
+        );
+      }
+      if (dto.campusLogoUrl) {
+        assertUpload({
+          kind: 'photo',
+          dataUrl: dto.campusLogoUrl,
+          maxSizeMB: current.maxPhotoSizeMB,
+        });
+      }
     }
 
     if (dto.leavePolicyPdfUrl !== undefined && dto.leavePolicyPdfUrl) {

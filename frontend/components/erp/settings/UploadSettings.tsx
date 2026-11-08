@@ -6,6 +6,15 @@ import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
@@ -30,8 +39,12 @@ export function UploadSettings() {
   const [photo, setPhoto] = useState(String(DEFAULT_SETTINGS.maxPhotoSizeMB));
   const [document, setDocument] = useState(String(DEFAULT_SETTINGS.maxDocumentSizeMB));
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [pendingLogo, setPendingLogo] = useState<string | null>(null);
+  const [confirmLogoOpen, setConfirmLogoOpen] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
+
+  const canManageLogo = view === "DI";
 
   useEffect(() => {
     if (!ready) return;
@@ -54,6 +67,16 @@ export function UploadSettings() {
   const policyName = settingsQuery.data?.leavePolicyFileName;
   const hasPolicy = Boolean(settingsQuery.data?.leavePolicyPdfUrl);
 
+  const resetLogoPicker = () => {
+    if (logoInputRef.current) logoInputRef.current.value = "";
+  };
+
+  const discardPendingLogo = () => {
+    setPendingLogo(null);
+    setConfirmLogoOpen(false);
+    resetLogoPicker();
+  };
+
   const saveLimits = () => {
     void updateSettings.mutateAsync({
       maxPhotoSizeMB: Number(photo),
@@ -63,7 +86,7 @@ export function UploadSettings() {
   };
 
   const onLogoSelected = async (file: File | null) => {
-    if (!file || !settingsQuery.data) return;
+    if (!file || !settingsQuery.data || !canManageLogo) return;
     setLogoBusy(true);
     try {
       assertPhotoFile(file, settingsQuery.data.maxPhotoSizeMB);
@@ -72,20 +95,35 @@ export function UploadSettings() {
         background: "#ffffff",
         outputType: "image/jpeg",
       });
-      setLogoPreview(dataUrl);
+      setPendingLogo(dataUrl);
+      setConfirmLogoOpen(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not prepare logo");
+      resetLogoPicker();
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const confirmLogoUpload = async () => {
+    if (!pendingLogo || !canManageLogo) return;
+    setLogoBusy(true);
+    try {
       await updateSettings.mutateAsync({
-        campusLogoUrl: dataUrl,
+        campusLogoUrl: pendingLogo,
         actorRole: view,
       });
+      setLogoPreview(pendingLogo);
+      discardPendingLogo();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not upload logo");
     } finally {
       setLogoBusy(false);
-      if (logoInputRef.current) logoInputRef.current.value = "";
     }
   };
 
   const clearLogo = async () => {
+    if (!canManageLogo) return;
     setLogoBusy(true);
     try {
       setLogoPreview(null);
@@ -186,60 +224,76 @@ export function UploadSettings() {
         </div>
       </div>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Campus logo
-            </h2>
-            <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-              Wide logo for all PDF letterheads. Prefer a white background. JPG, PNG, or WEBP.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              ref={logoInputRef}
-              type="file"
-              accept={PHOTO_ACCEPT}
-              className="hidden"
-              onChange={(event) => void onLogoSelected(event.target.files?.[0] ?? null)}
-            />
-            <button
-              type="button"
-              disabled={logoBusy || updateSettings.isPending}
-              onClick={() => logoInputRef.current?.click()}
-              className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-            >
-              {logoBusy ? "Uploading…" : logoPreview ? "Replace logo" : "Upload logo"}
-            </button>
-            {logoPreview && (
+      {canManageLogo && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                Campus logo
+              </h2>
+              <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+                Wide logo for all PDF letterheads. Prefer a white background. JPG, PNG, or WEBP. DI only.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept={PHOTO_ACCEPT}
+                className="hidden"
+                onChange={(event) => void onLogoSelected(event.target.files?.[0] ?? null)}
+              />
               <button
                 type="button"
-                disabled={logoBusy || updateSettings.isPending}
-                onClick={() => void clearLogo()}
-                className="btn-outline h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
+                disabled={logoBusy || updateSettings.isPending || confirmLogoOpen}
+                onClick={() => logoInputRef.current?.click()}
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
-                Remove
+                {logoBusy && !confirmLogoOpen
+                  ? "Preparing…"
+                  : logoPreview
+                    ? "Replace logo"
+                    : "Upload logo"}
               </button>
-            )}
+              {logoPreview && (
+                <button
+                  type="button"
+                  disabled={logoBusy || updateSettings.isPending || confirmLogoOpen}
+                  onClick={() => void clearLogo()}
+                  className="btn-outline h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-        {logoPreview ? (
-          <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-border dark:bg-card">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={logoPreview}
-              alt="SCOT Campus logo"
-              className="h-14 max-w-[240px] object-contain"
-            />
-            <p className="font-sans text-xs text-slate-500">
-              Appears on the white letterhead of every generated PDF. Upload a logo with a white background for best results.
+          {logoPreview ? (
+            <div className="mt-4 space-y-2">
+              <p className="font-sans text-xs font-medium text-slate-600 dark:text-slate-300">
+                Current logo
+              </p>
+              <div className="rounded-xl border border-slate-200/80 bg-white p-4 dark:border-border dark:bg-white">
+                {/* Approximate PDF letterhead width/height */}
+                <div className="flex h-14 max-w-[240px] items-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={logoPreview}
+                    alt="Current SCOT Campus logo"
+                    className="max-h-14 max-w-[240px] object-contain"
+                  />
+                </div>
+              </div>
+              <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                Appears on the white letterhead of every generated PDF at about this size.
+              </p>
+            </div>
+          ) : (
+            <p className="mt-2 font-sans text-xs text-slate-500 dark:text-slate-400">
+              No logo uploaded yet.
             </p>
-          </div>
-        ) : (
-          <p className="mt-2 font-sans text-xs text-slate-500">No logo uploaded yet.</p>
-        )}
-      </section>
+          )}
+        </section>
+      )}
 
       <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -296,11 +350,71 @@ export function UploadSettings() {
             </div>
           </div>
         ) : (
-          <p className="mt-2 font-sans text-xs text-slate-500">
+          <p className="mt-2 font-sans text-xs text-slate-500 dark:text-slate-400">
             No leave policy PDF uploaded yet. The download button stays hidden on Attendance until one is uploaded.
           </p>
         )}
       </section>
+
+      <AlertDialog
+        open={confirmLogoOpen}
+        onOpenChange={(next) => {
+          if (!next && !logoBusy) discardPendingLogo();
+        }}
+      >
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-sans text-slate-900 dark:text-slate-100">
+              Replace campus logo?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="font-sans text-slate-500 dark:text-slate-400">
+              This logo will appear on every generated PDF letterhead. Review the preview below before confirming.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {pendingLogo && (
+            <div className="space-y-2">
+              <p className="font-sans text-xs font-medium text-slate-600 dark:text-slate-300">
+                New logo preview
+              </p>
+              {/* White letterhead strip so dark mode still shows true print appearance */}
+              <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-600">
+                <div className="border-b border-[#f4b700] pb-3">
+                  <div className="flex h-14 max-w-[240px] items-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={pendingLogo}
+                      alt="New campus logo preview"
+                      className="max-h-14 max-w-[240px] object-contain"
+                    />
+                  </div>
+                </div>
+                <p className="mt-2 font-sans text-[10px] text-slate-400">
+                  Approximate letterhead size (~56px tall, up to ~240px wide)
+                </p>
+              </div>
+            </div>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              disabled={logoBusy}
+              onClick={discardPendingLogo}
+              className="cursor-pointer"
+            >
+              Cancel
+            </AlertDialogCancel>
+            <button
+              type="button"
+              disabled={logoBusy || !pendingLogo}
+              onClick={() => void confirmLogoUpload()}
+              className="btn-primary inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {logoBusy ? "Uploading…" : "Confirm"}
+            </button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
