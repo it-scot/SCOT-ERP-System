@@ -6,6 +6,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { useLeaveBalances } from "@/hooks/use-leave";
 import { pickBalance } from "@/lib/leave";
 import { yearsOfService, type UserDetail } from "@/lib/users";
+import { cn } from "@/lib/utils";
 
 const currentYear = new Date().getFullYear();
 
@@ -28,11 +29,11 @@ export function ProfileStats({ user }: { user: UserDetail }) {
   ];
 
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3">
       <StatCard delay={0.05} label="Years of service">
-        <div className="mt-3 flex items-center gap-4">
+        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
           <TenureRing percent={tenurePct} years={years} />
-          <div>
+          <div className="min-w-0">
             <p className="font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {years < 1 ? `${Math.max(1, Math.round(years * 12))} mo` : years.toFixed(1)}
             </p>
@@ -47,7 +48,7 @@ export function ProfileStats({ user }: { user: UserDetail }) {
         {leaveQuery.isLoading ? (
           <div className="mt-4 h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-muted" />
         ) : (
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="mt-3 grid min-w-0 grid-cols-3 gap-2">
             <LeaveMini label="Annual" left={annualLeft} total={annual?.entitled ?? 0} />
             <LeaveMini label="Casual" left={casualLeft} total={casual?.entitled ?? 0} />
             <LeaveMini label="Other" left={otherLeft} total={maternity?.entitled ?? 0} />
@@ -55,18 +56,21 @@ export function ProfileStats({ user }: { user: UserDetail }) {
         )}
       </StatCard>
 
-      <StatCard delay={0.18} label="Leave mix">
-        <div className="mt-1 flex items-center gap-3">
-          <div className="h-[108px] w-[108px] shrink-0">
+      <StatCard delay={0.18} label="Leave mix" className="min-[480px]:col-span-2 lg:col-span-1">
+        <div className="mt-2 flex min-w-0 flex-col items-center gap-3 min-[480px]:flex-row min-[480px]:items-center lg:flex-col xl:flex-row">
+          <div className="relative aspect-square w-full max-w-[148px] shrink-0 min-[480px]:max-w-[128px] lg:max-w-[140px] xl:max-w-[124px]">
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
+              <PieChart margin={{ top: 6, right: 6, bottom: 6, left: 6 }}>
                 <Pie
                   data={chartData}
                   dataKey="value"
-                  innerRadius={28}
-                  outerRadius={46}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius="52%"
+                  outerRadius="86%"
                   paddingAngle={3}
                   stroke="none"
+                  isAnimationActive
                 >
                   {chartData.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
@@ -75,12 +79,15 @@ export function ProfileStats({ user }: { user: UserDetail }) {
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <ul className="space-y-1.5 font-sans text-xs text-slate-600 dark:text-slate-300">
+          <ul className="w-full min-w-0 space-y-1.5 font-sans text-xs text-slate-600 min-[480px]:flex-1 dark:text-slate-300">
             {chartData.map((entry) => (
-              <li key={entry.name} className="flex items-center gap-2">
-                <span className="size-2 rounded-full" style={{ background: entry.color }} />
-                {entry.name}
-                <span className="ml-auto tabular-nums font-medium">
+              <li key={entry.name} className="flex min-w-0 items-center gap-2">
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ background: entry.color }}
+                />
+                <span className="truncate">{entry.name}</span>
+                <span className="ml-auto shrink-0 tabular-nums font-medium">
                   {Math.round(entry.value === 0.01 ? 0 : entry.value)}d
                 </span>
               </li>
@@ -96,17 +103,22 @@ function StatCard({
   label,
   delay,
   children,
+  className,
 }: {
   label: string;
   delay: number;
   children: ReactNode;
+  className?: string;
 }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay, duration: 0.4 }}
-      className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md sm:p-5 dark:border-border dark:bg-card/90"
+      className={cn(
+        "min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md sm:p-5 dark:border-border dark:bg-card/90",
+        className,
+      )}
     >
       <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
         {label}
@@ -119,8 +131,8 @@ function StatCard({
 function LeaveMini({ label, left, total }: { label: string; left: number; total: number }) {
   const pct = total > 0 ? Math.round((left / total) * 100) : 0;
   return (
-    <div>
-      <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">{label}</p>
+    <div className="min-w-0">
+      <p className="truncate font-sans text-[11px] text-slate-500 dark:text-slate-400">{label}</p>
       <p className="font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
         {left}
         <span className="text-[11px] font-medium text-slate-500">/{total}</span>
