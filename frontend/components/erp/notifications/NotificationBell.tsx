@@ -18,8 +18,10 @@ import {
   helpdeskTicketHref,
   isFeedbackNotification,
   isLeaveNotification,
+  isLeaveSubmittedNotification,
   isProcurementNotification,
   isTaskNotification,
+  leaveApprovalsHref,
   leaveRequestHref,
   procurementRequestHref,
   taskNotificationHref,
@@ -133,6 +135,11 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (!item.isRead) markRead.mutate(item.id);
                     setOpen(false);
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
+                      if (isLeaveSubmittedNotification(item.type)) {
+                        if ((actor.user?.role ?? null) === "HR") setView("HR");
+                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        return;
+                      }
                       router.push(leaveRequestHref(item.leaveRequestId));
                       return;
                     }

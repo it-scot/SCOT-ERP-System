@@ -9,6 +9,7 @@ export type NotificationType =
   | "QUEUE_NEXT"
   | "TICKET_IN_PROGRESS"
   | "TICKET_RESOLVED"
+  | "LEAVE_SUBMITTED"
   | "LEAVE_HOD_APPROVED"
   | "LEAVE_HR_APPROVED"
   | "LEAVE_REJECTED"
@@ -79,7 +80,16 @@ export function isFeedbackNotification(type: NotificationType) {
 }
 
 export function isLeaveNotification(type: NotificationType) {
-  return type === "LEAVE_HOD_APPROVED" || type === "LEAVE_HR_APPROVED" || type === "LEAVE_REJECTED";
+  return (
+    type === "LEAVE_SUBMITTED" ||
+    type === "LEAVE_HOD_APPROVED" ||
+    type === "LEAVE_HR_APPROVED" ||
+    type === "LEAVE_REJECTED"
+  );
+}
+
+export function isLeaveSubmittedNotification(type: NotificationType) {
+  return type === "LEAVE_SUBMITTED";
 }
 
 export function isTaskNotification(type: NotificationType) {
@@ -115,6 +125,11 @@ export function procurementRequestHref(
 export function leaveRequestHref(leaveRequestId: string | null | undefined) {
   if (!leaveRequestId) return "/leaves";
   return `/leaves?id=${leaveRequestId}`;
+}
+
+export function leaveApprovalsHref(leaveRequestId: string | null | undefined) {
+  if (!leaveRequestId) return "/leaves/approvals";
+  return `/leaves/approvals?id=${leaveRequestId}`;
 }
 
 export function helpdeskTicketHref(

@@ -128,6 +128,8 @@ export class LeaveRequestsService {
       include: requestInclude,
     });
 
+    await this.notifyApproversOnSubmit(created);
+
     return this.toResponse(created);
   }
 
@@ -923,6 +925,46 @@ export class LeaveRequestsService {
       message,
       leaveRequestId,
     });
+  }
+
+  private async notifyApproversOnSubmit(row: LeaveRequestWithUser) {
+    const applicantName = row.user.fullName;
+    const leaveLabel = LEAVE_TYPE_LABELS[row.type];
+    const span = formatLeaveSpan(row.startDate, row.endDate);
+    const title = 'New leave request';
+    const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
+
+    if (row.status === LeaveStatus.PENDING_HR) {
+      const hrs = await this.prisma.user.findMany({
+        where: {
+          role: Role.HR,
+          status: { notIn: ['RESIGNED', 'TERMINATED'] },
+          id: { not: row.userId },
+        },
+        select: { id: true },
+      });
+      for (const hr of hrs) {
+        await this.notifyLeave(
+          hr.id,
+          NotificationType.LEAVE_SUBMITTED,
+          title,
+          message,
+          row.id,
+        );
+      }
+      return;
+    }
+
+    const supervisorId = row.user.supervisorId;
+    if (!supervisorId || supervisorId === row.userId) return;
+
+    await this.notifyLeave(
+      supervisorId,
+      NotificationType.LEAVE_SUBMITTED,
+      title,
+      message,
+      row.id,
+    );
   }
 
   private async loadApplicant(userId: string, tx?: TxClient): Promise<Applicant> {
