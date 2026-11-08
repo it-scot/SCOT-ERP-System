@@ -467,7 +467,7 @@ export class AssetsService {
 
   async findAll(query: FindAssetsQueryDto) {
     const search = query.search?.trim();
-    return this.prisma.asset.findMany({
+    const rows = await this.prisma.asset.findMany({
       where: {
         ...(query.category ? { category: query.category } : {}),
         ...(query.status ? { status: query.status } : {}),
@@ -493,6 +493,7 @@ export class AssetsService {
       orderBy: [{ category: 'asc' }, { assetCode: 'asc' }],
       take: 500,
     });
+    return this.withConsistentAssignmentStatuses(rows);
   }
 
   async findOne(id: string) {
@@ -510,7 +511,8 @@ export class AssetsService {
     if (!asset) {
       throw new NotFoundException('Asset not found');
     }
-    return asset;
+    const [synced] = await this.withConsistentAssignmentStatuses([asset]);
+    return synced;
   }
 
   async update(id: string, dto: UpdateAssetDto) {
@@ -802,7 +804,8 @@ export class AssetsService {
         await tx.asset.update({
           where: { id: assignment.assetId },
           data: {
-            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
+            assignment.asset.status !== AssetStatus.RETIRED
               ? { status: AssetStatus.AVAILABLE }
               : {}),
             currentDepartmentId: stockDepartmentId,
@@ -813,6 +816,10 @@ export class AssetsService {
         await tx.asset.update({
           where: { id: assignment.assetId },
           data: {
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
+            assignment.asset.status !== AssetStatus.RETIRED
+              ? { status: AssetStatus.ASSIGNED }
+              : {}),
             currentDepartmentId:
               stillActive.departmentId ??
               stillActive.user?.departmentId ??
@@ -1312,6 +1319,41 @@ export class AssetsService {
       where: { assetId },
     });
     return prior === 0 ? AssetCondition.EXCELLENT : AssetCondition.GOOD;
+  }
+
+  /**
+   * AVAILABLE/ASSIGNED must match active assignments.
+   * UNDER_REPAIR and RETIRED are left unchanged.
+   * Heals stale rows (e.g. seed overwrite) and returns corrected payloads.
+   */
+  private async withConsistentAssignmentStatuses<
+    T extends { id: string; status: AssetStatus; assignments: unknown[] },
+  >(assets: T[]): Promise<T[]> {
+    const heals: Array<Promise<unknown>> = [];
+    const synced = assets.map((asset) => {
+      if (
+        asset.status === AssetStatus.UNDER_REPAIR ||
+        asset.status === AssetStatus.RETIRED
+      ) {
+        return asset;
+      }
+      const hasActiveAssignment = asset.assignments.length > 0;
+      const expected = hasActiveAssignment
+        ? AssetStatus.ASSIGNED
+        : AssetStatus.AVAILABLE;
+      if (asset.status === expected) return asset;
+      heals.push(
+        this.prisma.asset.update({
+          where: { id: asset.id },
+          data: { status: expected },
+        }),
+      );
+      return { ...asset, status: expected };
+    });
+    if (heals.length) {
+      await Promise.all(heals);
+    }
+    return synced;
   }
 
   private async requireActor(userId: string) {

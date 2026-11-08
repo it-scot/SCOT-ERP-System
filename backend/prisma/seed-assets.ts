@@ -315,12 +315,15 @@ export async function seedAssets(
         notes: row.notes ?? null,
       },
     });
-    if (assignee?.departmentId) {
-      await prisma.asset.update({
-        where: { id: assetId },
-        data: { currentDepartmentId: assignee.departmentId },
-      });
-    }
+    await prisma.asset.update({
+      where: { id: assetId },
+      data: {
+        status: AssetStatus.ASSIGNED,
+        ...(assignee?.departmentId
+          ? { currentDepartmentId: assignee.departmentId }
+          : {}),
+      },
+    });
     await prisma.assetMovement.create({
       data: {
         assetId,
@@ -333,7 +336,8 @@ export async function seedAssets(
     assignmentCount += 1;
   }
 
-  // Keep currentDepartmentId in sync for already-seeded active assignments.
+  // Keep currentDepartmentId + AVAILABLE/ASSIGNED in sync with active assignments.
+  // Never overwrite UNDER_REPAIR or RETIRED.
   const activeAssignments = await prisma.assetAssignment.findMany({
     where: { returnedAt: null },
     select: {
@@ -342,15 +346,28 @@ export async function seedAssets(
       user: { select: { departmentId: true } },
     },
   });
+  const assignedAssetIds = new Set(activeAssignments.map((row) => row.assetId));
   for (const row of activeAssignments) {
     const nextDepartmentId =
       row.departmentId ?? row.user?.departmentId ?? null;
-    if (!nextDepartmentId) continue;
-    await prisma.asset.update({
-      where: { id: row.assetId },
-      data: { currentDepartmentId: nextDepartmentId },
+    await prisma.asset.updateMany({
+      where: {
+        id: row.assetId,
+        status: { notIn: [AssetStatus.UNDER_REPAIR, AssetStatus.RETIRED] },
+      },
+      data: {
+        status: AssetStatus.ASSIGNED,
+        ...(nextDepartmentId ? { currentDepartmentId: nextDepartmentId } : {}),
+      },
     });
   }
+  await prisma.asset.updateMany({
+    where: {
+      id: { notIn: [...assignedAssetIds] },
+      status: AssetStatus.ASSIGNED,
+    },
+    data: { status: AssetStatus.AVAILABLE },
+  });
 
   let repairCount = 0;
   const printerId = assetIdByCode['IT-PRT-001'];

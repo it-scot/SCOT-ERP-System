@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence } from "framer-motion";
 import {
   ClipboardList,
   Download,
@@ -8,9 +9,11 @@ import {
   FileText,
   RotateCcw,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
+import { AssetDrawer } from "@/components/erp/assets/AssetDrawer";
 import {
   AssetConditionBadge,
   AssetStatusBadge,
@@ -37,6 +40,7 @@ import {
   PROCUREMENT_STATUS_LABELS,
   REPAIR_STATUS_LABELS,
   REPAIR_STATUSES,
+  assetScopePath,
   assignmentLabel,
   currentAssignee,
   formatAssetDate,
@@ -53,6 +57,9 @@ import {
   type RepairStatus,
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
+
+const clickableRowClass =
+  "cursor-pointer transition-colors hover:bg-muted/60 dark:hover:bg-muted/40";
 
 const DI_KINDS = ["register", "assignments", "repairs", "procurement"] as const;
 const ADMIN_KINDS = ["register", "assignments", "procurement"] as const;
@@ -73,6 +80,7 @@ const card =
   "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90";
 
 export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
+  const router = useRouter();
   const isAdmin = scope === "NON_IT";
   const kinds = isAdmin ? ADMIN_KINDS : DI_KINDS;
   const actor = useDashboardActor();
@@ -89,6 +97,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const [requestedById, setRequestedById] = useState("ALL");
   const [exporting, setExporting] = useState(false);
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
 
   const assetsQuery = useAssets({ category: scope });
   const assignmentsQuery = useAssetAssignments();
@@ -96,6 +105,19 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const procurementQuery = useProcurement();
 
   const assets = assetsQuery.data ?? [];
+  const selectedAsset = useMemo(
+    () => assets.find((asset) => asset.id === selectedAssetId) ?? null,
+    [assets, selectedAssetId],
+  );
+  const assetsPath = assetScopePath(scope);
+
+  const openAsset = (id: string | null | undefined) => {
+    if (!id) {
+      toast.error("Asset details are unavailable for this row");
+      return;
+    }
+    setSelectedAssetId(id);
+  };
   const assignments = (assignmentsQuery.data ?? []).filter((row) => {
     const asset = assets.find((item) => item.id === row.assetId);
     return (row.asset?.category ?? asset?.category) === scope;
@@ -624,12 +646,14 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
           <div className="overflow-x-auto">
             {kind === "register" && (
-              <RegisterTable rows={filteredAssets} />
+              <RegisterTable rows={filteredAssets} onOpen={openAsset} />
             )}
             {kind === "assignments" && (
-              <AssignmentsTable rows={filteredAssignments} />
+              <AssignmentsTable rows={filteredAssignments} onOpen={openAsset} />
             )}
-            {kind === "repairs" && <RepairsTable rows={filteredRepairs} />}
+            {kind === "repairs" && (
+              <RepairsTable rows={filteredRepairs} onOpen={openAsset} />
+            )}
             {kind === "procurement" && <ProcurementTable rows={filteredRequests} />}
           </div>
         </div>
@@ -646,11 +670,49 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           onClose={() => setDocumentKind(null)}
         />
       )}
+
+      <AnimatePresence>
+        {selectedAsset && (
+          <AssetDrawer
+            key={selectedAsset.id}
+            asset={selectedAsset}
+            onClose={() => setSelectedAssetId(null)}
+            onEdit={() => {
+              setSelectedAssetId(null);
+              router.push(`${assetsPath}?edit=${selectedAsset.id}`);
+            }}
+            onAssign={() => {
+              setSelectedAssetId(null);
+              router.push(`${assetsPath}?assign=1&asset=${selectedAsset.id}`);
+            }}
+            onRepair={() => {
+              setSelectedAssetId(null);
+              router.push(`${assetsPath}?repair=1&asset=${selectedAsset.id}`);
+            }}
+            onLoanReplacement={
+              selectedAsset.status === "UNDER_REPAIR"
+                ? () => {
+                    setSelectedAssetId(null);
+                    router.push(
+                      `${assetsPath}?assign=1&temp=1&asset=${selectedAsset.id}`,
+                    );
+                  }
+                : undefined
+            }
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-function RegisterTable({ rows }: { rows: Asset[] }) {
+function RegisterTable({
+  rows,
+  onOpen,
+}: {
+  rows: Asset[];
+  onOpen: (assetId: string) => void;
+}) {
   return (
     <table className="min-w-[880px] w-full text-left text-sm">
       <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
@@ -668,7 +730,17 @@ function RegisterTable({ rows }: { rows: Asset[] }) {
         {rows.map((asset) => (
           <tr
             key={asset.id}
-            className="transition-colors hover:bg-muted/40"
+            role="button"
+            tabIndex={0}
+            aria-label={`Open ${asset.assetCode}`}
+            onClick={() => onOpen(asset.id)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onOpen(asset.id);
+              }
+            }}
+            className={clickableRowClass}
           >
             <td className="px-4 py-3 font-mono text-xs text-slate-500">{asset.assetCode}</td>
             <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
@@ -692,7 +764,13 @@ function RegisterTable({ rows }: { rows: Asset[] }) {
   );
 }
 
-function AssignmentsTable({ rows }: { rows: AssetAssignment[] }) {
+function AssignmentsTable({
+  rows,
+  onOpen,
+}: {
+  rows: AssetAssignment[];
+  onOpen: (assetId: string) => void;
+}) {
   return (
     <table className="min-w-[880px] w-full text-left text-sm">
       <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
@@ -706,7 +784,20 @@ function AssignmentsTable({ rows }: { rows: AssetAssignment[] }) {
       </thead>
       <tbody className="divide-y divide-slate-100 dark:divide-border/60">
         {rows.map((row) => (
-          <tr key={row.id} className="transition-colors hover:bg-muted/40">
+          <tr
+            key={row.id}
+            role="button"
+            tabIndex={0}
+            aria-label={`Open ${row.asset?.assetCode ?? "asset"}`}
+            onClick={() => onOpen(row.assetId)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onOpen(row.assetId);
+              }
+            }}
+            className={clickableRowClass}
+          >
             <td className="px-4 py-3 font-mono text-xs text-slate-500">
               {row.asset?.assetCode ?? "—"}
             </td>
@@ -734,7 +825,13 @@ function AssignmentsTable({ rows }: { rows: AssetAssignment[] }) {
   );
 }
 
-function RepairsTable({ rows }: { rows: RepairRecord[] }) {
+function RepairsTable({
+  rows,
+  onOpen,
+}: {
+  rows: RepairRecord[];
+  onOpen: (assetId: string) => void;
+}) {
   return (
     <table className="min-w-[880px] w-full text-left text-sm">
       <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
@@ -748,7 +845,20 @@ function RepairsTable({ rows }: { rows: RepairRecord[] }) {
       </thead>
       <tbody className="divide-y divide-slate-100 dark:divide-border/60">
         {rows.map((row) => (
-          <tr key={row.id} className="transition-colors hover:bg-muted/40">
+          <tr
+            key={row.id}
+            role="button"
+            tabIndex={0}
+            aria-label={`Open ${row.asset?.assetCode ?? "asset"}`}
+            onClick={() => onOpen(row.assetId)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onOpen(row.assetId);
+              }
+            }}
+            className={clickableRowClass}
+          >
             <td className="px-4 py-3 font-mono text-xs text-slate-500">
               {row.asset?.assetCode ?? "—"}
             </td>

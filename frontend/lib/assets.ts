@@ -576,7 +576,7 @@ export function procurementTimelineProgress(status: ProcurementStatus) {
 }
 
 export function currentAssignee(asset: Asset) {
-  return asset.assignments.find((row) => !row.returnedAt) ?? asset.assignments[0] ?? null;
+  return asset.assignments.find((row) => !row.returnedAt) ?? null;
 }
 
 export function assignmentLabel(assignment: AssetAssignment | null | undefined) {

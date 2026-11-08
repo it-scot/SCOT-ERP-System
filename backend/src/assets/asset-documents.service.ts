@@ -439,7 +439,8 @@ export class AssetDocumentsService {
         await tx.asset.update({
           where: { id: assignment.assetId },
           data: {
-            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
+            assignment.asset.status !== AssetStatus.RETIRED
               ? { status: AssetStatus.AVAILABLE }
               : {}),
             currentDepartmentId: stockDepartmentId,
@@ -450,6 +451,10 @@ export class AssetDocumentsService {
         await tx.asset.update({
           where: { id: assignment.assetId },
           data: {
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
+            assignment.asset.status !== AssetStatus.RETIRED
+              ? { status: AssetStatus.ASSIGNED }
+              : {}),
             currentDepartmentId:
               stillActive.departmentId ??
               stillActive.user?.departmentId ??
