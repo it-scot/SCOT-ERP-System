@@ -4,7 +4,7 @@ import { assertUpload, parseDataUrl } from '../files/file-policy';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 
-const ADMIN_ROLES = new Set<Role>([Role.HR, Role.ADMIN_LOGISTICS, Role.DI]);
+const SETTINGS_ROLES = new Set<Role>([Role.HR, Role.DI]);
 
 @Injectable()
 export class SettingsService {
@@ -23,13 +23,24 @@ export class SettingsService {
   }
 
   async update(dto: UpdateSettingsDto) {
-    if (!ADMIN_ROLES.has(dto.actorRole)) {
+    if (!SETTINGS_ROLES.has(dto.actorRole)) {
       throw new ForbiddenException(
-        'Only HR, Admin & Logistics, and DI can change system settings',
+        'Only HR and DI can change system settings',
       );
     }
 
     const current = await this.get();
+
+    if (
+      dto.maxPhotoSizeMB !== undefined ||
+      dto.maxDocumentSizeMB !== undefined
+    ) {
+      if (dto.actorRole !== Role.DI) {
+        throw new ForbiddenException(
+          'Only DI can change upload size limits',
+        );
+      }
+    }
 
     if (dto.campusLogoUrl !== undefined) {
       if (dto.actorRole !== Role.DI) {
@@ -43,6 +54,17 @@ export class SettingsService {
           dataUrl: dto.campusLogoUrl,
           maxSizeMB: current.maxPhotoSizeMB,
         });
+      }
+    }
+
+    if (
+      dto.leavePolicyPdfUrl !== undefined ||
+      dto.leavePolicyFileName !== undefined
+    ) {
+      if (dto.actorRole !== Role.DI && dto.actorRole !== Role.HR) {
+        throw new ForbiddenException(
+          'Only DI and HR can manage the leave policy PDF',
+        );
       }
     }
 

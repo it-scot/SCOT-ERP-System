@@ -86,6 +86,30 @@ export function isAdminDashboard(view: DashboardView) {
   return LETTER_UPLOAD_VIEWS.has(view);
 }
 
+/** Upload limits (photo/document MB) — DI Settings only. */
+export function canManageUploadLimits(view: DashboardView) {
+  return view === "DI";
+}
+
+/** Campus logo — DI Settings only. */
+export function canManageCampusLogo(view: DashboardView) {
+  return view === "DI";
+}
+
+/** Leave policy PDF — DI and HR Settings only. */
+export function canManageLeavePolicy(view: DashboardView) {
+  return view === "DI" || view === "HR";
+}
+
+/** Whether Settings has any editable sections for this dashboard. */
+export function hasSettingsSections(view: DashboardView) {
+  return (
+    canManageUploadLimits(view) ||
+    canManageCampusLogo(view) ||
+    canManageLeavePolicy(view)
+  );
+}
+
 export function isStaffDashboard(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD";
 }
