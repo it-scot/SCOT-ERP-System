@@ -33,11 +33,22 @@ export const leaveKeys = {
     ["leave", "pending-hr", actorUserId, departmentId ?? "all", type ?? "all"] as const,
 };
 
+function yearsForRequest(request: LeaveRequest) {
+  const years = new Set<number>([new Date().getFullYear()]);
+  const start = Date.parse(request.startDate);
+  const end = Date.parse(request.endDate);
+  if (!Number.isNaN(start)) years.add(new Date(start).getUTCFullYear());
+  if (!Number.isNaN(end)) years.add(new Date(end).getUTCFullYear());
+  return years;
+}
+
 function syncLeaveCaches(
   queryClient: ReturnType<typeof useQueryClient>,
   request: LeaveRequest,
 ) {
-  queryClient.setQueryData(leaveKeys.detail(request.id, request.userId), request);
+  // Only patch detail queries that already have observers/queryFn.
+  // Creating a detail entry with setQueryData (no queryFn) + invalidate(refetchType:"all")
+  // throws "Missing queryFn" and surfaces as a toast after apply/reject.
   queryClient.setQueriesData<LeaveRequest>(
     {
       predicate: (query) =>
@@ -82,9 +93,39 @@ function patchPendingQueue(
   });
 }
 
-async function invalidateLeave(queryClient: ReturnType<typeof useQueryClient>) {
-  await queryClient.invalidateQueries({ queryKey: leaveKeys.all, refetchType: "all" });
-  await queryClient.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" });
+async function invalidateLeave(
+  queryClient: ReturnType<typeof useQueryClient>,
+  request?: LeaveRequest,
+) {
+  const tasks: Promise<unknown>[] = [
+    queryClient.invalidateQueries({ queryKey: leaveKeys.all, refetchType: "all" }),
+    queryClient.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" }),
+  ];
+
+  // Applicant balances may be inactive after a dashboard switcher hop (Employee → HOD/HR).
+  // Force those keys to refetch so reserved remaining restores after reject/cancel.
+  if (request) {
+    for (const year of yearsForRequest(request)) {
+      tasks.push(
+        queryClient.invalidateQueries({
+          queryKey: leaveKeys.myBalances(request.userId, year),
+          refetchType: "all",
+        }),
+        queryClient.invalidateQueries({
+          queryKey: leaveKeys.balances(request.userId, year),
+          refetchType: "all",
+        }),
+        queryClient.invalidateQueries({
+          queryKey: leaveKeys.overview(year),
+          refetchType: "all",
+        }),
+      );
+    }
+  }
+
+  // Use allSettled so a single failed refetch cannot skip balance refreshes
+  // or turn a successful apply/reject into a "Missing queryFn" mutation error.
+  await Promise.all(tasks.map((task) => task.catch(() => undefined)));
 }
 
 export function useLeaveBalances(userId: string | null, year: number) {
@@ -100,6 +141,7 @@ export function useMyLeaveBalances(userId: string | null, year: number) {
     queryKey: leaveKeys.myBalances(userId ?? "", year),
     queryFn: () => fetchMyLeaveBalances(userId!, year),
     enabled: Boolean(userId),
+    staleTime: 0,
   });
 }
 
@@ -141,7 +183,7 @@ export function useApplyLeave(userId: string | null) {
     mutationFn: (payload: ApplyLeavePayload) => applyLeave(payload),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave request submitted");
       return request;
     },
@@ -181,7 +223,7 @@ export function useHodApproveLeave(actorUserId: string | null) {
     mutationFn: (id: string) => hodApproveLeave(id, actorUserId!),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave sent to HR");
     },
     onError: (error) => {
@@ -198,7 +240,7 @@ export function useHodRejectLeave(actorUserId: string | null) {
       hodRejectLeave(id, actorUserId!, reason),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave declined");
     },
     onError: (error) => {
@@ -214,7 +256,7 @@ export function useHrApproveLeave(actorUserId: string | null) {
     mutationFn: (id: string) => hrApproveLeave(id, actorUserId!),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave approved. Balance deducted.");
     },
     onError: (error) => {
@@ -231,7 +273,7 @@ export function useHrRejectLeave(actorUserId: string | null) {
       hrRejectLeave(id, actorUserId!, reason),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave declined");
     },
     onError: (error) => {
@@ -247,7 +289,7 @@ export function useCancelLeave(userId: string | null) {
     mutationFn: (id: string) => cancelLeaveRequest(id, userId!),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave request cancelled");
     },
     onError: (error) => {
