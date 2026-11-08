@@ -61,7 +61,7 @@ export function WorkLogWorkspace() {
             setEditing(null);
             setDialogOpen(true);
           }}
-          className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98]"
+          className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           <Plus className="size-4" /> Add log
         </button>
@@ -140,7 +140,7 @@ export function WorkLogWorkspace() {
                       setEditing(log);
                       setDialogOpen(true);
                     }}
-                    className="grid size-9 place-items-center rounded-lg border hover:bg-muted"
+                    className="btn-ghost grid size-9 place-items-center rounded-lg border border-slate-200 dark:border-border"
                     aria-label="Edit work log"
                   >
                     <Pencil className="size-3.5" />
@@ -181,7 +181,7 @@ export function WorkLogWorkspace() {
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className="h-9 rounded-lg border px-4 text-sm hover:bg-muted"
+                className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
               >
                 Cancel
               </button>

@@ -119,7 +119,7 @@ export function ProfileHero({
                 type="button"
                 disabled={uploading}
                 onClick={() => photoRef.current?.click()}
-                className="absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:scale-105 active:scale-95 disabled:opacity-60 dark:border-border dark:bg-card dark:text-slate-200"
+                className="btn-ghost absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full border border-slate-200/80 bg-white shadow-sm transition-all hover:scale-105 active:scale-95 disabled:opacity-60 dark:border-border dark:bg-card"
                 aria-label="Change profile photo"
               >
                 <Camera className="size-3.5" />

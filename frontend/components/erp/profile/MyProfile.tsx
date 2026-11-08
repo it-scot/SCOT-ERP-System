@@ -64,7 +64,7 @@ export function MyProfile() {
         <button
           type="button"
           onClick={() => void meQuery.refetch()}
-          className="mt-4 h-9 rounded-lg bg-[#071b3c] px-4 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+          className="btn-primary mt-4 h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           Retry
         </button>

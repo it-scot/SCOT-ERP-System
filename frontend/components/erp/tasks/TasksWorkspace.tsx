@@ -113,7 +113,7 @@ export function TasksWorkspace() {
             <button
               type="button"
               onClick={openAssign}
-              className="flex h-9 items-center gap-2 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] dark:bg-primary"
+              className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
               <Plus className="size-4" />
               Assign task

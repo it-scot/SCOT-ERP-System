@@ -295,7 +295,7 @@ export function AssignTaskDialog({
                 type="button"
                 onClick={close}
                 disabled={createTask.isPending}
-                className="h-9 rounded-lg border px-4 text-sm hover:bg-muted disabled:opacity-60"
+                className="btn-outline h-9 rounded-lg px-4 text-sm disabled:opacity-60 cursor-pointer"
               >
                 Cancel
               </button>
@@ -303,7 +303,7 @@ export function AssignTaskDialog({
                 type="button"
                 onClick={() => void submit()}
                 disabled={createTask.isPending}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {createTask.isPending ? "Assigning…" : "Assign task"}
               </button>

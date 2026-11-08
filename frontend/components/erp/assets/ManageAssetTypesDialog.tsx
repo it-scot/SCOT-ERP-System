@@ -137,7 +137,6 @@ export function ManageAssetTypesDialog({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
           >
             <motion.div
               role="dialog"
@@ -194,7 +193,7 @@ export function ManageAssetTypesDialog({
                       type="button"
                       disabled={createType.isPending}
                       onClick={() => void submitCreate()}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       <Plus className="size-3.5" />
                       {createType.isPending ? "Adding…" : "Add"}
@@ -237,14 +236,14 @@ export function ManageAssetTypesDialog({
                                   type="button"
                                   disabled={updateType.isPending}
                                   onClick={() => void submitEdit()}
-                                  className="h-9 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                                  className="btn-primary h-9 rounded-lg px-3 text-xs font-medium disabled:opacity-60 cursor-pointer"
                                 >
                                   Save
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setEditing(null)}
-                                  className="h-9 rounded-lg border px-3 text-xs hover:bg-muted"
+                                  className="btn-outline h-9 rounded-lg px-3 text-xs cursor-pointer"
                                 >
                                   Cancel
                                 </button>
@@ -287,7 +286,7 @@ export function ManageAssetTypesDialog({
                                   <button
                                     type="button"
                                     onClick={() => startEdit(row)}
-                                    className="inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] hover:bg-muted"
+                                    className="btn-outline inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] cursor-pointer"
                                   >
                                     <Pencil className="size-3" /> Edit
                                   </button>
@@ -295,7 +294,7 @@ export function ManageAssetTypesDialog({
                                     type="button"
                                     disabled={updateType.isPending}
                                     onClick={() => void toggleActive(row)}
-                                    className="h-8 rounded-lg border px-2 text-[11px] hover:bg-muted disabled:opacity-60"
+                                    className="btn-outline h-8 rounded-lg px-2 text-[11px] disabled:opacity-60 cursor-pointer"
                                   >
                                     {row.isActive ? "Disable" : "Enable"}
                                   </button>

@@ -5,10 +5,13 @@ import {
   addQuotation,
   addQuotationsBatch,
   assignAsset,
+  confirmAssetDocument,
   createAsset,
+  createAssetDocument,
   createAssetType,
   createProcurement,
   createRepair,
+  deleteAsset,
   deleteAssetType,
   deleteQuotation,
   fetchAsset,
@@ -31,8 +34,10 @@ import {
   type AddQuotationPayload,
   type AddQuotationsBatchPayload,
   type AssignAssetPayload,
+  type AssetCondition,
   type AssetsFilters,
   type AssetCategory,
+  type CreateAssetDocumentPayload,
   type CreateAssetPayload,
   type CreateAssetTypePayload,
   type CreateProcurementCommentPayload,
@@ -306,14 +311,55 @@ export function useUpdateAsset() {
   });
 }
 
+export function useDeleteAsset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...payload
+    }: {
+      id: string;
+      actorUserId: string;
+      actorRole: Role;
+      reason?: string;
+    }) => deleteAsset(id, payload),
+    onSuccess: (asset) => {
+      queryClient.setQueryData(assetKeys.detail(asset.id), asset);
+      invalidateAssets(queryClient);
+      toast.success(`${asset.assetCode} retired`);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not delete asset");
+    },
+  });
+}
+
 export function useAssignAsset() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ assetId, ...payload }: { assetId: string } & AssignAssetPayload) =>
-      assignAsset(assetId, payload),
-    onSuccess: () => {
+    mutationFn: async (
+      payload: AssignAssetPayload & {
+        assetId?: string;
+        assetIds?: string[];
+        conditionsByAssetId?: Record<string, AssetCondition>;
+      },
+    ) => {
+      const { assetId, assetIds, conditionsByAssetId, ...body } = payload;
+      const ids = assetIds?.length ? assetIds : assetId ? [assetId] : [];
+      if (!ids.length) {
+        throw new Error("Select at least one asset");
+      }
+      for (const id of ids) {
+        await assignAsset(id, {
+          ...body,
+          condition: conditionsByAssetId?.[id] ?? body.condition,
+        });
+      }
+      return ids.length;
+    },
+    onSuccess: (count) => {
       invalidateAssets(queryClient);
-      toast.success("Asset assigned");
+      toast.success(count === 1 ? "Asset assigned" : `${count} assets assigned`);
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not assign asset");
@@ -341,6 +387,48 @@ export function useReturnAssignment() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not return asset");
+    },
+  });
+}
+
+export function useCreateAssetDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateAssetDocumentPayload) => createAssetDocument(payload),
+    onSuccess: (document) => {
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      toast.success(`${document.documentNo} created`);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not create document");
+    },
+  });
+}
+
+export function useConfirmAssetDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      id: string;
+      actorUserId: string;
+      actorRole: Role;
+    }) =>
+      confirmAssetDocument(payload.id, {
+        actorUserId: payload.actorUserId,
+        actorRole: payload.actorRole,
+      }),
+    onSuccess: (document) => {
+      invalidateAssets(queryClient);
+      toast.success(
+        document.type === "HANDOVER"
+          ? "Assets marked as issued"
+          : document.type === "CLEARANCE"
+            ? "Clearance confirmed — assets returned to stock"
+            : "Return confirmed",
+      );
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not confirm document");
     },
   });
 }

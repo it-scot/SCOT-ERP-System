@@ -1,5 +1,7 @@
 "use client";
 
+import { motion } from "framer-motion";
+import { CalendarX2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
@@ -20,7 +22,7 @@ export function AttendanceTable({
   records,
   showStaff = false,
   emptyTitle = "No attendance records for this month",
-  emptyHint = "Try another month, or check that dummy attendance has been seeded.",
+  emptyHint = "Try another month, or check that attendance has been recorded.",
 }: {
   records: AttendanceRecord[] | AttendanceRegisterRecord[];
   showStaff?: boolean;
@@ -66,33 +68,44 @@ export function AttendanceTable({
 
   if (records.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
-        <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="rounded-2xl border border-dashed border-slate-200 bg-white/80 px-6 py-16 text-center shadow-sm backdrop-blur-md dark:border-border dark:bg-card/80"
+      >
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-muted dark:text-slate-400">
+          <CalendarX2 className="size-6" />
+        </span>
+        <p className="mt-4 font-sans text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
           {emptyTitle}
         </p>
-        <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+        <p className="mx-auto mt-1.5 max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
           {emptyHint}
         </p>
-      </div>
+      </motion.div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md dark:border-border dark:bg-card/90"
+    >
       <div className="overflow-x-auto">
         <table className={cn("w-full text-left", showStaff ? "min-w-[1080px]" : "min-w-[760px]")}>
-          <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
+          <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs text-slate-500 dark:border-border dark:bg-muted/50 dark:text-slate-400">
             <tr>
-              {showStaff && <Th onClick={() => toggleSort("name")}>Staff name</Th>}
+              {showStaff && <Th onClick={() => toggleSort("name")} active={sortKey === "name"} dir={sortDir}>Staff name</Th>}
               {showStaff && <Th>Staff ID</Th>}
               {showStaff && <Th>Department</Th>}
-              <Th onClick={() => toggleSort("date")}>Date</Th>
+              <Th onClick={() => toggleSort("date")} active={sortKey === "date"} dir={sortDir}>Date</Th>
               <Th>Check-in</Th>
               <Th>Check-out</Th>
-              <Th onClick={() => toggleSort("lateMinutes")}>Late arrival</Th>
+              <Th onClick={() => toggleSort("lateMinutes")} active={sortKey === "lateMinutes"} dir={sortDir}>Late arrival</Th>
               <Th>Early leave</Th>
-              <Th onClick={() => toggleSort("otHours")}>OT hours</Th>
-              <Th onClick={() => toggleSort("status")}>Status</Th>
+              <Th onClick={() => toggleSort("otHours")} active={sortKey === "otHours"} dir={sortDir}>OT hours</Th>
+              <Th onClick={() => toggleSort("status")} active={sortKey === "status"} dir={sortDir}>Status</Th>
             </tr>
           </thead>
           <tbody className="font-sans text-sm text-slate-700 dark:text-slate-300">
@@ -100,9 +113,9 @@ export function AttendanceTable({
               <tr
                 key={row.id}
                 className={cn(
-                  "border-b border-slate-100 last:border-0 dark:border-border/60",
+                  "border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30",
                   row.isOffDayPunch &&
-                    "bg-amber-50/90 dark:bg-amber-950/35 border-l-4 border-l-[#f4b700]",
+                    "bg-amber-50/90 hover:bg-amber-50 dark:bg-amber-950/35 dark:hover:bg-amber-950/45 border-l-4 border-l-[#f4b700]",
                 )}
               >
                 {showStaff && (
@@ -142,7 +155,7 @@ export function AttendanceTable({
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 px-4 py-3 dark:border-border">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/40 px-4 py-3 dark:border-border dark:bg-muted/20">
         <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
           {sorted.length} rows · gold rows are punches on a non-working day
         </p>
@@ -151,24 +164,24 @@ export function AttendanceTable({
             type="button"
             disabled={currentPage <= 1}
             onClick={() => setPage((value) => value - 1)}
-            className="h-8 rounded-lg border px-3 text-xs disabled:opacity-40 dark:border-border"
+            className="btn-outline h-8 rounded-lg px-3 text-xs disabled:opacity-40 cursor-pointer"
           >
             Previous
           </button>
-          <span className="font-sans text-xs text-slate-500">
+          <span className="font-sans text-xs tabular-nums text-slate-500 dark:text-slate-400">
             {currentPage} / {pageCount}
           </span>
           <button
             type="button"
             disabled={currentPage >= pageCount}
             onClick={() => setPage((value) => value + 1)}
-            className="h-8 rounded-lg border px-3 text-xs disabled:opacity-40 dark:border-border"
+            className="btn-outline h-8 rounded-lg px-3 text-xs disabled:opacity-40 cursor-pointer"
           >
             Next
           </button>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -191,17 +204,29 @@ function staffDepartment(row: AttendanceRecord | AttendanceRegisterRecord) {
 function Th({
   children,
   onClick,
+  active,
+  dir,
 }: {
   children: string;
   onClick?: () => void;
+  active?: boolean;
+  dir?: "asc" | "desc";
 }) {
   if (!onClick) {
-    return <th className="px-4 py-3 font-medium">{children}</th>;
+    return <th className="px-4 py-3 font-medium whitespace-nowrap">{children}</th>;
   }
   return (
-    <th className="px-4 py-3 font-medium">
-      <button type="button" onClick={onClick} className="hover:text-slate-800 dark:hover:text-slate-200">
+    <th className="px-4 py-3 font-medium whitespace-nowrap">
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          "inline-flex items-center gap-1 transition-colors hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer",
+          active && "text-slate-900 dark:text-slate-100",
+        )}
+      >
         {children}
+        {active ? <span className="text-[10px] opacity-70">{dir === "asc" ? "↑" : "↓"}</span> : null}
       </button>
     </th>
   );

@@ -10,8 +10,11 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { AssetDocumentsService } from './asset-documents.service';
 import { AssetsService } from './assets.service';
 import { AssignAssetDto } from './dto/assign-asset.dto';
+import { ConfirmAssetDocumentDto } from './dto/confirm-asset-document.dto';
+import { CreateAssetDocumentDto } from './dto/create-asset-document.dto';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { CreateAssetTypeDto } from './dto/create-asset-type.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
@@ -30,7 +33,10 @@ import { UpdateRepairDto } from './dto/update-repair.dto';
 
 @Controller()
 export class AssetsController {
-  constructor(private readonly assets: AssetsService) {}
+  constructor(
+    private readonly assets: AssetsService,
+    private readonly documents: AssetDocumentsService,
+  ) {}
 
   @Post('assets')
   @HttpCode(HttpStatus.CREATED)
@@ -72,6 +78,25 @@ export class AssetsController {
     return this.assets.nextCode(query);
   }
 
+  @Post('assets/documents')
+  @HttpCode(HttpStatus.CREATED)
+  createDocument(@Body() dto: CreateAssetDocumentDto) {
+    return this.documents.createDraft(dto);
+  }
+
+  @Get('assets/documents/:id')
+  findDocument(@Param('id') id: string) {
+    return this.documents.findOne(id);
+  }
+
+  @Post('assets/documents/:id/confirm')
+  confirmDocument(
+    @Param('id') id: string,
+    @Body() dto: ConfirmAssetDocumentDto,
+  ) {
+    return this.documents.confirm(id, dto);
+  }
+
   @Get('assets/movements')
   movements(@Query() query: FindMovementsQueryDto) {
     return this.assets.movements(query);
@@ -94,7 +119,12 @@ export class AssetsController {
 
   @Delete('assets/:id')
   remove(@Param('id') id: string, @Query() query: DeleteAssetQueryDto) {
-    return this.assets.remove(id, query.actorUserId, query.actorRole);
+    return this.assets.remove(
+      id,
+      query.actorUserId,
+      query.actorRole,
+      query.reason,
+    );
   }
 
   @Post('assets/:id/assign')

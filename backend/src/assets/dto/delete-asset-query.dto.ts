@@ -1,4 +1,10 @@
-import { IsEnum, IsNotEmpty, IsString } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { Role } from '@prisma/client';
 
 export class DeleteAssetQueryDto {
@@ -8,4 +14,9 @@ export class DeleteAssetQueryDto {
 
   @IsEnum(Role)
   actorRole!: Role;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
 }

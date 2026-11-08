@@ -149,7 +149,7 @@ export function ProcurementComments({
               type="button"
               disabled={addComment.isPending}
               onClick={() => void submit()}
-              className="h-9 shrink-0 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 sm:self-end"
+              className="btn-primary h-9 shrink-0 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 sm:self-end cursor-pointer"
             >
               {addComment.isPending ? "Posting…" : "Post note"}
             </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronRight, Plus, Search, Tags } from "lucide-react";
+import { Archive, ChevronRight, Plus, Search, Tags } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   AssetConditionBadge,
@@ -53,12 +53,13 @@ export function AssetRegister({
   const [sortKey, setSortKey] = useState<SortKey>("assetCode");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
+  const [showRetired, setShowRetired] = useState(false);
   const [manageTypesOpen, setManageTypesOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 250);
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, status, type, departmentId, assets]);
+  }, [debouncedSearch, status, type, departmentId, showRetired, assets]);
 
   const types = useMemo(() => {
     const extra = assets
@@ -70,6 +71,9 @@ export function AssetRegister({
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     return assets.filter((asset) => {
+      if (!showRetired && status !== "RETIRED" && asset.status === "RETIRED") {
+        return false;
+      }
       if (status !== "ALL" && asset.status !== status) return false;
       if (type !== "ALL" && asset.type !== type) return false;
       if (departmentId !== "ALL" && asset.currentDepartmentId !== departmentId) {
@@ -83,7 +87,7 @@ export function AssetRegister({
         .toLowerCase()
         .includes(q);
     });
-  }, [assets, debouncedSearch, departmentId, status, type]);
+  }, [assets, debouncedSearch, departmentId, showRetired, status, type]);
 
   const sorted = useMemo(() => {
     const copy = [...filtered];
@@ -179,17 +183,34 @@ export function AssetRegister({
               </option>
             ))}
         </select>
+        <label
+          className={cn(
+            "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors",
+            showRetired
+              ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              : "border-slate-200 bg-card text-slate-700 hover:bg-muted dark:border-border dark:text-slate-200",
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={showRetired}
+            onChange={(event) => setShowRetired(event.target.checked)}
+            className="sr-only"
+          />
+          <Archive className="size-3.5" />
+          Show retired
+        </label>
         <button
           type="button"
           onClick={() => setManageTypesOpen(true)}
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-card px-3 text-xs font-medium text-slate-700 hover:bg-muted hover:scale-[1.02] active:scale-[0.98] dark:border-border dark:text-slate-200"
+          className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           <Tags className="size-3.5" /> Manage types
         </button>
         <button
           type="button"
           onClick={onAdd}
-          className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] sm:ml-0"
+          className="btn-primary ml-auto inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] sm:ml-0 cursor-pointer"
         >
           <Plus className="size-3.5" /> Add asset
         </button>

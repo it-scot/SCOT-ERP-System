@@ -271,10 +271,10 @@ export function Dashboard() {
               }
               toast.success(`${a.label} started`);
             }}
-            className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "bg-steel text-primary-foreground shadow-md dark:bg-primary dark:text-primary-foreground" : "glass glass-hover"}`}
+            className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "group btn-primary shadow-md" : "glass glass-hover"}`}
           >
             <span
-              className={`grid size-11 place-items-center rounded-xl ${a.primary ? "bg-gold text-gold-foreground" : "bg-accent text-steel dark:text-primary"}`}
+              className={`grid size-11 place-items-center rounded-xl ${a.primary ? "bg-gold text-gold-foreground transition-colors duration-200 group-hover:bg-black/10 group-hover:text-black" : "bg-accent text-steel dark:text-primary"}`}
             >
               <a.icon className="size-5" />
             </span>

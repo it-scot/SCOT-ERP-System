@@ -30,8 +30,140 @@ type SeedUser = {
   workEnd: string;
 };
 
-const SEED_END = new Date(2026, 9, 28);
+/** Through today so Staff Attendance (Nov 2026) has chart-ready sample data. */
+const SEED_END = new Date(2026, 10, 7);
 const SEED_START = new Date(2025, 0, 1);
+
+/** Curated Nov 2026 outcomes so the status donut / trend charts look realistic. */
+type ShowcaseKind =
+  | 'PRESENT'
+  | 'LATE'
+  | 'ABSENT'
+  | 'ON_LEAVE'
+  | 'PRESENT_OT'
+  | 'OFF_DAY';
+
+function novemberShowcaseKind(
+  email: string,
+  day: Date,
+  staffType: StaffType,
+  workingDay: boolean,
+): ShowcaseKind | null {
+  if (day.getFullYear() !== 2026 || day.getMonth() !== 10) return null;
+  const d = day.getDate();
+  if (d > 7) return null;
+
+  // Off-day punches on academic Tue/Wed and non-academic Sat/Sun in the first week.
+  if (!workingDay) {
+    if (staffType === StaffType.ACADEMIC && (d === 3 || d === 4)) {
+      // Tue 3 / Wed 4 — a few academics punch for OT / lab cover
+      if (
+        email === 'kasun.rathnayake@scot.lk' ||
+        email === 'hod.test@scot.lk' ||
+        email === 'sanduni.wijesinghe@scot.lk'
+      ) {
+        return 'OFF_DAY';
+      }
+    }
+    if (staffType === StaffType.NON_ACADEMIC && (d === 1 || d === 7)) {
+      if (
+        email === 'di.test@scot.lk' ||
+        email === 'hasitha.perera@scot.lk' ||
+        email === 'admin.test@scot.lk'
+      ) {
+        return 'OFF_DAY';
+      }
+    }
+    return null;
+  }
+
+  // Rotate statuses across staff + day so cards/charts are non-empty.
+  const roster: Record<string, ShowcaseKind[]> = {
+    'hr.test@scot.lk': ['PRESENT', 'LATE', 'PRESENT_OT', 'PRESENT', 'PRESENT', 'LATE', 'PRESENT'],
+    'di.test@scot.lk': ['PRESENT_OT', 'PRESENT', 'LATE', 'PRESENT', 'ABSENT', 'PRESENT_OT', 'OFF_DAY'],
+    'admin.test@scot.lk': ['PRESENT', 'PRESENT', 'PRESENT_OT', 'LATE', 'PRESENT', 'ON_LEAVE', 'OFF_DAY'],
+    'hod.test@scot.lk': ['LATE', 'PRESENT', 'OFF_DAY', 'OFF_DAY', 'PRESENT_OT', 'PRESENT', 'LATE'],
+    'sanduni.wijesinghe@scot.lk': [
+      'PRESENT',
+      'ON_LEAVE',
+      'OFF_DAY',
+      'OFF_DAY',
+      'LATE',
+      'PRESENT',
+      'PRESENT_OT',
+    ],
+    'kasun.rathnayake@scot.lk': [
+      'PRESENT_OT',
+      'LATE',
+      'OFF_DAY',
+      'OFF_DAY',
+      'PRESENT',
+      'ABSENT',
+      'PRESENT',
+    ],
+    'tharushi.gunasekara@scot.lk': [
+      'ON_LEAVE',
+      'PRESENT',
+      'OFF_DAY',
+      'OFF_DAY',
+      'LATE',
+      'PRESENT_OT',
+      'PRESENT',
+    ],
+    'isuru.bandara@scot.lk': [
+      'PRESENT',
+      'ABSENT',
+      'LATE',
+      'PRESENT_OT',
+      'PRESENT',
+      'LATE',
+      'PRESENT',
+    ],
+    'hasitha.perera@scot.lk': [
+      'LATE',
+      'PRESENT_OT',
+      'PRESENT',
+      'ON_LEAVE',
+      'PRESENT',
+      'LATE',
+      'OFF_DAY',
+    ],
+    'malsha.fernando@scot.lk': [
+      'PRESENT',
+      'PRESENT',
+      'ABSENT',
+      'LATE',
+      'PRESENT_OT',
+      'PRESENT',
+      'PRESENT',
+    ],
+    'ravindu.silva@scot.lk': [
+      'PRESENT_OT',
+      'LATE',
+      'PRESENT',
+      'PRESENT',
+      'ON_LEAVE',
+      'PRESENT',
+      'PRESENT',
+    ],
+  };
+
+  const week = roster[email];
+  if (!week) {
+    // Fallback rotation for any extra seed users
+    const kinds: ShowcaseKind[] = [
+      'PRESENT',
+      'LATE',
+      'PRESENT_OT',
+      'ABSENT',
+      'ON_LEAVE',
+      'PRESENT',
+      'LATE',
+    ];
+    return kinds[(d - 1) % kinds.length];
+  }
+  return week[d - 1] ?? 'PRESENT';
+}
 
 function mulberry32(seed: number) {
   return () => {
@@ -191,8 +323,19 @@ export async function seedAttendanceAndLeave(
         continue;
       }
 
+      const showcase = novemberShowcaseKind(
+        user.email,
+        day,
+        user.staffType,
+        workingDay,
+      );
+
       if (!workingDay) {
-        if (isForcedOffDayPunch(day, user.staffType) || rng() < 0.04) {
+        const forceOffDay =
+          showcase === 'OFF_DAY' ||
+          isForcedOffDayPunch(day, user.staffType) ||
+          rng() < 0.04;
+        if (forceOffDay) {
           const checkIn = addMinutes(startAt, 15 + Math.floor(rng() * 40));
           const checkOut = addMinutes(checkIn, 240 + Math.floor(rng() * 180));
           const otHours = roundHours(minutesBetween(checkIn, checkOut) / 60);
@@ -213,6 +356,87 @@ export async function seedAttendanceAndLeave(
           bump(userId, year, 'compOff', 1);
         }
         continue;
+      }
+
+      // Curated first week of Nov 2026 for Staff Attendance charts / cards.
+      if (showcase) {
+        if (showcase === 'ON_LEAVE') {
+          attendanceRows.push(
+            punchRow({
+              userId,
+              date: day,
+              checkIn: null,
+              checkOut: null,
+              lateMinutes: 0,
+              earlyLeaveMinutes: 0,
+              otHours: 0,
+              isDoubleOt: false,
+              status: AttendanceStatus.ON_LEAVE,
+              isOffDayPunch: false,
+            }),
+          );
+          bump(userId, year, 'casual', 1);
+          continue;
+        }
+        if (showcase === 'ABSENT') {
+          attendanceRows.push(
+            punchRow({
+              userId,
+              date: day,
+              checkIn: null,
+              checkOut: null,
+              lateMinutes: 0,
+              earlyLeaveMinutes: 0,
+              otHours: 0,
+              isDoubleOt: false,
+              status: AttendanceStatus.ABSENT,
+              isOffDayPunch: false,
+            }),
+          );
+          continue;
+        }
+        if (showcase === 'LATE') {
+          const lateMinutes = 18 + Math.floor(rng() * 35);
+          const checkIn = addMinutes(startAt, lateMinutes);
+          const checkOut = addMinutes(endAt, Math.floor(rng() * 20));
+          attendanceRows.push(
+            punchRow({
+              userId,
+              date: day,
+              checkIn,
+              checkOut,
+              lateMinutes: Math.max(0, lateMinutes - LATE_GRACE_MINUTES),
+              earlyLeaveMinutes: 0,
+              otHours: 0,
+              isDoubleOt: false,
+              status: AttendanceStatus.LATE,
+              isOffDayPunch: false,
+            }),
+          );
+          continue;
+        }
+        if (showcase === 'PRESENT_OT' || showcase === 'PRESENT' || showcase === 'OFF_DAY') {
+          const overtimeMinutes =
+            showcase === 'PRESENT_OT' ? 45 + Math.floor(rng() * 90) : Math.floor(rng() * 15);
+          const checkIn = addMinutes(startAt, Math.floor(rng() * 6));
+          const checkOut = addMinutes(endAt, overtimeMinutes);
+          const otMinutes = Math.max(0, minutesBetween(endAt, checkOut));
+          attendanceRows.push(
+            punchRow({
+              userId,
+              date: day,
+              checkIn,
+              checkOut,
+              lateMinutes: 0,
+              earlyLeaveMinutes: 0,
+              otHours: roundHours(otMinutes / 60),
+              isDoubleOt: false,
+              status: AttendanceStatus.PRESENT,
+              isOffDayPunch: false,
+            }),
+          );
+          continue;
+        }
       }
 
       const roll = rng();

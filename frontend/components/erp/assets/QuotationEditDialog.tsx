@@ -93,7 +93,6 @@ export function QuotationEditDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
         >
           <motion.div
             role="dialog"
@@ -154,7 +153,7 @@ export function QuotationEditDialog({
               <div>
                 <span className="text-xs font-medium">PDF quote</span>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted">
+                  <label className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium">
                     <FileText className="size-3.5" />
                     {fileName ? "Replace PDF" : "Upload PDF"}
                     <input
@@ -191,7 +190,7 @@ export function QuotationEditDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+                className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
               >
                 Cancel
               </button>
@@ -200,7 +199,7 @@ export function QuotationEditDialog({
                 whileTap={{ scale: 0.97 }}
                 disabled={updateQuote.isPending}
                 onClick={() => void submit()}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateQuote.isPending ? "Saving…" : "Save changes"}
               </motion.button>

@@ -14,6 +14,7 @@ const notificationSelect = {
   leaveRequestId: true,
   taskId: true,
   procurementRequestId: true,
+  assetDocumentId: true,
   isRead: true,
   createdAt: true,
   ticket: {
@@ -47,6 +48,7 @@ export class NotificationsService {
       leaveRequestId?: string | null;
       taskId?: string | null;
       procurementRequestId?: string | null;
+      assetDocumentId?: string | null;
     },
     db: NotificationClient = this.prisma,
   ) {
@@ -54,6 +56,7 @@ export class NotificationsService {
     const leaveRequestId = data.leaveRequestId?.trim() || null;
     const taskId = data.taskId?.trim() || null;
     const procurementRequestId = data.procurementRequestId?.trim() || null;
+    const assetDocumentId = data.assetDocumentId?.trim() || null;
 
     if (ticketId) {
       const ticket = await db.ticket.findUnique({
@@ -85,6 +88,16 @@ export class NotificationsService {
       }
     }
 
+    if (assetDocumentId) {
+      const document = await db.assetDocument.findUnique({
+        where: { id: assetDocumentId },
+        select: { id: true },
+      });
+      if (!document) {
+        return null;
+      }
+    }
+
     return db.notification.create({
       data: {
         userId: data.userId,
@@ -95,6 +108,7 @@ export class NotificationsService {
         leaveRequestId,
         taskId,
         procurementRequestId,
+        assetDocumentId,
       },
       select: notificationSelect,
     });

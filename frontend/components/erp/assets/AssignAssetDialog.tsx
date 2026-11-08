@@ -10,11 +10,23 @@ import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSe
 import { useAssignAsset } from "@/hooks/use-assets";
 import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
-import { assetScopeRole, type Asset, type AssetCategory, type RepairRecord } from "@/lib/assets";
+import {
+  ASSET_CONDITION_LABELS,
+  ASSET_CONDITIONS,
+  assetScopeRole,
+  defaultHandoverCondition,
+  type Asset,
+  type AssetCategory,
+  type AssetCondition,
+  type RepairRecord,
+} from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+const conditionSelectClass =
+  "h-8 min-w-[7.5rem] rounded-lg border border-input bg-card px-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring dark:bg-card";
 
 type AssignTarget = "employee" | "department";
 
@@ -46,7 +58,8 @@ export function AssignAssetDialog({
   const assign = useAssignAsset();
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
-  const [assetId, setAssetId] = useState("");
+  const [assetIds, setAssetIds] = useState<string[]>([]);
+  const [conditions, setConditions] = useState<Record<string, AssetCondition>>({});
   const [target, setTarget] = useState<AssignTarget>("employee");
   const [userId, setUserId] = useState("");
   const [departmentId, setDepartmentId] = useState("");
@@ -58,19 +71,32 @@ export function AssignAssetDialog({
     () => assets.filter((asset) => asset.status === "AVAILABLE"),
     [assets],
   );
+  const selectedAssets = useMemo(
+    () => available.filter((asset) => assetIds.includes(asset.id)),
+    [available, assetIds],
+  );
   const openRepairs = useMemo(
     () => repairs.filter((repair) => repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
     [repairs],
   );
   const staff = usersQuery.data ?? [];
+  const isLoanFlow = Boolean(presetTemporary || presetRepairId);
 
   useEffect(() => {
     if (!open) return;
     const preset =
       presetAssetId && available.some((asset) => asset.id === presetAssetId)
-        ? presetAssetId
-        : "";
-    setAssetId(preset);
+        ? [presetAssetId]
+        : [];
+    setAssetIds(preset);
+    setConditions(() => {
+      const next: Record<string, AssetCondition> = {};
+      for (const id of preset) {
+        const asset = available.find((row) => row.id === id);
+        if (asset) next[id] = defaultHandoverCondition(asset);
+      }
+      return next;
+    });
     setTarget("employee");
     setUserId(presetUserId ?? "");
     setDepartmentId("");
@@ -84,6 +110,17 @@ export function AssignAssetDialog({
   }, [available, open, presetAssetId, presetRepairId, presetTemporary, presetUserId]);
 
   useEffect(() => {
+    if (!open) return;
+    setConditions((current) => {
+      const next: Record<string, AssetCondition> = {};
+      for (const asset of selectedAssets) {
+        next[asset.id] = current[asset.id] ?? defaultHandoverCondition(asset);
+      }
+      return next;
+    });
+  }, [open, selectedAssets]);
+
+  useEffect(() => {
     if (target === "department") {
       setIsTemporary(false);
       setRepairRecordId("");
@@ -91,8 +128,8 @@ export function AssignAssetDialog({
   }, [target]);
 
   const submit = async () => {
-    if (!assetId) {
-      toast.error(`Select an available ${noun} asset`);
+    if (!assetIds.length) {
+      toast.error(`Select at least one available ${noun} asset`);
       return;
     }
     if (target === "department") {
@@ -106,10 +143,16 @@ export function AssignAssetDialog({
     }
     try {
       await assign.mutateAsync({
-        assetId,
+        assetIds,
         ...(target === "department" ? { departmentId } : { userId }),
         isTemporary: target === "department" ? false : isTemporary,
         repairRecordId: target === "department" ? undefined : repairRecordId || undefined,
+        conditionsByAssetId: Object.fromEntries(
+          selectedAssets.map((asset) => [
+            asset.id,
+            conditions[asset.id] ?? defaultHandoverCondition(asset),
+          ]),
+        ),
         notes: notes.trim() || undefined,
         actorUserId,
         actorRole,
@@ -128,12 +171,10 @@ export function AssignAssetDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
         >
           <motion.div
             role="dialog"
             aria-labelledby="assign-asset-title"
-            onClick={(event) => event.stopPropagation()}
             initial={{ scale: 0.95, y: 16, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.96, opacity: 0 }}
@@ -143,12 +184,12 @@ export function AssignAssetDialog({
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
                 <h2 id="assign-asset-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  {presetTemporary || presetRepairId ? "Loan temporary replacement" : `Assign ${noun} asset`}
+                  {isLoanFlow ? "Loan temporary replacement" : `Assign ${noun} assets`}
                 </h2>
                 <p className="font-sans text-xs text-slate-500">
-                  {presetTemporary || presetRepairId
+                  {isLoanFlow
                     ? "Issue a spare to the same staff member while their asset is under repair. This loan is marked Temporary."
-                    : `Assign available ${noun} stock to a staff member or directly to a department.`}
+                    : `Select one or more available ${noun} assets and assign them to a staff member or department.`}
                 </p>
               </div>
               <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-muted" aria-label="Close">
@@ -156,17 +197,6 @@ export function AssignAssetDialog({
               </button>
             </div>
             <div className="space-y-4 p-6">
-              <div className="block space-y-1.5">
-                <span className="text-xs font-medium">Asset</span>
-                <SearchableAssetSelect
-                  assets={assets}
-                  value={assetId}
-                  onChange={setAssetId}
-                  placeholder={`Search available ${noun} assets…`}
-                  emptyText={`No available ${noun} assets found.`}
-                />
-              </div>
-
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium">Assign to</legend>
                 <div className="grid grid-cols-2 gap-2">
@@ -252,6 +282,61 @@ export function AssignAssetDialog({
                 </>
               )}
 
+              <div className="block space-y-1.5">
+                <span className="text-xs font-medium">Assets</span>
+                <SearchableAssetSelect
+                  multiple
+                  assets={assets}
+                  value={assetIds}
+                  onChange={setAssetIds}
+                  placeholder={`Search available ${noun} assets…`}
+                  emptyText={`No available ${noun} assets found.`}
+                />
+              </div>
+
+              {selectedAssets.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-slate-200/80 p-3 dark:border-border">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Condition at assign
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Never assigned before defaults to Excellent; previously assigned defaults to Good.
+                  </p>
+                  <div className="max-h-40 space-y-2 overflow-y-auto">
+                    {selectedAssets.map((asset) => (
+                      <div
+                        key={asset.id}
+                        className="flex flex-col gap-2 rounded-lg bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-mono text-[11px] text-slate-500">{asset.assetCode}</p>
+                          <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                            {asset.name}
+                          </p>
+                        </div>
+                        <select
+                          value={conditions[asset.id] ?? defaultHandoverCondition(asset)}
+                          onChange={(event) =>
+                            setConditions((current) => ({
+                              ...current,
+                              [asset.id]: event.target.value as AssetCondition,
+                            }))
+                          }
+                          className={conditionSelectClass}
+                          aria-label={`Condition for ${asset.assetCode}`}
+                        >
+                          {ASSET_CONDITIONS.map((value) => (
+                            <option key={value} value={value}>
+                              {ASSET_CONDITION_LABELS[value]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Notes</span>
                 <textarea
@@ -263,7 +348,7 @@ export function AssignAssetDialog({
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
-              <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+              <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>
               <motion.button
@@ -271,9 +356,13 @@ export function AssignAssetDialog({
                 whileTap={{ scale: 0.97 }}
                 disabled={assign.isPending}
                 onClick={() => void submit()}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
-                {assign.isPending ? "Assigning…" : "Assign"}
+                {assign.isPending
+                  ? "Assigning…"
+                  : assetIds.length > 1
+                    ? `Assign ${assetIds.length} assets`
+                    : "Assign"}
               </motion.button>
             </div>
           </motion.div>

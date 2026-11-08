@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AssetCategory,
+  AssetCondition,
   AssetManagedBy,
   AssetMovementType,
   AssetStatus,
@@ -134,6 +135,7 @@ const assetSelect = {
   status: true,
   purchaseDate: true,
   notes: true,
+  deletionReason: true,
   managedBy: true,
   currentDepartmentId: true,
   currentDepartment: { select: departmentSelect },
@@ -465,7 +467,7 @@ export class AssetsService {
 
   async findAll(query: FindAssetsQueryDto) {
     const search = query.search?.trim();
-    return this.prisma.asset.findMany({
+    const rows = await this.prisma.asset.findMany({
       where: {
         ...(query.category ? { category: query.category } : {}),
         ...(query.status ? { status: query.status } : {}),
@@ -491,6 +493,7 @@ export class AssetsService {
       orderBy: [{ category: 'asc' }, { assetCode: 'asc' }],
       take: 500,
     });
+    return this.withConsistentAssignmentStatuses(rows);
   }
 
   async findOne(id: string) {
@@ -508,7 +511,8 @@ export class AssetsService {
     if (!asset) {
       throw new NotFoundException('Asset not found');
     }
-    return asset;
+    const [synced] = await this.withConsistentAssignmentStatuses([asset]);
+    return synced;
   }
 
   async update(id: string, dto: UpdateAssetDto) {
@@ -586,22 +590,62 @@ export class AssetsService {
     }
   }
 
-  async remove(id: string, actorUserId: string, actorRole: Role) {
+  async remove(
+    id: string,
+    actorUserId: string,
+    actorRole: Role,
+    reason?: string,
+  ) {
     const asset = await this.requireAsset(id);
     await this.requireActor(actorUserId);
     this.assertManager(actorRole, asset.category);
 
-    if (
-      asset.status === AssetStatus.ASSIGNED ||
-      asset.status === AssetStatus.UNDER_REPAIR
-    ) {
+    if (asset.status !== AssetStatus.AVAILABLE) {
+      if (asset.status === AssetStatus.ASSIGNED) {
+        throw new BadRequestException(
+          'Cannot delete an assigned asset. Return it first.',
+        );
+      }
+      if (asset.status === AssetStatus.UNDER_REPAIR) {
+        throw new BadRequestException(
+          'Cannot delete an asset that is under repair. Complete or cancel the repair first.',
+        );
+      }
+      if (asset.status === AssetStatus.RETIRED) {
+        throw new BadRequestException('This asset is already retired');
+      }
       throw new BadRequestException(
-        'Return or complete the repair before deleting this asset',
+        'Only AVAILABLE assets can be deleted',
       );
     }
 
-    await this.prisma.asset.delete({ where: { id } });
-    return { ok: true };
+    const deletionReason = reason?.trim() || null;
+
+    const updated = await this.prisma.asset.update({
+      where: { id },
+      data: {
+        status: AssetStatus.RETIRED,
+        deletionReason,
+      },
+      select: assetSelect,
+    });
+
+    await this.recordMovement({
+      assetId: id,
+      type: AssetMovementType.RETIRED,
+      description: deletionReason
+        ? `Asset ${updated.assetCode} soft-deleted: ${deletionReason}`
+        : `Asset ${updated.assetCode} soft-deleted (retired)`,
+      actorId: actorUserId,
+      metadata: {
+        from: AssetStatus.AVAILABLE,
+        to: AssetStatus.RETIRED,
+        softDelete: true,
+        reason: deletionReason,
+      },
+    });
+
+    return updated;
   }
 
   async assign(assetId: string, dto: AssignAssetDto) {
@@ -668,6 +712,9 @@ export class AssetsService {
       }
     }
 
+    const nextCondition =
+      dto.condition ?? (await this.defaultAssignCondition(assetId));
+
     const [assignment] = await this.prisma.$transaction([
       this.prisma.assetAssignment.create({
         data: {
@@ -686,6 +733,7 @@ export class AssetsService {
         data: {
           status: AssetStatus.ASSIGNED,
           currentDepartmentId: nextDepartmentId,
+          condition: nextCondition,
         },
       }),
     ]);
@@ -706,6 +754,7 @@ export class AssetsService {
         departmentId,
         isTemporary: dto.isTemporary ?? false,
         repairRecordId: dto.repairRecordId || null,
+        condition: nextCondition,
       },
     });
 
@@ -755,20 +804,27 @@ export class AssetsService {
         await tx.asset.update({
           where: { id: assignment.assetId },
           data: {
-            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
+            assignment.asset.status !== AssetStatus.RETIRED
               ? { status: AssetStatus.AVAILABLE }
               : {}),
             currentDepartmentId: stockDepartmentId,
+            ...(dto.condition ? { condition: dto.condition } : {}),
           },
         });
       } else {
         await tx.asset.update({
           where: { id: assignment.assetId },
           data: {
+            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
+            assignment.asset.status !== AssetStatus.RETIRED
+              ? { status: AssetStatus.ASSIGNED }
+              : {}),
             currentDepartmentId:
               stillActive.departmentId ??
               stillActive.user?.departmentId ??
               stockDepartmentId,
+            ...(dto.condition ? { condition: dto.condition } : {}),
           },
         });
       }
@@ -784,6 +840,7 @@ export class AssetsService {
       metadata: {
         userId: assignment.userId,
         departmentId: assignment.departmentId,
+        condition: dto.condition ?? null,
         assignmentId,
         isTemporary: assignment.isTemporary,
       },
@@ -1254,6 +1311,49 @@ export class AssetsService {
       throw new NotFoundException('Asset not found');
     }
     return asset;
+  }
+
+  /** First-ever assign → Excellent; previously assigned → Good. */
+  private async defaultAssignCondition(assetId: string): Promise<AssetCondition> {
+    const prior = await this.prisma.assetAssignment.count({
+      where: { assetId },
+    });
+    return prior === 0 ? AssetCondition.EXCELLENT : AssetCondition.GOOD;
+  }
+
+  /**
+   * AVAILABLE/ASSIGNED must match active assignments.
+   * UNDER_REPAIR and RETIRED are left unchanged.
+   * Heals stale rows (e.g. seed overwrite) and returns corrected payloads.
+   */
+  private async withConsistentAssignmentStatuses<
+    T extends { id: string; status: AssetStatus; assignments: unknown[] },
+  >(assets: T[]): Promise<T[]> {
+    const heals: Array<Promise<unknown>> = [];
+    const synced = assets.map((asset) => {
+      if (
+        asset.status === AssetStatus.UNDER_REPAIR ||
+        asset.status === AssetStatus.RETIRED
+      ) {
+        return asset;
+      }
+      const hasActiveAssignment = asset.assignments.length > 0;
+      const expected = hasActiveAssignment
+        ? AssetStatus.ASSIGNED
+        : AssetStatus.AVAILABLE;
+      if (asset.status === expected) return asset;
+      heals.push(
+        this.prisma.asset.update({
+          where: { id: asset.id },
+          data: { status: expected },
+        }),
+      );
+      return { ...asset, status: expected };
+    });
+    if (heals.length) {
+      await Promise.all(heals);
+    }
+    return synced;
   }
 
   private async requireActor(userId: string) {

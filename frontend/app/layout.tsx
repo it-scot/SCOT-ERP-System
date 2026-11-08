@@ -19,8 +19,29 @@ export const metadata: Metadata = {
     template: "%s — SCOT Campus ERP",
   },
   description: "Enterprise ERP for SCOT Campus staff, HR, assets and IT support.",
+  // favicon.ico + apple-icon.png in /app are picked up by the App Router file convention.
+  // Explicit icons avoid stale /icon.svg references after cache clears.
   icons: {
-    icon: "/icon.svg",
+    icon: [{ url: "/favicon.ico", sizes: "48x48", type: "image/x-icon" }],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  openGraph: {
+    title: "SCOT Campus ERP",
+    description: "Enterprise ERP for SCOT Campus staff, HR, assets and IT support.",
+    images: [
+      {
+        url: "/opengraph-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "SCOT Campus ERP",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SCOT Campus ERP",
+    description: "Enterprise ERP for SCOT Campus staff, HR, assets and IT support.",
+    images: ["/opengraph-image.jpg"],
   },
 };
 

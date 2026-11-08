@@ -86,6 +86,14 @@ export function thisMonthRange() {
   return { from: isoDate(from), to: isoDate(to) };
 }
 
+/** Inclusive last 30 calendar days ending today (local). */
+export function last30DaysRange() {
+  const to = new Date();
+  const from = new Date();
+  from.setDate(to.getDate() - 29);
+  return { from: isoDate(from), to: isoDate(to) };
+}
+
 export function formatLogDate(value?: string | null) {
   if (!value) return "—";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);

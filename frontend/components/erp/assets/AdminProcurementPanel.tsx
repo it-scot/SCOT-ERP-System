@@ -223,7 +223,7 @@ export function AdminProcurementPanel({
                               <button
                                 type="button"
                                 onClick={() => onEditQuote(request, quote)}
-                                className="grid size-7 place-items-center rounded-md border hover:bg-muted"
+                                className="btn-outline grid size-7 place-items-center rounded-md cursor-pointer"
                                 aria-label="Edit quotation"
                               >
                                 <Pencil className="size-3.5" />
@@ -255,7 +255,7 @@ export function AdminProcurementPanel({
                     <button
                       type="button"
                       onClick={() => onAddQuote(request.id)}
-                      className="h-8 rounded-lg border px-3 text-xs font-medium hover:bg-muted hover:scale-[1.02] active:scale-[0.98]"
+                      className="btn-outline h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                     >
                       Add quotations
                     </button>
@@ -265,7 +265,7 @@ export function AdminProcurementPanel({
                       type="button"
                       disabled={busyId === request.id}
                       onClick={() => setConfirm({ kind: "send", requestId: request.id })}
-                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Send to DI
                     </button>
@@ -275,7 +275,7 @@ export function AdminProcurementPanel({
                       type="button"
                       disabled={busyId === request.id}
                       onClick={() => setConfirm({ kind: "purchase", requestId: request.id })}
-                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Mark purchased
                     </button>
@@ -285,7 +285,7 @@ export function AdminProcurementPanel({
                       type="button"
                       disabled={busyId === request.id}
                       onClick={() => setConfirm({ kind: "handover", requestId: request.id })}
-                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Mark handed over
                     </button>

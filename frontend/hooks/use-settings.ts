@@ -21,7 +21,13 @@ export function useUpdateSettings() {
     onSuccess: (data, payload) => {
       queryClient.setQueryData(settingsKeys.all, data);
       toast.success(
-        payload.leavePolicyText !== undefined ? "Leave policy saved" : "Upload limits saved",
+        payload.campusLogoUrl !== undefined
+          ? "Campus logo saved"
+          : payload.leavePolicyPdfUrl !== undefined
+            ? payload.leavePolicyPdfUrl
+              ? "Leave policy PDF saved"
+              : "Leave policy PDF removed"
+            : "Upload limits saved",
       );
     },
     onError: (error) => {

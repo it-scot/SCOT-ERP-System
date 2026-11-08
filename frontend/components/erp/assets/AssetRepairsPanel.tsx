@@ -72,7 +72,7 @@ export function AssetRepairsPanel({
         <button
           type="button"
           onClick={onCreate}
-          className="inline-flex h-9 items-center rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
+          className="btn-primary inline-flex h-9 items-center rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           Record repair
         </button>
@@ -91,10 +91,19 @@ export function AssetRepairsPanel({
               <motion.article
                 key={repair.id}
                 layout
-                className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpen(repair.assetId)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onOpen(repair.assetId);
+                  }
+                }}
+                className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-all duration-300 hover:border-steel/30 hover:bg-muted/40 hover:shadow-md dark:border-border dark:bg-card/90 dark:hover:border-primary/30 dark:hover:bg-muted/30"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <button type="button" onClick={() => onOpen(repair.assetId)} className="min-w-0 text-left">
+                  <div className="min-w-0">
                     <p className="font-mono text-xs text-slate-500">{repair.asset?.assetCode}</p>
                     <h3 className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {repair.faultDescription}
@@ -103,7 +112,7 @@ export function AssetRepairsPanel({
                       {repair.asset?.name} · reported by {repair.reportedBy.fullName}
                       {repair.linkedTicket ? ` · ${repair.linkedTicket.ticketNo}` : ""}
                     </p>
-                  </button>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={REPAIR_TYPE_LABELS[repair.repairType]} />
                     <RepairStatusBadge status={repair.status} />
@@ -114,13 +123,17 @@ export function AssetRepairsPanel({
                     Parts: {parts.map((part) => `${part.name} ×${part.quantity}`).join(", ")}
                   </p>
                 )}
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div
+                  className="mt-3 flex flex-wrap gap-2"
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
                   {next && (
                     <button
                       type="button"
                       disabled={updatingId === repair.id}
                       onClick={() => onStatus(repair, next)}
-                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Mark {REPAIR_STATUS_LABELS[next]}
                     </button>
@@ -130,7 +143,7 @@ export function AssetRepairsPanel({
                       type="button"
                       disabled={updatingId === repair.id}
                       onClick={() => onStatus(repair, "CANNOT_REPAIR")}
-                      className="h-8 rounded-lg border px-3 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                      className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-60 cursor-pointer"
                     >
                       Cannot repair
                     </button>
@@ -139,7 +152,7 @@ export function AssetRepairsPanel({
                     <button
                       type="button"
                       onClick={() => onLoanReplacement(repair)}
-                      className="h-8 rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs font-medium text-amber-800 hover:scale-[1.02] active:scale-[0.98] dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                      className="h-8 cursor-pointer rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs font-medium text-amber-800 hover:scale-[1.02] active:scale-[0.98] dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
                     >
                       Loan replacement
                     </button>

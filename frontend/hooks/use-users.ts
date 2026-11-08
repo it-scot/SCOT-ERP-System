@@ -4,12 +4,14 @@ import { leaveKeys } from "@/hooks/use-leave";
 import { bindSwitcherActor } from "@/lib/dashboard-view";
 import {
   createUser,
+  deleteUser,
   fetchMe,
   fetchUser,
   fetchUsers,
   patchUserProfile,
   updateUser,
   type CreateStaffPayload,
+  type Role,
   type StaffWritePayload,
   type UpdateProfilePayload,
   type UserDetail,
@@ -107,6 +109,22 @@ export function useUpdateUser(userId: string | null) {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not update staff");
+    },
+  });
+}
+
+export function useDeleteUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, actorRole }: { id: string; actorRole: Role }) =>
+      deleteUser(id, actorRole),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      toast.success("Staff member removed");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not remove staff");
     },
   });
 }

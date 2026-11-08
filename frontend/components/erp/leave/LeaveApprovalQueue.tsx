@@ -197,7 +197,7 @@ export function LeaveApprovalQueue({
                 event.stopPropagation();
                 downloadFromUrl(row.attachmentUrl!, `leave-${row.id}`);
               }}
-              className="mt-3 inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-1.5 text-xs hover:bg-muted"
+              className="btn-outline mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs cursor-pointer"
             >
               <Paperclip className="size-3.5" />
               View attachment
@@ -264,8 +264,8 @@ function RowActions({
         }}
         className={
           compact
-            ? "h-8 rounded-lg bg-steel px-2.5 text-xs font-medium text-primary-foreground shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
-            : "h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 dark:bg-primary"
+            ? "btn-primary h-8 rounded-lg px-2.5 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+            : "btn-primary h-9 rounded-lg px-4 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         }
       >
         {approving ? "Approving…" : mode === "hr" ? "Final approve" : "Approve"}

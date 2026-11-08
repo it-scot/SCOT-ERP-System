@@ -123,6 +123,7 @@ export type Asset = {
   status: AssetStatus;
   purchaseDate: string;
   notes: string | null;
+  deletionReason: string | null;
   managedBy: AssetManagedBy;
   currentDepartmentId: string | null;
   currentDepartment: AssetDepartment | null;
@@ -238,6 +239,7 @@ export type AssignAssetPayload = {
   departmentId?: string;
   isTemporary?: boolean;
   repairRecordId?: string;
+  condition?: AssetCondition;
   notes?: string;
   actorUserId: string;
   actorRole: Role;
@@ -574,7 +576,7 @@ export function procurementTimelineProgress(status: ProcurementStatus) {
 }
 
 export function currentAssignee(asset: Asset) {
-  return asset.assignments.find((row) => !row.returnedAt) ?? asset.assignments[0] ?? null;
+  return asset.assignments.find((row) => !row.returnedAt) ?? null;
 }
 
 export function assignmentLabel(assignment: AssetAssignment | null | undefined) {
@@ -625,6 +627,82 @@ export function formatAssetDateTime(value?: string | null) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** Relative time for activity feeds (e.g. "2 hours ago"). */
+export function formatRelativeTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const diffMs = date.getTime() - Date.now();
+  const abs = Math.abs(diffMs);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const week = 7 * day;
+  const month = 30 * day;
+  const year = 365 * day;
+  if (abs < minute) return "just now";
+  if (abs < hour) return rtf.format(Math.round(diffMs / minute), "minute");
+  if (abs < day) return rtf.format(Math.round(diffMs / hour), "hour");
+  if (abs < week) return rtf.format(Math.round(diffMs / day), "day");
+  if (abs < month) return rtf.format(Math.round(diffMs / week), "week");
+  if (abs < year) return rtf.format(Math.round(diffMs / month), "month");
+  return rtf.format(Math.round(diffMs / year), "year");
+}
+
+const SPEC_EMOJI: Record<string, string> = {
+  processor: "🧠",
+  cpu: "🧠",
+  ram: "🧬",
+  memory: "🧬",
+  storage: "💾",
+  disk: "💾",
+  display: "🖥️",
+  screen: "🖥️",
+  size: "📐",
+  resolution: "🖥️",
+  type: "🏷️",
+  color: "🎨",
+  duplex: "🖨️",
+  capacity: "❄️",
+  brand: "🏷️",
+  model: "📦",
+};
+
+const SPEC_LABEL: Record<string, string> = {
+  processor: "Processor",
+  cpu: "Processor",
+  ram: "RAM",
+  memory: "Memory",
+  storage: "Storage",
+  disk: "Storage",
+  display: "Display",
+  screen: "Display",
+  size: "Size",
+  resolution: "Resolution",
+  type: "Type",
+  color: "Color",
+  duplex: "Duplex",
+  capacity: "Capacity",
+};
+
+export function specEntries(
+  specifications: Record<string, unknown> | null | undefined,
+): Array<{ key: string; label: string; emoji: string; value: string }> {
+  if (!specifications) return [];
+  return Object.entries(specifications)
+    .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== "")
+    .map(([key, value]) => {
+      const normalized = key.trim().toLowerCase();
+      return {
+        key,
+        label: SPEC_LABEL[normalized] ?? key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()),
+        emoji: SPEC_EMOJI[normalized] ?? "✨",
+        value: String(value),
+      };
+    });
 }
 
 export function formatMoney(amount: number) {
@@ -727,15 +805,107 @@ export function updateAsset(id: string, payload: UpdateAssetPayload) {
   return apiPatch<Asset>(`/assets/${id}`, payload);
 }
 
+export function deleteAsset(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role; reason?: string },
+) {
+  return apiDelete<Asset>(`/assets/${id}`, {
+    actorUserId: payload.actorUserId,
+    actorRole: payload.actorRole,
+    reason: payload.reason?.trim() || undefined,
+  });
+}
+
 export function assignAsset(assetId: string, payload: AssignAssetPayload) {
   return apiPost<AssetAssignment>(`/assets/${assetId}/assign`, payload);
 }
 
+export type AssetDocumentType = "HANDOVER" | "RETURN" | "CLEARANCE";
+export type AssetDocumentStatus = "DRAFT" | "CONFIRMED";
+
+export type AssetDocument = {
+  id: string;
+  documentNo: string;
+  type: AssetDocumentType;
+  status: AssetDocumentStatus;
+  category: AssetCategory;
+  employeeId: string;
+  issuedById: string;
+  assetIds: string[];
+  assignmentIds: string[] | null;
+  conditions?: Record<string, AssetCondition> | null;
+  notes: string | null;
+  confirmedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  employee: {
+    id: string;
+    fullName: string;
+    employeeId: string | null;
+    email: string;
+    department: { id: string; name: string; code: string | null } | null;
+  };
+  issuedBy: {
+    id: string;
+    fullName: string;
+    employeeId: string | null;
+    email: string;
+    role: Role;
+  };
+  assets?: Array<{
+    id: string;
+    assetCode: string;
+    name: string;
+    serialNumber: string;
+    condition: AssetCondition;
+    category: AssetCategory;
+    status: AssetStatus;
+    type?: string;
+  }>;
+};
+
+export type CreateAssetDocumentPayload = {
+  type: AssetDocumentType;
+  category: AssetCategory;
+  employeeUserId: string;
+  assetIds: string[];
+  assignmentIds?: string[];
+  conditions?: Array<{ assetId: string; condition: AssetCondition }>;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function createAssetDocument(payload: CreateAssetDocumentPayload) {
+  return apiPost<AssetDocument>("/assets/documents", payload);
+}
+
+export function confirmAssetDocument(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role },
+) {
+  return apiPost<AssetDocument>(`/assets/documents/${id}/confirm`, payload);
+}
+
+export function fetchAssetDocument(id: string) {
+  return apiGet<AssetDocument>(`/assets/documents/${id}`);
+}
+
 export function returnAssignment(
   assignmentId: string,
-  payload: { notes?: string; actorUserId: string; actorRole: Role },
+  payload: {
+    condition?: AssetCondition;
+    notes?: string;
+    actorUserId: string;
+    actorRole: Role;
+  },
 ) {
   return apiPatch<AssetAssignment>(`/asset-assignments/${assignmentId}/return`, payload);
+}
+
+/** Handover / assign default: never assigned → Excellent, otherwise Good. */
+export function defaultHandoverCondition(asset: Pick<Asset, "_count">): AssetCondition {
+  return (asset._count?.assignments ?? 0) === 0 ? "EXCELLENT" : "GOOD";
 }
 
 export function fetchAssignments(filters?: {

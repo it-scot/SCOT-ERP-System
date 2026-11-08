@@ -76,7 +76,6 @@ export function ProcurementFormDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
         >
           <motion.div
             role="dialog"
@@ -165,7 +164,7 @@ export function ProcurementFormDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+                className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
               >
                 Cancel
               </button>
@@ -174,7 +173,7 @@ export function ProcurementFormDialog({
                 whileTap={{ scale: 0.97 }}
                 disabled={createRequest.isPending}
                 onClick={() => void submit()}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {createRequest.isPending ? "Submitting…" : "Create request"}
               </motion.button>

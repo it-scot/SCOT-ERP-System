@@ -6,13 +6,18 @@ export type SystemSettings = {
   maxPhotoSizeMB: number;
   maxDocumentSizeMB: number;
   leavePolicyText: string;
+  leavePolicyPdfUrl: string | null;
+  leavePolicyFileName: string | null;
+  campusLogoUrl: string | null;
   updatedAt: string;
 };
 
 export type UpdateSettingsPayload = {
   maxPhotoSizeMB?: number;
   maxDocumentSizeMB?: number;
-  leavePolicyText?: string;
+  leavePolicyPdfUrl?: string | null;
+  leavePolicyFileName?: string | null;
+  campusLogoUrl?: string | null;
   actorRole: Role;
 };
 

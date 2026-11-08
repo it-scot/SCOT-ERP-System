@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { notificationKeys } from "@/hooks/use-notifications";
+import { notificationKeys, useNotifications } from "@/hooks/use-notifications";
 import {
   applyLeave,
   cancelLeaveRequest,
@@ -17,9 +18,11 @@ import {
   hrRejectLeave,
   type ApplyLeavePayload,
   type LeaveRequest,
+  type LeaveStatus,
   type LeaveType,
   type PendingLeavesResponse,
 } from "@/lib/leave";
+import { isLeaveNotification } from "@/lib/notifications";
 
 export const leaveKeys = {
   all: ["leave"] as const,
@@ -33,11 +36,22 @@ export const leaveKeys = {
     ["leave", "pending-hr", actorUserId, departmentId ?? "all", type ?? "all"] as const,
 };
 
+function yearsForRequest(request: LeaveRequest) {
+  const years = new Set<number>([new Date().getFullYear()]);
+  const start = Date.parse(request.startDate);
+  const end = Date.parse(request.endDate);
+  if (!Number.isNaN(start)) years.add(new Date(start).getUTCFullYear());
+  if (!Number.isNaN(end)) years.add(new Date(end).getUTCFullYear());
+  return years;
+}
+
 function syncLeaveCaches(
   queryClient: ReturnType<typeof useQueryClient>,
   request: LeaveRequest,
 ) {
-  queryClient.setQueryData(leaveKeys.detail(request.id, request.userId), request);
+  // Only patch detail queries that already have observers/queryFn.
+  // Creating a detail entry with setQueryData (no queryFn) + invalidate(refetchType:"all")
+  // throws "Missing queryFn" and surfaces as a toast after apply/reject.
   queryClient.setQueriesData<LeaveRequest>(
     {
       predicate: (query) =>
@@ -82,9 +96,39 @@ function patchPendingQueue(
   });
 }
 
-async function invalidateLeave(queryClient: ReturnType<typeof useQueryClient>) {
-  await queryClient.invalidateQueries({ queryKey: leaveKeys.all, refetchType: "all" });
-  await queryClient.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" });
+async function invalidateLeave(
+  queryClient: ReturnType<typeof useQueryClient>,
+  request?: LeaveRequest,
+) {
+  const tasks: Promise<unknown>[] = [
+    queryClient.invalidateQueries({ queryKey: leaveKeys.all, refetchType: "all" }),
+    queryClient.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" }),
+  ];
+
+  // Applicant balances may be inactive after a dashboard switcher hop (Employee → HOD/HR).
+  // Force those keys to refetch so reserved remaining restores after reject/cancel.
+  if (request) {
+    for (const year of yearsForRequest(request)) {
+      tasks.push(
+        queryClient.invalidateQueries({
+          queryKey: leaveKeys.myBalances(request.userId, year),
+          refetchType: "all",
+        }),
+        queryClient.invalidateQueries({
+          queryKey: leaveKeys.balances(request.userId, year),
+          refetchType: "all",
+        }),
+        queryClient.invalidateQueries({
+          queryKey: leaveKeys.overview(year),
+          refetchType: "all",
+        }),
+      );
+    }
+  }
+
+  // Use allSettled so a single failed refetch cannot skip balance refreshes
+  // or turn a successful apply/reject into a "Missing queryFn" mutation error.
+  await Promise.all(tasks.map((task) => task.catch(() => undefined)));
 }
 
 export function useLeaveBalances(userId: string | null, year: number) {
@@ -100,7 +144,119 @@ export function useMyLeaveBalances(userId: string | null, year: number) {
     queryKey: leaveKeys.myBalances(userId ?? "", year),
     queryFn: () => fetchMyLeaveBalances(userId!, year),
     enabled: Boolean(userId),
+    staleTime: 0,
   });
+}
+
+function invalidateApplicantBalances(
+  queryClient: ReturnType<typeof useQueryClient>,
+  userId: string,
+) {
+  const year = new Date().getFullYear();
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.myBalances(userId, year),
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.balances(userId, year),
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.overview(year),
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.mine(userId),
+    refetchType: "active",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["leave", "detail"],
+    refetchType: "active",
+  });
+}
+
+/**
+ * When the existing notification poll delivers a new leave approve/reject alert,
+ * refresh leave balances (and related leave queries) without a page reload.
+ */
+export function useSyncLeaveFromNotifications(userId: string | null) {
+  const queryClient = useQueryClient();
+  const { data } = useNotifications(userId);
+  const seenRef = useRef<Set<string>>(new Set());
+  const primedRef = useRef(false);
+
+  useEffect(() => {
+    seenRef.current = new Set();
+    primedRef.current = false;
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || !data?.items) return;
+
+    const leaveItems = data.items.filter(
+      (item) => isLeaveNotification(item.type) || Boolean(item.leaveRequestId),
+    );
+
+    if (!primedRef.current) {
+      for (const item of leaveItems) seenRef.current.add(item.id);
+      primedRef.current = true;
+      return;
+    }
+
+    let hasFresh = false;
+    for (const item of leaveItems) {
+      if (seenRef.current.has(item.id)) continue;
+      seenRef.current.add(item.id);
+      hasFresh = true;
+    }
+    if (!hasFresh) return;
+
+    invalidateApplicantBalances(queryClient, userId);
+  }, [data?.items, queryClient, userId]);
+}
+
+/**
+ * When My Leaves polling observes approve / reject / cancel status changes,
+ * refresh balance cards in sync with the table (covers cancel, which has no notification).
+ */
+export function useSyncLeaveBalancesOnStatusChange(
+  userId: string | null,
+  requests: LeaveRequest[] | undefined,
+) {
+  const queryClient = useQueryClient();
+  const prevRef = useRef<Map<string, LeaveStatus>>(new Map());
+  const primedRef = useRef(false);
+
+  useEffect(() => {
+    prevRef.current = new Map();
+    primedRef.current = false;
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || !requests) return;
+
+    if (!primedRef.current) {
+      for (const row of requests) prevRef.current.set(row.id, row.status);
+      primedRef.current = true;
+      return;
+    }
+
+    let shouldRefresh = false;
+    for (const row of requests) {
+      const previous = prevRef.current.get(row.id);
+      if (
+        previous &&
+        previous !== row.status &&
+        (row.status === "APPROVED" || row.status === "REJECTED" || row.status === "CANCELLED")
+      ) {
+        shouldRefresh = true;
+      }
+      prevRef.current.set(row.id, row.status);
+    }
+    if (!shouldRefresh) return;
+
+    invalidateApplicantBalances(queryClient, userId);
+  }, [queryClient, requests, userId]);
 }
 
 export function useLeaveOverview(year: number, enabled = true) {
@@ -141,7 +297,7 @@ export function useApplyLeave(userId: string | null) {
     mutationFn: (payload: ApplyLeavePayload) => applyLeave(payload),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave request submitted");
       return request;
     },
@@ -181,7 +337,7 @@ export function useHodApproveLeave(actorUserId: string | null) {
     mutationFn: (id: string) => hodApproveLeave(id, actorUserId!),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave sent to HR");
     },
     onError: (error) => {
@@ -198,7 +354,7 @@ export function useHodRejectLeave(actorUserId: string | null) {
       hodRejectLeave(id, actorUserId!, reason),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave declined");
     },
     onError: (error) => {
@@ -214,7 +370,7 @@ export function useHrApproveLeave(actorUserId: string | null) {
     mutationFn: (id: string) => hrApproveLeave(id, actorUserId!),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave approved. Balance deducted.");
     },
     onError: (error) => {
@@ -231,7 +387,7 @@ export function useHrRejectLeave(actorUserId: string | null) {
       hrRejectLeave(id, actorUserId!, reason),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave declined");
     },
     onError: (error) => {
@@ -247,7 +403,7 @@ export function useCancelLeave(userId: string | null) {
     mutationFn: (id: string) => cancelLeaveRequest(id, userId!),
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
-      await invalidateLeave(queryClient);
+      await invalidateLeave(queryClient, request);
       toast.success("Leave request cancelled");
     },
     onError: (error) => {

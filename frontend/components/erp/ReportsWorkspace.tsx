@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AdminDepartmentReports } from "@/components/erp/admin/AdminDepartmentReports";
 import { PageHeader } from "@/components/erp/AppShell";
 import { AssetReportsPanel } from "@/components/erp/assets/AssetReportsPanel";
 import { DiReportsWorkspace } from "@/components/erp/di/DiReportsWorkspace";
@@ -11,7 +12,7 @@ import { cn } from "@/lib/utils";
 export function ReportsWorkspace() {
   const router = useRouter();
   const { view, ready } = useDashboardView();
-  const [tab, setTab] = useState<"department" | "assets">("assets");
+  const [tab, setTab] = useState<"department" | "assets">("department");
 
   useEffect(() => {
     if (!ready) return;
@@ -20,31 +21,27 @@ export function ReportsWorkspace() {
 
   if (!ready || (view !== "DI" && view !== "ADMIN_LOGISTICS")) return null;
 
-  if (view === "ADMIN_LOGISTICS") {
-    return (
-      <div className="mx-auto max-w-7xl">
-        <PageHeader eyebrow="Admin & Logistics" title="Reports">
-          <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-            Non-IT register, current assignments, and campus procurement. Download a navy/gold PDF of the filtered table.
-          </p>
-        </PageHeader>
-        <AssetReportsPanel scope="NON_IT" />
-      </div>
-    );
-  }
+  const isDi = view === "DI";
+  const assetLabel = isDi ? "IT Assets" : "Non-IT Assets";
 
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow="Digital Infrastructure" title="Reports">
+      <PageHeader
+        eyebrow={isDi ? "Digital Infrastructure" : "Admin & Logistics"}
+        title="Reports"
+      >
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          Department ticket/work-log reports, plus IT asset, assignment, repair, and procurement PDFs.
+          {isDi
+            ? "Department ticket/work-log analysis with filters and PDF, plus IT asset document reports."
+            : "Department asset/procurement analysis with filters and PDF, plus Non-IT asset document reports."}
         </p>
       </PageHeader>
+
       <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-muted p-1">
         {(
           [
-            { id: "assets", label: "IT Assets" },
             { id: "department", label: "Department" },
+            { id: "assets", label: assetLabel },
           ] as const
         ).map((item) => (
           <button
@@ -62,7 +59,14 @@ export function ReportsWorkspace() {
           </button>
         ))}
       </div>
-      {tab === "assets" ? <AssetReportsPanel scope="IT" /> : <DiReportsWorkspace embedded />}
+
+      {tab === "assets" ? (
+        <AssetReportsPanel scope={isDi ? "IT" : "NON_IT"} />
+      ) : isDi ? (
+        <DiReportsWorkspace embedded />
+      ) : (
+        <AdminDepartmentReports />
+      )}
     </div>
   );
 }

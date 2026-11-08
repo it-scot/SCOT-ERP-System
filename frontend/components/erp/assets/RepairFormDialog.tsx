@@ -113,7 +113,6 @@ export function RepairFormDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
         >
           <motion.div
             role="dialog"
@@ -252,7 +251,7 @@ export function RepairFormDialog({
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
-              <button type="button" onClick={onClose} className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted">
+              <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>
               <motion.button
@@ -260,7 +259,7 @@ export function RepairFormDialog({
                 whileTap={{ scale: 0.97 }}
                 disabled={createRepair.isPending}
                 onClick={() => void submit()}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {createRepair.isPending ? "Saving…" : "Record repair"}
               </motion.button>

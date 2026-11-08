@@ -1,4 +1,12 @@
 import { pickBalance, type LeaveOverviewRow } from "@/lib/leave";
+import {
+  PDF_MUTED,
+  PDF_NAVY,
+  PDF_TEXT,
+  drawPdfFooter,
+  drawPdfLetterhead,
+} from "@/lib/pdf-letterhead";
+import { buildPdfFilename } from "@/lib/pdf-filename";
 import { formatProfileDate } from "@/lib/users";
 
 export type LeaveReportRow = {
@@ -39,13 +47,11 @@ export async function downloadLeaveBalancesPdf(input: {
   year: number;
   departmentLabel: string;
   employeeLabel: string;
+  logoUrl?: string | null;
 }) {
   const [{ jsPDF }, autoTableModule] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const autoTable = autoTableModule.default;
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const navy: [number, number, number] = [7, 27, 60];
-  const gold: [number, number, number] = [244, 183, 0];
   const generated = new Date().toLocaleString(undefined, {
     day: "numeric",
     month: "short",
@@ -55,36 +61,28 @@ export async function downloadLeaveBalancesPdf(input: {
   });
   const tableRows = toLeaveReportRows(input.rows);
 
-  doc.setFillColor(...navy);
-  doc.rect(0, 0, pageWidth, 28, "F");
-  doc.setFillColor(...gold);
-  doc.rect(0, 28, pageWidth, 1.4, "F");
+  const contentY = await drawPdfLetterhead(doc, {
+    title: "Leave Balances Report",
+    dateLine: `Generated ${generated}`,
+    logoUrl: input.logoUrl,
+  });
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.text("SCOT Campus", 14, 12);
+  doc.setTextColor(...PDF_TEXT);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Enterprise ERP", 14, 18);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
-  doc.text("Leave Balances Report", pageWidth - 14, 13, { align: "right" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text(`Generated ${generated}`, pageWidth - 14, 20, { align: "right" });
-
-  doc.setTextColor(15, 23, 42);
   doc.setFontSize(10);
-  doc.text(`Department: ${input.departmentLabel}`, 14, 38);
-  doc.text(`Employee: ${input.employeeLabel}`, 90, 38);
-  doc.text(`Year: ${input.year}`, 180, 38);
+  doc.text(`Department: ${input.departmentLabel}`, 14, contentY);
+  doc.text(`Employee: ${input.employeeLabel}`, 90, contentY);
+  doc.text(`Year: ${input.year}`, 180, contentY);
   doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(`${tableRows.length} staff shown. Annual, Casual, and Comp-off are remaining / entitled.`, 14, 44);
+  doc.setTextColor(...PDF_MUTED);
+  doc.text(
+    `${tableRows.length} staff shown. Annual, Casual, and Comp-off are remaining / entitled.`,
+    14,
+    contentY + 6,
+  );
 
   autoTable(doc, {
-    startY: 48,
+    startY: contentY + 10,
     head: [["Staff Name", "Staff ID", "Department", "Joined Date", "Annual", "Casual", "Comp-off"]],
     body: tableRows.map((row) => [
       row.name,
@@ -99,12 +97,12 @@ export async function downloadLeaveBalancesPdf(input: {
       font: "helvetica",
       fontSize: 8.5,
       cellPadding: 2.4,
-      textColor: [15, 23, 42],
+      textColor: PDF_TEXT,
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
     },
     headStyles: {
-      fillColor: navy,
+      fillColor: PDF_NAVY,
       textColor: [255, 255, 255],
       fontStyle: "bold",
       fontSize: 8.5,
@@ -118,17 +116,23 @@ export async function downloadLeaveBalancesPdf(input: {
     },
     margin: { left: 14, right: 14 },
     didDrawPage: (data) => {
-      const page = doc.getNumberOfPages();
-      doc.setFontSize(8);
-      doc.setTextColor(100, 116, 139);
-      doc.text(
-        `SCOT Campus  ·  Leave Balances Report  ·  Page ${page}`,
-        data.settings.margin.left,
-        doc.internal.pageSize.getHeight() - 8,
-      );
+      drawPdfFooter(doc, {
+        leftText: "SCOT Campus  ·  Leave Balances Report",
+        page: doc.getNumberOfPages(),
+        marginX: data.settings.margin.left,
+      });
     },
   });
 
-  const stamp = new Date().toISOString().slice(0, 10);
-  doc.save(`scot-leave-balances-${input.year}-${stamp}.pdf`);
+  const deptContext =
+    input.departmentLabel && !/^all(\s|$)/i.test(input.departmentLabel.trim())
+      ? input.departmentLabel
+      : null;
+  const employeeContext =
+    input.employeeLabel && !/^all(\s|$)/i.test(input.employeeLabel.trim())
+      ? input.employeeLabel
+      : null;
+  doc.save(
+    buildPdfFilename("scot", "leave-balances", String(input.year), deptContext, employeeContext),
+  );
 }

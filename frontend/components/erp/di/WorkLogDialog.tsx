@@ -209,7 +209,7 @@ export function WorkLogDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 rounded-lg border bg-card px-4 text-sm hover:bg-muted"
+                className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
               >
                 Cancel
               </button>
@@ -217,7 +217,7 @@ export function WorkLogDialog({
                 type="button"
                 disabled={pending}
                 onClick={() => void submit()}
-                className="h-9 rounded-lg bg-steel px-4 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {pending ? "Saving…" : "Save log"}
               </button>

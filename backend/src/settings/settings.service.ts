@@ -1,45 +1,85 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { DEFAULT_LEAVE_POLICY } from '../hr/leave-policy.default';
+import { assertUpload, parseDataUrl } from '../files/file-policy';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 
-const ADMIN_ROLES = new Set<Role>([Role.HR, Role.ADMIN_LOGISTICS, Role.DI]);
+const SETTINGS_ROLES = new Set<Role>([Role.HR, Role.DI]);
 
 @Injectable()
 export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async get() {
-    const settings = await this.prisma.systemSettings.upsert({
+    return this.prisma.systemSettings.upsert({
       where: { id: 'default' },
       update: {},
       create: {
         id: 'default',
         maxPhotoSizeMB: 2,
         maxDocumentSizeMB: 5,
-        leavePolicyText: DEFAULT_LEAVE_POLICY,
       },
     });
-
-    if (!settings.leavePolicyText.trim()) {
-      return this.prisma.systemSettings.update({
-        where: { id: 'default' },
-        data: { leavePolicyText: DEFAULT_LEAVE_POLICY },
-      });
-    }
-
-    return settings;
   }
 
   async update(dto: UpdateSettingsDto) {
-    if (!ADMIN_ROLES.has(dto.actorRole)) {
+    if (!SETTINGS_ROLES.has(dto.actorRole)) {
       throw new ForbiddenException(
-        'Only HR, Admin & Logistics, and DI can change system settings',
+        'Only HR and DI can change system settings',
       );
     }
 
-    await this.get();
+    const current = await this.get();
+
+    if (
+      dto.maxPhotoSizeMB !== undefined ||
+      dto.maxDocumentSizeMB !== undefined
+    ) {
+      if (dto.actorRole !== Role.DI) {
+        throw new ForbiddenException(
+          'Only DI can change upload size limits',
+        );
+      }
+    }
+
+    if (dto.campusLogoUrl !== undefined) {
+      if (dto.actorRole !== Role.DI) {
+        throw new ForbiddenException(
+          'Only DI can upload or change the campus logo',
+        );
+      }
+      if (dto.campusLogoUrl) {
+        assertUpload({
+          kind: 'photo',
+          dataUrl: dto.campusLogoUrl,
+          maxSizeMB: current.maxPhotoSizeMB,
+        });
+      }
+    }
+
+    if (
+      dto.leavePolicyPdfUrl !== undefined ||
+      dto.leavePolicyFileName !== undefined
+    ) {
+      if (dto.actorRole !== Role.DI && dto.actorRole !== Role.HR) {
+        throw new ForbiddenException(
+          'Only DI and HR can manage the leave policy PDF',
+        );
+      }
+    }
+
+    if (dto.leavePolicyPdfUrl !== undefined && dto.leavePolicyPdfUrl) {
+      assertLeavePolicyPdf({
+        dataUrl: dto.leavePolicyPdfUrl,
+        fileName: dto.leavePolicyFileName,
+        maxSizeMB: current.maxDocumentSizeMB,
+      });
+    }
+
+    const clearingPolicy =
+      dto.leavePolicyPdfUrl !== undefined &&
+      (!dto.leavePolicyPdfUrl || !dto.leavePolicyPdfUrl.trim());
+
     return this.prisma.systemSettings.update({
       where: { id: 'default' },
       data: {
@@ -49,10 +89,53 @@ export class SettingsService {
         ...(dto.maxDocumentSizeMB !== undefined
           ? { maxDocumentSizeMB: dto.maxDocumentSizeMB }
           : {}),
-        ...(dto.leavePolicyText !== undefined
-          ? { leavePolicyText: dto.leavePolicyText }
+        ...(dto.leavePolicyPdfUrl !== undefined
+          ? {
+              leavePolicyPdfUrl: clearingPolicy
+                ? null
+                : dto.leavePolicyPdfUrl!.trim(),
+              leavePolicyFileName: clearingPolicy
+                ? null
+                : (dto.leavePolicyFileName?.trim() || 'leave-policy.pdf'),
+            }
+          : {}),
+        ...(dto.leavePolicyFileName !== undefined &&
+        dto.leavePolicyPdfUrl === undefined
+          ? {
+              leavePolicyFileName: dto.leavePolicyFileName?.trim() || null,
+            }
+          : {}),
+        ...(dto.campusLogoUrl !== undefined
+          ? {
+              campusLogoUrl: dto.campusLogoUrl?.trim()
+                ? dto.campusLogoUrl.trim()
+                : null,
+            }
           : {}),
       },
     });
+  }
+}
+
+function assertLeavePolicyPdf(options: {
+  dataUrl: string;
+  fileName?: string | null;
+  maxSizeMB: number;
+}) {
+  const name = options.fileName?.trim() ?? '';
+  if (name && !name.toLowerCase().endsWith('.pdf')) {
+    throw new BadRequestException('Leave policy must be a PDF file');
+  }
+
+  assertUpload({
+    kind: 'document',
+    fileName: name || 'leave-policy.pdf',
+    dataUrl: options.dataUrl,
+    maxSizeMB: options.maxSizeMB,
+  });
+
+  const parsed = parseDataUrl(options.dataUrl);
+  if (parsed?.mime && parsed.mime !== 'application/pdf') {
+    throw new BadRequestException('Leave policy must be a PDF file');
   }
 }

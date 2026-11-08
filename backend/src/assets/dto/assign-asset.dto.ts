@@ -8,7 +8,7 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { Role } from '@prisma/client';
+import { AssetCondition, Role } from '@prisma/client';
 
 export class AssignAssetDto {
   @ValidateIf((dto: AssignAssetDto) => !dto.departmentId)
@@ -29,6 +29,11 @@ export class AssignAssetDto {
   @IsOptional()
   @IsString()
   repairRecordId?: string;
+
+  /** Condition recorded at handover / assign time. */
+  @IsOptional()
+  @IsEnum(AssetCondition)
+  condition?: AssetCondition;
 
   @IsOptional()
   @IsString()

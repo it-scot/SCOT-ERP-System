@@ -7,6 +7,14 @@ import {
   formatMinutes,
   type AttendanceRegisterRecord,
 } from "@/lib/attendance";
+import {
+  PDF_MUTED,
+  PDF_NAVY,
+  PDF_TEXT,
+  drawPdfFooter,
+  drawPdfLetterhead,
+} from "@/lib/pdf-letterhead";
+import { buildPdfFilename } from "@/lib/pdf-filename";
 
 export async function downloadAttendancePdf(input: {
   rows: AttendanceRegisterRecord[];
@@ -14,13 +22,11 @@ export async function downloadAttendancePdf(input: {
   month: number;
   departmentLabel: string;
   employeeLabel: string;
+  logoUrl?: string | null;
 }) {
   const [{ jsPDF }, autoTableModule] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const autoTable = autoTableModule.default;
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const navy: [number, number, number] = [7, 27, 60];
-  const gold: [number, number, number] = [244, 183, 0];
   const generated = new Date().toLocaleString(undefined, {
     day: "numeric",
     month: "short",
@@ -30,37 +36,25 @@ export async function downloadAttendancePdf(input: {
   });
   const monthLabel = MONTH_LABELS[input.month - 1] ?? String(input.month);
 
-  doc.setFillColor(...navy);
-  doc.rect(0, 0, pageWidth, 28, "F");
-  doc.setFillColor(...gold);
-  doc.rect(0, 28, pageWidth, 1.4, "F");
+  const contentY = await drawPdfLetterhead(doc, {
+    title: "Staff Attendance Report",
+    dateLine: `Generated ${generated}`,
+    logoUrl: input.logoUrl,
+  });
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.text("SCOT Campus", 14, 12);
+  doc.setTextColor(...PDF_TEXT);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Enterprise ERP", 14, 18);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
-  doc.text("Staff Attendance Report", pageWidth - 14, 13, { align: "right" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text(`Generated ${generated}`, pageWidth - 14, 20, { align: "right" });
-
-  doc.setTextColor(15, 23, 42);
   doc.setFontSize(10);
-  doc.text(`Department: ${input.departmentLabel}`, 14, 38);
-  doc.text(`Employee: ${input.employeeLabel}`, 90, 38);
-  doc.text(`Year: ${input.year}`, 180, 38);
-  doc.text(`Month: ${monthLabel}`, 220, 38);
+  doc.text(`Department: ${input.departmentLabel}`, 14, contentY);
+  doc.text(`Employee: ${input.employeeLabel}`, 90, contentY);
+  doc.text(`Year: ${input.year}`, 180, contentY);
+  doc.text(`Month: ${monthLabel}`, 220, contentY);
   doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(`${input.rows.length} attendance rows shown.`, 14, 44);
+  doc.setTextColor(...PDF_MUTED);
+  doc.text(`${input.rows.length} attendance rows shown.`, 14, contentY + 6);
 
   autoTable(doc, {
-    startY: 48,
+    startY: contentY + 10,
     head: [
       [
         "Staff Name",
@@ -91,12 +85,12 @@ export async function downloadAttendancePdf(input: {
       font: "helvetica",
       fontSize: 7.5,
       cellPadding: 2,
-      textColor: [15, 23, 42],
+      textColor: PDF_TEXT,
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
     },
     headStyles: {
-      fillColor: navy,
+      fillColor: PDF_NAVY,
       textColor: [255, 255, 255],
       fontStyle: "bold",
       fontSize: 7.5,
@@ -110,18 +104,30 @@ export async function downloadAttendancePdf(input: {
     },
     margin: { left: 10, right: 10 },
     didDrawPage: (data) => {
-      const page = doc.getNumberOfPages();
-      doc.setFontSize(8);
-      doc.setTextColor(100, 116, 139);
-      doc.text(
-        `SCOT Campus  ·  Staff Attendance Report  ·  Page ${page}`,
-        data.settings.margin.left,
-        doc.internal.pageSize.getHeight() - 8,
-      );
+      drawPdfFooter(doc, {
+        leftText: "SCOT Campus  ·  Staff Attendance Report",
+        page: doc.getNumberOfPages(),
+        marginX: data.settings.margin.left,
+      });
     },
   });
 
-  const stamp = new Date().toISOString().slice(0, 10);
   const monthPad = String(input.month).padStart(2, "0");
-  doc.save(`scot-staff-attendance-${input.year}-${monthPad}-${stamp}.pdf`);
+  const deptContext =
+    input.departmentLabel && !/^all(\s|$)/i.test(input.departmentLabel.trim())
+      ? input.departmentLabel
+      : null;
+  const employeeContext =
+    input.employeeLabel && !/^all(\s|$)/i.test(input.employeeLabel.trim())
+      ? input.employeeLabel
+      : null;
+  doc.save(
+    buildPdfFilename(
+      "scot",
+      "staff-attendance",
+      `${input.year}-${monthPad}`,
+      deptContext,
+      employeeContext,
+    ),
+  );
 }

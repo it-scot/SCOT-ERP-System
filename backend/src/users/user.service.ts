@@ -17,7 +17,8 @@ import { FindUsersQueryDto } from './dto/find-users-query.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
-const ADMIN_ROLES = new Set<Role>([Role.HR, Role.ADMIN_LOGISTICS, Role.DI]);
+/** Create / update / soft-delete staff — HR and DI only. Admin may still list/view. */
+const STAFF_MANAGE_ROLES = new Set<Role>([Role.HR, Role.DI]);
 
 const listSelect = {
   id: true,
@@ -35,6 +36,7 @@ const listSelect = {
   joinedAt: true,
   createdAt: true,
   updatedAt: true,
+  profileImageUrl: true,
   department: {
     select: { id: true, name: true, code: true },
   },
@@ -56,7 +58,6 @@ const detailSelect = {
   supervisorId: true,
   shiftId: true,
   bio: true,
-  profileImageUrl: true,
   bannerImageUrl: true,
   cvUrl: true,
   cvFileName: true,
@@ -220,7 +221,8 @@ export class UserService {
     }
   }
 
-  async remove(id: string) {
+  async remove(id: string, actorRole?: Role) {
+    this.assertStaffManager(actorRole);
     await this.findOne(id);
 
     return this.prisma.user.update({
@@ -370,9 +372,13 @@ export class UserService {
   }
 
   private assertAdmin(actorRole?: Role) {
-    if (!actorRole || !ADMIN_ROLES.has(actorRole)) {
+    this.assertStaffManager(actorRole);
+  }
+
+  private assertStaffManager(actorRole?: Role) {
+    if (!actorRole || !STAFF_MANAGE_ROLES.has(actorRole)) {
       throw new ForbiddenException(
-        'Only HR, Admin & Logistics, and DI can manage staff records',
+        'Only HR and DI can manage staff records',
       );
     }
   }

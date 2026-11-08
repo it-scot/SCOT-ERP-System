@@ -96,7 +96,7 @@ export function AssetProcurementPanel({
         <button
           type="button"
           onClick={onCreate}
-          className="inline-flex h-9 items-center rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98]"
+          className="btn-primary inline-flex h-9 items-center rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           New request
         </button>
@@ -213,7 +213,7 @@ export function AssetProcurementPanel({
                       type="button"
                       disabled={!canVerify || busyId === request.id}
                       onClick={() => setConfirm({ kind: "verify", requestId: request.id })}
-                      className="h-8 rounded-lg bg-steel px-3 text-xs font-medium text-primary-foreground hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Verify selected quotation
                     </button>
