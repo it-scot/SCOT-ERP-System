@@ -1,7 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Armchair,
   BarChart3,
@@ -40,6 +42,9 @@ const extra = [
   { label: "Leave Calendar", icon: CalendarDays },
   { label: "Inventory", icon: Boxes },
 ];
+
+const MOBILE_MENU_EASE = [0.32, 0.72, 0, 1] as const;
+const MOBILE_MENU_DURATION = 0.28;
 
 function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
   const staff = { to: "/staff", label: "Staff Directory", icon: Users };
@@ -98,6 +103,114 @@ function IdentityAvatar({
   );
 }
 
+type NavItem = ReturnType<typeof navFor>[number];
+
+function SidebarNav({
+  nav,
+  path,
+  collapsed,
+  showClose,
+  onClose,
+  onToggleCollapse,
+}: {
+  nav: NavItem[];
+  path: string;
+  collapsed: boolean;
+  showClose?: boolean;
+  onClose?: () => void;
+  onToggleCollapse?: () => void;
+}) {
+  const labelClass = collapsed ? "md:hidden" : undefined;
+
+  return (
+    <>
+      <div className="relative flex h-16 items-center gap-3 px-4">
+        <div className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-white/95 dark:bg-white">
+          <Image
+            src="/logo.jpg"
+            alt="SCOT Campus"
+            width={36}
+            height={36}
+            className="size-9 object-contain p-0.5"
+            priority
+          />
+        </div>
+        <div className={cn("min-w-0 flex-1 leading-tight whitespace-nowrap", labelClass)}>
+          <div className="text-sm font-semibold text-sidebar-accent-foreground">SCOT Campus</div>
+          <div className="text-[11px] opacity-60">Enterprise ERP</div>
+        </div>
+        {showClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-sidebar-accent"
+            aria-label="Close sidebar"
+          >
+            <X className="size-4" />
+          </button>
+        )}
+      </div>
+      <nav className="mt-4 flex-1 space-y-1 overflow-y-auto px-3">
+        <p className={cn("px-3 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
+          Workspace
+        </p>
+        {nav.map((n) => {
+          const active =
+            path === n.to ||
+            (n.to === "/assets" && path.startsWith("/assets")) ||
+            (n.to === "/inventory" && path.startsWith("/inventory")) ||
+            (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
+            (n.to === "/tasks" && path.startsWith("/tasks"));
+          return (
+            <Link
+              key={n.to}
+              href={n.to}
+              onClick={onClose}
+              className={cn(
+                "relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
+                active
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                  : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              )}
+            >
+              {active && <span className="absolute top-2 -left-3 h-6 w-1 rounded-r-full bg-gold" />}
+              <n.icon className="size-[18px] shrink-0" />
+              <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
+            </Link>
+          );
+        })}
+        <p className={cn("px-3 pt-6 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
+          Modules
+        </p>
+        <div className={cn("my-4 border-t border-sidebar-border", collapsed ? "hidden md:block" : "hidden")} />
+        {extra.map((n) => (
+          <button
+            key={n.label}
+            type="button"
+            className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm opacity-70 hover:bg-sidebar-accent"
+          >
+            <n.icon className="size-[18px] shrink-0" />
+            <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
+          </button>
+        ))}
+      </nav>
+      {onToggleCollapse && (
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="m-3 hidden h-10 items-center gap-3 rounded-lg px-3 text-sm hover:bg-sidebar-accent md:flex"
+          aria-label="Toggle sidebar"
+        >
+          <span className={cn("transition-transform duration-300", collapsed && "rotate-180")}>
+            <ChevronsLeft className="size-[18px]" />
+          </span>
+          <span className={labelClass}>Collapse</span>
+        </button>
+      )}
+    </>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -125,6 +238,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setMobileOpen(false);
   }, [path, view]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     if (!ready) return;
@@ -159,96 +281,59 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [path, ready, router, view]);
 
-  const labelClass = collapsed ? "md:hidden" : undefined;
-
   return (
     <div className="flex min-h-screen w-full">
-      {mobileOpen && (
-        <button
-          type="button"
-          aria-label="Close menu"
-          className="fixed inset-0 z-40 bg-navy/40 backdrop-blur-sm md:hidden dark:bg-black/60"
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
+      {/* Desktop sidebar — no slide animation */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex h-screen w-[248px] shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[width,transform] duration-300 md:sticky md:top-0 md:z-auto",
+          "sticky top-0 z-auto hidden h-screen w-[248px] shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-in-out md:flex",
           collapsed && "md:w-[72px]",
-          mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
         )}
       >
-        <div className="flex h-16 items-center gap-3 px-4">
-          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-gold font-bold text-gold-foreground">
-            S
-          </div>
-          <div className={cn("leading-tight whitespace-nowrap", labelClass)}>
-            <div className="text-sm font-semibold text-sidebar-accent-foreground">SCOT Campus</div>
-            <div className="text-[11px] opacity-60">Enterprise ERP</div>
-          </div>
-        </div>
-        <nav className="mt-4 flex-1 space-y-1 px-3">
-          <p className={cn("px-3 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
-            Workspace
-          </p>
-          <button
-            type="button"
-            onClick={() => setMobileOpen(false)}
-            className="absolute top-4 right-3 grid size-8 place-items-center rounded-lg hover:bg-sidebar-accent md:hidden"
-            aria-label="Close sidebar"
-          >
-            <X className="size-4" />
-          </button>
-          {nav.map((n) => {
-            const active =
-              path === n.to ||
-              (n.to === "/assets" && path.startsWith("/assets")) ||
-              (n.to === "/inventory" && path.startsWith("/inventory")) ||
-              (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
-              (n.to === "/tasks" && path.startsWith("/tasks"));
-            return (
-              <Link
-                key={n.to}
-                href={n.to}
-                className={cn(
-                  "relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
-                  active
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                )}
-              >
-                {active && <span className="absolute top-2 -left-3 h-6 w-1 rounded-r-full bg-gold" />}
-                <n.icon className="size-[18px] shrink-0" />
-                <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
-              </Link>
-            );
-          })}
-          <p className={cn("px-3 pt-6 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
-            Modules
-          </p>
-          <div className={cn("my-4 border-t border-sidebar-border", collapsed ? "hidden md:block" : "hidden")} />
-          {extra.map((n) => (
-            <button
-              key={n.label}
-              className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm opacity-70 hover:bg-sidebar-accent"
-            >
-              <n.icon className="size-[18px] shrink-0" />
-              <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
-            </button>
-          ))}
-        </nav>
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          className="m-3 hidden h-10 items-center gap-3 rounded-lg px-3 text-sm hover:bg-sidebar-accent md:flex"
-          aria-label="Toggle sidebar"
-        >
-          <span className={cn("transition-transform duration-300", collapsed && "rotate-180")}>
-            <ChevronsLeft className="size-[18px]" />
-          </span>
-          <span className={labelClass}>Collapse</span>
-        </button>
+        <SidebarNav
+          nav={nav}
+          path={path}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((c) => !c)}
+        />
       </aside>
+
+      {/* Mobile drawer — slide + fade (desktop sidebar above is separate) */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.button
+            key="mobile-menu-backdrop"
+            type="button"
+            aria-label="Close menu"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: MOBILE_MENU_DURATION, ease: "easeOut" }}
+            className="fixed inset-0 z-40 bg-navy/40 backdrop-blur-sm md:hidden dark:bg-black/60"
+            onClick={() => setMobileOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.aside
+            key="mobile-menu-panel"
+            initial={{ x: "-100%", opacity: 0.85 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: "-100%", opacity: 0.85 }}
+            transition={{ duration: MOBILE_MENU_DURATION, ease: MOBILE_MENU_EASE }}
+            className="fixed inset-y-0 left-0 z-50 flex h-screen w-[248px] flex-col bg-sidebar text-sidebar-foreground shadow-xl md:hidden"
+          >
+            <SidebarNav
+              nav={nav}
+              path={path}
+              collapsed={false}
+              showClose
+              onClose={() => setMobileOpen(false)}
+            />
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass sticky top-0 z-30 flex h-16 items-center gap-3 border-x-0 border-t-0 px-4 sm:gap-4 sm:px-6">
@@ -257,6 +342,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="grid size-9 place-items-center rounded-lg hover:bg-muted md:hidden"
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
+            aria-expanded={mobileOpen}
           >
             <Menu className="size-5" />
           </button>

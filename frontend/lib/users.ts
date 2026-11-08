@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 
 export type Role = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
 export type StaffType = "ACADEMIC" | "NON_ACADEMIC";
