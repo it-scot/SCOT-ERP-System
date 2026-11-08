@@ -349,6 +349,8 @@ export class LeaveRequestsService {
       updated.id,
     );
 
+    await this.notifyHrPendingAfterHod(updated, actor.fullName);
+
     return this.toResponse(updated);
   }
 
@@ -935,23 +937,13 @@ export class LeaveRequestsService {
     const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
 
     if (row.status === LeaveStatus.PENDING_HR) {
-      const hrs = await this.prisma.user.findMany({
-        where: {
-          role: Role.HR,
-          status: { notIn: ['RESIGNED', 'TERMINATED'] },
-          id: { not: row.userId },
-        },
-        select: { id: true },
-      });
-      for (const hr of hrs) {
-        await this.notifyLeave(
-          hr.id,
-          NotificationType.LEAVE_SUBMITTED,
-          title,
-          message,
-          row.id,
-        );
-      }
+      await this.notifyActiveHrUsers(
+        row.userId,
+        NotificationType.LEAVE_SUBMITTED,
+        title,
+        message,
+        row.id,
+      );
       return;
     }
 
@@ -965,6 +957,41 @@ export class LeaveRequestsService {
       message,
       row.id,
     );
+  }
+
+  private async notifyHrPendingAfterHod(
+    row: LeaveRequestWithUser,
+    hodName: string,
+  ) {
+    const leaveLabel = LEAVE_TYPE_LABELS[row.type];
+    const span = formatLeaveSpan(row.startDate, row.endDate);
+    await this.notifyActiveHrUsers(
+      row.userId,
+      NotificationType.LEAVE_PENDING_HR,
+      'Leave pending HR approval',
+      `${row.user.fullName}'s ${leaveLabel} (${span}) has been approved by ${hodName} and is pending HR approval.`,
+      row.id,
+    );
+  }
+
+  private async notifyActiveHrUsers(
+    excludeUserId: string,
+    type: NotificationType,
+    title: string,
+    message: string,
+    leaveRequestId: string,
+  ) {
+    const hrs = await this.prisma.user.findMany({
+      where: {
+        role: Role.HR,
+        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        id: { not: excludeUserId },
+      },
+      select: { id: true },
+    });
+    for (const hr of hrs) {
+      await this.notifyLeave(hr.id, type, title, message, leaveRequestId);
+    }
   }
 
   private async loadApplicant(userId: string, tx?: TxClient): Promise<Applicant> {

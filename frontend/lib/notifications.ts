@@ -10,6 +10,7 @@ export type NotificationType =
   | "TICKET_IN_PROGRESS"
   | "TICKET_RESOLVED"
   | "LEAVE_SUBMITTED"
+  | "LEAVE_PENDING_HR"
   | "LEAVE_HOD_APPROVED"
   | "LEAVE_HR_APPROVED"
   | "LEAVE_REJECTED"
@@ -82,6 +83,7 @@ export function isFeedbackNotification(type: NotificationType) {
 export function isLeaveNotification(type: NotificationType) {
   return (
     type === "LEAVE_SUBMITTED" ||
+    type === "LEAVE_PENDING_HR" ||
     type === "LEAVE_HOD_APPROVED" ||
     type === "LEAVE_HR_APPROVED" ||
     type === "LEAVE_REJECTED"
@@ -90,6 +92,10 @@ export function isLeaveNotification(type: NotificationType) {
 
 export function isLeaveSubmittedNotification(type: NotificationType) {
   return type === "LEAVE_SUBMITTED";
+}
+
+export function isLeaveApprovalsNotification(type: NotificationType) {
+  return type === "LEAVE_SUBMITTED" || type === "LEAVE_PENDING_HR";
 }
 
 export function isTaskNotification(type: NotificationType) {
