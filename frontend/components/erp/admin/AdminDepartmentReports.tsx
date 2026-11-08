@@ -32,6 +32,7 @@ import {
 } from "@/components/erp/charts/ChartTooltip";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useAssetMovements, useAssets, useProcurement } from "@/hooks/use-assets";
+import { useSettings } from "@/hooks/use-settings";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
 import {
   ASSET_STATUS_LABELS,
@@ -81,6 +82,7 @@ export function AdminDepartmentReports() {
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [exporting, setExporting] = useState(false);
+  const settingsQuery = useSettings();
 
   const assetsQuery = useAssets({ category: "NON_IT" });
   const movementsQuery = useAssetMovements();
@@ -203,6 +205,7 @@ export function AdminDepartmentReports() {
             String(row.value),
           ]),
         ],
+        logoUrl: settingsQuery.data?.campusLogoUrl,
       });
       toast.success("Report downloaded");
     } catch (error) {

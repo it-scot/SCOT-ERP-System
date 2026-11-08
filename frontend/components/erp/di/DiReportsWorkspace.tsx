@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartmentReport } from "@/hooks/use-di-reports";
+import { useSettings } from "@/hooks/use-settings";
 import { formatAssetDateTime, formatRelativeTime } from "@/lib/assets";
 import { downloadDepartmentReportPdf } from "@/lib/di-report-pdf";
 import {
@@ -110,6 +111,7 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const actorUserId = actor.user?.id ?? null;
+  const settingsQuery = useSettings();
   const initialRange = last30DaysRange();
   const [preset, setPreset] = useState<"week" | "month" | "days30" | "custom">(
     "days30",
@@ -188,7 +190,9 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
     if (!report) return;
     setExporting(true);
     try {
-      await downloadDepartmentReportPdf(report);
+      await downloadDepartmentReportPdf(report, {
+        logoUrl: settingsQuery.data?.campusLogoUrl,
+      });
       toast.success("Report downloaded");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not export PDF");

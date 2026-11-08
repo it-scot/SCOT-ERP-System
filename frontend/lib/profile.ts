@@ -30,11 +30,22 @@ function loadImage(src: string) {
   });
 }
 
+export type CompressImageOptions = {
+  /**
+   * Canvas fill before drawing. Defaults to navy for profile photos.
+   * Pass `null` to keep transparency (e.g. campus logo PNG).
+   */
+  background?: string | null;
+  /** Output MIME. Defaults to JPEG, or PNG when `background` is `null`. */
+  outputType?: "image/jpeg" | "image/png";
+};
+
 export async function fileToCompressedDataUrl(
   file: File,
   maxWidth: number,
   maxHeight: number,
   quality = 0.72,
+  options?: CompressImageOptions,
 ) {
   if (!file.type.startsWith("image/")) {
     throw new Error("Please choose an image file");
@@ -62,10 +73,21 @@ export async function fileToCompressedDataUrl(
   if (!context) {
     return raw;
   }
-  context.fillStyle = "#071b3c";
-  context.fillRect(0, 0, width, height);
+
+  const background = options?.background === undefined ? "#071b3c" : options.background;
+  if (background) {
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+  } else {
+    context.clearRect(0, 0, width, height);
+  }
+
   context.drawImage(image, 0, 0, width, height);
-  return canvas.toDataURL("image/jpeg", quality);
+  const outputType =
+    options?.outputType ?? (background === null ? "image/png" : "image/jpeg");
+  return outputType === "image/png"
+    ? canvas.toDataURL("image/png")
+    : canvas.toDataURL("image/jpeg", quality);
 }
 
 export function cvFileToDataUrl(file: File) {

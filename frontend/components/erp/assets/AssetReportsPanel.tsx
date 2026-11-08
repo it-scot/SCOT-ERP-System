@@ -27,6 +27,7 @@ import {
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
+import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
 import {
@@ -78,6 +79,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const actorUserId = actor.user?.id ?? null;
   const departmentsQuery = useDepartments();
   const usersQuery = useUsers();
+  const settingsQuery = useSettings();
   const [kind, setKind] = useState<ReportKind>("register");
   const [status, setStatus] = useState("ALL");
   const [type, setType] = useState("ALL");
@@ -371,6 +373,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         filters: pdfPreview.filters,
         columns: pdfPreview.columns,
         rows: pdfPreview.rows,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
       });
       toast.success("Report downloaded");
     } catch (error) {

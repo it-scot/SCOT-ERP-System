@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import { useDepartments } from "@/hooks/use-departments";
 import { useLeaveOverview } from "@/hooks/use-leave";
+import { useSettings } from "@/hooks/use-settings";
 import { downloadLeaveBalancesPdf } from "@/lib/leave-report";
 
 const ALL = "all";
@@ -28,6 +29,7 @@ export function LeaveBalancesPanel({
 }) {
   const departmentsQuery = useDepartments();
   const overviewQuery = useLeaveOverview(year);
+  const settingsQuery = useSettings();
   const [departmentId, setDepartmentId] = useState(ALL);
   const [employeeId, setEmployeeId] = useState(ALL);
   const [exporting, setExporting] = useState(false);
@@ -82,6 +84,7 @@ export function LeaveBalancesPanel({
         year,
         departmentLabel,
         employeeLabel,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
       });
       toast.success("Leave balances report downloaded");
     } catch (error) {

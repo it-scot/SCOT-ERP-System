@@ -67,7 +67,11 @@ export function UploadSettings() {
     setLogoBusy(true);
     try {
       assertPhotoFile(file, settingsQuery.data.maxPhotoSizeMB);
-      const dataUrl = await fileToCompressedDataUrl(file, 640, 640, 0.85);
+      // Prefer a logo with a white background (no PDF transparency processing).
+      const dataUrl = await fileToCompressedDataUrl(file, 1200, 400, 0.92, {
+        background: "#ffffff",
+        outputType: "image/jpeg",
+      });
       setLogoPreview(dataUrl);
       await updateSettings.mutateAsync({
         campusLogoUrl: dataUrl,
@@ -189,7 +193,7 @@ export function UploadSettings() {
               Campus logo
             </h2>
             <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-              Used on Asset Handover, Return, and Clearance PDF letterheads. JPG, PNG, or WEBP.
+              Wide logo for all PDF letterheads. Prefer a white background. JPG, PNG, or WEBP.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -221,15 +225,15 @@ export function UploadSettings() {
           </div>
         </div>
         {logoPreview ? (
-          <div className="mt-4 flex items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-border dark:bg-muted/30">
+          <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-border dark:bg-card">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={logoPreview}
               alt="SCOT Campus logo"
-              className="h-16 w-16 rounded-lg border border-slate-200 object-contain bg-white dark:border-border"
+              className="h-14 max-w-[240px] object-contain"
             />
             <p className="font-sans text-xs text-slate-500">
-              This logo appears in the navy letterhead of asset documents.
+              Appears on the white letterhead of every generated PDF. Upload a logo with a white background for best results.
             </p>
           </div>
         ) : (

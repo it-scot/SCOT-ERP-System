@@ -117,6 +117,7 @@ export function AdminAttendancePanel({
         month,
         departmentLabel,
         employeeLabel,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
       });
       toast.success("Staff attendance report downloaded");
     } catch (error) {

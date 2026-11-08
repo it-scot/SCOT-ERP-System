@@ -2,6 +2,14 @@ import {
   ASSET_CONDITION_LABELS,
   type AssetCondition,
 } from "@/lib/assets";
+import {
+  PDF_CONTENT_START_Y_MM,
+  PDF_MUTED,
+  PDF_NAVY,
+  PDF_TEXT,
+  drawPdfFooter,
+  drawPdfLetterhead,
+} from "@/lib/pdf-letterhead";
 import { buildPdfFilename } from "@/lib/pdf-filename";
 
 export type AssetDocumentPdfKind = "HANDOVER" | "RETURN" | "CLEARANCE";
@@ -52,47 +60,21 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
   const autoTable = autoTableModule.default;
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const navy: [number, number, number] = [7, 27, 60];
-  const gold: [number, number, number] = [244, 183, 0];
   const dateLine = new Date().toLocaleDateString(undefined, {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
 
-  doc.setFillColor(...navy);
-  doc.rect(0, 0, pageWidth, 32, "F");
-  doc.setFillColor(...gold);
-  doc.rect(0, 32, pageWidth, 1.4, "F");
+  let y = await drawPdfLetterhead(doc, {
+    title: TITLES[input.kind],
+    documentNo: input.documentNo,
+    dateLine,
+    logoUrl: input.logoUrl,
+  });
+  y = Math.max(y, PDF_CONTENT_START_Y_MM);
 
-  let textLeft = 14;
-  if (input.logoUrl) {
-    try {
-      const format = logoFormat(input.logoUrl);
-      doc.addImage(input.logoUrl, format, 12, 5, 18, 18);
-      textLeft = 34;
-    } catch {
-      // fall back to text-only letterhead
-    }
-  }
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.text("SCOT Campus", textLeft, 14);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Enterprise ERP · Asset Management", textLeft, 21);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.text(TITLES[input.kind], pageWidth - 14, 13, { align: "right" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text(input.documentNo, pageWidth - 14, 20, { align: "right" });
-  doc.text(dateLine, pageWidth - 14, 26, { align: "right" });
-
-  let y = 42;
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(...PDF_TEXT);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.text("Employee details", 14, y);
@@ -116,11 +98,11 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
     y += 2;
     doc.setFont("helvetica", "italic");
     doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(...PDF_MUTED);
     const notes = doc.splitTextToSize(`Notes: ${input.notes.trim()}`, pageWidth - 28);
     doc.text(notes, 14, y);
     y += notes.length * 4 + 2;
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(...PDF_TEXT);
   }
 
   y += 4;
@@ -137,12 +119,12 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
       font: "helvetica",
       fontSize: 8,
       cellPadding: 2.2,
-      textColor: [15, 23, 42],
+      textColor: PDF_TEXT,
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
     },
     headStyles: {
-      fillColor: navy,
+      fillColor: PDF_NAVY,
       textColor: [255, 255, 255],
       fontStyle: "bold",
       fontSize: 8,
@@ -174,29 +156,28 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
   const labels = ["Employee", "Issued by", "Authorised by"];
   labels.forEach((label, index) => {
     const x = 14 + index * colW;
-    doc.setDrawColor(...navy);
+    doc.setDrawColor(...PDF_NAVY);
     doc.setLineWidth(0.3);
     doc.line(x, y, x + colW - 8, y);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
+    doc.setTextColor(...PDF_TEXT);
     doc.text(label, x, y + 5);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(...PDF_MUTED);
     doc.text("Signature / Date", x, y + 10);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(...PDF_TEXT);
   });
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `SCOT Campus  ·  ${TITLES[input.kind]}  ·  ${input.documentNo}  ·  Page ${page}/${pageCount}`,
-      14,
-      doc.internal.pageSize.getHeight() - 8,
-    );
+    drawPdfFooter(doc, {
+      leftText: `SCOT Campus  ·  ${TITLES[input.kind]}  ·  ${input.documentNo}`,
+      page,
+      pageCount,
+    });
   }
 
   doc.save(
@@ -208,10 +189,4 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
       input.documentNo,
     ),
   );
-}
-
-function logoFormat(dataUrl: string): "PNG" | "JPEG" | "WEBP" {
-  if (dataUrl.includes("image/png")) return "PNG";
-  if (dataUrl.includes("image/webp")) return "WEBP";
-  return "JPEG";
 }
