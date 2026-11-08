@@ -11,7 +11,11 @@ import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
 import { LeaveDrawer } from "@/components/erp/leave/LeaveDrawer";
 import { LeaveTable } from "@/components/erp/leave/LeaveTable";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
+import {
+  useMyLeaveBalances,
+  useMyLeaveRequests,
+  useSyncLeaveBalancesOnStatusChange,
+} from "@/hooks/use-leave";
 import { isStaffDashboard } from "@/lib/dashboard-view";
 import type { LeaveRequest } from "@/lib/leave";
 
@@ -30,6 +34,7 @@ export function LeaveWorkspace() {
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
   const requests = requestsQuery.data ?? [];
+  useSyncLeaveBalancesOnStatusChange(userId, requestsQuery.data);
   const selected = useMemo(
     () => requests.find((row) => row.id === selectedId) ?? null,
     [requests, selectedId],

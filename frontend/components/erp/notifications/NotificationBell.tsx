@@ -11,6 +11,7 @@ import {
   useMarkNotificationRead,
   useNotifications,
 } from "@/hooks/use-notifications";
+import { useSyncLeaveFromNotifications } from "@/hooks/use-leave";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -32,6 +33,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
   const actor = useDashboardActor();
   const [open, setOpen] = useState(false);
   const query = useNotifications(userId);
+  useSyncLeaveFromNotifications(userId);
   const markRead = useMarkNotificationRead(userId);
   const markAll = useMarkAllNotificationsRead(userId);
   const clearRead = useClearReadNotifications(userId);

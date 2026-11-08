@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { notificationKeys } from "@/hooks/use-notifications";
+import { notificationKeys, useNotifications } from "@/hooks/use-notifications";
 import {
   applyLeave,
   cancelLeaveRequest,
@@ -17,9 +18,11 @@ import {
   hrRejectLeave,
   type ApplyLeavePayload,
   type LeaveRequest,
+  type LeaveStatus,
   type LeaveType,
   type PendingLeavesResponse,
 } from "@/lib/leave";
+import { isLeaveNotification } from "@/lib/notifications";
 
 export const leaveKeys = {
   all: ["leave"] as const,
@@ -143,6 +146,117 @@ export function useMyLeaveBalances(userId: string | null, year: number) {
     enabled: Boolean(userId),
     staleTime: 0,
   });
+}
+
+function invalidateApplicantBalances(
+  queryClient: ReturnType<typeof useQueryClient>,
+  userId: string,
+) {
+  const year = new Date().getFullYear();
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.myBalances(userId, year),
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.balances(userId, year),
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.overview(year),
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: leaveKeys.mine(userId),
+    refetchType: "active",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["leave", "detail"],
+    refetchType: "active",
+  });
+}
+
+/**
+ * When the existing notification poll delivers a new leave approve/reject alert,
+ * refresh leave balances (and related leave queries) without a page reload.
+ */
+export function useSyncLeaveFromNotifications(userId: string | null) {
+  const queryClient = useQueryClient();
+  const { data } = useNotifications(userId);
+  const seenRef = useRef<Set<string>>(new Set());
+  const primedRef = useRef(false);
+
+  useEffect(() => {
+    seenRef.current = new Set();
+    primedRef.current = false;
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || !data?.items) return;
+
+    const leaveItems = data.items.filter(
+      (item) => isLeaveNotification(item.type) || Boolean(item.leaveRequestId),
+    );
+
+    if (!primedRef.current) {
+      for (const item of leaveItems) seenRef.current.add(item.id);
+      primedRef.current = true;
+      return;
+    }
+
+    let hasFresh = false;
+    for (const item of leaveItems) {
+      if (seenRef.current.has(item.id)) continue;
+      seenRef.current.add(item.id);
+      hasFresh = true;
+    }
+    if (!hasFresh) return;
+
+    invalidateApplicantBalances(queryClient, userId);
+  }, [data?.items, queryClient, userId]);
+}
+
+/**
+ * When My Leaves polling observes approve / reject / cancel status changes,
+ * refresh balance cards in sync with the table (covers cancel, which has no notification).
+ */
+export function useSyncLeaveBalancesOnStatusChange(
+  userId: string | null,
+  requests: LeaveRequest[] | undefined,
+) {
+  const queryClient = useQueryClient();
+  const prevRef = useRef<Map<string, LeaveStatus>>(new Map());
+  const primedRef = useRef(false);
+
+  useEffect(() => {
+    prevRef.current = new Map();
+    primedRef.current = false;
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || !requests) return;
+
+    if (!primedRef.current) {
+      for (const row of requests) prevRef.current.set(row.id, row.status);
+      primedRef.current = true;
+      return;
+    }
+
+    let shouldRefresh = false;
+    for (const row of requests) {
+      const previous = prevRef.current.get(row.id);
+      if (
+        previous &&
+        previous !== row.status &&
+        (row.status === "APPROVED" || row.status === "REJECTED" || row.status === "CANCELLED")
+      ) {
+        shouldRefresh = true;
+      }
+      prevRef.current.set(row.id, row.status);
+    }
+    if (!shouldRefresh) return;
+
+    invalidateApplicantBalances(queryClient, userId);
+  }, [queryClient, requests, userId]);
 }
 
 export function useLeaveOverview(year: number, enabled = true) {
