@@ -32,6 +32,7 @@ import {
   EmployeeAssetsDrawer,
   type EmployeeAssignmentRow,
 } from "@/components/erp/assets/EmployeeAssetsDrawer";
+import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
@@ -63,13 +64,6 @@ const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
 function assetTypeIcon(type?: string | null): LucideIcon {
   if (!type) return Package;
   return TYPE_ICONS.find((row) => row.match.test(type))?.icon ?? Package;
-}
-
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
 type DepartmentGroup = {
@@ -138,6 +132,7 @@ export function AssetAssignmentsPanel({
         email: row.user?.email ?? staff?.email ?? null,
         departmentName:
           row.user?.department?.name ?? staff?.department?.name ?? null,
+        profileImageUrl: staff?.profileImageUrl ?? null,
         assignments: [row],
       });
     }
@@ -339,9 +334,12 @@ export function AssetAssignmentsPanel({
                       >
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
-                            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-[11px] font-bold text-white">
-                              {initials(row.fullName)}
-                            </span>
+                            <StaffAvatar
+                              name={row.fullName}
+                              imageUrl={row.profileImageUrl}
+                              size="sm"
+                              className="bg-gradient-to-br from-[#071b3c] to-[#224c94] text-white dark:text-white"
+                            />
                             <div className="min-w-0">
                               <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                                 {row.fullName}
@@ -393,9 +391,12 @@ export function AssetAssignmentsPanel({
                       "border-steel/40 bg-blue-50/50 dark:border-primary/40 dark:bg-primary/10",
                   )}
                 >
-                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-[11px] font-bold text-white">
-                    {initials(row.fullName)}
-                  </span>
+                  <StaffAvatar
+                    name={row.fullName}
+                    imageUrl={row.profileImageUrl}
+                    size="sm"
+                    className="bg-gradient-to-br from-[#071b3c] to-[#224c94] text-white dark:text-white"
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {row.fullName}

@@ -12,10 +12,20 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCreateLetter, useDeleteLetter, useLetters } from "@/hooks/use-letters";
 import { useLeaveBalances } from "@/hooks/use-leave";
@@ -51,27 +61,34 @@ export function StaffProfileDrawer({
   detail,
   loading,
   canManage = false,
+  deleting = false,
   onEdit,
+  onDelete,
+  onPreviewPhoto,
   onClose,
 }: {
   user: UserListItem;
   detail?: UserDetail;
   loading: boolean;
   canManage?: boolean;
+  deleting?: boolean;
   onEdit?: () => void;
+  onDelete?: () => void | Promise<unknown>;
+  onPreviewPhoto?: () => void;
   onClose: () => void;
 }) {
   const { view } = useDashboardView();
   const actor = useDashboardActor();
   const canViewFull = PRIVILEGED_VIEWS.has(view);
   const profile = detail ?? user;
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const leaveQuery = useLeaveBalances(
     canViewFull ? user.id : null,
     new Date().getFullYear(),
   );
   const annual = pickBalance(leaveQuery.data?.balances, "ANNUAL");
   const casual = pickBalance(leaveQuery.data?.balances, "CASUAL");
-  const lettersQuery = useLetters(canManage ? user.id : null);
+  const lettersQuery = useLetters(canViewFull ? user.id : null);
   const createLetter = useCreateLetter(user.id);
   const deleteLetter = useDeleteLetter(user.id);
 
@@ -95,7 +112,12 @@ export function StaffProfileDrawer({
         exit={{ x: "100%" }}
         transition={{ type: "spring", stiffness: 300, damping: 34 }}
       >
-        <DrawerHero profile={profile} detail={detail} onClose={onClose} />
+        <DrawerHero
+          profile={profile}
+          detail={detail}
+          onClose={onClose}
+          onPreviewPhoto={onPreviewPhoto}
+        />
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {loading && !detail ? (
@@ -261,6 +283,16 @@ export function StaffProfileDrawer({
               Edit staff
             </button>
           )}
+          {canManage && onDelete && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(true)}
+              className="h-10 w-full rounded-lg border border-rose-200 bg-rose-50 text-sm font-medium text-rose-700 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer"
+            >
+              Delete staff
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -270,6 +302,30 @@ export function StaffProfileDrawer({
           </button>
         </div>
       </motion.aside>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this staff member?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {profile.fullName} will be marked as resigned and hidden from the active directory.
+              This does not permanently erase their record.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              className="bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+              onClick={() => {
+                void Promise.resolve(onDelete?.()).finally(() => setConfirmDelete(false));
+              }}
+            >
+              {deleting ? "Removing…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
@@ -278,49 +334,54 @@ function DrawerHero({
   profile,
   detail,
   onClose,
+  onPreviewPhoto,
 }: {
   profile: UserListItem;
   detail?: UserDetail;
   onClose: () => void;
+  onPreviewPhoto?: () => void;
 }) {
   const designation = getDesignation(profile);
   const title = profile.title ? `${TITLE_LABELS[profile.title]}. ` : "";
   const bannerUrl = detail?.bannerImageUrl;
-  const photoUrl = detail?.profileImageUrl;
+  const photoUrl = detail?.profileImageUrl ?? profile.profileImageUrl;
 
   return (
-    <div className="relative min-h-44 shrink-0 overflow-hidden sm:min-h-52">
+    <div className="relative min-h-52 shrink-0 overflow-hidden sm:min-h-64">
       <div className="pointer-events-none absolute inset-0">
         {bannerUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={bannerUrl} alt="" className="size-full object-cover" />
+          <img src={bannerUrl} alt="" className="size-full object-cover object-center" />
         ) : (
           <div className="size-full bg-gradient-navy">
             <div className="size-full bg-gradient-to-br from-gold/25 via-transparent to-steel/40" />
           </div>
         )}
       </div>
-      <div className="pointer-events-none absolute inset-0 bg-navy/40 dark:bg-black/45" />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy via-navy/70 to-navy/15 dark:from-black dark:via-black/75 dark:to-black/20" />
+      <div className="pointer-events-none absolute inset-0 bg-navy/35 dark:bg-black/40" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy via-navy/55 to-navy/10 dark:from-black dark:via-black/60 dark:to-black/15" />
 
       <button
         type="button"
         onClick={onClose}
-        className="absolute top-3 right-3 z-20 grid size-9 place-items-center rounded-full border border-white/20 bg-navy/55 text-white backdrop-blur-md transition-all hover:scale-[1.04] hover:bg-navy/75 active:scale-[0.96] dark:bg-black/55"
+        className="absolute top-3 right-3 z-20 grid size-9 place-items-center rounded-full border border-white/20 bg-navy/55 text-white backdrop-blur-md transition-all hover:scale-[1.04] hover:bg-navy/75 active:scale-[0.96] dark:bg-black/55 cursor-pointer"
         aria-label="Close profile"
       >
         <X className="size-4" />
       </button>
 
-      <div className="relative z-10 px-4 pt-12 pb-4 sm:px-5 sm:pt-14 sm:pb-5">
+      <div className="relative z-10 flex min-h-52 flex-col justify-end px-4 pt-16 pb-4 sm:min-h-64 sm:px-5 sm:pt-20 sm:pb-5">
         <div className="flex items-start gap-3 sm:items-end sm:gap-4">
-          <motion.div
+          <motion.button
+            type="button"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: "easeOut" }}
-            className="relative size-16 shrink-0 sm:size-20"
+            onClick={onPreviewPhoto}
+            className="relative size-16 shrink-0 sm:size-20 cursor-pointer"
+            aria-label={`Preview photo of ${profile.fullName}`}
           >
-            <div className="size-full overflow-hidden rounded-2xl border-2 border-white/90 bg-navy shadow-lg ring-2 ring-gold dark:border-white/80">
+            <div className="size-full overflow-hidden rounded-2xl border-2 border-white/90 bg-navy shadow-lg ring-2 ring-gold transition-transform hover:scale-[1.03] dark:border-white/80">
               {photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -334,7 +395,7 @@ function DrawerHero({
                 </div>
               )}
             </div>
-          </motion.div>
+          </motion.button>
 
           <motion.div
             initial={{ opacity: 0, y: 8 }}

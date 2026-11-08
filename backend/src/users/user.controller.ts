@@ -13,6 +13,7 @@ import {
 import { CreateUserDto } from './dto/create-user.dto';
 import { FindMeQueryDto } from './dto/find-me-query.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
+import { RemoveUserQueryDto } from './dto/remove-user-query.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UserService } from './user.service';
@@ -53,7 +54,7 @@ export class UserController {
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.userService.remove(id);
+  remove(@Param('id') id: string, @Query() query: RemoveUserQueryDto) {
+    return this.userService.remove(id, query.actorRole);
   }
 }

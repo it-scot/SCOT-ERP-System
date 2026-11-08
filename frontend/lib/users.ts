@@ -44,6 +44,7 @@ export type UserListItem = {
   joinedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  profileImageUrl?: string | null;
   department: UserDepartment | null;
 };
 
@@ -234,4 +235,8 @@ export function createUser(payload: CreateStaffPayload) {
 
 export function updateUser(id: string, payload: StaffWritePayload) {
   return apiPatch<UserDetail>(`/users/${id}`, payload);
+}
+
+export function deleteUser(id: string, actorRole: Role) {
+  return apiDelete<UserListItem>(`/users/${id}`, { actorRole });
 }

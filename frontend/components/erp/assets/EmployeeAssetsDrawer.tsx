@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
+import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   formatAssetDateTime,
@@ -34,6 +35,7 @@ export type EmployeeAssignmentRow = {
   employeeId: string | null;
   email: string | null;
   departmentName: string | null;
+  profileImageUrl?: string | null;
   assignments: AssetAssignment[];
 };
 
@@ -54,13 +56,6 @@ const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
 function assetTypeIcon(type?: string | null): LucideIcon {
   if (!type) return Package;
   return TYPE_ICONS.find((row) => row.match.test(type))?.icon ?? Package;
-}
-
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
 export function EmployeeAssetsDrawer({
@@ -103,9 +98,12 @@ export function EmployeeAssetsDrawer({
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-border">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-sm font-bold text-white shadow-sm">
-              {initials(employee.fullName)}
-            </span>
+            <StaffAvatar
+              name={employee.fullName}
+              imageUrl={employee.profileImageUrl}
+              size="md"
+              className="shadow-sm bg-gradient-to-br from-[#071b3c] to-[#224c94] text-white dark:text-white"
+            />
             <div className="min-w-0">
               <p className="font-sans text-xs text-slate-500">
                 {employee.departmentName ?? "No department"}

@@ -86,6 +86,11 @@ export function isAdminDashboard(view: DashboardView) {
   return LETTER_UPLOAD_VIEWS.has(view);
 }
 
+/** Create / edit / delete staff — HR and DI only (Admin is view-only directory). */
+export function canManageStaff(view: DashboardView) {
+  return view === "HR" || view === "DI";
+}
+
 /** Upload limits (photo/document MB) — DI Settings only. */
 export function canManageUploadLimits(view: DashboardView) {
   return view === "DI";

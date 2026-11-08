@@ -62,8 +62,8 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
 
   if (view === "HR") return [overview, manage, leaveApprovals, staffAttendance, settings, helpdesk];
   if (view === "DI") return [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings];
-  // Admin & Logistics has no Settings sections yet — omit the nav item
-  if (view === "ADMIN_LOGISTICS") return [overview, manage, staffAttendance, nonItAssets, reports, helpdesk];
+  // Admin & Logistics: Staff Directory is view-only (no Settings nav)
+  if (view === "ADMIN_LOGISTICS") return [overview, staff, staffAttendance, nonItAssets, reports, helpdesk];
   const staffNav = [overview, profile, attendance, myLeaves];
   if (view === "HOD") staffNav.push(teamTasks);
   else staffNav.push(myTasks);
