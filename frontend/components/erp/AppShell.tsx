@@ -82,22 +82,37 @@ function IdentityAvatar({
   initials,
   name,
   title,
+  imageUrl,
 }: {
   initials: string;
   name: string;
   title: string;
+  imageUrl?: string | null;
 }) {
+  const src = imageUrl?.trim() || "";
+
   return (
     <>
-      <div className="relative">
-        <div className="grid size-9 place-items-center rounded-full bg-gradient-navy text-xs font-semibold text-navy-foreground">
-          {initials}
+      <div className="relative shrink-0">
+        <div className="relative grid size-9 place-items-center overflow-hidden rounded-full bg-gradient-navy text-xs font-semibold text-navy-foreground ring-1 ring-border/60 dark:ring-border">
+          {src ? (
+            <Image
+              src={src}
+              alt={name}
+              width={36}
+              height={36}
+              className="size-9 object-cover"
+              unoptimized
+            />
+          ) : (
+            initials
+          )}
         </div>
         <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card bg-success" />
       </div>
-      <div className="hidden leading-tight md:block">
-        <div className="text-sm font-medium">{name}</div>
-        <div className="text-[11px] text-muted-foreground">{title}</div>
+      <div className="hidden min-w-0 leading-tight md:block">
+        <div className="truncate text-sm font-medium">{name}</div>
+        <div className="truncate text-[11px] text-muted-foreground">{title}</div>
       </div>
     </>
   );
@@ -124,7 +139,12 @@ function SidebarNav({
 
   return (
     <>
-      <div className="relative flex h-16 items-center gap-3 px-4">
+      <div
+        className={cn(
+          "relative flex items-center gap-3 px-4 h-16",
+          collapsed && "md:h-auto md:flex-col md:gap-2 md:px-2 md:py-3",
+        )}
+      >
         <div className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-white/95 dark:bg-white">
           <Image
             src="/logo.jpg"
@@ -139,6 +159,25 @@ function SidebarNav({
           <div className="text-sm font-semibold text-sidebar-accent-foreground">SCOT Campus</div>
           <div className="text-[11px] opacity-60">Enterprise ERP</div>
         </div>
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className={cn(
+              "hidden size-8 shrink-0 place-items-center rounded-lg text-sidebar-foreground/70 transition-colors duration-200 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground md:grid",
+              !collapsed && "ml-auto",
+            )}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            <ChevronsLeft
+              className={cn(
+                "size-4 transition-transform duration-300 ease-out",
+                collapsed && "rotate-180",
+              )}
+            />
+          </button>
+        )}
         {showClose && (
           <button
             type="button"
@@ -150,7 +189,7 @@ function SidebarNav({
           </button>
         )}
       </div>
-      <nav className="mt-4 flex-1 space-y-1 overflow-y-auto px-3">
+      <nav className="mt-2 flex-1 space-y-1 overflow-y-auto px-3 md:mt-4">
         <p className={cn("px-3 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
           Workspace
         </p>
@@ -194,19 +233,6 @@ function SidebarNav({
           </button>
         ))}
       </nav>
-      {onToggleCollapse && (
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          className="m-3 hidden h-10 items-center gap-3 rounded-lg px-3 text-sm hover:bg-sidebar-accent md:flex"
-          aria-label="Toggle sidebar"
-        >
-          <span className={cn("transition-transform duration-300", collapsed && "rotate-180")}>
-            <ChevronsLeft className="size-[18px]" />
-          </span>
-          <span className={labelClass}>Collapse</span>
-        </button>
-      )}
     </>
   );
 }
@@ -375,6 +401,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   initials={actor.initials}
                   name={actor.displayName || "Staff"}
                   title={actor.title}
+                  imageUrl={actor.user?.profileImageUrl}
                 />
               </Link>
             ) : (
@@ -383,6 +410,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   initials={actor.initials}
                   name={actor.workspace.shortLabel}
                   title={actor.displayName || actor.workspace.eyebrow}
+                  imageUrl={actor.user?.profileImageUrl}
                 />
               </div>
             )}
