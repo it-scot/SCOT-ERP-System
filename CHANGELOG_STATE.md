@@ -1,7 +1,7 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-09 — Inter-department requests (HOD ↔ HOD)
+2026-11-09 — Fix inter-dept request attachment picker
 
 ## Current System Overview
 SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings (including campus logo and leave policy PDF), IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history, official asset documents), and department **team tasks** (with comments and CANCELLED) plus **inter-department requests**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD can multi-assign, edit, cancel, reassign (including to multiple employees), review completed work, download a monthly letterhead PDF summary, and send/receive inter-department requests (assign to team, deliver results, cancel before delivery). Team Tasks has Tasks / Requests tabs; the table groups multi-assigned work into one row with assignee avatars/counts. Employees update their own task status and inter-dept assignments, add comments/attachments, and both sides poll every 12 seconds. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Attendance (any staff). **Staff Management** (add/edit/delete) is DI and HR only; Admin & Logistics has a view-only **Staff Directory** (search, department filter, profile drawer). Settings is role-scoped: upload limits + campus logo on DI only; leave policy PDF on DI and HR; Admin & Logistics has no Settings nav item (empty state if visited). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard has a visual **Overview** (tickets + work logs glance), IT Assets (register, assign/return with handover/return/clearance PDFs, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and **Reports** (Department deep-dive for tickets/work logs with filters/PDF, plus IT asset document reports). Admin & Logistics has a matching **Overview** (Non-IT assets + procurement glance), Non-IT Assets, and **Reports** (Department deep-dive for assets/procurement plus Non-IT document reports), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
@@ -100,8 +100,11 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 | hod.test@scot.lk | HOD | 41 | ME |
 | sanduni.wijesinghe@scot.lk | EMPLOYEE | 137 | EEE |
 | kasun.rathnayake@scot.lk | EMPLOYEE | 167 | ME (supervisor: Nimal Senanayake, HOD) |
+| employee.me@scot.lk | EMPLOYEE | 406 | ME (Test employee — supervisor: Nimal Senanayake, HOD) |
+| employee.marketing@scot.lk | EMPLOYEE | 405 | Marketing (supervisor: Adam Linked, HOD) |
 | tharushi.gunasekara@scot.lk | HOD | 201 | Business |
-| isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance |
+| hod.finance@scot.lk | HOD | 404 | Finance (Test HOD — inter-dept demos) |
+| isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance (supervisor: Test HOD) |
 | hasitha.perera@scot.lk | EMPLOYEE | 401 | Digital Infrastructure (technician) |
 | malsha.fernando@scot.lk | EMPLOYEE | 402 | Digital Infrastructure (technician) |
 | ravindu.silva@scot.lk | EMPLOYEE | 403 | Digital Infrastructure (technician) |
@@ -113,8 +116,12 @@ Sample assets: 6 IT (DI) and 4 Non-IT (Admin). Kasun holds IT-LAP-001, IT-MON-00
 Sample ME team tasks from Nimal (HOD) to Kasun: lab safety slides (Pending), project proposal review (In Progress), workshop inventory (Completed, awaiting review), meeting minutes (Reviewed), and an overdue CAD lab checklist.
 
 Dashboard switcher identities:
-- Employee → `kasun.rathnayake@scot.lk`
-- HOD → `hod.test@scot.lk`
+- Employee · ME → `employee.me@scot.lk` (Test ME Employee)
+- Employee · Kasun → `kasun.rathnayake@scot.lk` (Kasun Rathnayake — sample data demos)
+- Employee · Marketing → `employee.marketing@scot.lk` (Test Marketing Employee)
+- HOD · ME → `hod.test@scot.lk` (Nimal Senanayake)
+- HOD · Marketing → `adam@scot.lk` (Adam Linked)
+- HOD · Finance → `hod.finance@scot.lk` (Test HOD)
 - HR → `hr.test@scot.lk`
 - Admin & Logistics → `admin.test@scot.lk`
 - DI → `di.test@scot.lk`
@@ -259,6 +266,11 @@ Dashboard switcher identities:
 - `/settings` — **Upload limits** and **campus logo** (DI only); **Leave Policy PDF** (DI + HR); Admin & Logistics has no Settings menu item
 
 ## Recent Changes Log
+- 2026-11-09 — **Inter-dept request attachments fix.** Selecting files in Send / Deliver modals no longer gets cleared by backdrop click-through after the OS file picker closes. Shared `TaskAttachmentsField` shows selected names, supports remove, validates type/size on pick, caps at 5 files, and submits data-URL attachments with the request. Assign-task modal uses the same field. Request attachment DTO now allows large data-URL payloads (`MaxLength` on `url`).
+- 2026-11-09 — ME test employee `employee.me@scot.lk` (Staff ID 406, ACTIVE, reports to Nimal Senanayake / `hod.test@scot.lk`). Seeded + created in live DB via `ensure-me-employee.mjs`. Dashboard switcher: **Employee · ME** → this identity; **Employee · Kasun** kept for existing sample-task demos; **Employee · Marketing** retained. Appears in ME HOD team assign lists.
+- 2026-11-09 — Marketing test employee `employee.marketing@scot.lk` (Staff ID 405, ACTIVE, reports to Adam Linked). Seeded + created in live DB. Dashboard switcher adds **Employee · ME** and **Employee · Marketing** so both employee identities can be selected for Team Tasks testing; Marketing HOD team lists include this staff member.
+- 2026-11-09 — Dashboard switcher lists separate HOD identities: **HOD · ME** (`hod.test@scot.lk`), **HOD · Marketing** (`adam@scot.lk`), **HOD · Finance** (`hod.finance@scot.lk`). Selecting one sets the HOD actor id in shared view context/localStorage so Team Tasks and inter-dept requests run as that HOD. Other dashboards unchanged.
+- 2026-11-09 — Finance **Test HOD** for inter-department request testing: seeded `hod.finance@scot.lk` (Staff ID 404, Finance, MALE/MARRIED). Live DB upserted via script; Isuru Bandara’s supervisor set to this HOD. Confirmed live HODs: Marketing `adam@scot.lk`, ME `hod.test@scot.lk`, Finance `hod.finance@scot.lk`.
 - 2026-11-09 — Inter-department requests. Schema: `InterDeptRequest` / `InterDeptAssignment`, statuses REQUESTED→ASSIGNED→IN_PROGRESS→COMPLETED→DELIVERED (CANCELLED by requester before delivery), notification types + `Notification.interDeptRequestId`. HOD A sends to another department HOD; HOD B assigns one or more team members; assignees complete their parts; HOD B delivers result message/files; HOD A can cancel with confirmation. Team Tasks **Requests** tab (incoming/outgoing for HOD, my assignments for employees) with detail drawer; bell deep-links to `/tasks?tab=requests&request=`. Seed: Tharushi (Business) is HOD so ME↔Business requests can be demoed after reseed.
 - 2026-11-09 — Team Tasks grouping + multi-reassign. Added `Task.groupId` (shared on multi-assign create; existing rows backfilled with their own id). Task APIs return `groupAssignees` (per-person status). HOD Team Tasks table groups by `groupId` into one row with avatars / “N employees” and Mixed status when needed; opening shows every assignee’s status in the drawer (switch focus per person). Reassign accepts multiple employees (`assignedToIds`): first replaces the current assignee, extras create sibling tasks in the same group; all new assignees are notified.
 - 2026-11-09 — Team Tasks lifecycle. Schema: `TaskStatus.CANCELLED`, `Task.cancelledAt`, `TaskComment`, notification types `TASK_CANCELLED` / `TASK_REASSIGNED` / `TASK_COMMENT` / `TASK_UPDATED`. HOD can edit (PENDING/IN_PROGRESS), cancel (not REVIEWED, with confirm + notify), reassign same-department staff (notify both), multi-assign via searchable multi-select (one task + notification per employee), and download a monthly letterhead PDF (employee / assigned / completed / pending / overdue). Assignees can upload attachments after assignment. Both HOD and assignee comment in the detail drawer (author + timestamp, 12s poll). Frontend hooks/lib + Assign/Edit/Reassign dialogs + TaskDrawer actions; notification bell treats the new task types as task deep links.

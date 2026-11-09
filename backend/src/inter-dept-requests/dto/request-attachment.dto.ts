@@ -8,5 +8,6 @@ export class RequestAttachmentDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(8_000_000)
   url!: string;
 }

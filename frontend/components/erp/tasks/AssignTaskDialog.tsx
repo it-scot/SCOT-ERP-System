@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Paperclip, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect";
+import { TaskAttachmentsField } from "@/components/erp/tasks/TaskAttachmentsField";
 import { useCreateTask } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
@@ -72,11 +73,6 @@ export function AssignTaskDialog({
     onClose();
   };
 
-  const onFiles = (list: FileList | null) => {
-    if (!list?.length) return;
-    setFiles((prev) => [...prev, ...Array.from(list)]);
-  };
-
   const submit = async () => {
     if (!title.trim()) {
       toast.error("Please add a title");
@@ -119,12 +115,14 @@ export function AssignTaskDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={close}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) close();
+          }}
         >
           <motion.div
             role="dialog"
             aria-labelledby="assign-task-title"
-            onClick={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
             initial={{ scale: 0.96, y: 16, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.97, opacity: 0 }}
@@ -215,45 +213,12 @@ export function AssignTaskDialog({
                 />
               </label>
 
-              <div className="space-y-2">
-                <span className="text-xs font-medium">Attachments</span>
-                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted/40 dark:border-border">
-                  <Paperclip className="size-4" />
-                  JPG, PNG, WEBP, or PDF (max {maxMb} MB each)
-                  <input
-                    type="file"
-                    accept={TASK_ATTACHMENT_ACCEPT}
-                    multiple
-                    className="hidden"
-                    onChange={(event) => {
-                      onFiles(event.target.files);
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
-                {files.length > 0 && (
-                  <ul className="space-y-1">
-                    {files.map((file, index) => (
-                      <li
-                        key={`${file.name}-${index}`}
-                        className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="truncate">{file.name}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFiles((prev) => prev.filter((_, i) => i !== index))
-                          }
-                          className="text-muted-foreground hover:text-rose-600"
-                          aria-label="Remove file"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <TaskAttachmentsField
+                files={files}
+                onChange={setFiles}
+                maxMb={maxMb}
+                accept={TASK_ATTACHMENT_ACCEPT}
+              />
             </div>
 
             <div className="flex justify-end gap-2 border-t px-5 py-4">

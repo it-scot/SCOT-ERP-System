@@ -102,6 +102,8 @@ export const INTER_DEPT_ASSIGNMENT_NEXT_LABEL: Partial<
 };
 
 export const INTER_DEPT_ATTACHMENT_ACCEPT = TICKET_ATTACHMENT_ACCEPT;
+/** Matches backend `@ArrayMaxSize(5)` on create / deliver DTOs. */
+export const INTER_DEPT_ATTACHMENT_MAX = 5;
 
 export function canCancelInterDeptRequest(status: InterDeptRequestStatus) {
   return status !== "DELIVERED" && status !== "CANCELLED";
