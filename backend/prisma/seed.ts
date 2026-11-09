@@ -381,7 +381,7 @@ async function main(): Promise<void> {
       emergencyContactRelationship: 'Spouse',
       emergencyContactPhone: '+94 76 555 3320',
       emergencyContactAddress: '5A Nawala Road, Rajagiriya',
-      role: Role.EMPLOYEE,
+      role: Role.HOD,
       staffType: StaffType.NON_ACADEMIC,
       status: EmploymentStatus.PERMANENT,
       departmentName: 'Business',
@@ -389,7 +389,7 @@ async function main(): Promise<void> {
       joinedAt: new Date('2023-01-09'),
       cvUrl: 'https://scot.lk/files/cv/201.pdf',
       cvFileName: 'Tharushi_Gunasekara_CV.pdf',
-      bio: 'Programme coordinator for Business studies. Supports student onboarding, industry visits, and academic administration.',
+      bio: 'Head of Business studies. Supports student onboarding, industry visits, and academic administration.',
       profileImageUrl:
         'https://api.dicebear.com/9.x/notionists/svg?seed=TharushiGunasekara&backgroundColor=071b3c',
       bannerImageUrl:

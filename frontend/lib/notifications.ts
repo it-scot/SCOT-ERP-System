@@ -21,6 +21,11 @@ export type NotificationType =
   | "TASK_REASSIGNED"
   | "TASK_COMMENT"
   | "TASK_UPDATED"
+  | "INTER_DEPT_REQUESTED"
+  | "INTER_DEPT_ASSIGNED"
+  | "INTER_DEPT_COMPLETED"
+  | "INTER_DEPT_DELIVERED"
+  | "INTER_DEPT_CANCELLED"
   | "PROCUREMENT_CREATED"
   | "PROCUREMENT_SENT_TO_DI"
   | "PROCUREMENT_VERIFIED"
@@ -41,6 +46,7 @@ export type AppNotification = {
   ticketId: string | null;
   leaveRequestId: string | null;
   taskId: string | null;
+  interDeptRequestId: string | null;
   procurementRequestId: string | null;
   assetDocumentId: string | null;
   isRead: boolean;
@@ -112,6 +118,21 @@ export function isTaskNotification(type: NotificationType) {
     type === "TASK_COMMENT" ||
     type === "TASK_UPDATED"
   );
+}
+
+export function isInterDeptNotification(type: NotificationType) {
+  return (
+    type === "INTER_DEPT_REQUESTED" ||
+    type === "INTER_DEPT_ASSIGNED" ||
+    type === "INTER_DEPT_COMPLETED" ||
+    type === "INTER_DEPT_DELIVERED" ||
+    type === "INTER_DEPT_CANCELLED"
+  );
+}
+
+export function interDeptNotificationHref(requestId: string | null | undefined) {
+  if (!requestId) return "/tasks?tab=requests";
+  return `/tasks?tab=requests&request=${requestId}`;
 }
 
 export function isProcurementNotification(type: NotificationType) {

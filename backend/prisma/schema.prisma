@@ -147,6 +147,11 @@ enum NotificationType {
   TASK_REASSIGNED
   TASK_COMMENT
   TASK_UPDATED
+  INTER_DEPT_REQUESTED
+  INTER_DEPT_ASSIGNED
+  INTER_DEPT_COMPLETED
+  INTER_DEPT_DELIVERED
+  INTER_DEPT_CANCELLED
   PROCUREMENT_CREATED
   PROCUREMENT_SENT_TO_DI
   PROCUREMENT_VERIFIED
@@ -251,6 +256,21 @@ enum TaskStatus {
   CANCELLED
 }
 
+enum InterDeptRequestStatus {
+  REQUESTED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum InterDeptAssignmentStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -260,11 +280,13 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  employees          User[]
-  shifts             Shift[]
-  tasks              Task[]
-  assetAssignments   AssetAssignment[]
-  assetsCurrentlyAt  Asset[]            @relation("AssetCurrentDepartment")
+  employees              User[]
+  shifts                 Shift[]
+  tasks                  Task[]
+  assetAssignments       AssetAssignment[]
+  assetsCurrentlyAt      Asset[]                 @relation("AssetCurrentDepartment")
+  interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
+  interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
 
   @@map("departments")
 }
@@ -350,6 +372,9 @@ model User {
   tasksAssigned                 Task[]               @relation("TaskAssignee")
   tasksCreated                  Task[]               @relation("TaskAssigner")
   taskComments                  TaskComment[]
+  interDeptRequestsSent         InterDeptRequest[]   @relation("InterDeptFromHod")
+  interDeptRequestsReceived     InterDeptRequest[]   @relation("InterDeptToHod")
+  interDeptAssignments          InterDeptAssignment[]
   assetDocumentsReceived        AssetDocument[]      @relation("AssetDocumentEmployee")
   assetDocumentsIssued          AssetDocument[]      @relation("AssetDocumentIssuer")
 
@@ -611,6 +636,8 @@ model Notification {
   leaveRequestId       String?
   task                 Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
   taskId               String?
+  interDeptRequest     InterDeptRequest?   @relation(fields: [interDeptRequestId], references: [id], onDelete: SetNull)
+  interDeptRequestId   String?
   procurementRequest   ProcurementRequest? @relation(fields: [procurementRequestId], references: [id], onDelete: SetNull)
   procurementRequestId String?
   assetDocument        AssetDocument?      @relation(fields: [assetDocumentId], references: [id], onDelete: SetNull)
@@ -863,4 +890,55 @@ model TaskComment {
 
   @@index([taskId, createdAt])
   @@map("task_comments")
+}
+
+model InterDeptRequest {
+  id                String                 @id @default(cuid())
+  title             String
+  description       String?                @db.Text
+  priority          TaskPriority           @default(MEDIUM)
+  dueDate           DateTime               @db.Date
+  status            InterDeptRequestStatus @default(REQUESTED)
+  attachments       Json?
+  resultMessage     String?                @db.Text
+  resultAttachments Json?
+  fromHod           User                   @relation("InterDeptFromHod", fields: [fromHodId], references: [id])
+  fromHodId         String
+  fromDepartment    Department             @relation("InterDeptFromDepartment", fields: [fromDepartmentId], references: [id])
+  fromDepartmentId  String
+  toHod             User                   @relation("InterDeptToHod", fields: [toHodId], references: [id])
+  toHodId           String
+  toDepartment      Department             @relation("InterDeptToDepartment", fields: [toDepartmentId], references: [id])
+  toDepartmentId    String
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  assignedAt        DateTime?
+  completedAt       DateTime?
+  deliveredAt       DateTime?
+  cancelledAt       DateTime?
+  assignments       InterDeptAssignment[]
+  notifications     Notification[]
+
+  @@index([fromHodId, status])
+  @@index([toHodId, status])
+  @@index([toDepartmentId, status])
+  @@index([dueDate])
+  @@map("inter_dept_requests")
+}
+
+model InterDeptAssignment {
+  id           String                     @id @default(cuid())
+  request      InterDeptRequest           @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId    String
+  assignedTo   User                       @relation(fields: [assignedToId], references: [id])
+  assignedToId String
+  status       InterDeptAssignmentStatus  @default(PENDING)
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
+  startedAt    DateTime?
+  completedAt  DateTime?
+
+  @@unique([requestId, assignedToId])
+  @@index([assignedToId, status])
+  @@map("inter_dept_assignments")
 }

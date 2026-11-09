@@ -10,6 +10,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ReportsModule } from './reports/reports.module';
 import { SettingsModule } from './settings/settings.module';
+import { InterDeptRequestsModule } from './inter-dept-requests/inter-dept-requests.module';
 import { TasksModule } from './tasks/tasks.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { UserModule } from './users/user.module';
@@ -26,6 +27,7 @@ import { WorkLogsModule } from './work-logs/work-logs.module';
     NotificationsModule,
     TicketsModule,
     TasksModule,
+    InterDeptRequestsModule,
     WorkLogsModule,
     ReportsModule,
     AssetsModule,

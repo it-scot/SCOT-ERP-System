@@ -13,6 +13,7 @@ const notificationSelect = {
   ticketId: true,
   leaveRequestId: true,
   taskId: true,
+  interDeptRequestId: true,
   procurementRequestId: true,
   assetDocumentId: true,
   isRead: true,
@@ -47,6 +48,7 @@ export class NotificationsService {
       ticketId?: string | null;
       leaveRequestId?: string | null;
       taskId?: string | null;
+      interDeptRequestId?: string | null;
       procurementRequestId?: string | null;
       assetDocumentId?: string | null;
     },
@@ -55,6 +57,7 @@ export class NotificationsService {
     const ticketId = data.ticketId?.trim() || null;
     const leaveRequestId = data.leaveRequestId?.trim() || null;
     const taskId = data.taskId?.trim() || null;
+    const interDeptRequestId = data.interDeptRequestId?.trim() || null;
     const procurementRequestId = data.procurementRequestId?.trim() || null;
     const assetDocumentId = data.assetDocumentId?.trim() || null;
 
@@ -74,6 +77,16 @@ export class NotificationsService {
         select: { id: true },
       });
       if (!task) {
+        return null;
+      }
+    }
+
+    if (interDeptRequestId) {
+      const request = await db.interDeptRequest.findUnique({
+        where: { id: interDeptRequestId },
+        select: { id: true },
+      });
+      if (!request) {
         return null;
       }
     }
@@ -107,6 +120,7 @@ export class NotificationsService {
         ticketId,
         leaveRequestId,
         taskId,
+        interDeptRequestId,
         procurementRequestId,
         assetDocumentId,
       },

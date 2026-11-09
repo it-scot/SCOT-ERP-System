@@ -1,14 +1,16 @@
 "use client";
 
 import { AnimatePresence } from "framer-motion";
-import { FileDown, Plus } from "lucide-react";
+import { FileDown, Plus, SendHorizontal } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { AssignTaskDialog } from "@/components/erp/tasks/AssignTaskDialog";
+import { InterDeptRequestsPanel } from "@/components/erp/tasks/InterDeptRequestsPanel";
 import { RefreshingIndicator } from "@/components/erp/tasks/RefreshingIndicator";
+import { SendInterDeptRequestDialog } from "@/components/erp/tasks/SendInterDeptRequestDialog";
 import { TaskDrawer } from "@/components/erp/tasks/TaskDrawer";
 import { TaskSummaryCards } from "@/components/erp/tasks/TaskSummaryCards";
 import { TaskTable } from "@/components/erp/tasks/TaskTable";
@@ -27,10 +29,13 @@ import {
   type TaskStatus,
   type TeamTask,
 } from "@/lib/tasks";
+import { cn } from "@/lib/utils";
 
 const now = new Date();
 const DEFAULT_YEAR = now.getFullYear();
 const DEFAULT_MONTH = now.getMonth() + 1;
+
+type WorkspaceTab = "tasks" | "requests";
 
 export function TasksWorkspace() {
   const router = useRouter();
@@ -41,9 +46,14 @@ export function TasksWorkspace() {
   const userId = actor.user?.id ?? null;
   const isHod = view === "HOD";
   const selectedId = searchParams.get("id");
+  const selectedRequestId = searchParams.get("request");
   const assignFromUrl = searchParams.get("assign") === "1";
+  const tabParam = searchParams.get("tab");
+  const activeTab: WorkspaceTab =
+    tabParam === "requests" || selectedRequestId ? "requests" : "tasks";
 
   const [assignOpen, setAssignOpen] = useState(false);
+  const [sendRequestOpen, setSendRequestOpen] = useState(false);
   const [status, setStatus] = useState<TaskStatus | "ALL">("ALL");
   const [assignedToId, setAssignedToId] = useState("ALL");
   const [year, setYear] = useState(DEFAULT_YEAR);
@@ -63,9 +73,13 @@ export function TasksWorkspace() {
     [assignedToId, month, status, year],
   );
 
-  const myTasks = useMyTasks(isHod ? null : userId, filters);
-  const teamTasks = useTeamTasks(isHod ? userId : null, filters);
-  const summary = useTaskSummary(isHod ? userId : null, reportYear, reportMonth);
+  const myTasks = useMyTasks(isHod || activeTab !== "tasks" ? null : userId, filters);
+  const teamTasks = useTeamTasks(isHod && activeTab === "tasks" ? userId : null, filters);
+  const summary = useTaskSummary(
+    isHod && activeTab === "tasks" ? userId : null,
+    reportYear,
+    reportMonth,
+  );
   const teamMembers = useUsers(
     isHod && actor.user?.departmentId ? { departmentId: actor.user.departmentId } : undefined,
   );
@@ -88,6 +102,11 @@ export function TasksWorkspace() {
   useEffect(() => {
     if (assignFromUrl && isHod) setAssignOpen(true);
   }, [assignFromUrl, isHod]);
+
+  const setTab = (tab: WorkspaceTab) => {
+    if (tab === "requests") router.push("/tasks?tab=requests");
+    else router.push("/tasks");
+  };
 
   const open = (row: TeamTask) => {
     router.push(`/tasks?id=${row.id}`);
@@ -142,8 +161,10 @@ export function TasksWorkspace() {
         title={isHod ? "Team Tasks" : "My Tasks"}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <RefreshingIndicator active={listQuery.isFetching && !listQuery.isLoading} />
-          {isHod && (
+          {activeTab === "tasks" && (
+            <RefreshingIndicator active={listQuery.isFetching && !listQuery.isLoading} />
+          )}
+          {isHod && activeTab === "tasks" && (
             <>
               <button
                 type="button"
@@ -164,122 +185,186 @@ export function TasksWorkspace() {
               </button>
             </>
           )}
+          {isHod && activeTab === "requests" && (
+            <button
+              type="button"
+              onClick={() => setSendRequestOpen(true)}
+              className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <SendHorizontal className="size-4" />
+              Send request
+            </button>
+          )}
         </div>
       </PageHeader>
 
-      {isHod && <TaskSummaryCards data={summary.data} loading={summary.isLoading} />}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={status}
-          onChange={(event) => setStatus(event.target.value as TaskStatus | "ALL")}
-          className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
-          aria-label="Filter by status"
-        >
-          <option value="ALL">All statuses</option>
-          {TASK_STATUSES.map((value) => (
-            <option key={value} value={value}>
-              {TASK_STATUS_LABELS[value]}
-            </option>
-          ))}
-        </select>
-        {isHod && (
-          <select
-            value={assignedToId}
-            onChange={(event) => setAssignedToId(event.target.value)}
-            className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
-            aria-label="Filter by employee"
-          >
-            <option value="ALL">All employees</option>
-            {employees.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.fullName}
-              </option>
-            ))}
-          </select>
-        )}
-        <select
-          value={month}
-          onChange={(event) =>
-            setMonth(event.target.value === "ALL" ? "ALL" : Number(event.target.value))
-          }
-          className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
-          aria-label="Filter by month"
-        >
-          <option value="ALL">All months</option>
-          {Array.from({ length: 12 }, (_, index) => index + 1).map((value) => (
-            <option key={value} value={value}>
-              {monthLabel(year, value).split(" ")[0]}
-            </option>
-          ))}
-        </select>
-        <select
-          value={year}
-          onChange={(event) => setYear(Number(event.target.value))}
-          disabled={month === "ALL"}
-          className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-          aria-label="Filter by year"
-        >
-          {years.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-        <p className="font-sans text-xs text-slate-500">
-          {isHod
-            ? `${taskGroups.length} task group${taskGroups.length === 1 ? "" : "s"} · ${tasks.length} assignment${tasks.length === 1 ? "" : "s"}`
-            : `${tasks.length} task${tasks.length === 1 ? "" : "s"}`}
-          {month === "ALL"
-            ? ` · PDF uses ${monthLabel(reportYear, reportMonth)}`
-            : ` · ${monthLabel(year, month)}`}
-        </p>
+      <div className="inline-flex rounded-xl border bg-card p-1">
+        <TabButton active={activeTab === "tasks"} onClick={() => setTab("tasks")} label="Tasks" />
+        <TabButton
+          active={activeTab === "requests"}
+          onClick={() => setTab("requests")}
+          label="Requests"
+        />
       </div>
 
-      {!userId ? (
-        <p className="rounded-2xl border border-slate-200/80 bg-white/90 p-6 text-sm text-slate-500 dark:border-border dark:bg-card/90">
-          Sign-in identity is still loading.
-        </p>
-      ) : (
-        <TaskTable
-          tasks={tasks}
-          loading={listQuery.isLoading}
-          error={listQuery.isError}
-          showAssignee={isHod}
-          groupByAssignment={isHod}
-          emptyTitle={isHod ? "No team tasks found" : "No tasks assigned"}
-          emptyHint={
-            isHod
-              ? "Assign a task to a department employee to see it here."
-              : "Tasks assigned by your HOD will appear here."
-          }
-          onOpen={open}
-          onOpenGroup={openGroup}
+      {activeTab === "requests" && userId ? (
+        <InterDeptRequestsPanel
+          userId={userId}
+          isHod={isHod}
+          departmentId={actor.user?.departmentId ?? null}
+          selectedRequestId={selectedRequestId}
+          onOpenRequest={(id) => router.push(`/tasks?tab=requests&request=${id}`)}
+          onCloseRequest={() => router.push("/tasks?tab=requests")}
         />
-      )}
+      ) : (
+        <>
+          {isHod && <TaskSummaryCards data={summary.data} loading={summary.isLoading} />}
 
-      <AnimatePresence>
-        {selected && userId && (
-          <TaskDrawer
-            task={selected}
-            actorUserId={userId}
-            mode={isHod ? "team" : "own"}
-            departmentId={actor.user?.departmentId ?? null}
-            onClose={() => router.push("/tasks")}
-            onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
-          />
-        )}
-      </AnimatePresence>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value as TaskStatus | "ALL")}
+              className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+              aria-label="Filter by status"
+            >
+              <option value="ALL">All statuses</option>
+              {TASK_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {TASK_STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+            {isHod && (
+              <select
+                value={assignedToId}
+                onChange={(event) => setAssignedToId(event.target.value)}
+                className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+                aria-label="Filter by employee"
+              >
+                <option value="ALL">All employees</option>
+                {employees.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.fullName}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              value={month}
+              onChange={(event) =>
+                setMonth(event.target.value === "ALL" ? "ALL" : Number(event.target.value))
+              }
+              className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+              aria-label="Filter by month"
+            >
+              <option value="ALL">All months</option>
+              {Array.from({ length: 12 }, (_, index) => index + 1).map((value) => (
+                <option key={value} value={value}>
+                  {monthLabel(year, value).split(" ")[0]}
+                </option>
+              ))}
+            </select>
+            <select
+              value={year}
+              onChange={(event) => setYear(Number(event.target.value))}
+              disabled={month === "ALL"}
+              className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+              aria-label="Filter by year"
+            >
+              {years.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+            <p className="font-sans text-xs text-slate-500">
+              {isHod
+                ? `${taskGroups.length} task group${taskGroups.length === 1 ? "" : "s"} · ${tasks.length} assignment${tasks.length === 1 ? "" : "s"}`
+                : `${tasks.length} task${tasks.length === 1 ? "" : "s"}`}
+              {month === "ALL"
+                ? ` · PDF uses ${monthLabel(reportYear, reportMonth)}`
+                : ` · ${monthLabel(year, month)}`}
+            </p>
+          </div>
+
+          {!userId ? (
+            <p className="rounded-2xl border border-slate-200/80 bg-white/90 p-6 text-sm text-slate-500 dark:border-border dark:bg-card/90">
+              Sign-in identity is still loading.
+            </p>
+          ) : (
+            <TaskTable
+              tasks={tasks}
+              loading={listQuery.isLoading}
+              error={listQuery.isError}
+              showAssignee={isHod}
+              groupByAssignment={isHod}
+              emptyTitle={isHod ? "No team tasks found" : "No tasks assigned"}
+              emptyHint={
+                isHod
+                  ? "Assign a task to a department employee to see it here."
+                  : "Tasks assigned by your HOD will appear here."
+              }
+              onOpen={open}
+              onOpenGroup={openGroup}
+            />
+          )}
+
+          <AnimatePresence>
+            {selected && userId && (
+              <TaskDrawer
+                task={selected}
+                actorUserId={userId}
+                mode={isHod ? "team" : "own"}
+                departmentId={actor.user?.departmentId ?? null}
+                onClose={() => router.push("/tasks")}
+                onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
+              />
+            )}
+          </AnimatePresence>
+        </>
+      )}
 
       {isHod && userId && (
-        <AssignTaskDialog
-          open={assignOpen}
-          hodUserId={userId}
-          departmentId={actor.user?.departmentId ?? null}
-          onClose={closeAssign}
-        />
+        <>
+          <AssignTaskDialog
+            open={assignOpen}
+            hodUserId={userId}
+            departmentId={actor.user?.departmentId ?? null}
+            onClose={closeAssign}
+          />
+          <SendInterDeptRequestDialog
+            open={sendRequestOpen}
+            hodUserId={userId}
+            onClose={() => setSendRequestOpen(false)}
+          />
+        </>
       )}
     </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "h-9 rounded-lg px-4 text-sm font-medium transition-colors",
+        active
+          ? "bg-navy text-white dark:bg-gold dark:text-navy"
+          : "text-slate-600 hover:bg-muted dark:text-slate-300",
+      )}
+    >
+      {label}
+    </button>
   );
 }
 

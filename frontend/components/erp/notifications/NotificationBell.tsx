@@ -16,7 +16,9 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   helpdeskTicketHref,
+  interDeptNotificationHref,
   isFeedbackNotification,
+  isInterDeptNotification,
   isLeaveNotification,
   isLeaveApprovalsNotification,
   isProcurementNotification,
@@ -145,6 +147,11 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     }
                     if (item.taskId || isTaskNotification(item.type)) {
                       router.push(taskNotificationHref(item.taskId));
+                      return;
+                    }
+                    if (item.interDeptRequestId || isInterDeptNotification(item.type)) {
+                      if ((actor.user?.role ?? null) === "HOD") setView("HOD");
+                      router.push(interDeptNotificationHref(item.interDeptRequestId));
                       return;
                     }
                     if (item.procurementRequestId || isProcurementNotification(item.type)) {
