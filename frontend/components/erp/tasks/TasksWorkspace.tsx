@@ -1,9 +1,10 @@
 "use client";
 
 import { AnimatePresence } from "framer-motion";
-import { Plus } from "lucide-react";
+import { FileDown, Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { AssignTaskDialog } from "@/components/erp/tasks/AssignTaskDialog";
@@ -13,12 +14,16 @@ import { TaskSummaryCards } from "@/components/erp/tasks/TaskSummaryCards";
 import { TaskTable } from "@/components/erp/tasks/TaskTable";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
+import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { isStaffDashboard } from "@/lib/dashboard-view";
+import { downloadTaskSummaryPdf } from "@/lib/task-report-pdf";
 import {
+  groupTeamTasks,
   monthLabel,
   TASK_STATUS_LABELS,
   TASK_STATUSES,
+  type TaskGroup,
   type TaskStatus,
   type TeamTask,
 } from "@/lib/tasks";
@@ -32,6 +37,7 @@ export function TasksWorkspace() {
   const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
+  const settingsQuery = useSettings();
   const userId = actor.user?.id ?? null;
   const isHod = view === "HOD";
   const selectedId = searchParams.get("id");
@@ -42,6 +48,10 @@ export function TasksWorkspace() {
   const [assignedToId, setAssignedToId] = useState("ALL");
   const [year, setYear] = useState(DEFAULT_YEAR);
   const [month, setMonth] = useState<number | "ALL">("ALL");
+  const [pdfBusy, setPdfBusy] = useState(false);
+
+  const reportYear = month === "ALL" ? DEFAULT_YEAR : year;
+  const reportMonth = month === "ALL" ? DEFAULT_MONTH : month;
 
   const filters = useMemo(
     () => ({
@@ -55,11 +65,7 @@ export function TasksWorkspace() {
 
   const myTasks = useMyTasks(isHod ? null : userId, filters);
   const teamTasks = useTeamTasks(isHod ? userId : null, filters);
-  const summary = useTaskSummary(
-    isHod ? userId : null,
-    month === "ALL" ? DEFAULT_YEAR : year,
-    month === "ALL" ? DEFAULT_MONTH : month,
-  );
+  const summary = useTaskSummary(isHod ? userId : null, reportYear, reportMonth);
   const teamMembers = useUsers(
     isHod && actor.user?.departmentId ? { departmentId: actor.user.departmentId } : undefined,
   );
@@ -87,6 +93,15 @@ export function TasksWorkspace() {
     router.push(`/tasks?id=${row.id}`);
   };
 
+  const openGroup = (group: TaskGroup) => {
+    router.push(`/tasks?id=${group.representative.id}`);
+  };
+
+  const taskGroups = useMemo(
+    () => (isHod ? groupTeamTasks(tasks) : []),
+    [isHod, tasks],
+  );
+
   const openAssign = () => {
     setAssignOpen(true);
     if (selectedId) router.replace("/tasks");
@@ -95,6 +110,25 @@ export function TasksWorkspace() {
   const closeAssign = () => {
     setAssignOpen(false);
     if (assignFromUrl) router.replace("/tasks");
+  };
+
+  const downloadPdf = async () => {
+    if (!summary.data) {
+      toast.error("Summary is still loading");
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      await downloadTaskSummaryPdf({
+        summary: summary.data,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
+      });
+      toast.success("PDF downloaded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not download PDF");
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
   if (!ready || !isStaffDashboard(view)) return <TasksSkeleton />;
@@ -110,14 +144,25 @@ export function TasksWorkspace() {
         <div className="flex flex-wrap items-center gap-2">
           <RefreshingIndicator active={listQuery.isFetching && !listQuery.isLoading} />
           {isHod && (
-            <button
-              type="button"
-              onClick={openAssign}
-              className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            >
-              <Plus className="size-4" />
-              Assign task
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void downloadPdf()}
+                disabled={pdfBusy || summary.isLoading}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted disabled:opacity-60"
+              >
+                <FileDown className="size-4" />
+                {pdfBusy ? "Preparing…" : "Download PDF"}
+              </button>
+              <button
+                type="button"
+                onClick={openAssign}
+                className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                <Plus className="size-4" />
+                Assign task
+              </button>
+            </>
           )}
         </div>
       </PageHeader>
@@ -182,8 +227,12 @@ export function TasksWorkspace() {
           ))}
         </select>
         <p className="font-sans text-xs text-slate-500">
-          {tasks.length} task{tasks.length === 1 ? "" : "s"}
-          {month === "ALL" ? "" : ` · ${monthLabel(year, month)}`}
+          {isHod
+            ? `${taskGroups.length} task group${taskGroups.length === 1 ? "" : "s"} · ${tasks.length} assignment${tasks.length === 1 ? "" : "s"}`
+            : `${tasks.length} task${tasks.length === 1 ? "" : "s"}`}
+          {month === "ALL"
+            ? ` · PDF uses ${monthLabel(reportYear, reportMonth)}`
+            : ` · ${monthLabel(year, month)}`}
         </p>
       </div>
 
@@ -197,6 +246,7 @@ export function TasksWorkspace() {
           loading={listQuery.isLoading}
           error={listQuery.isError}
           showAssignee={isHod}
+          groupByAssignment={isHod}
           emptyTitle={isHod ? "No team tasks found" : "No tasks assigned"}
           emptyHint={
             isHod
@@ -204,6 +254,7 @@ export function TasksWorkspace() {
               : "Tasks assigned by your HOD will appear here."
           }
           onOpen={open}
+          onOpenGroup={openGroup}
         />
       )}
 
@@ -213,7 +264,9 @@ export function TasksWorkspace() {
             task={selected}
             actorUserId={userId}
             mode={isHod ? "team" : "own"}
+            departmentId={actor.user?.departmentId ?? null}
             onClose={() => router.push("/tasks")}
+            onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
           />
         )}
       </AnimatePresence>

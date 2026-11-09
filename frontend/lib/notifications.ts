@@ -17,6 +17,10 @@ export type NotificationType =
   | "TASK_ASSIGNED"
   | "TASK_COMPLETED"
   | "TASK_REVIEWED"
+  | "TASK_CANCELLED"
+  | "TASK_REASSIGNED"
+  | "TASK_COMMENT"
+  | "TASK_UPDATED"
   | "PROCUREMENT_CREATED"
   | "PROCUREMENT_SENT_TO_DI"
   | "PROCUREMENT_VERIFIED"
@@ -99,7 +103,15 @@ export function isLeaveApprovalsNotification(type: NotificationType) {
 }
 
 export function isTaskNotification(type: NotificationType) {
-  return type === "TASK_ASSIGNED" || type === "TASK_COMPLETED" || type === "TASK_REVIEWED";
+  return (
+    type === "TASK_ASSIGNED" ||
+    type === "TASK_COMPLETED" ||
+    type === "TASK_REVIEWED" ||
+    type === "TASK_CANCELLED" ||
+    type === "TASK_REASSIGNED" ||
+    type === "TASK_COMMENT" ||
+    type === "TASK_UPDATED"
+  );
 }
 
 export function isProcurementNotification(type: NotificationType) {
