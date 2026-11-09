@@ -4,6 +4,9 @@ import {
   annualEntitlement,
   buildLeaveBalanceCreates,
   casualEntitlement,
+  isMaternityEligible,
+  isPaternityEligible,
+  type LeaveBalanceEligibility,
 } from '../hr/leave-entitlement';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -16,6 +19,8 @@ const userSelect = {
   joinedAt: true,
   staffType: true,
   role: true,
+  gender: true,
+  maritalStatus: true,
   department: { select: { id: true, name: true, code: true } },
 } satisfies Prisma.UserSelect;
 
@@ -32,7 +37,10 @@ export class LeaveService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
-    await this.ensureBalances(userId, user.joinedAt, year);
+    await this.ensureBalances(userId, user.joinedAt, year, new Date(), {
+      gender: user.gender,
+      maritalStatus: user.maritalStatus,
+    });
 
     const rows = await this.prisma.leaveBalance.findMany({
       where: { userId, year },
@@ -59,7 +67,10 @@ export class LeaveService {
     });
 
     for (const user of users) {
-      await this.ensureBalances(user.id, user.joinedAt, year);
+      await this.ensureBalances(user.id, user.joinedAt, year, new Date(), {
+        gender: user.gender,
+        maritalStatus: user.maritalStatus,
+      });
     }
 
     const rows = await this.prisma.leaveBalance.findMany({
@@ -88,8 +99,10 @@ export class LeaveService {
     joinedAt: Date | null,
     year = new Date().getFullYear(),
     asOf: Date = new Date(),
+    eligibility?: LeaveBalanceEligibility,
   ) {
-    const creates = buildLeaveBalanceCreates(joinedAt, year, asOf);
+    const resolved = eligibility ?? (await this.loadEligibility(userId));
+    const creates = buildLeaveBalanceCreates(joinedAt, year, asOf, resolved);
     for (const row of creates) {
       await this.prisma.leaveBalance.upsert({
         where: {
@@ -103,6 +116,8 @@ export class LeaveService {
         update: {},
       });
     }
+
+    await this.pruneIneligibleParentalBalances(userId, year, resolved);
   }
 
   async syncEntitlements(
@@ -110,12 +125,13 @@ export class LeaveService {
     joinedAt: Date | null,
     year = new Date().getFullYear(),
     asOf: Date = new Date(),
+    eligibility?: LeaveBalanceEligibility,
   ) {
     const join = joinedAt ?? asOf;
     const annual = annualEntitlement(join, year);
     const casual = casualEntitlement(join, year, asOf);
 
-    await this.ensureBalances(userId, joinedAt, year, asOf);
+    await this.ensureBalances(userId, joinedAt, year, asOf, eligibility);
 
     await this.prisma.leaveBalance.update({
       where: {
@@ -160,6 +176,45 @@ export class LeaveService {
         usedDays: leaveRow?.used ?? 0,
       },
       update: {},
+    });
+  }
+
+  private async loadEligibility(userId: string): Promise<LeaveBalanceEligibility> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { gender: true, maritalStatus: true },
+    });
+    return {
+      gender: user?.gender ?? null,
+      maritalStatus: user?.maritalStatus ?? null,
+    };
+  }
+
+  /**
+   * Removes unused maternity/paternity rows that no longer match gender + marital rules.
+   * Rows with used > 0 are kept so historical deductions are not lost.
+   */
+  private async pruneIneligibleParentalBalances(
+    userId: string,
+    year: number,
+    eligibility: LeaveBalanceEligibility,
+  ) {
+    const typesToRemove: LeaveType[] = [];
+    if (!isMaternityEligible(eligibility)) {
+      typesToRemove.push(LeaveType.MATERNITY);
+    }
+    if (!isPaternityEligible(eligibility)) {
+      typesToRemove.push(LeaveType.PATERNITY);
+    }
+    if (typesToRemove.length === 0) return;
+
+    await this.prisma.leaveBalance.deleteMany({
+      where: {
+        userId,
+        year,
+        leaveType: { in: typesToRemove },
+        used: 0,
+      },
     });
   }
 }

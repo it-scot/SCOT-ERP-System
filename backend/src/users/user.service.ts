@@ -211,8 +211,15 @@ export class UserService {
         await this.syncWorkSchedules(id, dto.staffType);
       }
 
-      if (dto.joinedAt !== undefined) {
-        await this.leave.syncEntitlements(id, updated.joinedAt);
+      if (
+        dto.joinedAt !== undefined ||
+        dto.gender !== undefined ||
+        dto.maritalStatus !== undefined
+      ) {
+        await this.leave.syncEntitlements(id, updated.joinedAt, undefined, undefined, {
+          gender: updated.gender,
+          maritalStatus: updated.maritalStatus,
+        });
       }
 
       return this.findOne(id);
@@ -275,7 +282,12 @@ export class UserService {
         : undefined,
       shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
       workSchedules: { create: buildDefaultWorkSchedules(staffType) },
-      leaveBalances: { create: buildLeaveBalanceCreates(joinedAt, year) },
+      leaveBalances: {
+        create: buildLeaveBalanceCreates(joinedAt, year, new Date(), {
+          gender: dto.gender,
+          maritalStatus: dto.maritalStatus,
+        }),
+      },
       compOffBalances: { create: { year, earnedDays: 0, usedDays: 0 } },
     };
   }
