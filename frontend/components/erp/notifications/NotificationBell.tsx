@@ -16,11 +16,17 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   helpdeskTicketHref,
+  interDeptNotificationHref,
   isFeedbackNotification,
+  isInterDeptNotification,
   isLeaveNotification,
+  isLeaveApprovalsNotification,
+  isPolicyNotification,
   isProcurementNotification,
   isTaskNotification,
+  leaveApprovalsHref,
   leaveRequestHref,
+  policyNotificationHref,
   procurementRequestHref,
   taskNotificationHref,
 } from "@/lib/notifications";
@@ -133,6 +139,11 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (!item.isRead) markRead.mutate(item.id);
                     setOpen(false);
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
+                      if (isLeaveApprovalsNotification(item.type)) {
+                        if ((actor.user?.role ?? null) === "HR") setView("HR");
+                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        return;
+                      }
                       router.push(leaveRequestHref(item.leaveRequestId));
                       return;
                     }
@@ -140,11 +151,23 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       router.push(taskNotificationHref(item.taskId));
                       return;
                     }
+                    if (item.interDeptRequestId || isInterDeptNotification(item.type)) {
+                      if ((actor.user?.role ?? null) === "HOD") setView("HOD");
+                      router.push(interDeptNotificationHref(item.interDeptRequestId));
+                      return;
+                    }
                     if (item.procurementRequestId || isProcurementNotification(item.type)) {
                       const role = actor.user?.role ?? null;
                       if (role === "ADMIN_LOGISTICS") setView("ADMIN_LOGISTICS");
                       if (role === "DI") setView("DI");
                       router.push(procurementRequestHref(role, item.procurementRequestId));
+                      return;
+                    }
+                    if (item.policyDocumentId || isPolicyNotification(item.type)) {
+                      const role = actor.user?.role ?? null;
+                      if (role === "COO") setView("COO");
+                      if (role === "HR") setView("HR");
+                      router.push(policyNotificationHref(item.policyDocumentId));
                       return;
                     }
                     if (!item.ticketId) return;

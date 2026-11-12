@@ -9,12 +9,17 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { AddTaskAttachmentsDto } from './dto/add-task-attachments.dto';
+import { CancelTaskDto } from './dto/cancel-task.dto';
+import { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { FindMyTasksQueryDto } from './dto/find-my-tasks-query.dto';
 import { FindTaskQueryDto } from './dto/find-task-query.dto';
 import { FindTaskSummaryQueryDto } from './dto/find-task-summary-query.dto';
 import { FindTeamTasksQueryDto } from './dto/find-team-tasks-query.dto';
+import { ReassignTaskDto } from './dto/reassign-task.dto';
 import { ReviewTaskDto } from './dto/review-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 import { TasksService } from './tasks.service';
 
@@ -48,6 +53,11 @@ export class TasksController {
     return this.tasks.findOne(id, query.actorUserId);
   }
 
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() dto: UpdateTaskDto) {
+    return this.tasks.update(id, dto);
+  }
+
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Body() dto: UpdateTaskStatusDto) {
     return this.tasks.updateStatus(id, dto);
@@ -56,5 +66,27 @@ export class TasksController {
   @Patch(':id/review')
   review(@Param('id') id: string, @Body() dto: ReviewTaskDto) {
     return this.tasks.review(id, dto);
+  }
+
+  @Patch(':id/cancel')
+  cancel(@Param('id') id: string, @Body() dto: CancelTaskDto) {
+    return this.tasks.cancel(id, dto);
+  }
+
+  @Patch(':id/reassign')
+  reassign(@Param('id') id: string, @Body() dto: ReassignTaskDto) {
+    return this.tasks.reassign(id, dto);
+  }
+
+  @Post(':id/comments')
+  @HttpCode(HttpStatus.CREATED)
+  addComment(@Param('id') id: string, @Body() dto: CreateTaskCommentDto) {
+    return this.tasks.addComment(id, dto);
+  }
+
+  @Post(':id/attachments')
+  @HttpCode(HttpStatus.CREATED)
+  addAttachments(@Param('id') id: string, @Body() dto: AddTaskAttachmentsDto) {
+    return this.tasks.addAttachments(id, dto);
   }
 }

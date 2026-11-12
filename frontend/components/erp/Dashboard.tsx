@@ -5,6 +5,7 @@ import {
   CalendarPlus,
   ClipboardCheck,
   Coffee,
+  FileStack,
   Fingerprint,
   ListTodo,
   Package,
@@ -161,6 +162,7 @@ export function Dashboard() {
         ]),
     { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
     { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: "/my-assets" },
+    { label: "Policies", icon: FileStack, desc: "View and download approved policies", href: "/policies" },
     { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
   ];
 

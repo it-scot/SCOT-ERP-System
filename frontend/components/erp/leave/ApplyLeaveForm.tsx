@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Paperclip, UploadCloud, X } from "lucide-react";
+import { Info, Paperclip, UploadCloud, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
@@ -15,6 +15,7 @@ import {
   remainingOf,
   SHORT_LEAVE_LABELS,
   SHORT_LEAVE_OPTIONS,
+  summarizeLeaveDateRange,
   validateLeaveDraft,
   type LeaveType,
   type ShortLeaveDuration,
@@ -121,6 +122,18 @@ export function ApplyLeaveForm({
 
   const selectedHint = options.find((row) => row.type === type)?.hint;
   const canSubmit = errors.length === 0 && !apply.isPending && Boolean(userId);
+  const dateSummary = useMemo(
+    () =>
+      summarizeLeaveDateRange({
+        type,
+        startDate,
+        endDate: singleDay ? startDate : endDate,
+        isHalfDay: type === "HALF_DAY" ? true : isHalfDay,
+        shortLeaveDuration: type === "SHORT_LEAVE" ? shortLeaveDuration : null,
+        schedules,
+      }),
+    [endDate, isHalfDay, schedules, shortLeaveDuration, singleDay, startDate, type],
+  );
 
   const submit = async () => {
     if (errors.length > 0) {
@@ -259,6 +272,31 @@ export function ApplyLeaveForm({
               className={field}
             />
           </label>
+        )}
+
+        {dateSummary && (
+          <div
+            className={cn(
+              "flex gap-2.5 rounded-xl border px-3.5 py-3 md:col-span-2",
+              dateSummary.billedDays <= 0 && type !== "SHORT_LEAVE"
+                ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100"
+                : "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100",
+            )}
+          >
+            <Info className="mt-0.5 size-4 shrink-0 opacity-80" aria-hidden />
+            <div className="min-w-0 space-y-0.5 font-sans text-xs leading-relaxed sm:text-sm">
+              <p className="font-medium">{dateSummary.deductionLabel}</p>
+              {dateSummary.nonWorkingDays > 0 && (
+                <p className="opacity-90">
+                  Includes {dateSummary.nonWorkingDays} non-working day
+                  {dateSummary.nonWorkingDays === 1 ? "" : "s"}
+                </p>
+              )}
+              {dateSummary.billedDays <= 0 && type !== "SHORT_LEAVE" && (
+                <p className="opacity-90">Choose dates that include at least one working day.</p>
+              )}
+            </div>
+          </div>
         )}
 
         <label className="block space-y-1.5 md:col-span-2">

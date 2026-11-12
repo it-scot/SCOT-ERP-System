@@ -13,8 +13,10 @@ const notificationSelect = {
   ticketId: true,
   leaveRequestId: true,
   taskId: true,
+  interDeptRequestId: true,
   procurementRequestId: true,
   assetDocumentId: true,
+  policyDocumentId: true,
   isRead: true,
   createdAt: true,
   ticket: {
@@ -47,16 +49,20 @@ export class NotificationsService {
       ticketId?: string | null;
       leaveRequestId?: string | null;
       taskId?: string | null;
+      interDeptRequestId?: string | null;
       procurementRequestId?: string | null;
       assetDocumentId?: string | null;
+      policyDocumentId?: string | null;
     },
     db: NotificationClient = this.prisma,
   ) {
     const ticketId = data.ticketId?.trim() || null;
     const leaveRequestId = data.leaveRequestId?.trim() || null;
     const taskId = data.taskId?.trim() || null;
+    const interDeptRequestId = data.interDeptRequestId?.trim() || null;
     const procurementRequestId = data.procurementRequestId?.trim() || null;
     const assetDocumentId = data.assetDocumentId?.trim() || null;
+    const policyDocumentId = data.policyDocumentId?.trim() || null;
 
     if (ticketId) {
       const ticket = await db.ticket.findUnique({
@@ -74,6 +80,16 @@ export class NotificationsService {
         select: { id: true },
       });
       if (!task) {
+        return null;
+      }
+    }
+
+    if (interDeptRequestId) {
+      const request = await db.interDeptRequest.findUnique({
+        where: { id: interDeptRequestId },
+        select: { id: true },
+      });
+      if (!request) {
         return null;
       }
     }
@@ -98,6 +114,16 @@ export class NotificationsService {
       }
     }
 
+    if (policyDocumentId) {
+      const policy = await db.policyDocument.findUnique({
+        where: { id: policyDocumentId },
+        select: { id: true },
+      });
+      if (!policy) {
+        return null;
+      }
+    }
+
     return db.notification.create({
       data: {
         userId: data.userId,
@@ -107,8 +133,10 @@ export class NotificationsService {
         ticketId,
         leaveRequestId,
         taskId,
+        interDeptRequestId,
         procurementRequestId,
         assetDocumentId,
+        policyDocumentId,
       },
       select: notificationSelect,
     });

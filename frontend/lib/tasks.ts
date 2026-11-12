@@ -1,7 +1,20 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import {
+  assertTicketAttachmentFile,
+  readFileAsDataUrl,
+  TICKET_ATTACHMENT_ACCEPT,
+} from "@/lib/files";
+
+export const TASK_ATTACHMENT_ACCEPT = TICKET_ATTACHMENT_ACCEPT;
+export const TASK_ATTACHMENT_MAX_MB = 5;
 
 export type TaskPriority = "LOW" | "MEDIUM" | "HIGH";
-export type TaskStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED" | "REVIEWED";
+export type TaskStatus =
+  | "PENDING"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "REVIEWED"
+  | "CANCELLED";
 
 export type TaskPerson = {
   id: string;
@@ -19,8 +32,30 @@ export type TaskAttachment = {
   fileName: string;
 };
 
+export type TaskComment = {
+  id: string;
+  body: string;
+  createdAt: string;
+  authorId: string;
+  author: {
+    id: string;
+    fullName: string;
+    firstName: string;
+    employeeId: string | null;
+    role: string;
+  };
+};
+
+export type TaskGroupAssignee = {
+  taskId: string;
+  status: TaskStatus;
+  overdue: boolean;
+  assignedTo: TaskPerson;
+};
+
 export type TeamTask = {
   id: string;
+  groupId: string;
   title: string;
   description: string | null;
   assignedToId: string;
@@ -30,13 +65,41 @@ export type TeamTask = {
   priority: TaskPriority;
   status: TaskStatus;
   attachments: TaskAttachment[];
+  comments: TaskComment[];
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  cancelledAt: string | null;
   overdue: boolean;
   assignedTo: TaskPerson;
   assignedBy: TaskPerson;
   department: { id: string; name: string; code: string | null };
+  groupAssignees: TaskGroupAssignee[];
+};
+
+export type TaskGroup = {
+  key: string;
+  groupId: string;
+  title: string;
+  dueDate: string;
+  priority: TaskPriority;
+  createdAt: string;
+  overdue: boolean;
+  status: TaskStatus | "MIXED";
+  tasks: TeamTask[];
+  assignees: TaskGroupAssignee[];
+  representative: TeamTask;
+};
+
+export type TaskEmployeeSummary = {
+  userId: string;
+  fullName: string;
+  employeeId: string | null;
+  total: number;
+  completed: number;
+  pending: number;
+  overdue: number;
+  cancelled: number;
 };
 
 export type TaskSummary = {
@@ -48,8 +111,10 @@ export type TaskSummary = {
   completed: number;
   pending: number;
   overdue: number;
+  cancelled: number;
   byStatus: Record<TaskStatus, number>;
   byPriority: Record<TaskPriority, number>;
+  byEmployee: TaskEmployeeSummary[];
 };
 
 export type TaskFilters = {
@@ -62,14 +127,27 @@ export type TaskFilters = {
 export type CreateTaskPayload = {
   title: string;
   description?: string;
-  assignedToId: string;
+  assignedToIds: string[];
   assignedById: string;
   dueDate: string;
   priority?: TaskPriority;
   attachments?: TaskAttachment[];
 };
 
-export const TASK_STATUSES: TaskStatus[] = ["PENDING", "IN_PROGRESS", "COMPLETED", "REVIEWED"];
+export type UpdateTaskPayload = {
+  title?: string;
+  description?: string | null;
+  dueDate?: string;
+  priority?: TaskPriority;
+};
+
+export const TASK_STATUSES: TaskStatus[] = [
+  "PENDING",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "REVIEWED",
+  "CANCELLED",
+];
 export const TASK_PRIORITIES: TaskPriority[] = ["LOW", "MEDIUM", "HIGH"];
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
@@ -77,6 +155,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   IN_PROGRESS: "In Progress",
   COMPLETED: "Completed",
   REVIEWED: "Reviewed",
+  CANCELLED: "Cancelled",
 };
 
 export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
@@ -94,6 +173,84 @@ export const TASK_NEXT_LABEL: Partial<Record<TaskStatus, string>> = {
   PENDING: "Start task",
   IN_PROGRESS: "Mark completed",
 };
+
+export function canEditTask(status: TaskStatus) {
+  return status === "PENDING" || status === "IN_PROGRESS";
+}
+
+export function canCancelTask(status: TaskStatus) {
+  return status !== "REVIEWED" && status !== "CANCELLED";
+}
+
+export function canReassignTask(status: TaskStatus) {
+  return status === "PENDING" || status === "IN_PROGRESS";
+}
+
+export function canAddTaskAttachments(status: TaskStatus) {
+  return status !== "REVIEWED" && status !== "CANCELLED";
+}
+
+export function taskGroupKey(task: TeamTask) {
+  if (task.groupId) return task.groupId;
+  const created = new Date(task.createdAt);
+  const bucket = Number.isNaN(created.getTime())
+    ? task.createdAt
+    : created.toISOString().slice(0, 16);
+  return `${task.title}|${task.dueDate.slice(0, 10)}|${bucket}`;
+}
+
+export function resolveGroupAssignees(task: TeamTask): TaskGroupAssignee[] {
+  if (task.groupAssignees?.length) return task.groupAssignees;
+  return [
+    {
+      taskId: task.id,
+      status: task.status,
+      overdue: task.overdue,
+      assignedTo: task.assignedTo,
+    },
+  ];
+}
+
+export function groupTeamTasks(tasks: TeamTask[]): TaskGroup[] {
+  const map = new Map<string, TeamTask[]>();
+  for (const task of tasks) {
+    const key = taskGroupKey(task);
+    const bucket = map.get(key);
+    if (bucket) bucket.push(task);
+    else map.set(key, [task]);
+  }
+
+  return [...map.entries()].map(([key, members]) => {
+    const sorted = [...members].sort((a, b) =>
+      a.assignedTo.fullName.localeCompare(b.assignedTo.fullName),
+    );
+    const representative = sorted[0]!;
+    const assignees = sorted.map((task) => ({
+      taskId: task.id,
+      status: task.status,
+      overdue: task.overdue,
+      assignedTo: task.assignedTo,
+    }));
+    const statuses = new Set(assignees.map((row) => row.status));
+    return {
+      key,
+      groupId: representative.groupId || key,
+      title: representative.title,
+      dueDate: representative.dueDate,
+      priority: representative.priority,
+      createdAt: representative.createdAt,
+      overdue: assignees.some((row) => row.overdue),
+      status: statuses.size === 1 ? assignees[0]!.status : ("MIXED" as const),
+      tasks: sorted,
+      assignees,
+      representative,
+    };
+  });
+}
+
+export function formatAssigneeCount(count: number) {
+  return count === 1 ? "1 employee" : `${count} employees`;
+}
 
 export function formatTaskDate(value: string) {
   const date = new Date(value);
@@ -167,7 +324,11 @@ export function fetchTask(id: string, actorUserId: string) {
 }
 
 export function createTask(payload: CreateTaskPayload) {
-  return apiPost<TeamTask>("/tasks", payload);
+  return apiPost<TeamTask[]>("/tasks", payload);
+}
+
+export function updateTask(id: string, actorUserId: string, payload: UpdateTaskPayload) {
+  return apiPatch<TeamTask>(`/tasks/${id}`, { actorUserId, ...payload });
 }
 
 export function updateTaskStatus(id: string, status: TaskStatus, actorUserId: string) {
@@ -176,4 +337,39 @@ export function updateTaskStatus(id: string, status: TaskStatus, actorUserId: st
 
 export function reviewTask(id: string, actorUserId: string) {
   return apiPatch<TeamTask>(`/tasks/${id}/review`, { actorUserId });
+}
+
+export function cancelTask(id: string, actorUserId: string) {
+  return apiPatch<TeamTask>(`/tasks/${id}/cancel`, { actorUserId });
+}
+
+export function reassignTask(id: string, actorUserId: string, assignedToIds: string[]) {
+  return apiPatch<TeamTask>(`/tasks/${id}/reassign`, { actorUserId, assignedToIds });
+}
+
+export function addTaskComment(id: string, actorUserId: string, body: string) {
+  return apiPost<TeamTask>(`/tasks/${id}/comments`, { actorUserId, body });
+}
+
+export function addTaskAttachments(
+  id: string,
+  actorUserId: string,
+  attachments: TaskAttachment[],
+) {
+  return apiPost<TeamTask>(`/tasks/${id}/attachments`, { actorUserId, attachments });
+}
+
+export async function filesToTaskAttachments(
+  files: File[],
+  maxSizeMB = TASK_ATTACHMENT_MAX_MB,
+): Promise<TaskAttachment[]> {
+  const attachments: TaskAttachment[] = [];
+  for (const file of files) {
+    assertTicketAttachmentFile(file, maxSizeMB);
+    attachments.push({
+      fileName: file.name,
+      url: await readFileAsDataUrl(file),
+    });
+  }
+  return attachments;
 }

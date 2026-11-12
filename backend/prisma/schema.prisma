@@ -14,6 +14,13 @@ enum Role {
   HR
   ADMIN_LOGISTICS
   DI
+  COO
+}
+
+enum PolicyStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum StaffType {
@@ -135,12 +142,23 @@ enum NotificationType {
   QUEUE_NEXT
   TICKET_IN_PROGRESS
   TICKET_RESOLVED
+  LEAVE_SUBMITTED
+  LEAVE_PENDING_HR
   LEAVE_HOD_APPROVED
   LEAVE_HR_APPROVED
   LEAVE_REJECTED
   TASK_ASSIGNED
   TASK_COMPLETED
   TASK_REVIEWED
+  TASK_CANCELLED
+  TASK_REASSIGNED
+  TASK_COMMENT
+  TASK_UPDATED
+  INTER_DEPT_REQUESTED
+  INTER_DEPT_ASSIGNED
+  INTER_DEPT_COMPLETED
+  INTER_DEPT_DELIVERED
+  INTER_DEPT_CANCELLED
   PROCUREMENT_CREATED
   PROCUREMENT_SENT_TO_DI
   PROCUREMENT_VERIFIED
@@ -151,6 +169,9 @@ enum NotificationType {
   ASSET_HANDOVER
   ASSET_RETURN
   ASSET_CLEARANCE
+  POLICY_UPLOADED
+  POLICY_APPROVED
+  POLICY_REJECTED
 }
 
 enum AssetDocumentType {
@@ -242,6 +263,22 @@ enum TaskStatus {
   IN_PROGRESS
   COMPLETED
   REVIEWED
+  CANCELLED
+}
+
+enum InterDeptRequestStatus {
+  REQUESTED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum InterDeptAssignmentStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
 }
 
 model Department {
@@ -253,11 +290,13 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  employees          User[]
-  shifts             Shift[]
-  tasks              Task[]
-  assetAssignments   AssetAssignment[]
-  assetsCurrentlyAt  Asset[]            @relation("AssetCurrentDepartment")
+  employees              User[]
+  shifts                 Shift[]
+  tasks                  Task[]
+  assetAssignments       AssetAssignment[]
+  assetsCurrentlyAt      Asset[]                 @relation("AssetCurrentDepartment")
+  interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
+  interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
 
   @@map("departments")
 }
@@ -342,8 +381,14 @@ model User {
   procurementComments           ProcurementComment[]
   tasksAssigned                 Task[]               @relation("TaskAssignee")
   tasksCreated                  Task[]               @relation("TaskAssigner")
+  taskComments                  TaskComment[]
+  interDeptRequestsSent         InterDeptRequest[]   @relation("InterDeptFromHod")
+  interDeptRequestsReceived     InterDeptRequest[]   @relation("InterDeptToHod")
+  interDeptAssignments          InterDeptAssignment[]
   assetDocumentsReceived        AssetDocument[]      @relation("AssetDocumentEmployee")
   assetDocumentsIssued          AssetDocument[]      @relation("AssetDocumentIssuer")
+  policiesUploaded              PolicyDocument[]     @relation("PolicyUploader")
+  policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
 
   @@map("users")
 }
@@ -603,15 +648,59 @@ model Notification {
   leaveRequestId       String?
   task                 Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
   taskId               String?
+  interDeptRequest     InterDeptRequest?   @relation(fields: [interDeptRequestId], references: [id], onDelete: SetNull)
+  interDeptRequestId   String?
   procurementRequest   ProcurementRequest? @relation(fields: [procurementRequestId], references: [id], onDelete: SetNull)
   procurementRequestId String?
   assetDocument        AssetDocument?      @relation(fields: [assetDocumentId], references: [id], onDelete: SetNull)
   assetDocumentId      String?
+  policyDocument       PolicyDocument?     @relation(fields: [policyDocumentId], references: [id], onDelete: SetNull)
+  policyDocumentId     String?
   isRead               Boolean             @default(false)
   createdAt            DateTime            @default(now())
 
   @@index([userId, isRead, createdAt])
   @@map("notifications")
+}
+
+/// HR-managed policy categories (Attendance default; Leave, IT, General, etc.).
+model PolicyType {
+  id        String           @id @default(cuid())
+  name      String           @unique
+  isActive  Boolean          @default(true)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  policies  PolicyDocument[]
+
+  @@map("policy_types")
+}
+
+/// Versioned campus policy PDF. Amendments bump version within the same type.
+model PolicyDocument {
+  id               String       @id @default(cuid())
+  type             PolicyType   @relation(fields: [typeId], references: [id])
+  typeId           String
+  title            String
+  description      String?      @db.Text
+  version          Int
+  status           PolicyStatus @default(PENDING)
+  fileUrl          String       @db.Text
+  fileName         String
+  uploadedBy       User         @relation("PolicyUploader", fields: [uploadedById], references: [id])
+  uploadedById     String
+  reviewedBy       User?        @relation("PolicyReviewer", fields: [reviewedById], references: [id])
+  reviewedById     String?
+  rejectionReason  String?      @db.Text
+  approvedAt       DateTime?
+  rejectedAt       DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  notifications    Notification[]
+
+  @@unique([typeId, version])
+  @@index([status, createdAt])
+  @@index([typeId, status])
+  @@map("policy_documents")
 }
 
 model Asset {
@@ -816,6 +905,7 @@ model AssetDocument {
 
 model Task {
   id           String       @id @default(cuid())
+  groupId      String
   title        String
   description  String?      @db.Text
   assignedTo   User         @relation("TaskAssignee", fields: [assignedToId], references: [id])
@@ -831,11 +921,78 @@ model Task {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   completedAt  DateTime?
+  cancelledAt  DateTime?
   notifications Notification[]
+  comments     TaskComment[]
 
+  @@index([groupId])
   @@index([assignedToId, status])
   @@index([assignedById, status])
   @@index([departmentId, dueDate])
   @@index([status, dueDate])
   @@map("tasks")
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  taskId    String
+  author    User     @relation(fields: [authorId], references: [id])
+  authorId  String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model InterDeptRequest {
+  id                String                 @id @default(cuid())
+  title             String
+  description       String?                @db.Text
+  priority          TaskPriority           @default(MEDIUM)
+  dueDate           DateTime               @db.Date
+  status            InterDeptRequestStatus @default(REQUESTED)
+  attachments       Json?
+  resultMessage     String?                @db.Text
+  resultAttachments Json?
+  fromHod           User                   @relation("InterDeptFromHod", fields: [fromHodId], references: [id])
+  fromHodId         String
+  fromDepartment    Department             @relation("InterDeptFromDepartment", fields: [fromDepartmentId], references: [id])
+  fromDepartmentId  String
+  toHod             User                   @relation("InterDeptToHod", fields: [toHodId], references: [id])
+  toHodId           String
+  toDepartment      Department             @relation("InterDeptToDepartment", fields: [toDepartmentId], references: [id])
+  toDepartmentId    String
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  assignedAt        DateTime?
+  completedAt       DateTime?
+  deliveredAt       DateTime?
+  cancelledAt       DateTime?
+  assignments       InterDeptAssignment[]
+  notifications     Notification[]
+
+  @@index([fromHodId, status])
+  @@index([toHodId, status])
+  @@index([toDepartmentId, status])
+  @@index([dueDate])
+  @@map("inter_dept_requests")
+}
+
+model InterDeptAssignment {
+  id           String                     @id @default(cuid())
+  request      InterDeptRequest           @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId    String
+  assignedTo   User                       @relation(fields: [assignedToId], references: [id])
+  assignedToId String
+  status       InterDeptAssignmentStatus  @default(PENDING)
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
+  startedAt    DateTime?
+  completedAt  DateTime?
+
+  @@unique([requestId, assignedToId])
+  @@index([assignedToId, status])
+  @@map("inter_dept_assignments")
 }

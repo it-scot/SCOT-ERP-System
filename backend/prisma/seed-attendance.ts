@@ -565,14 +565,27 @@ export async function seedAttendanceAndLeave(
     });
   }
 
+  const profileById = Object.fromEntries(
+    (
+      await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, gender: true, maritalStatus: true },
+      })
+    ).map((row) => [row.id, row]),
+  );
+
   const years = [2025, 2026];
   for (const user of users) {
     const userId = userIdByEmail[user.email];
     if (!userId) continue;
+    const profile = profileById[userId];
 
     for (const year of years) {
       if (year < user.joinedAt.getFullYear()) continue;
-      const creates = buildLeaveBalanceCreates(user.joinedAt, year, SEED_END);
+      const creates = buildLeaveBalanceCreates(user.joinedAt, year, SEED_END, {
+        gender: profile?.gender,
+        maritalStatus: profile?.maritalStatus,
+      });
       const used = leaveUsed.get(userId)?.[year] ?? {
         annual: 0,
         casual: 0,

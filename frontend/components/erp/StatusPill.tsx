@@ -65,6 +65,7 @@ const pending = new Set([
   "Temporary",
   "Internal",
   "External",
+  "Cancelled",
 ]);
 const success = new Set([
   "Approved",

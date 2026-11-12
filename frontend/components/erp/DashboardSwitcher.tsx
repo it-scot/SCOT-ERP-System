@@ -5,19 +5,39 @@ import { FlaskConical, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
-import { useSwitcherIdentities } from "@/hooks/use-dashboard-actor";
-import { DASHBOARD_WORKSPACES, type DashboardView } from "@/lib/dashboard-view";
+import {
+  useDashboardActor,
+  useSwitcherActors,
+  useSwitcherIdentities,
+  type SwitcherIdentity,
+} from "@/hooks/use-dashboard-actor";
 import { cn } from "@/lib/utils";
 
 export function DashboardSwitcher() {
   const { view, setView } = useDashboardView();
+  const { selectActor } = useSwitcherActors();
+  const actor = useDashboardActor();
   const identities = useSwitcherIdentities();
   const [open, setOpen] = useState(false);
 
-  const switchTo = (next: DashboardView) => {
-    if (next === view) return;
-    setView(next);
-    toast.success(`Switched to ${DASHBOARD_WORKSPACES[next].label}`);
+  const isActive = (identity: SwitcherIdentity) => {
+    if (identity.view !== view) return false;
+    if (
+      (identity.view === "HOD" || identity.view === "EMPLOYEE") &&
+      identity.user
+    ) {
+      return actor.user?.id === identity.user.id;
+    }
+    return true;
+  };
+
+  const switchTo = (identity: SwitcherIdentity) => {
+    if (identity.user?.id) {
+      selectActor(identity.view, identity.user.id);
+    }
+    setView(identity.view);
+    toast.success(`Switched to ${identity.label}`);
+    setOpen(false);
   };
 
   return (
@@ -28,7 +48,7 @@ export function DashboardSwitcher() {
             initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            className="mb-3 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-slate-200/80 bg-white/90 p-3 shadow-md backdrop-blur-md dark:border-border dark:bg-card/90"
+            className="mb-3 max-h-[min(28rem,70vh)] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white/90 p-3 shadow-md backdrop-blur-md dark:border-border dark:bg-card/90"
           >
             <div className="mb-2 flex items-center justify-between px-1">
               <div>
@@ -50,22 +70,32 @@ export function DashboardSwitcher() {
             </div>
             <div className="grid gap-1.5">
               {identities.map((identity) => {
-                const active = identity.view === view;
+                const active = isActive(identity);
+                const unavailable =
+                  (identity.view === "HOD" || identity.view === "EMPLOYEE") &&
+                  !identity.user;
                 return (
                   <button
-                    key={identity.view}
+                    key={identity.key}
                     type="button"
-                    onClick={() => switchTo(identity.view)}
+                    disabled={unavailable}
+                    onClick={() => switchTo(identity)}
                     className={cn(
-                      "rounded-xl border px-3 py-2 text-left text-sm transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]",
+                      "rounded-xl border px-3 py-2 text-left text-sm transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100",
                       active
                         ? "border-gold bg-navy text-navy-foreground"
                         : "border-slate-200/80 bg-white/80 text-slate-700 hover:bg-muted dark:border-border dark:bg-card dark:text-slate-300",
                     )}
                   >
-                    <span className="block font-medium">{identity.workspace.label}</span>
-                    <span className={cn("block text-xs", active ? "opacity-70" : "text-slate-500 dark:text-slate-400")}>
-                      {identity.name || identity.workspace.email}
+                    <span className="block font-medium">{identity.label}</span>
+                    <span
+                      className={cn(
+                        "block text-xs",
+                        active ? "opacity-70" : "text-slate-500 dark:text-slate-400",
+                      )}
+                    >
+                      {identity.subtitle}
+                      {unavailable ? " · not found" : ""}
                     </span>
                   </button>
                 );
@@ -82,7 +112,7 @@ export function DashboardSwitcher() {
         aria-label="Open dashboard switcher"
       >
         <FlaskConical className="size-4 text-gold" />
-        <span className="hidden sm:inline">{DASHBOARD_WORKSPACES[view].shortLabel}</span>
+        <span className="hidden sm:inline">{actor.switcherShortLabel}</span>
         <span className="sm:hidden">View</span>
       </button>
     </div>

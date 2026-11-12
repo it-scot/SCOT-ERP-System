@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useDepartments } from "@/hooks/use-departments";
+import { useUsers } from "@/hooks/use-users";
 import { isValidStaffId } from "@/lib/files";
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
@@ -83,6 +84,13 @@ export function StaffFormDialog({
   onUpdate: (payload: StaffWritePayload) => Promise<unknown>;
 }) {
   const { data: departments = [] } = useDepartments();
+  const { data: cooUsers = [] } = useUsers({ role: "COO" });
+  const cooTaken = cooUsers.some(
+    (user) =>
+      user.status !== "RESIGNED" &&
+      user.status !== "TERMINATED" &&
+      user.id !== editing?.id,
+  );
   const [form, setForm] = useState(emptyForm);
 
   useEffect(() => {
@@ -127,8 +135,16 @@ export function StaffFormDialog({
       toast.error("Official email is required");
       return;
     }
-    if (!form.employeeId.trim() || !isValidStaffId(form.employeeId)) {
+    if (form.employeeId.trim() && !isValidStaffId(form.employeeId)) {
       toast.error("Staff ID must be numbers only");
+      return;
+    }
+    if (editing && (!form.employeeId.trim() || !isValidStaffId(form.employeeId))) {
+      toast.error("Staff ID must be numbers only");
+      return;
+    }
+    if (form.role === "COO" && cooTaken) {
+      toast.error("Only one COO can exist");
       return;
     }
 
@@ -136,7 +152,7 @@ export function StaffFormDialog({
       email: form.email.trim().toLowerCase(),
       firstName: form.firstName.trim(),
       lastName: form.lastName.trim(),
-      employeeId: form.employeeId.trim(),
+      employeeId: form.employeeId.trim() || undefined,
       title: form.title || undefined,
       personalEmail: form.personalEmail.trim() || undefined,
       phone: form.phone.trim() || undefined,
@@ -169,7 +185,7 @@ export function StaffFormDialog({
         <DialogHeader>
           <DialogTitle>{editing ? "Edit staff" : "Add staff"}</DialogTitle>
           <DialogDescription>
-            Staff ID must be numbers only. Personal profile photos and letters stay on the employee record.
+            Staff ID is numbers only (leave blank on create to auto-assign). Only one COO is allowed.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 py-1 sm:grid-cols-2">
@@ -178,7 +194,7 @@ export function StaffFormDialog({
               inputMode="numeric"
               value={form.employeeId}
               onChange={(event) => set("employeeId", event.target.value.replace(/[^\d]/g, ""))}
-              placeholder="167"
+              placeholder={editing ? "167" : "Auto if blank"}
             />
           </Field>
           <Field label="Title">
@@ -235,11 +251,15 @@ export function StaffFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(ROLE_LABELS) as Role[]).map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {ROLE_LABELS[option]}
-                  </SelectItem>
-                ))}
+                {(Object.keys(ROLE_LABELS) as Role[]).map((option) => {
+                  const disabled = option === "COO" && cooTaken;
+                  return (
+                    <SelectItem key={option} value={option} disabled={disabled}>
+                      {ROLE_LABELS[option]}
+                      {disabled ? " (already assigned)" : ""}
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           </Field>

@@ -1,15 +1,22 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Paperclip, UploadCloud, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useSettings } from "@/hooks/use-settings";
+import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect";
+import { TaskAttachmentsField } from "@/components/erp/tasks/TaskAttachmentsField";
 import { useCreateTask } from "@/hooks/use-tasks";
+import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
-import { assertTicketAttachmentFile, TICKET_ATTACHMENT_ACCEPT } from "@/lib/files";
-import { cvFileToDataUrl } from "@/lib/profile";
-import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, type TaskPriority } from "@/lib/tasks";
+import { DEFAULT_SETTINGS } from "@/lib/settings";
+import {
+  filesToTaskAttachments,
+  TASK_ATTACHMENT_ACCEPT,
+  TASK_PRIORITIES,
+  TASK_PRIORITY_LABELS,
+  type TaskPriority,
+} from "@/lib/tasks";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -41,18 +48,22 @@ export function AssignTaskDialog({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [assignedToId, setAssignedToId] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("MEDIUM");
+  const [assignedToIds, setAssignedToIds] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
-  const [drag, setDrag] = useState(false);
+
+  const maxMb = Math.max(
+    settingsQuery.data?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB,
+    settingsQuery.data?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB,
+  );
 
   const reset = () => {
     setTitle("");
     setDescription("");
-    setAssignedToId("");
     setDueDate("");
     setPriority("MEDIUM");
+    setAssignedToIds([]);
     setFiles([]);
   };
 
@@ -62,27 +73,13 @@ export function AssignTaskDialog({
     onClose();
   };
 
-  const addFiles = (incoming: FileList | File[]) => {
-    const next = Array.from(incoming);
-    setFiles((current) => {
-      const merged = [...current];
-      for (const file of next) {
-        if (merged.length >= 5) break;
-        if (!merged.some((row) => row.name === file.name && row.size === file.size)) {
-          merged.push(file);
-        }
-      }
-      return merged;
-    });
-  };
-
   const submit = async () => {
     if (!title.trim()) {
       toast.error("Please add a title");
       return;
     }
-    if (!assignedToId) {
-      toast.error("Choose an employee");
+    if (assignedToIds.length === 0) {
+      toast.error("Select at least one employee");
       return;
     }
     if (!dueDate) {
@@ -90,38 +87,23 @@ export function AssignTaskDialog({
       return;
     }
 
-    const maxMb = Math.max(
-      settingsQuery.data?.maxPhotoSizeMB ?? 2,
-      settingsQuery.data?.maxDocumentSizeMB ?? 5,
-    );
-    const attachments: Array<{ url: string; fileName: string }> = [];
     try {
-      for (const file of files) {
-        assertTicketAttachmentFile(file, maxMb);
-        attachments.push({
-          url: await cvFileToDataUrl(file),
-          fileName: file.name,
-        });
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not attach files");
-      return;
-    }
-
-    try {
+      const attachments = await filesToTaskAttachments(files, maxMb);
       await createTask.mutateAsync({
         title: title.trim(),
         description: description.trim() || undefined,
-        assignedToId,
-        assignedById: hodUserId,
         dueDate,
         priority,
-        attachments: attachments.length ? attachments : undefined,
+        assignedToIds,
+        assignedById: hodUserId,
+        attachments,
       });
       reset();
       onClose();
-    } catch {
-      // toast handled by mutation
+    } catch (error) {
+      if (error instanceof Error && !createTask.isError) {
+        toast.error(error.message);
+      }
     }
   };
 
@@ -129,35 +111,30 @@ export function AssignTaskDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={close}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) close();
+          }}
         >
           <motion.div
             role="dialog"
-            aria-modal="true"
             aria-labelledby="assign-task-title"
-            onClick={(event) => event.stopPropagation()}
-            initial={{ scale: 0.96, y: 28, opacity: 0 }}
+            onMouseDown={(event) => event.stopPropagation()}
+            initial={{ scale: 0.96, y: 16, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.97, y: 16, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
+            exit={{ scale: 0.97, opacity: 0 }}
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b bg-card/95 px-5 py-4 backdrop-blur-md sm:px-6">
-              <div>
-                <h2
-                  id="assign-task-title"
-                  className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
-                >
-                  Assign task
-                </h2>
-                <p className="font-sans text-xs text-slate-500">
-                  Create a task for someone in your department.
-                </p>
-              </div>
+            <div className="flex items-center justify-between border-b px-5 py-4">
+              <h2
+                id="assign-task-title"
+                className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
+              >
+                Assign task
+              </h2>
               <button
                 type="button"
                 onClick={close}
@@ -168,32 +145,35 @@ export function AssignTaskDialog({
               </button>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">Employee</span>
-                <select
-                  value={assignedToId}
-                  onChange={(event) => setAssignedToId(event.target.value)}
-                  className={field}
-                >
-                  <option value="">Select a team member</option>
-                  {team.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.fullName}
-                      {user.employeeId ? ` · ${user.employeeId}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
+            <div className="space-y-4 p-5">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Title</span>
                 <input
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder="e.g. Prepare lab safety briefing slides"
+                  placeholder="What needs to be done?"
                   className={field}
                 />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Assign to</span>
+                <EmployeeMultiSelect
+                  options={team.map((user) => ({
+                    id: user.id,
+                    fullName: user.fullName,
+                    employeeId: user.employeeId,
+                  }))}
+                  value={assignedToIds}
+                  onChange={setAssignedToIds}
+                  loading={teamQuery.isLoading}
+                  placeholder="Select one or more employees"
+                />
+                {assignedToIds.length > 1 ? (
+                  <p className="font-sans text-[11px] text-slate-500">
+                    Creates a separate task for each selected employee.
+                  </p>
+                ) : null}
               </label>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -228,74 +208,25 @@ export function AssignTaskDialog({
                   rows={4}
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
-                  placeholder="What should be done, and any notes."
-                  className="w-full rounded-lg border border-input bg-card p-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                  placeholder="Optional details…"
+                  className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
 
-              <label
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDrag(true);
-                }}
-                onDragLeave={() => setDrag(false)}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDrag(false);
-                  if (event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
-                }}
-                className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-                  drag ? "border-steel bg-accent" : "hover:bg-muted/60"
-                }`}
-              >
-                <UploadCloud className="size-6 text-steel dark:text-primary" />
-                <span className="text-sm font-medium">Drop files, or click to upload</span>
-                <span className="text-[11px] text-muted-foreground">
-                  JPG, PNG, WEBP, PDF · up to 5 files
-                </span>
-                <input
-                  type="file"
-                  multiple
-                  accept={TICKET_ATTACHMENT_ACCEPT}
-                  className="hidden"
-                  onChange={(event) => {
-                    if (event.target.files?.length) addFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-              </label>
-
-              {files.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {files.map((file) => (
-                    <span
-                      key={`${file.name}-${file.size}`}
-                      className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs"
-                    >
-                      <Paperclip className="size-3" />
-                      {file.name}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFiles((current) => current.filter((row) => row !== file))
-                        }
-                        className="ml-1 hover:text-rose-600"
-                        aria-label={`Remove ${file.name}`}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <TaskAttachmentsField
+                files={files}
+                onChange={setFiles}
+                maxMb={maxMb}
+                accept={TASK_ATTACHMENT_ACCEPT}
+              />
             </div>
 
-            <div className="flex justify-end gap-2 border-t px-5 py-4 sm:px-6">
+            <div className="flex justify-end gap-2 border-t px-5 py-4">
               <button
                 type="button"
                 onClick={close}
                 disabled={createTask.isPending}
-                className="btn-outline h-9 rounded-lg px-4 text-sm disabled:opacity-60 cursor-pointer"
+                className="h-9 rounded-lg border px-4 text-sm hover:bg-muted disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -303,9 +234,13 @@ export function AssignTaskDialog({
                 type="button"
                 onClick={() => void submit()}
                 disabled={createTask.isPending}
-                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
               >
-                {createTask.isPending ? "Assigning…" : "Assign task"}
+                {createTask.isPending
+                  ? "Assigning…"
+                  : assignedToIds.length > 1
+                    ? `Assign ${assignedToIds.length} tasks`
+                    : "Assign task"}
               </button>
             </div>
           </motion.div>

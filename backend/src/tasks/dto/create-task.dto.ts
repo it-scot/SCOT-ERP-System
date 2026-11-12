@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsDateString,
   IsEnum,
@@ -26,9 +27,11 @@ export class CreateTaskDto {
   @MaxLength(4000)
   description?: string;
 
-  @IsString()
-  @IsNotEmpty()
-  assignedToId!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  assignedToIds!: string[];
 
   @IsString()
   @IsNotEmpty()

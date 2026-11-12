@@ -1,4 +1,4 @@
-import { LeaveType } from '@prisma/client';
+import { Gender, LeaveType, MaritalStatus } from '@prisma/client';
 
 export function calendarServiceYear(joinedAt: Date, year: number): number {
   return year - joinedAt.getFullYear() + 1;
@@ -47,13 +47,27 @@ export type LeaveBalanceCreate = {
   used: number;
 };
 
+export type LeaveBalanceEligibility = {
+  gender?: Gender | null;
+  maritalStatus?: MaritalStatus | null;
+};
+
+export function isMaternityEligible(input: LeaveBalanceEligibility) {
+  return input.gender === Gender.FEMALE && input.maritalStatus === MaritalStatus.MARRIED;
+}
+
+export function isPaternityEligible(input: LeaveBalanceEligibility) {
+  return input.gender === Gender.MALE && input.maritalStatus === MaritalStatus.MARRIED;
+}
+
 export function buildLeaveBalanceCreates(
   joinedAt: Date | null | undefined,
   year: number,
   asOf: Date = new Date(),
+  eligibility: LeaveBalanceEligibility = {},
 ): LeaveBalanceCreate[] {
   const join = joinedAt ?? asOf;
-  return [
+  const rows: LeaveBalanceCreate[] = [
     {
       year,
       leaveType: LeaveType.ANNUAL,
@@ -66,18 +80,27 @@ export function buildLeaveBalanceCreates(
       entitled: casualEntitlement(join, year, asOf),
       used: 0,
     },
-    {
+  ];
+
+  if (isMaternityEligible(eligibility)) {
+    rows.push({
       year,
       leaveType: LeaveType.MATERNITY,
       entitled: 84,
       used: 0,
-    },
-    {
+    });
+  }
+
+  if (isPaternityEligible(eligibility)) {
+    rows.push({
       year,
       leaveType: LeaveType.PATERNITY,
       entitled: 5,
       used: 0,
-    },
+    });
+  }
+
+  rows.push(
     {
       year,
       leaveType: LeaveType.BEREAVEMENT,
@@ -96,5 +119,7 @@ export function buildLeaveBalanceCreates(
       entitled: 0,
       used: 0,
     },
-  ];
+  );
+
+  return rows;
 }

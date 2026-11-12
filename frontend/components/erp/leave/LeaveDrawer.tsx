@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { Download, Paperclip, X } from "lucide-react";
 import { useState } from "react";
-import { LeaveProgress } from "@/components/erp/leave/LeaveProgress";
+import { LeaveProgress, leaveRejectedBy } from "@/components/erp/leave/LeaveProgress";
 import { LeaveStatusBadge } from "@/components/erp/leave/LeaveStatusBadge";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCancelLeave, useLeaveRequest } from "@/hooks/use-leave";
@@ -130,7 +130,9 @@ export function LeaveDrawer({
 
           {detail.status === "REJECTED" && detail.rejectionReason && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 dark:border-rose-900 dark:bg-rose-950/40">
-              <p className="font-sans text-xs font-medium text-rose-800 dark:text-rose-300">Rejected</p>
+              <p className="font-sans text-xs font-medium text-rose-800 dark:text-rose-300">
+                Rejected by {leaveRejectedBy(detail.status, detail.hodApprovedAt, skipHod) ?? "approver"}
+              </p>
               <p className="mt-1 font-sans text-sm text-rose-700 dark:text-rose-400">{detail.rejectionReason}</p>
             </div>
           )}

@@ -110,6 +110,7 @@ export async function seedTasks(
 
     const task = await prisma.task.create({
       data: {
+        groupId: crypto.randomUUID().replace(/-/g, ''),
         title: row.title,
         description: row.description,
         assignedToId,

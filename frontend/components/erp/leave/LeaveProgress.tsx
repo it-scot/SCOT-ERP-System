@@ -11,6 +11,16 @@ const FULL_STEPS = [
   { key: "hr", label: "HR approved", emoji: "🎉", Icon: PartyPopper },
 ] as const;
 
+export function leaveRejectedBy(
+  status: LeaveStatus,
+  hodApprovedAt?: string | null,
+  skipHod = false,
+): "HOD" | "HR" | null {
+  if (status !== "REJECTED") return null;
+  if (skipHod || hodApprovedAt) return "HR";
+  return "HOD";
+}
+
 export function LeaveProgress({
   status,
   hodApprovedAt,
@@ -25,6 +35,7 @@ export function LeaveProgress({
   const failed = status === "REJECTED" || status === "CANCELLED";
   const last = steps.length - 1;
   const pct = last === 0 ? 1 : current / last;
+  const rejectedBy = leaveRejectedBy(status, hodApprovedAt, skipHod);
 
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-4 dark:border-border dark:bg-muted/30 sm:px-4">
@@ -33,7 +44,7 @@ export function LeaveProgress({
           <motion.div
             className={cn(
               "h-full rounded-full",
-              failed ? "bg-slate-400 dark:bg-slate-500" : "bg-gradient-to-r from-gold/80 to-gold",
+              failed ? "bg-rose-300/80 dark:bg-rose-700/70" : "bg-gradient-to-r from-gold/80 to-gold",
             )}
             initial={false}
             animate={{ width: `${Math.max(8, pct * 100)}%` }}
@@ -41,22 +52,30 @@ export function LeaveProgress({
           />
         </div>
         {steps.map((step, index) => {
-          const done = index <= current;
+          // Completed steps stay behind the rejection point (Submitted never shows as rejected).
+          const completed = failed ? index < current : index <= current;
           const active = index === current && !failed && status !== "APPROVED";
           const rejectedHere = failed && index === current;
-          const approved = status === "APPROVED" && done;
+          const approved = status === "APPROVED" && completed;
           const Icon = rejectedHere ? X : step.Icon;
+          const label = rejectedHere
+            ? status === "CANCELLED"
+              ? "Cancelled"
+              : rejectedBy === "HR"
+                ? "HR rejected"
+                : "HOD rejected"
+            : step.label;
           return (
             <li key={step.key} className="relative z-10 flex flex-col items-center gap-1.5 text-center">
               <motion.span
-                key={`${step.key}-${done ? "done" : "todo"}-${rejectedHere ? "x" : "ok"}`}
+                key={`${step.key}-${completed ? "done" : "todo"}-${rejectedHere ? "x" : "ok"}`}
                 initial={{ scale: 0.78, opacity: 0.65 }}
                 animate={{
                   scale: active ? 1.08 : 1,
                   opacity: 1,
                   boxShadow: active
                     ? "0 0 0 6px rgba(244, 183, 0, 0.16)"
-                    : approved || (done && !failed)
+                    : approved || completed
                       ? "0 6px 14px rgba(244, 183, 0, 0.28)"
                       : "0 1px 2px rgba(15, 23, 42, 0.06)",
                 }}
@@ -65,7 +84,7 @@ export function LeaveProgress({
                   "grid size-10 place-items-center rounded-full border text-sm sm:size-12",
                   rejectedHere
                     ? "border-rose-300 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
-                    : approved || (done && !failed)
+                    : approved || completed
                       ? "border-gold bg-gold text-gold-foreground"
                       : "border-slate-200 bg-card text-slate-400 dark:border-border",
                 )}
@@ -79,7 +98,7 @@ export function LeaveProgress({
                   >
                     ❌
                   </motion.span>
-                ) : done ? (
+                ) : completed ? (
                   <motion.span
                     initial={{ scale: 0.4, opacity: 0, rotate: -12 }}
                     animate={{
@@ -106,12 +125,12 @@ export function LeaveProgress({
                   "font-sans text-[10px] leading-tight sm:text-xs",
                   rejectedHere
                     ? "font-medium text-rose-700 dark:text-rose-300"
-                    : done
+                    : completed
                       ? "font-medium text-slate-800 dark:text-slate-100"
                       : "text-slate-400",
                 )}
               >
-                {rejectedHere ? (status === "CANCELLED" ? "Cancelled" : "Rejected") : step.label}
+                {label}
               </span>
             </li>
           );
@@ -124,7 +143,12 @@ export function LeaveProgress({
 function stepIndex(status: LeaveStatus, hodApprovedAt?: string | null) {
   if (status === "APPROVED") return 2;
   if (status === "PENDING_HR") return 1;
-  if (status === "REJECTED" || status === "CANCELLED") {
+  if (status === "REJECTED") {
+    // HOD reject → mark the HOD step (Submitted stays completed).
+    // HR reject after HOD approve → mark the HR step.
+    return hodApprovedAt ? 2 : 1;
+  }
+  if (status === "CANCELLED") {
     return hodApprovedAt ? 1 : 0;
   }
   return 0;
@@ -132,6 +156,7 @@ function stepIndex(status: LeaveStatus, hodApprovedAt?: string | null) {
 
 function skipHodStepIndex(status: LeaveStatus) {
   if (status === "APPROVED") return 1;
-  if (status === "REJECTED") return 1;
+  if (status === "REJECTED") return 1; // HR step
+  if (status === "CANCELLED") return 0;
   return 0;
 }

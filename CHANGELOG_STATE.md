@@ -1,10 +1,10 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-08 — Leave balances refresh live on approve/reject/cancel notifications
+2026-11-12 — Assets tab filter-aware summary cards
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings (including campus logo and leave policy PDF), IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history, official asset documents), and department **team tasks**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), and **My Assets** exist on the staff dashboards. HOD assigns tasks to department employees, reviews completed work, and sees a monthly department summary. Employees update their own task status (Pending → In Progress → Completed). Status changes poll every 12 seconds so the other side updates without a refresh. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). HR, Admin & Logistics, and DI are admin workspaces with Attendance (any staff). **Staff Management** (add/edit/delete) is DI and HR only; Admin & Logistics has a view-only **Staff Directory** (search, department filter, profile drawer). Settings is role-scoped: upload limits + campus logo on DI only; leave policy PDF on DI and HR; Admin & Logistics has no Settings nav item (empty state if visited). Staff IDs are pure numbers. File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard has a visual **Overview** (tickets + work logs glance), IT Assets (register, assign/return with handover/return/clearance PDFs, repairs, create/verify procurement, loan a temporary replacement from a repair), a personal Work Log, and **Reports** (Department deep-dive for tickets/work logs with filters/PDF, plus IT asset document reports). Admin & Logistics has a matching **Overview** (Non-IT assets + procurement glance), Non-IT Assets, and **Reports** (Department deep-dive for assets/procurement plus Non-IT document reports), and handles DI procurement quotations, purchase, and handover. Those admin tools are not on Employee or HOD dashboards.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender and **COO**), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings (including campus logo and leave policy PDF), **campus policy documents** (typed, versioned PDFs with COO approval), IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history, official asset documents), and department **team tasks** (with comments and CANCELLED) plus **inter-department requests**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), **Policies**, and **My Assets** exist on the staff dashboards. HOD can multi-assign, edit, cancel, reassign (including to multiple employees), review completed work, download a monthly letterhead PDF summary, and send/receive inter-department requests (assign to team, deliver results, cancel before delivery). Team Tasks has Tasks / Requests tabs; the table groups multi-assigned work into one row with assignee avatars/counts. Employees update their own task status and inter-dept assignments, add comments/attachments, and both sides poll every 12 seconds. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports) and the HR dashboard (PENDING_HR queue). **Policies**: HR uploads PDF policies/amendments; COO approves or rejects; employees see only approved versions with a version timeline. HR, Admin & Logistics, DI, and **COO** are admin workspaces (COO focuses on policy approvals). **Staff Management** (add/edit/delete) is DI and HR only; Admin & Logistics and COO have a view-only **Staff Directory**. Only one active COO can exist; COO is the supervisor of all HODs. Settings is role-scoped: upload limits + campus logo on DI only; leave policy PDF on DI and HR; Admin & Logistics / COO have no Settings nav item. Staff IDs are pure numbers (auto-assigned on create when blank). File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard has a visual **Overview** (tickets + work logs glance), IT Assets, Work Log, and **Reports**. Admin & Logistics has a matching **Overview**, Non-IT Assets, and **Reports**.
 
 ## Active Tech Stack & Dependencies
 - **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
@@ -13,13 +13,14 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - **ORM**: Prisma 6 rust-free client (`engineType = "client"`) via `@prisma/adapter-pg` + `pg` (required on this Windows machine)
 - **Database**: PostgreSQL 16 (Docker service `scot-postgres` on port 5432)
 - **DB admin**: Adminer (Docker, port 8080)
-- **Auth**: Not implemented. Temporary in-app dashboard switcher (Employee / HOD / HR / Admin & Logistics / DI)
-- **Notifications**: In-app only (Zero-Email policy) via Sonner toasts plus a header notification bell (HOD ticket open/close alerts)
+- **Auth**: Not implemented. Temporary in-app dashboard switcher (Employee / HOD / HR / Admin & Logistics / DI / COO)
+- **Notifications**: In-app only (Zero-Email policy) via Sonner toasts plus a header notification bell (HOD ticket open/close alerts; policy upload/approve/reject)
 
 ## Database Schemas & Models Implemented
 
 ### Enums
-- `Role`: EMPLOYEE, HOD, HR, ADMIN_LOGISTICS, DI
+- `Role`: EMPLOYEE, HOD, HR, ADMIN_LOGISTICS, DI, COO
+- `PolicyStatus`: PENDING, APPROVED, REJECTED
 - `StaffType`: ACADEMIC, NON_ACADEMIC
 - `EmploymentStatus`: PERMANENT, PROBATION, CONTRACT, ACTIVE, ON_LEAVE, RESIGNED, TERMINATED
 - `Title`: MR, MRS, MS, MISS, DR, PROF
@@ -34,7 +35,9 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketPriority`: LOW, MEDIUM, HIGH, CRITICAL
 - `TicketStatus`: OPEN, IN_PROGRESS, RESOLVED, REOPENED, CLOSED
 - `TicketSolvingType`: ONSITE, REMOTE
-- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED, TASK_ASSIGNED, TASK_COMPLETED, TASK_REVIEWED, PROCUREMENT_CREATED, PROCUREMENT_SENT_TO_DI, PROCUREMENT_VERIFIED, PROCUREMENT_REJECTED, PROCUREMENT_PURCHASED, PROCUREMENT_HANDED_OVER, PROCUREMENT_COMMENT, ASSET_HANDOVER, ASSET_RETURN, ASSET_CLEARANCE
+- `NotificationType`: TICKET_OPENED, TICKET_CLOSED, TICKET_REOPENED, QUEUE_UPDATED, QUEUE_NEXT, TICKET_IN_PROGRESS, TICKET_RESOLVED, LEAVE_SUBMITTED, LEAVE_PENDING_HR, LEAVE_HOD_APPROVED, LEAVE_HR_APPROVED, LEAVE_REJECTED, TASK_ASSIGNED, TASK_COMPLETED, TASK_REVIEWED, TASK_CANCELLED, TASK_REASSIGNED, TASK_COMMENT, TASK_UPDATED, INTER_DEPT_REQUESTED, INTER_DEPT_ASSIGNED, INTER_DEPT_COMPLETED, INTER_DEPT_DELIVERED, INTER_DEPT_CANCELLED, PROCUREMENT_CREATED, PROCUREMENT_SENT_TO_DI, PROCUREMENT_VERIFIED, PROCUREMENT_REJECTED, PROCUREMENT_PURCHASED, PROCUREMENT_HANDED_OVER, PROCUREMENT_COMMENT, ASSET_HANDOVER, ASSET_RETURN, ASSET_CLEARANCE, POLICY_UPLOADED, POLICY_APPROVED, POLICY_REJECTED
+- `InterDeptRequestStatus`: REQUESTED, ASSIGNED, IN_PROGRESS, COMPLETED, DELIVERED, CANCELLED
+- `InterDeptAssignmentStatus`: PENDING, IN_PROGRESS, COMPLETED
 - `AssetDocumentType`: HANDOVER, RETURN, CLEARANCE
 - `AssetDocumentStatus`: DRAFT, CONFIRMED
 - `WorkLogType`: MAINTENANCE, INSTALLATION, MEETING, NETWORK, HARDWARE, SOFTWARE, OTHER
@@ -47,7 +50,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `ProcurementStatus`: PENDING, QUOTATIONS_ADDED, SENT_TO_DI, VERIFIED_BY_DI, PURCHASED, HANDED_OVER, REJECTED
 - `AssetMovementType`: CREATED, UPDATED, ASSIGNED, RETURNED, REPAIR_OPENED, REPAIR_UPDATED, STATUS_CHANGED, RETIRED
 - `TaskPriority`: LOW, MEDIUM, HIGH
-- `TaskStatus`: PENDING, IN_PROGRESS, COMPLETED, REVIEWED
+- `TaskStatus`: PENDING, IN_PROGRESS, COMPLETED, REVIEWED, CANCELLED
 
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
@@ -56,7 +59,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `WorkSchedule` (`work_schedules`) — per-user weekday hours (`userId` + `dayOfWeek` unique). Academic weekly holidays = Tue/Wed; non-academic = Sat/Sun
 - `Letter` (`letters`) — private official letters attached to a user; `deletedAt` for admin soft-delete
 - `Attendance` (`attendance`) — daily punch/status row: check-in/out, late/early minutes, OT hours + pay, double-OT flag, `isOffDayPunch`
-- `LeaveBalance` (`leave_balances`) — stored annual/casual/other entitlements and used days per user per year
+- `LeaveBalance` (`leave_balances`) — stored annual/casual/other entitlements and used days per user per year; maternity only for female+married, paternity only for male+married
 - `LeaveRequest` (`leave_requests`) — staff leave applications with type, dates, duration hours, optional short-leave slot, optional attachment, HOD/HR approval timestamps, and status
 - `CompOffBalance` (`comp_off_balances`) — earned/used compensatory off (lieu) days per user per year; keep in sync with `LeaveBalance.COMP_OFF`
 - `SystemSettings` (`system_settings`) — singleton `default` row: `maxPhotoSizeMB` (default 2), `maxDocumentSizeMB` (default 5), legacy `leavePolicyText`, optional `leavePolicyPdfUrl` + `leavePolicyFileName` (downloadable leave policy), optional `campusLogoUrl` (wide logo for all PDF letterheads)
@@ -66,8 +69,13 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `TicketMessage` (`ticket_messages`) — live chat between opener, DI, and assigned DI staff
 - `TicketReadState` (`ticket_read_states`) — per-user `lastReadAt` for unread chat counts (`ticketId` + `userId` unique)
 - `TicketFeedback` (`ticket_feedback`) — opener ratings after each Resolve (issue fixed, 1–5 stars, comment). Multiple rows per ticket so a reopen cycle can collect feedback again
-- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject; employee notified when a task is assigned or reviewed; HOD notified when a task is completed; DI ↔ Admin procurement status and notes; HR notified on asset handover / return / clearance documents). Optional `ticketId`, `leaveRequestId`, `taskId`, `procurementRequestId`, and `assetDocumentId`
-- `Task` (`tasks`) — HOD-assigned department work: title, description, assignee, assigner, department, due date, priority, status, JSON attachments, timestamps, `completedAt`
+- `Notification` (`notifications`) — in-app alerts (HOD notified on employee ticket open/close; opener notified on resolved / queue / in-progress; assigned DI staff notified on reopen; employees notified on leave HOD/HR approve or reject; employee notified when a task is assigned, reviewed, cancelled, reassigned, updated, or commented; HOD notified when a task is completed or commented; inter-dept request/assign/complete/deliver/cancel; DI ↔ Admin procurement status and notes; HR notified on asset handover / return / clearance documents; COO notified on policy upload; HR notified on policy approve/reject). Optional `ticketId`, `leaveRequestId`, `taskId`, `interDeptRequestId`, `procurementRequestId`, `assetDocumentId`, and `policyDocumentId`
+- `PolicyType` (`policy_types`) — HR-managed categories (default **Attendance**); unique `name`, `isActive`
+- `PolicyDocument` (`policy_documents`) — versioned PDF policy per type (`@@unique([typeId, version])`); status PENDING → APPROVED / REJECTED; optional rejection reason; uploader + reviewer; data-URL `fileUrl` + `fileName`
+- `Task` (`tasks`) — HOD-assigned department work: shared `groupId` for multi-assign batches, title, description, assignee, assigner, department, due date, priority, status (incl. CANCELLED), JSON attachments, timestamps, `completedAt`, `cancelledAt`
+- `TaskComment` (`task_comments`) — comment thread on a task (author + body + timestamp); HOD and assignee can post
+- `InterDeptRequest` (`inter_dept_requests`) — HOD-to-HOD cross-department work request with priority/due/attachments, result message/files, and status flow REQUESTED → ASSIGNED → IN_PROGRESS → COMPLETED → DELIVERED (or CANCELLED by requester before delivery)
+- `InterDeptAssignment` (`inter_dept_assignments`) — receiving HOD’s team assignments on a request (`requestId` + `assignedToId` unique)
 - `WorkLog` (`work_logs`) — optional DI daily work record: date, work type, title, description, minutes spent, optional related ticket. Own logs only.
 - `Asset` (`assets`) — campus asset register: unique `assetCode`, category (IT / Non-IT), type/brand/model/serial, JSON specifications, condition, status, purchase date, notes, optional `deletionReason` (set on soft delete). `managedBy` is derived: IT → DI, Non-IT → ADMIN. Optional `currentDepartmentId` tracks where the asset currently sits (stock DI / Admin & Logistic, assignee’s department, or a department assignment). New codes use `IT-<SHORT>-###` / `NIT-<SHORT>-###`. Soft delete sets status to RETIRED (AVAILABLE only).
 - `AssetCustomType` (`asset_custom_types`) — reusable custom asset types per category (`name` + `shortCode` + `isActive`), created when a user saves Type = Other or via Manage Types
@@ -86,17 +94,21 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - Apply-leave service rules: no overlapping approved/pending dates (short leave may share a day with other short leave up to 1.5h); annual max 3 applications/year; annual and paternity need 30 days’ notice; max 10 consecutive calendar days except maternity; 1 day = 8 hours; no-pay only when casual remaining is 0; maternity = female + married; paternity = male + married; sufficient Casual / Annual / Comp-off balance (pending requests reserved). Employees start as `PENDING_HOD`. HOD applicants (role HOD or anyone with direct reports) skip HOD approval and start as `PENDING_HR`. HOD can only act on other people’s direct reports (`PENDING_HOD` → `PENDING_HR` or reject), never their own request. HR acts on `PENDING_HR`. Balance is deducted only on HR final approval. Rejection/cancellation does not deduct, and reverses if already deducted. Employee gets an in-app notification on approve/reject.
 
 ### Seed Data
-15 departments upserted by unique `name`. 11 sample users upserted by unique `email`, now with numeric Staff IDs and `gender`:
+15 departments upserted by unique `name`. Sample users upserted by unique `email`, now with numeric Staff IDs and `gender`. Default policy type **Attendance**. COO Yohan supervises all HODs:
 | Email | Role | Staff ID | Department |
 | --- | --- | --- | --- |
+| coo@scot.lk | COO | 407 | Industry Relations… (coo office) |
 | hr.test@scot.lk | HR | 56 | HR |
 | di.test@scot.lk | DI | 12 | Digital Infrastructure |
 | admin.test@scot.lk | ADMIN_LOGISTICS | 24 | Admin & Logistic |
-| hod.test@scot.lk | HOD | 41 | ME |
+| hod.test@scot.lk | HOD | 41 | ME (supervisor: COO) |
 | sanduni.wijesinghe@scot.lk | EMPLOYEE | 137 | EEE |
 | kasun.rathnayake@scot.lk | EMPLOYEE | 167 | ME (supervisor: Nimal Senanayake, HOD) |
-| tharushi.gunasekara@scot.lk | EMPLOYEE | 201 | Business |
-| isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance |
+| employee.me@scot.lk | EMPLOYEE | 406 | ME (Test employee — supervisor: Nimal Senanayake, HOD) |
+| employee.marketing@scot.lk | EMPLOYEE | 405 | Marketing (supervisor: Adam Linked, HOD) |
+| tharushi.gunasekara@scot.lk | HOD | 201 | Business |
+| hod.finance@scot.lk | HOD | 404 | Finance (Test HOD — inter-dept demos) |
+| isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance (supervisor: Test HOD) |
 | hasitha.perera@scot.lk | EMPLOYEE | 401 | Digital Infrastructure (technician) |
 | malsha.fernando@scot.lk | EMPLOYEE | 402 | Digital Infrastructure (technician) |
 | ravindu.silva@scot.lk | EMPLOYEE | 403 | Digital Infrastructure (technician) |
@@ -108,11 +120,16 @@ Sample assets: 6 IT (DI) and 4 Non-IT (Admin). Kasun holds IT-LAP-001, IT-MON-00
 Sample ME team tasks from Nimal (HOD) to Kasun: lab safety slides (Pending), project proposal review (In Progress), workshop inventory (Completed, awaiting review), meeting minutes (Reviewed), and an overdue CAD lab checklist.
 
 Dashboard switcher identities:
-- Employee → `kasun.rathnayake@scot.lk`
-- HOD → `hod.test@scot.lk`
+- Employee · ME → `employee.me@scot.lk` (Test ME Employee)
+- Employee · Kasun → `kasun.rathnayake@scot.lk` (Kasun Rathnayake — sample data demos)
+- Employee · Marketing → `employee.marketing@scot.lk` (Test Marketing Employee)
+- HOD · ME → `hod.test@scot.lk` (Nimal Senanayake)
+- HOD · Marketing → `adam@scot.lk` (Adam Linked)
+- HOD · Finance → `hod.finance@scot.lk` (Test HOD)
 - HR → `hr.test@scot.lk`
 - Admin & Logistics → `admin.test@scot.lk`
 - DI → `di.test@scot.lk`
+- COO → `coo@scot.lk` (Yohan Perera)
 
 ## API Endpoints Implemented
 - `GET /api` — NestJS starter hello
@@ -131,13 +148,13 @@ Dashboard switcher identities:
 - `GET /api/attendance/register?year=&month=&departmentId=&userId=` — filtered staff attendance rows for admin reports (optional department / employee)
 - `GET /api/leave/balances?userId=&year=` — stored leave balances for a staff member
 - `GET /api/leave/overview?year=` — leave balance overview for active staff
-- `POST /api/leaves` — apply leave (`userId`, type, dates, optional short-leave duration / half-day, reason, optional attachment). Employees start as `PENDING_HOD`. HOD applicants (role or direct reports) start as `PENDING_HR`
+- `POST /api/leaves` — apply leave (`userId`, type, dates, optional short-leave duration / half-day, reason, optional attachment). Employees start as `PENDING_HOD` and notify their HOD (`LEAVE_SUBMITTED`). HOD applicants (role or direct reports) start as `PENDING_HR` and notify HR. The applicant is not notified of their own submission
 - `GET /api/leaves/my?userId=&year=` — the caller’s leave requests
 - `GET /api/leaves/:id?userId=` — single leave request (own records only)
 - `PATCH /api/leaves/:id/cancel` — cancel a pending request (`PENDING_HOD` / `PENDING_HR`)
 - `GET /api/leaves/pending/hod?hodUserId=` — pending leave from the HOD’s direct reports only (never the HOD’s own request), plus `subordinateCount`
 - `GET /api/leaves/pending/hr?actorUserId=&departmentId=&type=` — HR queue (`PENDING_HR`), optional department / type filters. HR role required
-- `PATCH /api/leaves/:id/hod-approve` — HOD approve (`PENDING_HOD` → `PENDING_HR`). Direct reports only. Notifies the employee
+- `PATCH /api/leaves/:id/hod-approve` — HOD approve (`PENDING_HOD` → `PENDING_HR`). Direct reports only. Notifies the employee and all active HR (`LEAVE_PENDING_HR`)
 - `PATCH /api/leaves/:id/hod-reject` — HOD reject with reason. Direct reports only. Notifies the employee
 - `PATCH /api/leaves/:id/hr-approve` — HR final approve, deducts balance, notifies the employee
 - `PATCH /api/leaves/:id/hr-reject` — HR reject with reason, no deduction, notifies the employee
@@ -200,19 +217,44 @@ Dashboard switcher identities:
 - `PATCH /api/procurement/:id/status` — Admin `SENT_TO_DI` (locks quotes), `PURCHASED`, `HANDED_OVER`. DI `VERIFIED_BY_DI` (selected quote required) or `REJECTED` with `rejectionReason` (returns to Admin to revise and resend). Status changes notify the other party in-app
 - `GET /api/procurement/:id/comments` — list notes on a request
 - `POST /api/procurement/:id/comments` — DI or Admin add a short note (also notifies the other side)
-- `POST /api/tasks` — HOD creates a task for a staff member in their department (`assignedById` must be HOD). Optional attachments (JPG/PNG/WEBP/PDF, max 5)
+- `POST /api/tasks` — HOD multi-assigns tasks (`assignedToIds[]`, `assignedById` must be HOD). Creates one task per employee with the same title/description/due/priority. Optional attachments (JPG/PNG/WEBP/PDF)
 - `GET /api/tasks/my?userId=&status=&year=&month=` — tasks assigned to the caller
 - `GET /api/tasks/team?hodUserId=&status=&assignedToId=&year=&month=` — HOD department task list
-- `GET /api/tasks/summary?hodUserId=&year=&month=` — department monthly totals (total / completed / pending / overdue)
-- `GET /api/tasks/:id?actorUserId=` — task detail (assignee or department HOD)
+- `GET /api/tasks/summary?hodUserId=&year=&month=` — department monthly totals + per-employee counts (assigned / completed / pending / overdue)
+- `GET /api/tasks/:id?actorUserId=` — task detail with comments (assignee or department HOD)
+- `PATCH /api/tasks/:id` — HOD edit title/description/due/priority while PENDING or IN_PROGRESS
 - `PATCH /api/tasks/:id/status` — assignee only; Pending → In Progress → Completed
 - `PATCH /api/tasks/:id/review` — HOD only; Completed → Reviewed
+- `PATCH /api/tasks/:id/cancel` — HOD cancel (not REVIEWED); notifies assignee
+- `PATCH /api/tasks/:id/reassign` — HOD reassign within department while PENDING or IN_PROGRESS; accepts `assignedToIds[]` (first replaces current; extras create sibling tasks in the same `groupId`); notifies previous + all new assignees
+- `POST /api/tasks/:id/comments` — HOD or assignee add a comment; notifies the other party
+- `POST /api/tasks/:id/attachments` — assignee upload additional attachments (same file rules)
+- `GET /api/inter-dept-requests/hods?actorUserId=` — other department HODs available as targets
+- `POST /api/inter-dept-requests` — HOD A sends a request to HOD B (title/description/due/priority/attachments); notifies HOD B
+- `GET /api/inter-dept-requests/outgoing?hodUserId=&status=` — requests sent by this HOD
+- `GET /api/inter-dept-requests/incoming?hodUserId=&status=` — requests received by this HOD
+- `GET /api/inter-dept-requests/my-assignments?userId=` — employee’s inter-dept assignments
+- `GET /api/inter-dept-requests/:id?actorUserId=` — detail (requester, receiver, or assignee)
+- `PATCH /api/inter-dept-requests/:id/assign` — HOD B assigns one or more department employees; notifies assignees
+- `PATCH /api/inter-dept-requests/:id/assignments/:assignmentId/status` — assignee Pending → In Progress → Completed; notifies HOD B; request becomes COMPLETED when all done
+- `PATCH /api/inter-dept-requests/:id/deliver` — HOD B sends result message + files when COMPLETED; notifies HOD A
+- `PATCH /api/inter-dept-requests/:id/cancel` — HOD A cancels before DELIVERED; notifies HOD B
+- `GET /api/policies/types` — active policy types
+- `POST /api/policies/types` — HR create / reactivate a type
+- `GET /api/policies` — list policies (`actorUserId` + `actorRole`; employees only APPROVED; HR/COO see all; optional `status` / `typeId`)
+- `GET /api/policies/pending` — COO pending queue
+- `GET /api/policies/by-type/:typeId` — version history for a type (employees: approved only; includes `currentVersionId`)
+- `GET /api/policies/:id` — policy detail (visibility by role)
+- `POST /api/policies` — HR upload PDF (select or create type); next version; status PENDING; notifies COO
+- `PATCH /api/policies/:id/approve` — COO approve → APPROVED; notifies HR uploader
+- `PATCH /api/policies/:id/reject` — COO reject with reason → REJECTED; notifies HR uploader
 - CORS enabled for `http://localhost:3000`
 - JSON body limit 12mb
 
 ### File rules
 - Photos (profile + banner): JPG, PNG, WEBP
 - Documents (CV + letters): PDF, DOC, DOCX
+- Policy documents: PDF only
 - Ticket attachments: JPG, PNG, WEBP, PDF
 - Task attachments: JPG, PNG, WEBP, PDF (up to 5 files)
 - Size limits come from `SystemSettings` and are checked on both frontend and backend
@@ -220,13 +262,14 @@ Dashboard switcher identities:
 ## Frontend Routes
 - `/` — role dashboard (Employee / HOD / HR / Admin & Logistics / DI via switcher). Employee and HOD Overview include a My Assets preview
 - `/my-assets` — Employee and HOD. Assigned IT + Non-IT assets for the current staff member (code, name, type, assigned date, condition, Temporary badge). `?asset=` opens a read-only detail drawer. Other dashboards redirect to `/`
-- `/tasks` — Employee **My Tasks** and HOD **Team Tasks**. HOD can assign (modal, `?assign=1`), filter by status/employee/month, and review completed work. Employees update status. `?id=` opens the detail drawer. Lists poll every 12s. Other dashboards redirect to `/`
+- `/tasks` — Employee **My Tasks** and HOD **Team Tasks** with **Tasks** / **Requests** tabs. Tasks tab: multi-assign, edit/cancel/reassign, PDF, grouping by `groupId`. Requests tab: HOD incoming/outgoing inter-department requests (send, assign team, deliver result, cancel before delivery); employees see their inter-dept assignments and update status. `?id=` task drawer; `?tab=requests&request=` request drawer; `?assign=1` assign task. Lists poll every 12s. Other dashboards redirect to `/`
 - `/profile` — My Profile (Employee and HOD dashboards; admin views redirect to `/`)
 - `/attendance` — My Attendance (employee/HOD) or Staff Attendance + leave overview (admin). Icon summary cards, status donut + month trend charts, Download Leave Policy when a PDF is uploaded
 - `/leaves` — My Leaves list (type, dates, duration, status, applied on) with detail drawer, approval progress, cancel if pending. `?id=` opens a request. Apply leave is a modal on this page (`?apply=1` opens it). Approved requests show a Google Calendar Out of Office reminder
 - `/leaves/apply` — redirects to `/leaves?apply=1` (standalone apply page removed)
 - `/leaves/approvals` — HOD team leave queue (direct reports) or HR `PENDING_HR` queue with department/type filters. Click a row or View to open the detail drawer. Approve or decline (reason required). `?id=` keeps the drawer open so status/progress update immediately after action
 - `/staff` — Staff Directory (employee/HOD/Admin & Logistics view-only) or Staff Management (HR/DI: create/edit/delete + letters). Search by name/email, department filter, clickable profile photo preview modal, taller banner in the detail drawer
+- `/policies` — Campus policies. HR: upload, list all statuses, manage types. COO: pending approvals (approve/reject with reason). Employees/HOD: approved only + version timeline + download. `?id=` drawer; `?type=` filter. Light/dark.
 - `/settings` — Role-scoped: upload limits + campus logo (DI); leave policy PDF (DI / HR); Admin empty / nav hidden
 - `/admin` — redirects to `/` (HR Employees & Assets mock page removed)
 - `/assets` — DI only. IT asset workspace: Overview, Assets, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`, `?request=` highlights a procurement card (notification deep link). Assets list filters by status, type, and a normal Department dropdown on `currentDepartmentId` (shows Stock - DI when unassigned). Assign / Return lists employees (with search + department filter); opening one shows their assigned IT assets for return
@@ -239,6 +282,24 @@ Dashboard switcher identities:
 - `/settings` — **Upload limits** and **campus logo** (DI only); **Leave Policy PDF** (DI + HR); Admin & Logistics has no Settings menu item
 
 ## Recent Changes Log
+- 2026-11-12 — **Assets tab summary cards** (DI IT + Admin Non-IT `AssetRegister`): Total / Assigned / Available / Under Repair / Retired above filters; counts follow search, status, type, department, and show-retired. Reuses `OverviewSummaryCards` (icons, hover, responsive, dark mode). No charts.
+- 2026-11-12 — **Classroom external-link indicator.** Workspace Classroom item shows a subtle `ExternalLink` icon on the right (expanded: `ml-auto`; collapsed: smaller beside the label icon). Opacity rises on hover; light/dark via sidebar tokens. Click behavior unchanged (new tab).
+- 2026-11-12 — **Classroom moved to Workspace.** Removed from Modules; now appears in Workspace after Helpdesk on all dashboards (Employee / HOD / HR / Admin / DI / COO). Same graduation-cap icon and external new-tab link (`target="_blank"`, `rel="noopener noreferrer"`); URL from `NEXT_PUBLIC_CLASSROOM_URL` or hosted Classroom app URL.
+- 2026-11-12 — **Sidebar Classroom link.** Modules section adds **Classroom** (graduation-cap icon) for all dashboards. Opens the external Classroom app in a new tab (`target="_blank"`, `rel="noopener noreferrer"`). URL from `NEXT_PUBLIC_CLASSROOM_URL` or placeholder `https://classroom.example.com`. Academics stub kept with a book icon. No in-ERP Classroom pages.
+- 2026-11-09 — **Policy Module + COO role.** Schema: `Role.COO`, `PolicyStatus`, `PolicyType`, `PolicyDocument`, notification types `POLICY_UPLOADED` / `POLICY_APPROVED` / `POLICY_REJECTED`, `Notification.policyDocumentId`. Seed/live: COO **Yohan** (`coo@scot.lk`, Staff ID 407, MALE/MARRIED, COO office dept); only one active COO; HODs report to COO; default type **Attendance**. APIs under `/api/policies` for types, upload (PDF only), list, versions, COO approve/reject. Frontend `/policies` for HR / COO / Employee / HOD; version timeline (current highlighted); dashboard switcher **COO**; Staff Management disables COO when one exists; blank Staff ID auto-assigns. Bell deep-links to `/policies?id=`.
+- 2026-11-09 — **Inter-dept request attachments fix.** Selecting files in Send / Deliver modals no longer gets cleared by backdrop click-through after the OS file picker closes. Shared `TaskAttachmentsField` shows selected names, supports remove, validates type/size on pick, caps at 5 files, and submits data-URL attachments with the request. Assign-task modal uses the same field. Request attachment DTO now allows large data-URL payloads (`MaxLength` on `url`).
+- 2026-11-09 — ME test employee `employee.me@scot.lk` (Staff ID 406, ACTIVE, reports to Nimal Senanayake / `hod.test@scot.lk`). Seeded + created in live DB via `ensure-me-employee.mjs`. Dashboard switcher: **Employee · ME** → this identity; **Employee · Kasun** kept for existing sample-task demos; **Employee · Marketing** retained. Appears in ME HOD team assign lists.
+- 2026-11-09 — Marketing test employee `employee.marketing@scot.lk` (Staff ID 405, ACTIVE, reports to Adam Linked). Seeded + created in live DB. Dashboard switcher adds **Employee · ME** and **Employee · Marketing** so both employee identities can be selected for Team Tasks testing; Marketing HOD team lists include this staff member.
+- 2026-11-09 — Dashboard switcher lists separate HOD identities: **HOD · ME** (`hod.test@scot.lk`), **HOD · Marketing** (`adam@scot.lk`), **HOD · Finance** (`hod.finance@scot.lk`). Selecting one sets the HOD actor id in shared view context/localStorage so Team Tasks and inter-dept requests run as that HOD. Other dashboards unchanged.
+- 2026-11-09 — Finance **Test HOD** for inter-department request testing: seeded `hod.finance@scot.lk` (Staff ID 404, Finance, MALE/MARRIED). Live DB upserted via script; Isuru Bandara’s supervisor set to this HOD. Confirmed live HODs: Marketing `adam@scot.lk`, ME `hod.test@scot.lk`, Finance `hod.finance@scot.lk`.
+- 2026-11-09 — Inter-department requests. Schema: `InterDeptRequest` / `InterDeptAssignment`, statuses REQUESTED→ASSIGNED→IN_PROGRESS→COMPLETED→DELIVERED (CANCELLED by requester before delivery), notification types + `Notification.interDeptRequestId`. HOD A sends to another department HOD; HOD B assigns one or more team members; assignees complete their parts; HOD B delivers result message/files; HOD A can cancel with confirmation. Team Tasks **Requests** tab (incoming/outgoing for HOD, my assignments for employees) with detail drawer; bell deep-links to `/tasks?tab=requests&request=`. Seed: Tharushi (Business) is HOD so ME↔Business requests can be demoed after reseed.
+- 2026-11-09 — Team Tasks grouping + multi-reassign. Added `Task.groupId` (shared on multi-assign create; existing rows backfilled with their own id). Task APIs return `groupAssignees` (per-person status). HOD Team Tasks table groups by `groupId` into one row with avatars / “N employees” and Mixed status when needed; opening shows every assignee’s status in the drawer (switch focus per person). Reassign accepts multiple employees (`assignedToIds`): first replaces the current assignee, extras create sibling tasks in the same group; all new assignees are notified.
+- 2026-11-09 — Team Tasks lifecycle. Schema: `TaskStatus.CANCELLED`, `Task.cancelledAt`, `TaskComment`, notification types `TASK_CANCELLED` / `TASK_REASSIGNED` / `TASK_COMMENT` / `TASK_UPDATED`. HOD can edit (PENDING/IN_PROGRESS), cancel (not REVIEWED, with confirm + notify), reassign same-department staff (notify both), multi-assign via searchable multi-select (one task + notification per employee), and download a monthly letterhead PDF (employee / assigned / completed / pending / overdue). Assignees can upload attachments after assignment. Both HOD and assignee comment in the detail drawer (author + timestamp, 12s poll). Frontend hooks/lib + Assign/Edit/Reassign dialogs + TaskDrawer actions; notification bell treats the new task types as task deep links.
+- 2026-11-09 — **LeaveBalance duplicate audit.** Checked `leave_balances` for duplicate `(userId, year, leaveType)` groups: **0** duplicate groups / **0** extra rows (198 rows = 198 distinct keys). Unique index `leave_balances_userId_year_leaveType_key` already present (Prisma `@@unique([userId, year, leaveType])`). Balance creation paths already use `upsert` (`LeaveService.ensureBalances`, attendance/leave seeds); staff create inserts nested balances once for a new user only. No merge/delete needed; no valid balance data changed.
+- 2026-11-09 — **Maternity/Paternity balances gated by gender + marital status.** `buildLeaveBalanceCreates` no longer always inserts both parental types. Maternity is created only for `FEMALE` + `MARRIED`; paternity only for `MALE` + `MARRIED`. New staff, `ensureBalances`, staff create/update (including gender/marital changes), and attendance seed follow the same rules. Unused ineligible maternity/paternity rows are pruned on ensure and were cleaned from the DB (rows with `used > 0` kept). Valid balances for eligible staff were left intact.
+- 2026-11-08 — **HR notified when HOD approves leave.** `NotificationType.LEAVE_PENDING_HR` added. HOD approve still notifies the employee, and also notifies all active HR users that the request is pending final approval (name, type, dates, HOD name). Bell deep-links to `/leaves/approvals?id=…` via the existing notification poll (no new sockets).
+- 2026-11-08 — **Leave rejection progress + apply date feedback.** Progress marks Submitted as completed when HOD rejects (shows “HOD rejected” on the HOD step) and marks HOD approved then “HR rejected” when HR declines after HOD approve. Detail drawer labels “Rejected by HOD/HR”. Apply form shows an info note under dates with working days to deduct and any non-working days included; zero working days stays a blocking warning.
+- 2026-11-08 — **Leave submit notifies HOD or HR.** `NotificationType.LEAVE_SUBMITTED` added. On apply, regular employees notify their supervisor HOD; HOD / self-approving applicants notify all active HR users (applicant excluded). Message includes name, leave type, and dates; bell deep-links to `/leaves/approvals?id=…`. Existing notification poll surfaces the alert without a refresh or new sockets.
 - 2026-11-08 — **Leave balances update live on approve/reject/cancel.** The existing notification poll (no new sockets) now detects fresh `LEAVE_*` notifications and invalidates leave balance queries so My Leaves cards refresh without a manual reload. My Leaves list polling also invalidates balances when a row flips to Approved / Rejected / Cancelled (covers cancel, which has no notification). Notification bell and mark-read flow unchanged.
 - 2026-11-08 — **Leave apply Missing queryFn + reject balance restore.** Applying leave no longer seeds an orphan `leaveKeys.detail` cache entry without a `queryFn` (that plus `invalidateQueries(refetchType: "all")` caused the “Missing queryFn” toast). Reject/cancel still release reserved pending days on the API; mutations now force-refresh the applicant’s `mine-balances` / balances / overview caches (including inactive queries after dashboard switcher hops) and settle refetch failures so a single bad refetch cannot turn a successful apply/reject into an error toast. `useMyLeaveBalances` uses `staleTime: 0`. Verified: apply shows success with no queryFn error and reserves remaining; HR reject restores Annual remaining in My Leaves.
 - 2026-11-08 — Reports → IT/Non-IT Assets tables: **Asset Register**, **Assignment Summary**, and **Repair History** rows are clickable (pointer + hover) and open the same `AssetDrawer` as the main Assets page. Edit / Assign / Repair actions route to `/assets` or `/inventory` with the matching query params. Procurement table unchanged.

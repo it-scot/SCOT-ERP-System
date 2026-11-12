@@ -397,6 +397,46 @@ export function countWorkingDays(start: string, end: string, schedules?: WorkSch
   return count;
 }
 
+export type LeaveDateRangeSummary = {
+  calendarDays: number;
+  workingDays: number;
+  nonWorkingDays: number;
+  billedDays: number;
+  deductionLabel: string;
+};
+
+/** Working / non-working day breakdown for apply-form date feedback. */
+export function summarizeLeaveDateRange(input: {
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  isHalfDay: boolean;
+  shortLeaveDuration?: ShortLeaveDuration | null;
+  schedules?: WorkSchedule[];
+}): LeaveDateRangeSummary | null {
+  if (!input.startDate || !input.endDate || input.endDate < input.startDate) return null;
+
+  const calendarDays = calendarDaysInclusive(input.startDate, input.endDate);
+  const workingDays = countWorkingDays(input.startDate, input.endDate, input.schedules);
+  const nonWorkingDays = Math.max(0, calendarDays - workingDays);
+  const billedDays = estimateBilledDays(input);
+
+  let deductionLabel: string;
+  if (input.type === "SHORT_LEAVE" && input.shortLeaveDuration) {
+    deductionLabel = `${SHORT_LEAVE_LABELS[input.shortLeaveDuration]} will be deducted`;
+  } else if (input.type === "HALF_DAY" || input.isHalfDay) {
+    deductionLabel = "0.5 days will be deducted";
+  } else if (billedDays <= 0) {
+    deductionLabel = "0 working days will be deducted";
+  } else if (billedDays === 1) {
+    deductionLabel = "1 working day will be deducted";
+  } else {
+    deductionLabel = `${trimNumber(Math.round(billedDays * 10_000) / 10_000)} working days will be deducted`;
+  }
+
+  return { calendarDays, workingDays, nonWorkingDays, billedDays, deductionLabel };
+}
+
 export type LeaveTypeOption = {
   type: LeaveType;
   hidden: boolean;

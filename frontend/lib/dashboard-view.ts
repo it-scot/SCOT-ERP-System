@@ -1,4 +1,10 @@
-export type DashboardView = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
+export type DashboardView =
+  | "EMPLOYEE"
+  | "HOD"
+  | "HR"
+  | "ADMIN_LOGISTICS"
+  | "DI"
+  | "COO";
 
 export const DASHBOARD_VIEWS: DashboardView[] = [
   "EMPLOYEE",
@@ -6,6 +12,7 @@ export const DASHBOARD_VIEWS: DashboardView[] = [
   "HR",
   "ADMIN_LOGISTICS",
   "DI",
+  "COO",
 ];
 
 export const DASHBOARD_VIEW_KEY = "scot-dashboard-view";
@@ -28,7 +35,12 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     headerTitle: "Employee Dashboard",
     eyebrow: "Employee",
     email: "kasun.rathnayake@scot.lk",
-    lookupEmails: ["kasun.rathnayake@scot.lk", "krishan@scot.lk"],
+    lookupEmails: [
+      "kasun.rathnayake@scot.lk",
+      "krishan@scot.lk",
+      "employee.marketing@scot.lk",
+      "employee.me@scot.lk",
+    ],
     employeeId: "167",
   },
   HOD: {
@@ -37,7 +49,7 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     headerTitle: "Employee Dashboard",
     eyebrow: "Head of Department",
     email: "hod.test@scot.lk",
-    lookupEmails: ["hod.test@scot.lk"],
+    lookupEmails: ["hod.test@scot.lk", "adam@scot.lk", "hod.finance@scot.lk"],
     employeeId: "41",
   },
   HR: {
@@ -67,7 +79,122 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     lookupEmails: ["di.test@scot.lk"],
     employeeId: "12",
   },
+  COO: {
+    label: "COO Dashboard",
+    shortLabel: "COO",
+    headerTitle: "COO Dashboard",
+    eyebrow: "Chief Operating Officer",
+    email: "coo@scot.lk",
+    lookupEmails: ["coo@scot.lk"],
+    employeeId: "407",
+  },
 };
+
+/** Dev switcher entries for each testable employee identity. */
+export type EmployeeSwitcherProfile = {
+  key: string;
+  label: string;
+  shortLabel: string;
+  email: string;
+  employeeId: string;
+  department: string;
+};
+
+export const EMPLOYEE_SWITCHER_PROFILES: EmployeeSwitcherProfile[] = [
+  {
+    key: "me",
+    label: "Employee · ME",
+    shortLabel: "Employee ME",
+    email: "employee.me@scot.lk",
+    employeeId: "406",
+    department: "ME",
+  },
+  {
+    key: "me-kasun",
+    label: "Employee · Kasun",
+    shortLabel: "Employee Kasun",
+    email: "kasun.rathnayake@scot.lk",
+    employeeId: "167",
+    department: "ME",
+  },
+  {
+    key: "marketing",
+    label: "Employee · Marketing",
+    shortLabel: "Employee Marketing",
+    email: "employee.marketing@scot.lk",
+    employeeId: "405",
+    department: "Marketing",
+  },
+];
+
+export function findEmployeeSwitcherProfile(user?: {
+  email?: string | null;
+  employeeId?: string | null;
+} | null) {
+  if (!user) return EMPLOYEE_SWITCHER_PROFILES[0]!;
+  const email = user.email?.toLowerCase() ?? "";
+  const byEmail = EMPLOYEE_SWITCHER_PROFILES.find(
+    (profile) => profile.email.toLowerCase() === email,
+  );
+  if (byEmail) return byEmail;
+  const byStaffId = EMPLOYEE_SWITCHER_PROFILES.find(
+    (profile) => profile.employeeId === user.employeeId,
+  );
+  return byStaffId ?? EMPLOYEE_SWITCHER_PROFILES[0]!;
+}
+
+/** Dev switcher entries for each testable HOD identity. */
+export type HodSwitcherProfile = {
+  key: string;
+  label: string;
+  shortLabel: string;
+  email: string;
+  employeeId: string;
+  department: string;
+};
+
+export const HOD_SWITCHER_PROFILES: HodSwitcherProfile[] = [
+  {
+    key: "me",
+    label: "HOD · ME",
+    shortLabel: "HOD ME",
+    email: "hod.test@scot.lk",
+    employeeId: "41",
+    department: "ME",
+  },
+  {
+    key: "marketing",
+    label: "HOD · Marketing",
+    shortLabel: "HOD Marketing",
+    email: "adam@scot.lk",
+    employeeId: "175",
+    department: "Marketing",
+  },
+  {
+    key: "finance",
+    label: "HOD · Finance",
+    shortLabel: "HOD Finance",
+    email: "hod.finance@scot.lk",
+    employeeId: "404",
+    department: "Finance",
+  },
+];
+
+export function findHodSwitcherProfile(user?: {
+  email?: string | null;
+  employeeId?: string | null;
+} | null) {
+  if (!user) return HOD_SWITCHER_PROFILES[0]!;
+  const email = user.email?.toLowerCase() ?? "";
+  const byEmail = HOD_SWITCHER_PROFILES.find(
+    (profile) => profile.email.toLowerCase() === email,
+  );
+  if (byEmail) return byEmail;
+  const byStaffId = HOD_SWITCHER_PROFILES.find(
+    (profile) => profile.employeeId === user.employeeId,
+  );
+  return byStaffId ?? HOD_SWITCHER_PROFILES[0]!;
+}
 
 /** @deprecated Use DASHBOARD_WORKSPACES — kept for existing imports. */
 export const VIEW_PROFILES = DASHBOARD_WORKSPACES;

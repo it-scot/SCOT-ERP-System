@@ -9,12 +9,23 @@ export type NotificationType =
   | "QUEUE_NEXT"
   | "TICKET_IN_PROGRESS"
   | "TICKET_RESOLVED"
+  | "LEAVE_SUBMITTED"
+  | "LEAVE_PENDING_HR"
   | "LEAVE_HOD_APPROVED"
   | "LEAVE_HR_APPROVED"
   | "LEAVE_REJECTED"
   | "TASK_ASSIGNED"
   | "TASK_COMPLETED"
   | "TASK_REVIEWED"
+  | "TASK_CANCELLED"
+  | "TASK_REASSIGNED"
+  | "TASK_COMMENT"
+  | "TASK_UPDATED"
+  | "INTER_DEPT_REQUESTED"
+  | "INTER_DEPT_ASSIGNED"
+  | "INTER_DEPT_COMPLETED"
+  | "INTER_DEPT_DELIVERED"
+  | "INTER_DEPT_CANCELLED"
   | "PROCUREMENT_CREATED"
   | "PROCUREMENT_SENT_TO_DI"
   | "PROCUREMENT_VERIFIED"
@@ -24,7 +35,10 @@ export type NotificationType =
   | "PROCUREMENT_COMMENT"
   | "ASSET_HANDOVER"
   | "ASSET_RETURN"
-  | "ASSET_CLEARANCE";
+  | "ASSET_CLEARANCE"
+  | "POLICY_UPLOADED"
+  | "POLICY_APPROVED"
+  | "POLICY_REJECTED";
 
 export type AppNotification = {
   id: string;
@@ -35,8 +49,10 @@ export type AppNotification = {
   ticketId: string | null;
   leaveRequestId: string | null;
   taskId: string | null;
+  interDeptRequestId: string | null;
   procurementRequestId: string | null;
   assetDocumentId: string | null;
+  policyDocumentId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -79,11 +95,48 @@ export function isFeedbackNotification(type: NotificationType) {
 }
 
 export function isLeaveNotification(type: NotificationType) {
-  return type === "LEAVE_HOD_APPROVED" || type === "LEAVE_HR_APPROVED" || type === "LEAVE_REJECTED";
+  return (
+    type === "LEAVE_SUBMITTED" ||
+    type === "LEAVE_PENDING_HR" ||
+    type === "LEAVE_HOD_APPROVED" ||
+    type === "LEAVE_HR_APPROVED" ||
+    type === "LEAVE_REJECTED"
+  );
+}
+
+export function isLeaveSubmittedNotification(type: NotificationType) {
+  return type === "LEAVE_SUBMITTED";
+}
+
+export function isLeaveApprovalsNotification(type: NotificationType) {
+  return type === "LEAVE_SUBMITTED" || type === "LEAVE_PENDING_HR";
 }
 
 export function isTaskNotification(type: NotificationType) {
-  return type === "TASK_ASSIGNED" || type === "TASK_COMPLETED" || type === "TASK_REVIEWED";
+  return (
+    type === "TASK_ASSIGNED" ||
+    type === "TASK_COMPLETED" ||
+    type === "TASK_REVIEWED" ||
+    type === "TASK_CANCELLED" ||
+    type === "TASK_REASSIGNED" ||
+    type === "TASK_COMMENT" ||
+    type === "TASK_UPDATED"
+  );
+}
+
+export function isInterDeptNotification(type: NotificationType) {
+  return (
+    type === "INTER_DEPT_REQUESTED" ||
+    type === "INTER_DEPT_ASSIGNED" ||
+    type === "INTER_DEPT_COMPLETED" ||
+    type === "INTER_DEPT_DELIVERED" ||
+    type === "INTER_DEPT_CANCELLED"
+  );
+}
+
+export function interDeptNotificationHref(requestId: string | null | undefined) {
+  if (!requestId) return "/tasks?tab=requests";
+  return `/tasks?tab=requests&request=${requestId}`;
 }
 
 export function isProcurementNotification(type: NotificationType) {
@@ -115,6 +168,24 @@ export function procurementRequestHref(
 export function leaveRequestHref(leaveRequestId: string | null | undefined) {
   if (!leaveRequestId) return "/leaves";
   return `/leaves?id=${leaveRequestId}`;
+}
+
+export function leaveApprovalsHref(leaveRequestId: string | null | undefined) {
+  if (!leaveRequestId) return "/leaves/approvals";
+  return `/leaves/approvals?id=${leaveRequestId}`;
+}
+
+export function isPolicyNotification(type: NotificationType) {
+  return (
+    type === "POLICY_UPLOADED" ||
+    type === "POLICY_APPROVED" ||
+    type === "POLICY_REJECTED"
+  );
+}
+
+export function policyNotificationHref(policyDocumentId: string | null | undefined) {
+  if (!policyDocumentId) return "/policies";
+  return `/policies?id=${policyDocumentId}`;
 }
 
 export function helpdeskTicketHref(
