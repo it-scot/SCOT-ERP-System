@@ -1,13 +1,26 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Archive, ChevronRight, Plus, Search, Tags } from "lucide-react";
+import {
+  Archive,
+  Armchair,
+  CheckCircle2,
+  ChevronRight,
+  Laptop,
+  Plus,
+  Search,
+  Tags,
+  UserRound,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   AssetConditionBadge,
   AssetStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
 import { ManageAssetTypesDialog } from "@/components/erp/assets/ManageAssetTypesDialog";
+import { OverviewSummaryCards } from "@/components/erp/overview/OverviewPrimitives";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
 import {
@@ -22,6 +35,14 @@ import {
   type AssetStatus,
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
+
+const SUMMARY_TONES = {
+  total: "bg-[#071b3c]/10 text-[#071b3c] dark:bg-primary/15 dark:text-primary",
+  available: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  assigned: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
+  repair: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  retired: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-200",
+} as const;
 
 const PAGE_SIZE = 8;
 type SortKey = "assetCode" | "name" | "type" | "status";
@@ -68,26 +89,91 @@ export function AssetRegister({
     return [...typeOptions, ...Array.from(new Set(extra))];
   }, [assets, typeOptions]);
 
-  const filtered = useMemo(() => {
+  const matchesMeta = (asset: Asset) => {
+    if (type !== "ALL" && asset.type !== type) return false;
+    if (departmentId !== "ALL" && asset.currentDepartmentId !== departmentId) {
+      return false;
+    }
     const q = debouncedSearch.trim().toLowerCase();
+    if (!q) return true;
+    const assignee = currentAssignee(asset);
+    const label = assignmentLabel(assignee);
+    const location = currentDepartmentLabel(asset);
+    return `${asset.assetCode} ${asset.name} ${asset.type} ${asset.serialNumber} ${asset.brand} ${label} ${location}`
+      .toLowerCase()
+      .includes(q);
+  };
+
+  const filtered = useMemo(() => {
     return assets.filter((asset) => {
       if (!showRetired && status !== "RETIRED" && asset.status === "RETIRED") {
         return false;
       }
       if (status !== "ALL" && asset.status !== status) return false;
-      if (type !== "ALL" && asset.type !== type) return false;
-      if (departmentId !== "ALL" && asset.currentDepartmentId !== departmentId) {
-        return false;
-      }
-      if (!q) return true;
-      const assignee = currentAssignee(asset);
-      const label = assignmentLabel(assignee);
-      const location = currentDepartmentLabel(asset);
-      return `${asset.assetCode} ${asset.name} ${asset.type} ${asset.serialNumber} ${asset.brand} ${label} ${location}`
-        .toLowerCase()
-        .includes(q);
+      return matchesMeta(asset);
     });
   }, [assets, debouncedSearch, departmentId, showRetired, status, type]);
+
+  const summary = useMemo(() => {
+    const counts: Record<AssetStatus, number> = {
+      AVAILABLE: 0,
+      ASSIGNED: 0,
+      UNDER_REPAIR: 0,
+      RETIRED: 0,
+    };
+    for (const asset of filtered) {
+      counts[asset.status] += 1;
+    }
+    // Keep Retired visible when the table hides retired rows.
+    if (!showRetired && status === "ALL") {
+      counts.RETIRED = assets.filter(
+        (asset) => asset.status === "RETIRED" && matchesMeta(asset),
+      ).length;
+    }
+    const total =
+      status === "RETIRED"
+        ? filtered.length
+        : filtered.filter((asset) => asset.status !== "RETIRED").length;
+    return { total, counts };
+  }, [assets, debouncedSearch, departmentId, filtered, showRetired, status, type]);
+
+  const summaryCards: Array<{
+    label: string;
+    value: number;
+    icon: LucideIcon;
+    tone: string;
+  }> = [
+    {
+      label: "Total",
+      value: summary.total,
+      icon: scope === "IT" ? Laptop : Armchair,
+      tone: SUMMARY_TONES.total,
+    },
+    {
+      label: "Assigned",
+      value: summary.counts.ASSIGNED,
+      icon: UserRound,
+      tone: SUMMARY_TONES.assigned,
+    },
+    {
+      label: "Available",
+      value: summary.counts.AVAILABLE,
+      icon: CheckCircle2,
+      tone: SUMMARY_TONES.available,
+    },
+    {
+      label: "Under Repair",
+      value: summary.counts.UNDER_REPAIR,
+      icon: Wrench,
+      tone: SUMMARY_TONES.repair,
+    },
+    {
+      label: "Retired",
+      value: summary.counts.RETIRED,
+      icon: Archive,
+      tone: SUMMARY_TONES.retired,
+    },
+  ];
 
   const sorted = useMemo(() => {
     const copy = [...filtered];
@@ -129,7 +215,9 @@ export function AssetRegister({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <OverviewSummaryCards cards={summaryCards} columnsClassName="sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" />
+
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[180px] flex-1">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
