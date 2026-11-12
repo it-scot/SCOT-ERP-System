@@ -7,12 +7,14 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Armchair,
   BarChart3,
+  BookOpen,
   Boxes,
   CalendarCheck,
   CalendarDays,
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
+  ExternalLink,
   FileStack,
   ListTodo,
   Clock,
@@ -28,6 +30,7 @@ import {
   UserRound,
   Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
@@ -38,8 +41,19 @@ import { NotificationBell } from "@/components/erp/notifications/NotificationBel
 import { isAdminDashboard, isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
-const extra = [
-  { label: "Academics", icon: GraduationCap },
+/** External Classroom app — replace with the real hosted URL when available. */
+const CLASSROOM_URL =
+  process.env.NEXT_PUBLIC_CLASSROOM_URL ?? "https://class-room-management-system.vercel.app/";
+
+type NavItem = {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  external?: boolean;
+};
+
+const extra: { label: string; icon: LucideIcon }[] = [
+  { label: "Academics", icon: BookOpen },
   { label: "Leave Calendar", icon: CalendarDays },
   { label: "Inventory", icon: Boxes },
 ];
@@ -47,7 +61,13 @@ const extra = [
 const MOBILE_MENU_EASE = [0.32, 0.72, 0, 1] as const;
 const MOBILE_MENU_DURATION = 0.28;
 
-function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
+function insertAfterHelpdesk(items: NavItem[], classroom: NavItem): NavItem[] {
+  const idx = items.findIndex((item) => item.to === "/helpdesk" && !item.external);
+  if (idx === -1) return [...items, classroom];
+  return [...items.slice(0, idx + 1), classroom, ...items.slice(idx + 1)];
+}
+
+function navFor(view: DashboardView, options?: { hasTeam?: boolean }): NavItem[] {
   const staff = { to: "/staff", label: "Staff Directory", icon: Users };
   const manage = { to: "/staff", label: "Staff Management", icon: Users };
   const overview = { to: "/", label: "Overview", icon: LayoutDashboard };
@@ -71,23 +91,42 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
     label: "Policy Approvals",
     icon: FileStack,
   };
+  const classroom: NavItem = {
+    to: CLASSROOM_URL,
+    label: "Classroom",
+    icon: GraduationCap,
+    external: true,
+  };
 
   if (view === "HR") {
-    return [overview, manage, leaveApprovals, policies, staffAttendance, settings, helpdesk];
+    return insertAfterHelpdesk(
+      [overview, manage, leaveApprovals, policies, staffAttendance, settings, helpdesk],
+      classroom,
+    );
   }
   if (view === "COO") {
-    return [overview, policyApprovals, staff, helpdesk];
+    return insertAfterHelpdesk([overview, policyApprovals, staff, helpdesk], classroom);
   }
-  if (view === "DI") return [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings];
+  if (view === "DI") {
+    return insertAfterHelpdesk(
+      [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings],
+      classroom,
+    );
+  }
   // Admin & Logistics: Staff Directory is view-only (no Settings nav)
-  if (view === "ADMIN_LOGISTICS") return [overview, staff, staffAttendance, nonItAssets, reports, helpdesk];
-  const staffNav = [overview, profile, attendance, myLeaves];
+  if (view === "ADMIN_LOGISTICS") {
+    return insertAfterHelpdesk(
+      [overview, staff, staffAttendance, nonItAssets, reports, helpdesk],
+      classroom,
+    );
+  }
+  const staffNav: NavItem[] = [overview, profile, attendance, myLeaves];
   if (view === "HOD") staffNav.push(teamTasks);
   else staffNav.push(myTasks);
   staffNav.push(myAssets, policies);
   if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
   staffNav.push(staff, helpdesk);
-  return staffNav;
+  return insertAfterHelpdesk(staffNav, classroom);
 }
 
 function IdentityAvatar({
@@ -129,8 +168,6 @@ function IdentityAvatar({
     </>
   );
 }
-
-type NavItem = ReturnType<typeof navFor>[number];
 
 function SidebarNav({
   nav,
@@ -206,6 +243,38 @@ function SidebarNav({
           Workspace
         </p>
         {nav.map((n) => {
+          const itemClass =
+            "relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors";
+
+          if (n.external) {
+            return (
+              <a
+                key={n.label}
+                href={n.to}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+                className={cn(
+                  itemClass,
+                  "group hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                  collapsed && "md:justify-center",
+                )}
+                title={collapsed ? `${n.label} (opens in new tab)` : undefined}
+                aria-label={`${n.label} (opens in new tab)`}
+              >
+                <n.icon className="size-[18px] shrink-0" />
+                <span className={cn("min-w-0 flex-1 whitespace-nowrap", labelClass)}>{n.label}</span>
+                <ExternalLink
+                  className={cn(
+                    "size-3.5 shrink-0 opacity-40 transition-opacity group-hover:opacity-70",
+                    collapsed ? "md:size-3" : "ml-auto",
+                  )}
+                  aria-hidden
+                />
+              </a>
+            );
+          }
+
           const active =
             path === n.to ||
             (n.to === "/assets" && path.startsWith("/assets")) ||
@@ -214,11 +283,11 @@ function SidebarNav({
             (n.to === "/tasks" && path.startsWith("/tasks"));
           return (
             <Link
-              key={n.to}
+              key={`${n.label}-${n.to}`}
               href={n.to}
               onClick={onClose}
               className={cn(
-                "relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
+                itemClass,
                 active
                   ? "bg-sidebar-primary text-sidebar-primary-foreground"
                   : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
@@ -238,7 +307,7 @@ function SidebarNav({
           <button
             key={n.label}
             type="button"
-            className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm opacity-70 hover:bg-sidebar-accent"
+            className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm opacity-70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
             <n.icon className="size-[18px] shrink-0" />
             <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
