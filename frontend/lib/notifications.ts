@@ -35,7 +35,10 @@ export type NotificationType =
   | "PROCUREMENT_COMMENT"
   | "ASSET_HANDOVER"
   | "ASSET_RETURN"
-  | "ASSET_CLEARANCE";
+  | "ASSET_CLEARANCE"
+  | "POLICY_UPLOADED"
+  | "POLICY_APPROVED"
+  | "POLICY_REJECTED";
 
 export type AppNotification = {
   id: string;
@@ -49,6 +52,7 @@ export type AppNotification = {
   interDeptRequestId: string | null;
   procurementRequestId: string | null;
   assetDocumentId: string | null;
+  policyDocumentId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -169,6 +173,19 @@ export function leaveRequestHref(leaveRequestId: string | null | undefined) {
 export function leaveApprovalsHref(leaveRequestId: string | null | undefined) {
   if (!leaveRequestId) return "/leaves/approvals";
   return `/leaves/approvals?id=${leaveRequestId}`;
+}
+
+export function isPolicyNotification(type: NotificationType) {
+  return (
+    type === "POLICY_UPLOADED" ||
+    type === "POLICY_APPROVED" ||
+    type === "POLICY_REJECTED"
+  );
+}
+
+export function policyNotificationHref(policyDocumentId: string | null | undefined) {
+  if (!policyDocumentId) return "/policies";
+  return `/policies?id=${policyDocumentId}`;
 }
 
 export function helpdeskTicketHref(

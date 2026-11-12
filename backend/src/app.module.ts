@@ -15,6 +15,7 @@ import { TasksModule } from './tasks/tasks.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { UserModule } from './users/user.module';
 import { WorkLogsModule } from './work-logs/work-logs.module';
+import { PoliciesModule } from './policies/policies.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { WorkLogsModule } from './work-logs/work-logs.module';
     WorkLogsModule,
     ReportsModule,
     AssetsModule,
+    PoliciesModule,
   ],
   controllers: [AppController, DepartmentsController],
   providers: [AppService],

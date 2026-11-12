@@ -1,4 +1,10 @@
-export type DashboardView = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
+export type DashboardView =
+  | "EMPLOYEE"
+  | "HOD"
+  | "HR"
+  | "ADMIN_LOGISTICS"
+  | "DI"
+  | "COO";
 
 export const DASHBOARD_VIEWS: DashboardView[] = [
   "EMPLOYEE",
@@ -6,6 +12,7 @@ export const DASHBOARD_VIEWS: DashboardView[] = [
   "HR",
   "ADMIN_LOGISTICS",
   "DI",
+  "COO",
 ];
 
 export const DASHBOARD_VIEW_KEY = "scot-dashboard-view";
@@ -71,6 +78,15 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     email: "di.test@scot.lk",
     lookupEmails: ["di.test@scot.lk"],
     employeeId: "12",
+  },
+  COO: {
+    label: "COO Dashboard",
+    shortLabel: "COO",
+    headerTitle: "COO Dashboard",
+    eyebrow: "Chief Operating Officer",
+    email: "coo@scot.lk",
+    lookupEmails: ["coo@scot.lk"],
+    employeeId: "407",
   },
 };
 

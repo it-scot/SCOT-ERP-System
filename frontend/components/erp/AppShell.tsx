@@ -13,6 +13,7 @@ import {
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
+  FileStack,
   ListTodo,
   Clock,
   GraduationCap,
@@ -64,15 +65,26 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }) {
   const myTasks = { to: "/tasks", label: "My Tasks", icon: ListTodo };
   const teamTasks = { to: "/tasks", label: "Team Tasks", icon: ListTodo };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
+  const policies = { to: "/policies", label: "Policies", icon: FileStack };
+  const policyApprovals = {
+    to: "/policies",
+    label: "Policy Approvals",
+    icon: FileStack,
+  };
 
-  if (view === "HR") return [overview, manage, leaveApprovals, staffAttendance, settings, helpdesk];
+  if (view === "HR") {
+    return [overview, manage, leaveApprovals, policies, staffAttendance, settings, helpdesk];
+  }
+  if (view === "COO") {
+    return [overview, policyApprovals, staff, helpdesk];
+  }
   if (view === "DI") return [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings];
   // Admin & Logistics: Staff Directory is view-only (no Settings nav)
   if (view === "ADMIN_LOGISTICS") return [overview, staff, staffAttendance, nonItAssets, reports, helpdesk];
   const staffNav = [overview, profile, attendance, myLeaves];
   if (view === "HOD") staffNav.push(teamTasks);
   else staffNav.push(myTasks);
-  staffNav.push(myAssets);
+  staffNav.push(myAssets, policies);
   if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
   staffNav.push(staff, helpdesk);
   return staffNav;

@@ -263,6 +263,40 @@ async function main(): Promise<void> {
       workEnd: '17:00',
     },
     {
+      email: 'coo@scot.lk',
+      personalEmail: 'yohan.coo@gmail.com',
+      employeeId: '407',
+      title: Title.MR,
+      firstName: 'Yohan',
+      lastName: 'Perera',
+      fullName: 'Yohan Perera',
+      nic: '198512345678',
+      dateOfBirth: new Date('1985-03-12'),
+      maritalStatus: MaritalStatus.MARRIED,
+      gender: Gender.MALE,
+      phone: '+94 77 123 4407',
+      address: '88 Independence Avenue, Colombo 07',
+      emergencyContactName: 'Nadeesha Perera',
+      emergencyContactRelationship: 'Spouse',
+      emergencyContactPhone: '+94 77 555 1407',
+      emergencyContactAddress: '88 Independence Avenue, Colombo 07',
+      role: Role.COO,
+      staffType: StaffType.NON_ACADEMIC,
+      status: EmploymentStatus.PERMANENT,
+      departmentName:
+        'Industry Relations, Affiliations & Student Support (coo office)',
+      joinedAt: new Date('2018-01-08'),
+      cvUrl: 'https://scot.lk/files/cv/407.pdf',
+      cvFileName: 'Yohan_Perera_CV.pdf',
+      bio: 'Chief Operating Officer. Oversees campus operations, department heads, and institutional policy approval.',
+      profileImageUrl:
+        'https://api.dicebear.com/9.x/notionists/svg?seed=YohanPerera&backgroundColor=071b3c',
+      bannerImageUrl:
+        'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1600&q=80',
+      workStart: '08:00',
+      workEnd: '17:00',
+    },
+    {
       email: 'hod.test@scot.lk',
       personalEmail: 'nimal.senanayake@gmail.com',
       employeeId: '41',
@@ -284,6 +318,7 @@ async function main(): Promise<void> {
       staffType: StaffType.ACADEMIC,
       status: EmploymentStatus.PERMANENT,
       departmentName: 'ME',
+      supervisorEmail: 'coo@scot.lk',
       joinedAt: new Date('2016-01-04'),
       cvUrl: 'https://scot.lk/files/cv/41.pdf',
       cvFileName: 'Nimal_Senanayake_CV.pdf',
@@ -453,7 +488,7 @@ async function main(): Promise<void> {
       staffType: StaffType.NON_ACADEMIC,
       status: EmploymentStatus.PERMANENT,
       departmentName: 'Business',
-      supervisorEmail: 'hr.test@scot.lk',
+      supervisorEmail: 'coo@scot.lk',
       joinedAt: new Date('2023-01-09'),
       cvUrl: 'https://scot.lk/files/cv/201.pdf',
       cvFileName: 'Tharushi_Gunasekara_CV.pdf',
@@ -487,6 +522,7 @@ async function main(): Promise<void> {
       staffType: StaffType.NON_ACADEMIC,
       status: EmploymentStatus.PERMANENT,
       departmentName: 'Finance',
+      supervisorEmail: 'coo@scot.lk',
       joinedAt: new Date('2024-01-02'),
       cvUrl: 'https://scot.lk/files/cv/404.pdf',
       cvFileName: 'Test_HOD_Finance_CV.pdf',
@@ -901,6 +937,21 @@ async function main(): Promise<void> {
       maxDocumentSizeMB: 5,
     },
   });
+
+  await prisma.policyType.upsert({
+    where: { name: 'Attendance' },
+    update: { isActive: true },
+    create: { name: 'Attendance', isActive: true },
+  });
+
+  // COO is the boss of all HODs (including any HOD created outside this seed list).
+  const cooId = userIdByEmail['coo@scot.lk'];
+  if (cooId) {
+    await prisma.user.updateMany({
+      where: { role: Role.HOD, id: { not: cooId } },
+      data: { supervisorId: cooId },
+    });
+  }
 
   const allDbUsers = await prisma.user.findMany({
     select: {

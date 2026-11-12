@@ -1,6 +1,6 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 
-export type Role = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI";
+export type Role = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI" | "COO";
 export type StaffType = "ACADEMIC" | "NON_ACADEMIC";
 export type EmploymentStatus =
   | "PERMANENT"
@@ -125,6 +125,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   HR: "HR",
   ADMIN_LOGISTICS: "Admin & Logistics",
   DI: "DI",
+  COO: "COO",
 };
 
 export const TITLE_LABELS: Record<Title, string> = {

@@ -90,17 +90,34 @@ export class UserService {
   async create(dto: CreateUserDto) {
     this.assertAdmin(dto.actorRole);
     await this.assertUniqueEmail(dto.email);
+    await this.assertUniqueCoo(dto.role);
     if (dto.employeeId) {
       await this.assertUniqueEmployeeId(dto.employeeId);
     }
     await this.assertRelatedRecords(dto);
     await this.assertProfileFiles(dto);
 
+    let supervisorId = dto.supervisorId;
+    if (!supervisorId && dto.role === Role.HOD) {
+      supervisorId = (await this.findActiveCooId()) ?? undefined;
+    }
+    const createDto: CreateUserDto = {
+      ...dto,
+      employeeId: dto.employeeId?.trim() || (await this.nextEmployeeId()),
+      supervisorId,
+    };
+
     try {
-      return await this.prisma.user.create({
-        data: this.toCreateData(dto),
+      const created = await this.prisma.user.create({
+        data: this.toCreateData(createDto),
         select: detailSelect,
       });
+
+      if (created.role === Role.COO) {
+        await this.assignCooAsHodSupervisor(created.id);
+      }
+
+      return created;
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -197,13 +214,28 @@ export class UserService {
       await this.assertUniqueEmployeeId(dto.employeeId, id);
     }
 
+    const nextRole = dto.role ?? existing.role;
+    if (nextRole === Role.COO && existing.role !== Role.COO) {
+      await this.assertUniqueCoo(Role.COO, id);
+    }
+
     await this.assertRelatedRecords(dto, id);
     await this.assertProfileFiles(dto);
+
+    const updateDto: UpdateUserDto = { ...dto };
+    if (
+      nextRole === Role.HOD &&
+      dto.supervisorId === undefined &&
+      !existing.supervisorId
+    ) {
+      const cooId = await this.findActiveCooId();
+      if (cooId) updateDto.supervisorId = cooId;
+    }
 
     try {
       const updated = await this.prisma.user.update({
         where: { id },
-        data: this.toUpdateData(dto, existing),
+        data: this.toUpdateData(updateDto, existing),
         select: detailSelect,
       });
 
@@ -220,6 +252,10 @@ export class UserService {
           gender: updated.gender,
           maritalStatus: updated.maritalStatus,
         });
+      }
+
+      if (updated.role === Role.COO && existing.role !== Role.COO) {
+        await this.assignCooAsHodSupervisor(updated.id);
       }
 
       return this.findOne(id);
@@ -448,6 +484,77 @@ export class UserService {
     if (existing && existing.id !== excludeId) {
       throw new ConflictException('A user with this employee ID already exists');
     }
+  }
+
+  /** Campus allows only one active COO. */
+  private async assertUniqueCoo(role?: Role, excludeId?: string) {
+    if (role !== Role.COO) return;
+    const existing = await this.prisma.user.findFirst({
+      where: {
+        role: Role.COO,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        status: {
+          in: [
+            EmploymentStatus.PERMANENT,
+            EmploymentStatus.PROBATION,
+            EmploymentStatus.CONTRACT,
+            EmploymentStatus.ACTIVE,
+            EmploymentStatus.ON_LEAVE,
+          ],
+        },
+      },
+      select: { id: true, fullName: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `Only one COO can exist (${existing.fullName} already holds the role)`,
+      );
+    }
+  }
+
+  private async findActiveCooId() {
+    const coo = await this.prisma.user.findFirst({
+      where: {
+        role: Role.COO,
+        status: {
+          in: [
+            EmploymentStatus.PERMANENT,
+            EmploymentStatus.PROBATION,
+            EmploymentStatus.CONTRACT,
+            EmploymentStatus.ACTIVE,
+            EmploymentStatus.ON_LEAVE,
+          ],
+        },
+      },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return coo?.id ?? null;
+  }
+
+  /** COO is the boss of all HODs — link HODs that have no supervisor yet. */
+  private async assignCooAsHodSupervisor(cooId: string) {
+    await this.prisma.user.updateMany({
+      where: {
+        role: Role.HOD,
+        id: { not: cooId },
+        OR: [{ supervisorId: null }, { supervisorId: { not: cooId } }],
+      },
+      data: { supervisorId: cooId },
+    });
+  }
+
+  private async nextEmployeeId() {
+    const users = await this.prisma.user.findMany({
+      where: { employeeId: { not: null } },
+      select: { employeeId: true },
+    });
+    let max = 0;
+    for (const user of users) {
+      const n = Number(user.employeeId);
+      if (Number.isFinite(n) && n > max) max = n;
+    }
+    return String(max + 1);
   }
 
   private async assertRelatedRecords(

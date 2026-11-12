@@ -18,7 +18,42 @@ export function HomeDashboard() {
   if (isStaffDashboard(view)) return <Dashboard />;
   if (view === "DI") return <DiOverview />;
   if (view === "ADMIN_LOGISTICS") return <AdminOverview />;
+  if (view === "COO") return <CooDashboard />;
   return <HrDashboard />;
+}
+
+function CooDashboard() {
+  const actor = useDashboardActor();
+  const { workspace } = actor;
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <PageHeader eyebrow={workspace.eyebrow} title={workspace.headerTitle} />
+      <p className="mb-6 font-sans text-sm text-slate-500 dark:text-slate-400">
+        Review pending campus policies and keep department heads aligned.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <Link
+          href="/policies"
+          className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+        >
+          Policy Approvals
+        </Link>
+        <Link
+          href="/staff"
+          className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
+        >
+          Staff Directory
+        </Link>
+        <Link
+          href="/helpdesk"
+          className="btn-outline inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium cursor-pointer"
+        >
+          Helpdesk
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 function HrDashboard() {
@@ -83,6 +118,12 @@ function HrDashboard() {
           className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
           Leave Approvals
+        </Link>
+        <Link
+          href="/policies"
+          className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+        >
+          Policies
         </Link>
         <Link
           href="/helpdesk"

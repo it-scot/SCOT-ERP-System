@@ -1,0 +1,413 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  EmploymentStatus,
+  NotificationType,
+  PolicyStatus,
+  Prisma,
+  Role,
+} from '@prisma/client';
+import {
+  assertUpload,
+  fileExtension,
+  parseDataUrl,
+} from '../files/file-policy';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
+import { ApprovePolicyDto } from './dto/approve-policy.dto';
+import { CreatePolicyDto } from './dto/create-policy.dto';
+import { CreatePolicyTypeDto } from './dto/create-policy-type.dto';
+import { FindPoliciesQueryDto } from './dto/find-policies-query.dto';
+import { RejectPolicyDto } from './dto/reject-policy.dto';
+
+const ACTIVE_STATUSES: EmploymentStatus[] = [
+  EmploymentStatus.PERMANENT,
+  EmploymentStatus.PROBATION,
+  EmploymentStatus.CONTRACT,
+  EmploymentStatus.ACTIVE,
+  EmploymentStatus.ON_LEAVE,
+];
+
+const policySelect = {
+  id: true,
+  typeId: true,
+  title: true,
+  description: true,
+  version: true,
+  status: true,
+  fileUrl: true,
+  fileName: true,
+  uploadedById: true,
+  reviewedById: true,
+  rejectionReason: true,
+  approvedAt: true,
+  rejectedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  type: {
+    select: { id: true, name: true, isActive: true },
+  },
+  uploadedBy: {
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      employeeId: true,
+      role: true,
+    },
+  },
+  reviewedBy: {
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      employeeId: true,
+      role: true,
+    },
+  },
+} satisfies Prisma.PolicyDocumentSelect;
+
+@Injectable()
+export class PoliciesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly settings: SettingsService,
+  ) {}
+
+  async listTypes() {
+    return this.prisma.policyType.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        isActive: true,
+        createdAt: true,
+        _count: { select: { policies: true } },
+      },
+    });
+  }
+
+  async createType(dto: CreatePolicyTypeDto) {
+    this.assertHr(dto.actorRole);
+    await this.assertActor(dto.actorUserId, Role.HR);
+
+    const name = dto.name.trim();
+    const existing = await this.prisma.policyType.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
+    });
+    if (existing) {
+      if (!existing.isActive) {
+        return this.prisma.policyType.update({
+          where: { id: existing.id },
+          data: { isActive: true, name },
+        });
+      }
+      throw new ConflictException(`Policy type "${name}" already exists`);
+    }
+
+    return this.prisma.policyType.create({
+      data: { name },
+    });
+  }
+
+  async findAll(query: FindPoliciesQueryDto) {
+    await this.assertActor(query.actorUserId, query.actorRole);
+    const canSeeAll = this.canManagePolicies(query.actorRole);
+
+    const where: Prisma.PolicyDocumentWhereInput = {};
+    if (!canSeeAll) {
+      where.status = PolicyStatus.APPROVED;
+    } else if (query.status) {
+      where.status = query.status;
+    }
+    if (query.typeId) where.typeId = query.typeId;
+
+    return this.prisma.policyDocument.findMany({
+      where,
+      select: policySelect,
+      orderBy: [{ type: { name: 'asc' } }, { version: 'desc' }],
+    });
+  }
+
+  async findPending(actorUserId: string, actorRole: Role) {
+    this.assertCoo(actorRole);
+    await this.assertActor(actorUserId, Role.COO);
+
+    return this.prisma.policyDocument.findMany({
+      where: { status: PolicyStatus.PENDING },
+      select: policySelect,
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async findOne(id: string, actorUserId: string, actorRole: Role) {
+    await this.assertActor(actorUserId, actorRole);
+    const policy = await this.prisma.policyDocument.findUnique({
+      where: { id },
+      select: policySelect,
+    });
+    if (!policy) throw new NotFoundException('Policy not found');
+    this.assertCanView(policy.status, actorRole);
+    return policy;
+  }
+
+  async findVersions(typeId: string, actorUserId: string, actorRole: Role) {
+    await this.assertActor(actorUserId, actorRole);
+    const type = await this.prisma.policyType.findUnique({
+      where: { id: typeId },
+      select: { id: true, name: true, isActive: true },
+    });
+    if (!type) throw new NotFoundException('Policy type not found');
+
+    const canSeeAll = this.canManagePolicies(actorRole);
+    const versions = await this.prisma.policyDocument.findMany({
+      where: {
+        typeId,
+        ...(canSeeAll ? {} : { status: PolicyStatus.APPROVED }),
+      },
+      select: policySelect,
+      orderBy: { version: 'desc' },
+    });
+
+    const currentApproved = versions.find(
+      (v) => v.status === PolicyStatus.APPROVED,
+    );
+
+    return {
+      type,
+      currentVersionId: currentApproved?.id ?? null,
+      versions,
+    };
+  }
+
+  async create(dto: CreatePolicyDto) {
+    this.assertHr(dto.actorRole);
+    const uploader = await this.assertActor(dto.actorUserId, Role.HR);
+    this.assertPdf(dto.fileUrl, dto.fileName);
+
+    const limits = await this.settings.get();
+    assertUpload({
+      kind: 'document',
+      fileName: dto.fileName,
+      dataUrl: dto.fileUrl,
+      maxSizeMB: limits.maxDocumentSizeMB,
+    });
+
+    const type = await this.resolveType(dto.typeId, dto.typeName);
+
+    const latest = await this.prisma.policyDocument.findFirst({
+      where: { typeId: type.id },
+      orderBy: { version: 'desc' },
+      select: { version: true, status: true },
+    });
+    const version = (latest?.version ?? 0) + 1;
+    const hasApproved = await this.prisma.policyDocument.findFirst({
+      where: { typeId: type.id, status: PolicyStatus.APPROVED },
+      select: { id: true },
+    });
+
+    const policy = await this.prisma.policyDocument.create({
+      data: {
+        typeId: type.id,
+        title: dto.title.trim(),
+        description: dto.description?.trim() || null,
+        version,
+        status: PolicyStatus.PENDING,
+        fileUrl: dto.fileUrl,
+        fileName: dto.fileName.trim(),
+        uploadedById: uploader.id,
+      },
+      select: policySelect,
+    });
+
+    const coos = await this.prisma.user.findMany({
+      where: { role: Role.COO, status: { in: ACTIVE_STATUSES } },
+      select: { id: true },
+    });
+
+    const amendmentLabel =
+      hasApproved || version > 1
+        ? ` (amendment v${version})`
+        : ` (v${version})`;
+
+    for (const coo of coos) {
+      await this.notifications.create({
+        userId: coo.id,
+        type: NotificationType.POLICY_UPLOADED,
+        title: 'Policy awaiting approval',
+        message: `${uploader.fullName} uploaded "${policy.title}" (${type.name})${amendmentLabel}.`,
+        policyDocumentId: policy.id,
+      });
+    }
+
+    return policy;
+  }
+
+  async approve(id: string, dto: ApprovePolicyDto) {
+    this.assertCoo(dto.actorRole);
+    const coo = await this.assertActor(dto.actorUserId, Role.COO);
+    const policy = await this.prisma.policyDocument.findUnique({
+      where: { id },
+      select: { ...policySelect, uploadedById: true },
+    });
+    if (!policy) throw new NotFoundException('Policy not found');
+    if (policy.status !== PolicyStatus.PENDING) {
+      throw new BadRequestException('Only pending policies can be approved');
+    }
+
+    const updated = await this.prisma.policyDocument.update({
+      where: { id },
+      data: {
+        status: PolicyStatus.APPROVED,
+        approvedAt: new Date(),
+        rejectedAt: null,
+        rejectionReason: null,
+        reviewedById: coo.id,
+      },
+      select: policySelect,
+    });
+
+    await this.notifications.create({
+      userId: policy.uploadedById,
+      type: NotificationType.POLICY_APPROVED,
+      title: 'Policy approved',
+      message: `"${policy.title}" (v${policy.version}) was approved by ${coo.fullName}.`,
+      policyDocumentId: policy.id,
+    });
+
+    return updated;
+  }
+
+  async reject(id: string, dto: RejectPolicyDto) {
+    this.assertCoo(dto.actorRole);
+    const coo = await this.assertActor(dto.actorUserId, Role.COO);
+    const policy = await this.prisma.policyDocument.findUnique({
+      where: { id },
+      select: { ...policySelect, uploadedById: true },
+    });
+    if (!policy) throw new NotFoundException('Policy not found');
+    if (policy.status !== PolicyStatus.PENDING) {
+      throw new BadRequestException('Only pending policies can be rejected');
+    }
+
+    const reason = dto.reason.trim();
+    const updated = await this.prisma.policyDocument.update({
+      where: { id },
+      data: {
+        status: PolicyStatus.REJECTED,
+        rejectedAt: new Date(),
+        approvedAt: null,
+        rejectionReason: reason,
+        reviewedById: coo.id,
+      },
+      select: policySelect,
+    });
+
+    await this.notifications.create({
+      userId: policy.uploadedById,
+      type: NotificationType.POLICY_REJECTED,
+      title: 'Policy rejected',
+      message: `"${policy.title}" (v${policy.version}) was rejected by ${coo.fullName}: ${reason}`,
+      policyDocumentId: policy.id,
+    });
+
+    return updated;
+  }
+
+  private async resolveType(typeId?: string, typeName?: string) {
+    if (typeId?.trim()) {
+      const type = await this.prisma.policyType.findUnique({
+        where: { id: typeId.trim() },
+      });
+      if (!type || !type.isActive) {
+        throw new BadRequestException('Policy type not found');
+      }
+      return type;
+    }
+
+    const name = typeName?.trim();
+    if (!name) {
+      throw new BadRequestException('Select or create a policy type');
+    }
+
+    const existing = await this.prisma.policyType.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
+    });
+    if (existing) {
+      if (!existing.isActive) {
+        return this.prisma.policyType.update({
+          where: { id: existing.id },
+          data: { isActive: true, name },
+        });
+      }
+      return existing;
+    }
+
+    return this.prisma.policyType.create({ data: { name } });
+  }
+
+  private assertPdf(fileUrl: string, fileName: string) {
+    const ext = fileExtension(fileName);
+    if (ext && ext !== 'pdf') {
+      throw new BadRequestException('Policy documents must be PDF only');
+    }
+    const parsed = parseDataUrl(fileUrl);
+    if (parsed?.mime && parsed.mime !== 'application/pdf') {
+      throw new BadRequestException('Policy documents must be PDF only');
+    }
+  }
+
+  private canManagePolicies(role: Role) {
+    return role === Role.HR || role === Role.COO;
+  }
+
+  private assertCanView(status: PolicyStatus, role: Role) {
+    if (this.canManagePolicies(role)) return;
+    if (status !== PolicyStatus.APPROVED) {
+      throw new ForbiddenException('Only approved policies are visible');
+    }
+  }
+
+  private assertHr(role: Role) {
+    if (role !== Role.HR) {
+      throw new ForbiddenException('Only HR can manage policy uploads');
+    }
+  }
+
+  private assertCoo(role: Role) {
+    if (role !== Role.COO) {
+      throw new ForbiddenException('Only COO can approve or reject policies');
+    }
+  }
+
+  private async assertActor(userId: string, expectedRole: Role) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        status: true,
+      },
+    });
+    if (!user) throw new NotFoundException('Actor not found');
+    if (!ACTIVE_STATUSES.includes(user.status)) {
+      throw new ForbiddenException('Actor account is not active');
+    }
+    if (user.role !== expectedRole) {
+      throw new ForbiddenException(
+        `Actor must have role ${expectedRole}`,
+      );
+    }
+    return user;
+  }
+}
