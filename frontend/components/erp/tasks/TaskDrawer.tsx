@@ -2,19 +2,32 @@
 
 import { motion } from "framer-motion";
 import {
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
   Download,
+  FileText,
   MessageSquare,
   Paperclip,
   Pencil,
+  UserRound,
   UserRoundCog,
-  X,
+  Users,
+  XCircle,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/components/erp/StatusPill";
+import {
+  DrawerDarkHeader,
+  DrawerMetaRow,
+  DrawerSection,
+} from "@/components/erp/tasks/DrawerMeta";
 import { EditTaskDialog } from "@/components/erp/tasks/EditTaskDialog";
 import { ReassignTaskDialog } from "@/components/erp/tasks/ReassignTaskDialog";
 import { RefreshingIndicator } from "@/components/erp/tasks/RefreshingIndicator";
+import { TaskAssigneesList } from "@/components/erp/tasks/TaskAssigneesList";
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
 import {
   AlertDialog,
@@ -43,9 +56,9 @@ import {
   canEditTask,
   canReassignTask,
   filesToTaskAttachments,
-  formatAssigneeCount,
   formatTaskDate,
   formatTaskDateTime,
+  formatTaskDueRelative,
   resolveGroupAssignees,
   TASK_ATTACHMENT_ACCEPT,
   TASK_NEXT_LABEL,
@@ -53,7 +66,6 @@ import {
   TASK_PRIORITY_LABELS,
   type TeamTask,
 } from "@/lib/tasks";
-import { cn } from "@/lib/utils";
 
 export function TaskDrawer({
   task,
@@ -80,7 +92,7 @@ export function TaskDrawer({
 
   const detail = detailQuery.data ?? task;
   const groupAssignees = resolveGroupAssignees(detail);
-  const isMultiAssign = mode === "team" && groupAssignees.length > 1;
+  const isMultiAssign = groupAssignees.length > 1;
   const nextStatus = TASK_NEXT_STATUS[detail.status];
   const canUpdate = mode === "own" && Boolean(nextStatus);
   const canReview = mode === "team" && detail.status === "COMPLETED";
@@ -104,6 +116,11 @@ export function TaskDrawer({
     settingsQuery.data?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB,
     settingsQuery.data?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB,
   );
+
+  const dueRelative = formatTaskDueRelative(detail.dueDate);
+  const dueLabel = dueRelative
+    ? `${formatTaskDate(detail.dueDate)} · ${dueRelative}`
+    : formatTaskDate(detail.dueDate);
 
   const submitComment = async () => {
     const body = comment.trim();
@@ -149,56 +166,42 @@ export function TaskDrawer({
         animate={{ x: 0 }}
         exit={{ x: "100%" }}
         transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l bg-card shadow-2xl sm:max-w-lg"
+        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
       >
-        <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
-          <div className="min-w-0">
-            <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-              {mode === "team" ? "Team task" : "My task"}
-            </p>
-            <h2
-              id="task-detail-title"
-              className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
-            >
-              {detail.title}
-            </h2>
-            {mode === "team" && (
-              <p className="mt-1 font-sans text-sm text-slate-500 dark:text-slate-400">
-                {isMultiAssign
-                  ? formatAssigneeCount(groupAssignees.length)
-                  : `${detail.assignedTo.fullName}${
-                      detail.assignedTo.employeeId ? ` · ${detail.assignedTo.employeeId}` : ""
-                    }`}
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <RefreshingIndicator active={detailQuery.isFetching && !detailQuery.isLoading} />
-            <button
-              type="button"
-              onClick={onClose}
-              className="grid size-8 place-items-center rounded-lg hover:bg-muted"
-              aria-label="Close"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        </div>
+        <DrawerDarkHeader
+          eyebrow={mode === "team" ? "Team task" : "My task"}
+          title={detail.title}
+          subtitle={
+            isMultiAssign ? `${groupAssignees.length} assignees` : undefined
+          }
+          icon={ClipboardList}
+          onClose={onClose}
+          trailing={
+            <RefreshingIndicator
+              active={detailQuery.isFetching && !detailQuery.isLoading}
+            />
+          }
+          badges={
+            <>
+              <TaskStatusBadge status={detail.status} />
+              <StatusPill status={TASK_PRIORITY_LABELS[detail.priority]} />
+              {detail.overdue && <StatusPill status="Overdue" />}
+            </>
+          }
+        />
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <TaskStatusBadge status={detail.status} />
-            <StatusPill status={TASK_PRIORITY_LABELS[detail.priority]} />
-            {detail.overdue && <StatusPill status="Overdue" />}
-          </div>
-
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
           {mode === "team" && (canEdit || canReassign || canCancel) && (
-            <div className="flex flex-wrap gap-2">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex flex-wrap gap-2"
+            >
               {canEdit && (
                 <button
                   type="button"
                   onClick={() => setEditOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-muted"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/90 px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:bg-card/90"
                 >
                   <Pencil className="size-3.5" />
                   Edit
@@ -208,7 +211,7 @@ export function TaskDrawer({
                 <button
                   type="button"
                   onClick={() => setReassignOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-muted"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/90 px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:bg-card/90"
                 >
                   <UserRoundCog className="size-3.5" />
                   Reassign
@@ -218,94 +221,90 @@ export function TaskDrawer({
                 <button
                   type="button"
                   onClick={() => setCancelOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 px-3 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
                 >
+                  <XCircle className="size-3.5" />
                   Cancel task
                 </button>
               )}
-            </div>
+            </motion.div>
           )}
 
-          <dl className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 text-sm dark:border-border dark:bg-card/80">
-            <Row label="Due date" value={formatTaskDate(detail.dueDate)} />
-            <Row label="Assigned by" value={detail.assignedBy.fullName} />
-            {mode === "own" && <Row label="Assigned to" value={detail.assignedTo.fullName} />}
-            {mode === "team" && !isMultiAssign && (
-              <Row label="Assigned to" value={detail.assignedTo.fullName} />
-            )}
-            <Row label="Department" value={detail.department.name} />
-            <Row label="Created" value={formatTaskDateTime(detail.createdAt)} />
-            {detail.completedAt && (
-              <Row label="Completed" value={formatTaskDateTime(detail.completedAt)} />
-            )}
-            {detail.cancelledAt && (
-              <Row label="Cancelled" value={formatTaskDateTime(detail.cancelledAt)} />
-            )}
-          </dl>
-
-          {isMultiAssign && (
-            <div>
-              <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-                Assignees
-              </p>
-              <div className="mt-2 space-y-2">
-                {groupAssignees.map((row) => {
-                  const active = row.taskId === detail.id;
-                  return (
-                    <button
-                      key={row.taskId}
-                      type="button"
-                      onClick={() => onSelectAssignee?.(row.taskId)}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                        active
-                          ? "border-navy/30 bg-navy/5 dark:border-gold/40 dark:bg-gold/10"
-                          : "border-slate-200/80 bg-white/70 hover:bg-muted/50 dark:border-border dark:bg-card/70",
-                      )}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                          {row.assignedTo.fullName}
-                        </span>
-                        {row.assignedTo.employeeId ? (
-                          <span className="block truncate font-sans text-[11px] text-slate-500">
-                            {row.assignedTo.employeeId}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="flex shrink-0 flex-col items-end gap-1">
-                        <TaskStatusBadge status={row.status} />
-                        {row.overdue ? (
-                          <span className="font-sans text-[10px] text-rose-600 dark:text-rose-400">
-                            Overdue
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                  );
-                })}
+          <DrawerSection title="Details" delay={0.04}>
+            <div className="space-y-2.5">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <DrawerMetaRow
+                  icon={ClipboardList}
+                  label="Created"
+                  value={formatTaskDateTime(detail.createdAt)}
+                />
+                <DrawerMetaRow
+                  icon={CalendarClock}
+                  label="Due date"
+                  value={dueLabel}
+                  tone={
+                    detail.overdue
+                      ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                      : undefined
+                  }
+                />
               </div>
-              <p className="mt-2 font-sans text-[11px] text-slate-500">
-                Select an employee to view their comments, attachments, and actions.
-              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <DrawerMetaRow
+                  icon={UserRound}
+                  label="From"
+                  value={detail.assignedBy.fullName}
+                />
+                <DrawerMetaRow
+                  icon={Building2}
+                  label="To"
+                  value={detail.department.name}
+                />
+              </div>
+              {(detail.completedAt || detail.cancelledAt) && (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {detail.completedAt && (
+                    <DrawerMetaRow
+                      icon={CheckCircle2}
+                      label="Completed"
+                      value={formatTaskDateTime(detail.completedAt)}
+                      tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    />
+                  )}
+                  {detail.cancelledAt && (
+                    <DrawerMetaRow
+                      icon={XCircle}
+                      label="Cancelled"
+                      value={formatTaskDateTime(detail.cancelledAt)}
+                      tone="bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                    />
+                  )}
+                </div>
+              )}
             </div>
-          )}
+          </DrawerSection>
 
-          <div>
-            <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-              Description
-            </p>
-            <p className="mt-2 whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-300">
+          <DrawerSection title="Assignees" icon={Users} delay={0.08}>
+            <TaskAssigneesList
+              task={detail}
+              activeTaskId={detail.id}
+              selectable={mode === "team" && isMultiAssign}
+              onSelect={onSelectAssignee}
+            />
+          </DrawerSection>
+
+          <DrawerSection title="Description" icon={FileText} delay={0.1}>
+            <p className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-300">
               {detail.description || "No description provided."}
             </p>
-          </div>
+          </DrawerSection>
 
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-                Attachments
-              </p>
-              {canUpload && (
+          <DrawerSection
+            title="Attachments"
+            icon={Paperclip}
+            delay={0.12}
+            action={
+              canUpload ? (
                 <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium hover:bg-muted">
                   <Paperclip className="size-3" />
                   {addAttachments.isPending ? "Uploading…" : "Upload"}
@@ -321,20 +320,21 @@ export function TaskDrawer({
                     }}
                   />
                 </label>
-              )}
-            </div>
+              ) : undefined
+            }
+          >
             {detail.attachments.length === 0 ? (
-              <p className="mt-2 font-sans text-sm text-slate-500">No attachments yet.</p>
+              <p className="font-sans text-sm text-slate-500">No attachments yet.</p>
             ) : (
-              <div className="mt-2 space-y-2">
+              <div className="space-y-2">
                 {detail.attachments.map((file) => (
                   <button
                     key={`${file.fileName}-${file.url.slice(0, 24)}`}
                     type="button"
                     onClick={() => downloadFromUrl(file.url, file.fileName)}
-                    className="flex w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm hover:bg-muted"
+                    className="flex w-full items-center gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted dark:border-border dark:bg-card/70"
                   >
-                    <Paperclip className="size-4 shrink-0" />
+                    <Paperclip className="size-4 shrink-0 text-steel dark:text-gold" />
                     <span className="min-w-0 flex-1 truncate">{file.fileName}</span>
                     <Download className="size-3.5 opacity-60" />
                   </button>
@@ -346,13 +346,9 @@ export function TaskDrawer({
                 JPG, PNG, WEBP, or PDF · max {maxMb} MB each
               </p>
             )}
-          </div>
+          </DrawerSection>
 
-          <div>
-            <p className="mb-2 flex items-center gap-1.5 font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-              <MessageSquare className="size-3.5" />
-              Comments
-            </p>
+          <DrawerSection title="Comments" icon={MessageSquare} delay={0.14}>
             <div className="space-y-3">
               {(detail.comments ?? []).length === 0 ? (
                 <p className="font-sans text-sm text-slate-500">No comments yet.</p>
@@ -384,31 +380,31 @@ export function TaskDrawer({
                   value={comment}
                   onChange={(event) => setComment(event.target.value)}
                   placeholder="Add a comment…"
-                  className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full rounded-xl border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
                 <div className="flex justify-end">
                   <button
                     type="button"
                     disabled={addComment.isPending}
                     onClick={() => void submitComment()}
-                    className="h-8 rounded-lg border px-3 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                    className="h-9 rounded-xl border px-3 text-xs font-medium transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] disabled:opacity-60"
                   >
                     {addComment.isPending ? "Posting…" : "Post comment"}
                   </button>
                 </div>
               </div>
             )}
-          </div>
+          </DrawerSection>
         </div>
 
         {(canUpdate || canReview) && (
-          <div className="flex flex-wrap justify-end gap-2 border-t bg-muted/30 px-5 py-4">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
             {canUpdate && nextStatus && (
               <button
                 type="button"
                 disabled={updateStatus.isPending}
                 onClick={() => updateStatus.mutate({ id: detail.id, status: nextStatus })}
-                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                className="btn-primary h-10 rounded-xl px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : TASK_NEXT_LABEL[detail.status]}
               </button>
@@ -418,7 +414,7 @@ export function TaskDrawer({
                 type="button"
                 disabled={review.isPending}
                 onClick={() => review.mutate(detail.id)}
-                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                className="btn-primary h-10 rounded-xl px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {review.isPending ? "Reviewing…" : "Mark as reviewed"}
               </button>
@@ -477,14 +473,5 @@ export function TaskDrawer({
         </AlertDialogContent>
       </AlertDialog>
     </>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <dt className="font-sans text-xs text-slate-500">{label}</dt>
-      <dd className="text-right font-sans text-sm text-slate-800 dark:text-slate-200">{value}</dd>
-    </div>
   );
 }

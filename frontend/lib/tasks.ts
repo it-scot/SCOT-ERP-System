@@ -263,6 +263,240 @@ export function formatTaskDate(value: string) {
   });
 }
 
+/** Calendar-day relative label for due dates (e.g. "in 5 days", "today", "2 days ago"). */
+export function formatTaskDueRelative(value: string) {
+  const due = new Date(value);
+  if (Number.isNaN(due.getTime())) return "";
+  const dueUtc = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const days = Math.round((dueUtc - todayUtc) / 86_400_000);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  return rtf.format(days, "day");
+}
+
+export function formatTaskDueLabel(value: string) {
+  const absolute = formatTaskDate(value);
+  const relative = formatTaskDueRelative(value);
+  return relative ? `${absolute} · ${relative}` : absolute;
+}
+
+export type MyTasksLayout = "cards" | "table";
+export type MyTasksSort = "dueAsc" | "dueDesc" | "priority";
+export type TeamTasksSort =
+  | "dueAsc"
+  | "dueDesc"
+  | "priorityHigh"
+  | "priorityLow"
+  | "status"
+  | "assignee";
+
+export const MY_TASKS_LAYOUT_KEY = "scot-my-tasks-layout";
+export const MY_TASKS_SORT_KEY = "scot-my-tasks-sort";
+export const TEAM_TASKS_SORT_KEY = "scot-team-tasks-sort";
+
+export const MY_TASKS_SORT_OPTIONS: Array<{ value: MyTasksSort; label: string }> = [
+  { value: "dueAsc", label: "Due date ↑" },
+  { value: "dueDesc", label: "Due date ↓" },
+  { value: "priority", label: "Priority" },
+];
+
+export const TEAM_TASKS_SORT_OPTIONS: Array<{ value: TeamTasksSort; label: string }> = [
+  { value: "dueAsc", label: "Due date ↑" },
+  { value: "dueDesc", label: "Due date ↓" },
+  { value: "priorityHigh", label: "Priority · High → Low" },
+  { value: "priorityLow", label: "Priority · Low → High" },
+  { value: "status", label: "Status" },
+  { value: "assignee", label: "Assignee" },
+];
+
+const PRIORITY_RANK: Record<TaskPriority, number> = {
+  HIGH: 0,
+  MEDIUM: 1,
+  LOW: 2,
+};
+
+const STATUS_RANK: Record<TaskStatus, number> = {
+  PENDING: 0,
+  IN_PROGRESS: 1,
+  COMPLETED: 2,
+  REVIEWED: 3,
+  CANCELLED: 4,
+};
+
+export function sortMyTasks(tasks: TeamTask[], sort: MyTasksSort) {
+  const copy = [...tasks];
+  copy.sort((a, b) => {
+    if (sort === "priority") {
+      const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+      if (byPriority !== 0) return byPriority;
+      return String(a.dueDate).localeCompare(String(b.dueDate));
+    }
+    const byDue = String(a.dueDate).localeCompare(String(b.dueDate));
+    return sort === "dueAsc" ? byDue : -byDue;
+  });
+  return copy;
+}
+
+function compareByTeamSort(
+  sort: TeamTasksSort,
+  a: {
+    dueDate: string;
+    priority: TaskPriority;
+    status: TaskStatus | "MIXED";
+    title: string;
+    assigneeName: string;
+  },
+  b: {
+    dueDate: string;
+    priority: TaskPriority;
+    status: TaskStatus | "MIXED";
+    title: string;
+    assigneeName: string;
+  },
+) {
+  if (sort === "priorityHigh" || sort === "priorityLow") {
+    const dir = sort === "priorityHigh" ? 1 : -1;
+    const byPriority = (PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]) * dir;
+    if (byPriority !== 0) return byPriority;
+    return String(a.dueDate).localeCompare(String(b.dueDate));
+  }
+  if (sort === "status") {
+    const rank = (status: TaskStatus | "MIXED") =>
+      status === "MIXED" ? 99 : STATUS_RANK[status];
+    const byStatus = rank(a.status) - rank(b.status);
+    if (byStatus !== 0) return byStatus;
+    return String(a.dueDate).localeCompare(String(b.dueDate));
+  }
+  if (sort === "assignee") {
+    const byAssignee = a.assigneeName.localeCompare(b.assigneeName);
+    if (byAssignee !== 0) return byAssignee;
+    return a.title.localeCompare(b.title);
+  }
+  const byDue = String(a.dueDate).localeCompare(String(b.dueDate));
+  return sort === "dueAsc" ? byDue : -byDue;
+}
+
+export function sortTeamTasks(tasks: TeamTask[], sort: TeamTasksSort) {
+  const copy = [...tasks];
+  copy.sort((a, b) =>
+    compareByTeamSort(
+      sort,
+      {
+        dueDate: a.dueDate,
+        priority: a.priority,
+        status: a.status,
+        title: a.title,
+        assigneeName: a.assignedTo.fullName,
+      },
+      {
+        dueDate: b.dueDate,
+        priority: b.priority,
+        status: b.status,
+        title: b.title,
+        assigneeName: b.assignedTo.fullName,
+      },
+    ),
+  );
+  return copy;
+}
+
+export function sortTeamTaskGroups(groups: TaskGroup[], sort: TeamTasksSort) {
+  const copy = [...groups];
+  copy.sort((a, b) =>
+    compareByTeamSort(
+      sort,
+      {
+        dueDate: a.dueDate,
+        priority: a.priority,
+        status: a.status,
+        title: a.title,
+        assigneeName: a.assignees[0]?.assignedTo.fullName ?? a.title,
+      },
+      {
+        dueDate: b.dueDate,
+        priority: b.priority,
+        status: b.status,
+        title: b.title,
+        assigneeName: b.assignees[0]?.assignedTo.fullName ?? b.title,
+      },
+    ),
+  );
+  return copy;
+}
+
+export function readTeamTasksSort(): TeamTasksSort {
+  if (typeof window === "undefined") return "dueAsc";
+  try {
+    const raw = window.localStorage.getItem(TEAM_TASKS_SORT_KEY);
+    if (
+      raw === "dueAsc" ||
+      raw === "dueDesc" ||
+      raw === "priorityHigh" ||
+      raw === "priorityLow" ||
+      raw === "status" ||
+      raw === "assignee"
+    ) {
+      return raw;
+    }
+    return "dueAsc";
+  } catch {
+    return "dueAsc";
+  }
+}
+
+export function writeTeamTasksSort(sort: TeamTasksSort) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(TEAM_TASKS_SORT_KEY, sort);
+}
+
+export function readMyTasksLayout(): MyTasksLayout {
+  if (typeof window === "undefined") return "cards";
+  try {
+    const raw = window.localStorage.getItem(MY_TASKS_LAYOUT_KEY);
+    return raw === "table" ? "table" : "cards";
+  } catch {
+    return "cards";
+  }
+}
+
+export function writeMyTasksLayout(layout: MyTasksLayout) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(MY_TASKS_LAYOUT_KEY, layout);
+}
+
+export function readMyTasksSort(): MyTasksSort {
+  if (typeof window === "undefined") return "dueAsc";
+  try {
+    const raw = window.localStorage.getItem(MY_TASKS_SORT_KEY);
+    if (raw === "dueDesc" || raw === "priority" || raw === "dueAsc") return raw;
+    return "dueAsc";
+  } catch {
+    return "dueAsc";
+  }
+}
+
+export function writeMyTasksSort(sort: MyTasksSort) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(MY_TASKS_SORT_KEY, sort);
+}
+
+/** Matches `StatusPill` tones: Low=amber, Medium=blue, High=rose. */
+export const TASK_PRIORITY_ACCENT: Record<TaskPriority, string> = {
+  LOW: "border-l-amber-400 dark:border-l-amber-500",
+  MEDIUM: "border-l-blue-400 dark:border-l-blue-500",
+  HIGH: "border-l-rose-500 dark:border-l-rose-400",
+};
+
+export const TASK_PRIORITY_DOT: Record<TaskPriority, string> = {
+  LOW: "bg-amber-500 dark:bg-amber-400",
+  MEDIUM: "bg-blue-500 dark:bg-blue-400",
+  HIGH: "bg-rose-500 dark:bg-rose-400",
+};
+
 export function formatTaskDateTime(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;

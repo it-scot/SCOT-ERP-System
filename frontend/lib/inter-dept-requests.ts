@@ -105,6 +105,86 @@ export const INTER_DEPT_ATTACHMENT_ACCEPT = TICKET_ATTACHMENT_ACCEPT;
 /** Matches backend `@ArrayMaxSize(5)` on create / deliver DTOs. */
 export const INTER_DEPT_ATTACHMENT_MAX = 5;
 
+export type InterDeptRequestSort =
+  | "dueAsc"
+  | "dueDesc"
+  | "priorityHigh"
+  | "priorityLow"
+  | "status";
+
+export const INTER_DEPT_SORT_OPTIONS: Array<{ value: InterDeptRequestSort; label: string }> = [
+  { value: "dueAsc", label: "Due date ↑" },
+  { value: "dueDesc", label: "Due date ↓" },
+  { value: "priorityHigh", label: "Priority · High → Low" },
+  { value: "priorityLow", label: "Priority · Low → High" },
+  { value: "status", label: "Status" },
+];
+
+export const INTER_DEPT_SORT_KEY = "scot-inter-dept-request-sort";
+
+const INTER_DEPT_PRIORITY_RANK: Record<TaskPriority, number> = {
+  HIGH: 0,
+  MEDIUM: 1,
+  LOW: 2,
+};
+
+const INTER_DEPT_STATUS_RANK: Record<InterDeptRequestStatus, number> = {
+  REQUESTED: 0,
+  ASSIGNED: 1,
+  IN_PROGRESS: 2,
+  COMPLETED: 3,
+  DELIVERED: 4,
+  CANCELLED: 5,
+};
+
+export function sortInterDeptRequests(
+  rows: InterDeptRequest[],
+  sort: InterDeptRequestSort,
+) {
+  const copy = [...rows];
+  copy.sort((a, b) => {
+    if (sort === "priorityHigh" || sort === "priorityLow") {
+      const dir = sort === "priorityHigh" ? 1 : -1;
+      const byPriority =
+        (INTER_DEPT_PRIORITY_RANK[a.priority] - INTER_DEPT_PRIORITY_RANK[b.priority]) * dir;
+      if (byPriority !== 0) return byPriority;
+      return String(a.dueDate).localeCompare(String(b.dueDate));
+    }
+    if (sort === "status") {
+      const byStatus = INTER_DEPT_STATUS_RANK[a.status] - INTER_DEPT_STATUS_RANK[b.status];
+      if (byStatus !== 0) return byStatus;
+      return String(a.dueDate).localeCompare(String(b.dueDate));
+    }
+    const byDue = String(a.dueDate).localeCompare(String(b.dueDate));
+    return sort === "dueAsc" ? byDue : -byDue;
+  });
+  return copy;
+}
+
+export function readInterDeptRequestSort(): InterDeptRequestSort {
+  if (typeof window === "undefined") return "dueAsc";
+  try {
+    const raw = window.localStorage.getItem(INTER_DEPT_SORT_KEY);
+    if (
+      raw === "dueAsc" ||
+      raw === "dueDesc" ||
+      raw === "priorityHigh" ||
+      raw === "priorityLow" ||
+      raw === "status"
+    ) {
+      return raw;
+    }
+    return "dueAsc";
+  } catch {
+    return "dueAsc";
+  }
+}
+
+export function writeInterDeptRequestSort(sort: InterDeptRequestSort) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(INTER_DEPT_SORT_KEY, sort);
+}
+
 export function canCancelInterDeptRequest(status: InterDeptRequestStatus) {
   return status !== "DELIVERED" && status !== "CANCELLED";
 }

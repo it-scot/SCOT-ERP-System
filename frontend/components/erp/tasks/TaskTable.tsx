@@ -1,18 +1,24 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronRight, ClipboardList, Users } from "lucide-react";
+import { ChevronRight, ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
+import { TaskAssigneesPreview } from "@/components/erp/tasks/TaskAssigneesList";
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
 import {
   formatAssigneeCount,
   formatTaskDate,
+  formatTaskDueRelative,
   groupTeamTasks,
+  resolveGroupAssignees,
+  sortTeamTaskGroups,
+  sortTeamTasks,
   TASK_PRIORITY_LABELS,
   type TaskGroup,
   type TaskStatus,
   type TeamTask,
+  type TeamTasksSort,
 } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +31,9 @@ export function TaskTable({
   error,
   showAssignee,
   groupByAssignment,
+  preserveOrder,
+  listSort,
+  showRelativeDue,
   emptyTitle,
   emptyHint,
   onOpen,
@@ -35,6 +44,12 @@ export function TaskTable({
   error?: boolean;
   showAssignee?: boolean;
   groupByAssignment?: boolean;
+  /** When true, keep the incoming task order (e.g. workspace-level sort). */
+  preserveOrder?: boolean;
+  /** Workspace-level sort (HOD Team Tasks dropdown). Disables column header sort. */
+  listSort?: TeamTasksSort;
+  /** Show absolute + relative due date labels. */
+  showRelativeDue?: boolean;
   emptyTitle: string;
   emptyHint: string;
   onOpen: (task: TeamTask) => void;
@@ -43,6 +58,7 @@ export function TaskTable({
   const [sortKey, setSortKey] = useState<SortKey>("dueDate");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
+  const lockOrder = Boolean(preserveOrder || listSort);
 
   const groups = useMemo(
     () => (groupByAssignment ? groupTeamTasks(tasks) : null),
@@ -51,21 +67,25 @@ export function TaskTable({
 
   useEffect(() => {
     setPage(1);
-  }, [tasks, groupByAssignment]);
+  }, [tasks, groupByAssignment, listSort]);
 
   const sortedTasks = useMemo(() => {
     if (groups) return [];
+    if (listSort) return sortTeamTasks(tasks, listSort);
+    if (preserveOrder) return tasks;
     const copy = [...tasks];
     copy.sort((a, b) => compareTasks(a, b, sortKey, sortDir));
     return copy;
-  }, [groups, sortDir, sortKey, tasks]);
+  }, [groups, listSort, preserveOrder, sortDir, sortKey, tasks]);
 
   const sortedGroups = useMemo(() => {
     if (!groups) return [];
+    if (listSort) return sortTeamTaskGroups(groups, listSort);
+    if (preserveOrder) return groups;
     const copy = [...groups];
     copy.sort((a, b) => compareGroups(a, b, sortKey, sortDir));
     return copy;
-  }, [groups, sortDir, sortKey]);
+  }, [groups, listSort, preserveOrder, sortDir, sortKey]);
 
   const pageItems = groups ? sortedGroups : sortedTasks;
   const pageCount = Math.max(1, Math.ceil(pageItems.length / PAGE_SIZE));
@@ -131,21 +151,50 @@ export function TaskTable({
           <table className="min-w-[760px] w-full text-left">
             <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
               <tr>
-                <SortHead label="Task" active={sortKey === "title"} onClick={() => toggleSort("title")} />
-                {showAssignee && (
+                {lockOrder ? (
+                  <th className="px-4 py-3 font-medium">Task</th>
+                ) : (
+                  <SortHead label="Task" active={sortKey === "title"} onClick={() => toggleSort("title")} />
+                )}
+                {showAssignee &&
+                  (lockOrder ? (
+                    <th className="px-4 py-3 font-medium">
+                      {groupByAssignment ? "Assignees" : "Employee"}
+                    </th>
+                  ) : (
+                    <SortHead
+                      label={groupByAssignment ? "Assignees" : "Employee"}
+                      active={sortKey === "assignee"}
+                      onClick={() => toggleSort("assignee")}
+                    />
+                  ))}
+                {lockOrder ? (
+                  <th className="px-4 py-3 font-medium">Due</th>
+                ) : (
                   <SortHead
-                    label={groupByAssignment ? "Assignees" : "Employee"}
-                    active={sortKey === "assignee"}
-                    onClick={() => toggleSort("assignee")}
+                    label="Due"
+                    active={sortKey === "dueDate"}
+                    onClick={() => toggleSort("dueDate")}
                   />
                 )}
-                <SortHead label="Due" active={sortKey === "dueDate"} onClick={() => toggleSort("dueDate")} />
-                <SortHead
-                  label="Priority"
-                  active={sortKey === "priority"}
-                  onClick={() => toggleSort("priority")}
-                />
-                <SortHead label="Status" active={sortKey === "status"} onClick={() => toggleSort("status")} />
+                {lockOrder ? (
+                  <th className="px-4 py-3 font-medium">Priority</th>
+                ) : (
+                  <SortHead
+                    label="Priority"
+                    active={sortKey === "priority"}
+                    onClick={() => toggleSort("priority")}
+                  />
+                )}
+                {lockOrder ? (
+                  <th className="px-4 py-3 font-medium">Status</th>
+                ) : (
+                  <SortHead
+                    label="Status"
+                    active={sortKey === "status"}
+                    onClick={() => toggleSort("status")}
+                  />
+                )}
                 <th className="w-12 px-2 py-3">
                   <span className="sr-only">Open</span>
                 </th>
@@ -165,7 +214,10 @@ export function TaskTable({
                           openGroup(group);
                         }
                       }}
-                      className="cursor-pointer border-b border-slate-100 last:border-0 transition-colors hover:bg-muted/60 dark:border-border/60 dark:hover:bg-muted/40"
+                      className={cn(
+                        "cursor-pointer border-b border-slate-100 last:border-0 transition-colors hover:bg-muted/60 dark:border-border/60 dark:hover:bg-muted/40",
+                        group.overdue && "bg-rose-50/50 dark:bg-rose-950/20",
+                      )}
                     >
                       <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
                         <span className="block">{group.title}</span>
@@ -174,13 +226,21 @@ export function TaskTable({
                             Overdue
                           </span>
                         )}
+                        {!showAssignee && group.assignees.length > 1 && (
+                          <TaskAssigneesPreview
+                            assignees={group.assignees}
+                            className="mt-1.5"
+                          />
+                        )}
                       </td>
                       {showAssignee && (
                         <td className="px-4 py-3">
                           <AssigneeCell group={group} />
                         </td>
                       )}
-                      <td className="px-4 py-3">{formatTaskDate(group.dueDate)}</td>
+                      <td className="px-4 py-3">
+                        <DueCell value={group.dueDate} overdue={group.overdue} relative={showRelativeDue} />
+                      </td>
                       <td className="px-4 py-3">
                         <StatusPill status={TASK_PRIORITY_LABELS[group.priority]} />
                       </td>
@@ -214,7 +274,10 @@ export function TaskTable({
                           onOpen(row);
                         }
                       }}
-                      className="cursor-pointer border-b border-slate-100 last:border-0 transition-colors hover:bg-muted/60 dark:border-border/60 dark:hover:bg-muted/40"
+                      className={cn(
+                        "cursor-pointer border-b border-slate-100 last:border-0 transition-colors hover:bg-muted/60 dark:border-border/60 dark:hover:bg-muted/40",
+                        row.overdue && "bg-rose-50/50 dark:bg-rose-950/20",
+                      )}
                     >
                       <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
                         <span className="block">{row.title}</span>
@@ -223,14 +286,30 @@ export function TaskTable({
                             Overdue
                           </span>
                         )}
+                        {!showAssignee && (
+                          <TaskAssigneesPreview
+                            assignees={resolveGroupAssignees(row)}
+                            className="mt-1.5"
+                          />
+                        )}
                       </td>
                       {showAssignee && (
                         <td className="px-4 py-3">
-                          {row.assignedTo.fullName}
-                          {row.assignedTo.employeeId ? ` · ${row.assignedTo.employeeId}` : ""}
+                          {resolveGroupAssignees(row).length > 1 ? (
+                            <TaskAssigneesPreview assignees={resolveGroupAssignees(row)} />
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <span className="grid size-7 place-items-center rounded-full border-2 border-white bg-navy text-[10px] font-semibold text-white dark:border-card">
+                                {initials(row.assignedTo.fullName)}
+                              </span>
+                              <span>{row.assignedTo.fullName}</span>
+                            </div>
+                          )}
                         </td>
                       )}
-                      <td className="px-4 py-3">{formatTaskDate(row.dueDate)}</td>
+                      <td className="px-4 py-3">
+                        <DueCell value={row.dueDate} overdue={row.overdue} relative={showRelativeDue} />
+                      </td>
                       <td className="px-4 py-3">
                         <StatusPill status={TASK_PRIORITY_LABELS[row.priority]} />
                       </td>
@@ -265,17 +344,22 @@ export function TaskTable({
                 type="button"
                 onClick={() => openGroup(group)}
                 whileTap={{ scale: 0.99 }}
-                className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-colors hover:bg-muted/50 dark:border-border dark:bg-card/90 dark:hover:bg-muted/40"
+                className={cn(
+                  "rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-colors hover:bg-muted/50 dark:border-border dark:bg-card/90 dark:hover:bg-muted/40",
+                  group.overdue && "border-rose-200/80 bg-rose-50/60 dark:border-rose-900/50 dark:bg-rose-950/20",
+                )}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {group.title}
                     </p>
                     <p className="mt-1 font-sans text-xs text-slate-500">
                       Due {formatTaskDate(group.dueDate)}
+                      {showRelativeDue ? ` · ${formatTaskDueRelative(group.dueDate)}` : ""}
                       {showAssignee ? ` · ${formatAssigneeCount(group.assignees.length)}` : ""}
                     </p>
+                    <TaskAssigneesPreview assignees={group.assignees} className="mt-2" />
                   </div>
                   <GroupStatus status={group.status} />
                 </div>
@@ -291,17 +375,27 @@ export function TaskTable({
                 type="button"
                 onClick={() => onOpen(row)}
                 whileTap={{ scale: 0.99 }}
-                className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-colors hover:bg-muted/50 dark:border-border dark:bg-card/90 dark:hover:bg-muted/40"
+                className={cn(
+                  "rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-colors hover:bg-muted/50 dark:border-border dark:bg-card/90 dark:hover:bg-muted/40",
+                  row.overdue && "border-rose-200/80 bg-rose-50/60 dark:border-rose-900/50 dark:bg-rose-950/20",
+                )}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {row.title}
                     </p>
                     <p className="mt-1 font-sans text-xs text-slate-500">
                       Due {formatTaskDate(row.dueDate)}
-                      {showAssignee ? ` · ${row.assignedTo.fullName}` : ""}
+                      {showRelativeDue ? ` · ${formatTaskDueRelative(row.dueDate)}` : ""}
+                      {showAssignee && resolveGroupAssignees(row).length <= 1
+                        ? ` · ${row.assignedTo.fullName}`
+                        : ""}
                     </p>
+                    <TaskAssigneesPreview
+                      assignees={resolveGroupAssignees(row)}
+                      className="mt-2"
+                    />
                   </div>
                   <TaskStatusBadge status={row.status} />
                 </div>
@@ -340,42 +434,47 @@ export function TaskTable({
   );
 }
 
+function DueCell({
+  value,
+  overdue,
+  relative,
+}: {
+  value: string;
+  overdue?: boolean;
+  relative?: boolean;
+}) {
+  const relativeLabel = relative ? formatTaskDueRelative(value) : "";
+  return (
+    <div>
+      <span className={cn(overdue && "text-rose-700 dark:text-rose-300")}>{formatTaskDate(value)}</span>
+      {relativeLabel ? (
+        <span
+          className={cn(
+            "mt-0.5 block font-sans text-[11px] text-slate-500 dark:text-slate-400",
+            overdue && "text-rose-600 dark:text-rose-400",
+          )}
+        >
+          {relativeLabel}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function AssigneeCell({ group }: { group: TaskGroup }) {
   if (group.assignees.length === 1) {
     const person = group.assignees[0]!.assignedTo;
     return (
-      <>
-        {person.fullName}
-        {person.employeeId ? ` · ${person.employeeId}` : ""}
-      </>
+      <div className="flex items-center gap-2">
+        <span className="grid size-7 place-items-center rounded-full border-2 border-white bg-navy text-[10px] font-semibold text-white dark:border-card">
+          {initials(person.fullName)}
+        </span>
+        <span className="font-sans text-sm text-slate-700 dark:text-slate-300">{person.fullName}</span>
+      </div>
     );
   }
 
-  const preview = group.assignees.slice(0, 3);
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex -space-x-2">
-        {preview.map((row) => (
-          <span
-            key={row.taskId}
-            title={row.assignedTo.fullName}
-            className="grid size-7 place-items-center rounded-full border-2 border-white bg-navy text-[10px] font-semibold text-white dark:border-card"
-          >
-            {initials(row.assignedTo.fullName)}
-          </span>
-        ))}
-        {group.assignees.length > 3 && (
-          <span className="grid size-7 place-items-center rounded-full border-2 border-white bg-muted text-[10px] font-semibold text-slate-600 dark:border-card dark:text-slate-300">
-            +{group.assignees.length - 3}
-          </span>
-        )}
-      </div>
-      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-        <Users className="size-3.5" />
-        {formatAssigneeCount(group.assignees.length)}
-      </span>
-    </div>
-  );
+  return <TaskAssigneesPreview assignees={group.assignees} />;
 }
 
 function GroupStatus({ status }: { status: TaskStatus | "MIXED" }) {
