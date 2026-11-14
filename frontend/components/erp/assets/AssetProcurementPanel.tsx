@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
@@ -114,6 +115,8 @@ export function AssetProcurementPanel({
             const quotesReady =
               request.status === "SENT_TO_DI" ||
               request.status === "VERIFIED_BY_DI" ||
+              request.status === "PENDING_COO" ||
+              request.status === "APPROVED_BY_COO" ||
               request.status === "PURCHASED" ||
               request.status === "HANDED_OVER" ||
               request.status === "REJECTED";
@@ -154,6 +157,7 @@ export function AssetProcurementPanel({
                 <ProcurementTimeline
                   status={request.status}
                   rejectionReason={request.rejectionReason}
+                  request={request}
                 />
 
                 {!quotesReady ? (
@@ -207,6 +211,17 @@ export function AssetProcurementPanel({
                   </div>
                 )}
 
+                {request.status === "PENDING_COO" && (
+                  <p className="mt-3 font-sans text-xs text-slate-500">
+                    Sent to COO for approval. Admin can purchase after COO approves.
+                  </p>
+                )}
+                {request.status === "APPROVED_BY_COO" && (
+                  <p className="mt-3 font-sans text-xs text-slate-500">
+                    COO approved. Waiting for Admin to mark purchased.
+                  </p>
+                )}
+
                 {canAct && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
@@ -231,6 +246,11 @@ export function AssetProcurementPanel({
                   </div>
                 )}
 
+                <ProcurementActivityLog
+                  activities={request.activities ?? []}
+                  defaultOpen={highlighted}
+                />
+
                 <ProcurementComments
                   requestId={request.id}
                   actorUserId={actorUserId}
@@ -247,8 +267,8 @@ export function AssetProcurementPanel({
       <ProcurementConfirmDialog
         open={confirm?.kind === "verify"}
         title="Verify selected quotation?"
-        description="Confirm that the selected supplier quote is approved. Admin can then mark it purchased."
-        confirmLabel="Verify quotation"
+        description="Confirm that the selected supplier quote is approved. The request will go to COO for final approval before Admin can purchase."
+        confirmLabel="Verify and send to COO"
         confirming={working}
         onConfirm={() => void runConfirm()}
         onOpenChange={(open) => {

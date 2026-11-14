@@ -509,13 +509,13 @@ export function useVerifyProcurement() {
       actorRole: Role;
     }) =>
       updateProcurementStatus(payload.requestId, {
-        status: "VERIFIED_BY_DI",
+        status: "PENDING_COO",
         actorUserId: payload.actorUserId,
         actorRole: payload.actorRole,
       }),
     onSuccess: () => {
       invalidateAssets(queryClient);
-      toast.success("Quotation verified");
+      toast.success("Verified — sent to COO for approval");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not verify request");
@@ -619,10 +619,12 @@ export function useUpdateProcurement() {
       invalidateAssets(queryClient);
       const messages: Partial<Record<ProcurementStatus, string>> = {
         SENT_TO_DI: "Sent to DI for verification",
+        PENDING_COO: "Verified — sent to COO for approval",
+        APPROVED_BY_COO: "COO approved — Admin can purchase",
         PURCHASED: "Marked as purchased",
         HANDED_OVER: "Marked as handed over",
         REJECTED: "Quotation rejected — Admin can update and resend",
-        QUOTATIONS_ADDED: "Quotations updated",
+        QUOTATIONS_ADDED: "Returned to Admin for quotations",
       };
       toast.success(messages[variables.status] ?? "Procurement updated");
     },

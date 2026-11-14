@@ -62,6 +62,7 @@ const pending = new Set([
   "Quotations",
   "Quotations added",
   "Sent to DI",
+  "Pending COO",
   "Temporary",
   "Internal",
   "External",
@@ -81,6 +82,7 @@ const success = new Set([
   "Completed",
   "Reviewed",
   "Verified",
+  "COO approved",
   "Purchased",
   "Handed over",
 ]);

@@ -29,6 +29,9 @@ export type NotificationType =
   | "PROCUREMENT_CREATED"
   | "PROCUREMENT_SENT_TO_DI"
   | "PROCUREMENT_VERIFIED"
+  | "PROCUREMENT_PENDING_COO"
+  | "PROCUREMENT_COO_APPROVED"
+  | "PROCUREMENT_COO_REJECTED"
   | "PROCUREMENT_REJECTED"
   | "PROCUREMENT_PURCHASED"
   | "PROCUREMENT_HANDED_OVER"
@@ -144,6 +147,9 @@ export function isProcurementNotification(type: NotificationType) {
     type === "PROCUREMENT_CREATED" ||
     type === "PROCUREMENT_SENT_TO_DI" ||
     type === "PROCUREMENT_VERIFIED" ||
+    type === "PROCUREMENT_PENDING_COO" ||
+    type === "PROCUREMENT_COO_APPROVED" ||
+    type === "PROCUREMENT_COO_REJECTED" ||
     type === "PROCUREMENT_REJECTED" ||
     type === "PROCUREMENT_PURCHASED" ||
     type === "PROCUREMENT_HANDED_OVER" ||
@@ -160,6 +166,11 @@ export function procurementRequestHref(
   role: string | null | undefined,
   requestId: string | null | undefined,
 ) {
+  if (role === "COO" || role === "HOD") {
+    const base = "/procurement";
+    if (!requestId) return base;
+    return `${base}?request=${requestId}`;
+  }
   const base = role === "ADMIN_LOGISTICS" ? "/inventory" : "/assets";
   if (!requestId) return `${base}?tab=procurement`;
   return `${base}?tab=procurement&request=${requestId}`;

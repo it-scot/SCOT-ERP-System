@@ -485,9 +485,10 @@ export async function seedAssets(
             'Stock toner and a maintenance kit after repeated FIN-P2 fade reports.',
           specifications: 'HP 59A toner x4, M404 maintenance kit x1.',
           quantity: 1,
-          status: ProcurementStatus.VERIFIED_BY_DI,
+          status: ProcurementStatus.PENDING_COO,
           verifiedById: diId,
           verifiedAt: new Date('2026-10-21T11:00:00'),
+          sentToDiAt: new Date('2026-10-20T14:00:00'),
           quotations: {
             create: [
               {

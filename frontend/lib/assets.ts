@@ -12,6 +12,8 @@ export type ProcurementStatus =
   | "QUOTATIONS_ADDED"
   | "SENT_TO_DI"
   | "VERIFIED_BY_DI"
+  | "PENDING_COO"
+  | "APPROVED_BY_COO"
   | "PURCHASED"
   | "HANDED_OVER"
   | "REJECTED";
@@ -171,6 +173,17 @@ export type ProcurementComment = {
   author: AssetStaff;
 };
 
+export type ProcurementActivity = {
+  id: string;
+  procurementRequestId: string;
+  actorId: string | null;
+  action: string;
+  message: string;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  actor: AssetStaff | null;
+};
+
 export type ProcurementRequest = {
   id: string;
   requestedById: string;
@@ -183,14 +196,20 @@ export type ProcurementRequest = {
   verifiedById: string | null;
   verifiedAt: string | null;
   sentToDiAt: string | null;
+  cooApprovedById: string | null;
+  cooApprovedAt: string | null;
+  purchasedAt: string | null;
+  handedOverAt: string | null;
   rejectionReason: string | null;
   createdAt: string;
   updatedAt: string;
   requestedBy: AssetStaff;
   verifiedBy: AssetStaff | null;
+  cooApprovedBy: AssetStaff | null;
   linkedTicket: AssetTicketRef | null;
   quotations: Quotation[];
   comments: ProcurementComment[];
+  activities: ProcurementActivity[];
 };
 
 export type AssetsFilters = {
@@ -538,22 +557,25 @@ export const PROCUREMENT_STATUS_LABELS: Record<ProcurementStatus, string> = {
   QUOTATIONS_ADDED: "Quotations added",
   SENT_TO_DI: "Sent to DI",
   VERIFIED_BY_DI: "Verified",
+  PENDING_COO: "Pending COO",
+  APPROVED_BY_COO: "COO approved",
   PURCHASED: "Purchased",
   HANDED_OVER: "Handed over",
   REJECTED: "Rejected",
 };
 
 export const PROCUREMENT_TIMELINE_STEPS: Array<{
-  status: Exclude<ProcurementStatus, "REJECTED">;
+  key: string;
   label: string;
   emoji: string;
 }> = [
-  { status: "PENDING", label: "Pending", emoji: "📝" },
-  { status: "QUOTATIONS_ADDED", label: "Quotations added", emoji: "📄" },
-  { status: "SENT_TO_DI", label: "Sent to DI", emoji: "📤" },
-  { status: "VERIFIED_BY_DI", label: "Verified", emoji: "✅" },
-  { status: "PURCHASED", label: "Purchased", emoji: "🛒" },
-  { status: "HANDED_OVER", label: "Handed over", emoji: "📦" },
+  { key: "PENDING", label: "Pending", emoji: "📝" },
+  { key: "QUOTATIONS_ADDED", label: "Quotations", emoji: "📄" },
+  { key: "SENT_TO_DI", label: "Sent to DI", emoji: "📤" },
+  { key: "VERIFIED_BY_DI", label: "Verified", emoji: "✅" },
+  { key: "APPROVED_BY_COO", label: "COO Approved", emoji: "🏛️" },
+  { key: "PURCHASED", label: "Purchased", emoji: "🛒" },
+  { key: "HANDED_OVER", label: "Handed over", emoji: "📦" },
 ];
 
 export function isProcurementEditable(status: ProcurementStatus) {
@@ -562,8 +584,25 @@ export function isProcurementEditable(status: ProcurementStatus) {
 
 export function procurementTimelineIndex(status: ProcurementStatus) {
   if (status === "REJECTED") return 2;
-  const index = PROCUREMENT_TIMELINE_STEPS.findIndex((step) => step.status === status);
-  return index >= 0 ? index : 0;
+  switch (status) {
+    case "PENDING":
+      return 0;
+    case "QUOTATIONS_ADDED":
+      return 1;
+    case "SENT_TO_DI":
+      return 2;
+    case "VERIFIED_BY_DI":
+      return 3;
+    case "PENDING_COO":
+      return 4;
+    case "APPROVED_BY_COO":
+    case "PURCHASED":
+      return 5;
+    case "HANDED_OVER":
+      return 6;
+    default:
+      return 0;
+  }
 }
 
 /** 0–1 fill for the connector line. Handed over fills fully. */

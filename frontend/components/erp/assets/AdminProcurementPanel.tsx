@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { FileText, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
@@ -102,7 +103,7 @@ export function AdminProcurementPanel({
       : confirm?.kind === "purchase"
         ? {
             title: "Mark as purchased?",
-            description: "Confirm that the verified quotation has been purchased.",
+            description: "Confirm that the COO-approved quotation has been purchased.",
             confirmLabel: "Mark purchased",
           }
         : confirm?.kind === "handover"
@@ -116,8 +117,8 @@ export function AdminProcurementPanel({
   return (
     <div className="space-y-4">
       <p className="font-sans text-xs text-slate-500">
-        Requests from Digital Infrastructure update automatically. Add quotations, edit until you
-        send to DI, then complete purchase and handover after verification.
+        Requests from Digital Infrastructure update automatically. Add quotations, send to DI, wait
+        for DI verify and COO approval, then complete purchase and handover.
       </p>
 
       {requests.length === 0 ? (
@@ -133,9 +134,11 @@ export function AdminProcurementPanel({
             const canSend =
               (request.status === "QUOTATIONS_ADDED" || request.status === "REJECTED") &&
               request.quotations.length > 0;
-            const canPurchase = request.status === "VERIFIED_BY_DI";
+            const canPurchase = request.status === "APPROVED_BY_COO";
             const canHandOver = request.status === "PURCHASED";
             const locked = !editable;
+            const awaitingCoo =
+              request.status === "PENDING_COO" || request.status === "VERIFIED_BY_DI";
 
             const highlighted = highlightedRequestId === request.id;
             return (
@@ -172,6 +175,7 @@ export function AdminProcurementPanel({
                 <ProcurementTimeline
                   status={request.status}
                   rejectionReason={request.rejectionReason}
+                  request={request}
                 />
 
                 {request.quotations.length === 0 ? (
@@ -249,6 +253,11 @@ export function AdminProcurementPanel({
                     Quotations are locked while DI reviews this request.
                   </p>
                 )}
+                {awaitingCoo && (
+                  <p className="mt-3 font-sans text-xs text-slate-500">
+                    DI verified — waiting for COO approval before purchase.
+                  </p>
+                )}
 
                 <div className="mt-3 flex flex-wrap gap-2">
                   {editable && (
@@ -291,6 +300,11 @@ export function AdminProcurementPanel({
                     </button>
                   )}
                 </div>
+
+                <ProcurementActivityLog
+                  activities={request.activities ?? []}
+                  defaultOpen={highlighted}
+                />
 
                 <ProcurementComments
                   requestId={request.id}
