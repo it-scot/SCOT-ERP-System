@@ -95,6 +95,8 @@ const info = new Set([
   "Network",
   "Hardware",
   "Software",
+  "IT",
+  "Non-IT",
 ]);
 
 const tone = (s: string) =>

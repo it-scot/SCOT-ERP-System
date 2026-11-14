@@ -1,21 +1,22 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Package } from "lucide-react";
+import { Package, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
+import { AssetTypeIcon } from "@/components/erp/assets/asset-type-icon";
 import { MyAssetDrawer } from "@/components/erp/assets/MyAssetDrawer";
-import {
-  AssetConditionBadge,
-  AssetStatusBadge,
-} from "@/components/erp/assets/AssetStatusBadge";
+import { AssetConditionBadge } from "@/components/erp/assets/AssetStatusBadge";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useAssets } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { currentAssignee, formatAssetDateTime, type Asset } from "@/lib/assets";
+import { currentAssignee, formatAssetDate, type Asset } from "@/lib/assets";
 import { isStaffDashboard } from "@/lib/dashboard-view";
+import { cn } from "@/lib/utils";
+
+type CategoryFilter = "ALL" | "IT" | "NON_IT";
 
 export function MyAssetsWorkspace() {
   const router = useRouter();
@@ -24,12 +25,36 @@ export function MyAssetsWorkspace() {
   const actor = useDashboardActor();
   const userId = actor.user?.id ?? null;
   const selectedId = searchParams.get("asset");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<CategoryFilter>("ALL");
 
   const assetsQuery = useAssets({ userId: userId ?? undefined }, { enabled: Boolean(userId) });
   const assets = assetsQuery.data ?? [];
   const selected = useMemo(
     () => assets.find((asset) => asset.id === selectedId) ?? null,
     [assets, selectedId],
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return assets.filter((asset) => {
+      if (category !== "ALL" && asset.category !== category) return false;
+      if (!q) return true;
+      return (
+        asset.assetCode.toLowerCase().includes(q) ||
+        asset.name.toLowerCase().includes(q) ||
+        asset.type.toLowerCase().includes(q)
+      );
+    });
+  }, [assets, category, search]);
+
+  const itAssets = useMemo(
+    () => filtered.filter((asset) => asset.category === "IT"),
+    [filtered],
+  );
+  const nonItAssets = useMemo(
+    () => filtered.filter((asset) => asset.category === "NON_IT"),
+    [filtered],
   );
 
   useEffect(() => {
@@ -52,6 +77,8 @@ export function MyAssetsWorkspace() {
     router.push(query ? `/my-assets?${query}` : "/my-assets");
   };
 
+  const showGrouped = category === "ALL";
+
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader eyebrow={actor.workspace.eyebrow} title="My Assets">
@@ -60,124 +87,194 @@ export function MyAssetsWorkspace() {
         </p>
       </PageHeader>
 
+      {!assetsQuery.isLoading && !assetsQuery.isError && assets.length > 0 && (
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by code or name…"
+              className="h-10 w-full rounded-xl border border-slate-200/80 bg-white/90 pl-9 pr-3 font-sans text-sm text-slate-800 outline-none ring-offset-background placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-100"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-muted p-1">
+            {(
+              [
+                { id: "ALL", label: "All" },
+                { id: "IT", label: "IT" },
+                { id: "NON_IT", label: "Non-IT" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCategory(item.id)}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 font-sans text-xs font-medium transition-colors cursor-pointer",
+                  category === item.id
+                    ? "bg-card text-slate-900 shadow-sm dark:text-slate-100"
+                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {assetsQuery.isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="h-36 animate-pulse rounded-2xl bg-muted" />
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="h-40 animate-pulse rounded-2xl bg-muted" />
           ))}
         </div>
       ) : assetsQuery.isError ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-6 py-12 text-center dark:border-rose-900 dark:bg-rose-950/40">
-          <p className="font-sans text-sm font-medium text-rose-800 dark:text-rose-300">Could not load your assets</p>
+          <p className="font-sans text-sm font-medium text-rose-800 dark:text-rose-300">
+            Could not load your assets
+          </p>
         </div>
       ) : assets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
-          <Package className="mx-auto size-8 text-slate-400" />
-          <p className="mt-3 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-            No assets are assigned to you
-          </p>
-          <p className="mt-1 font-sans text-xs text-slate-500">
-            Items issued by Digital Infrastructure or Admin & Logistics will appear here.
-          </p>
+        <EmptyState
+          title="No assets are assigned to you"
+          description="Items issued by Digital Infrastructure or Admin & Logistics will appear here."
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="No matching assets"
+          description="Try a different search or category filter."
+        />
+      ) : showGrouped ? (
+        <div className="space-y-8">
+          {itAssets.length > 0 && (
+            <AssetSection
+              title="IT assets"
+              count={itAssets.length}
+              assets={itAssets}
+              onOpen={openAsset}
+            />
+          )}
+          {nonItAssets.length > 0 && (
+            <AssetSection
+              title="Non-IT assets"
+              count={nonItAssets.length}
+              assets={nonItAssets}
+              onOpen={openAsset}
+            />
+          )}
         </div>
       ) : (
-        <>
-          <p className="mb-3 font-sans text-xs text-slate-500">
-            {assets.length} assigned asset{assets.length === 1 ? "" : "s"}
-          </p>
-          <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90 md:block">
-            <table className="min-w-[760px] w-full text-left">
-              <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs text-slate-500 dark:border-border dark:bg-muted/40">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Asset</th>
-                  <th className="px-4 py-3 font-medium">Type</th>
-                  <th className="px-4 py-3 font-medium">Assigned</th>
-                  <th className="px-4 py-3 font-medium">Condition</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="font-sans text-sm text-slate-700 dark:text-slate-300">
-                {assets.map((asset) => {
-                  const assignee = currentAssignee(asset);
-                  const temporary = Boolean(assignee?.isTemporary);
-                  return (
-                    <tr
-                      key={asset.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => openAsset(asset)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          openAsset(asset);
-                        }
-                      }}
-                      className="cursor-pointer border-b border-slate-100 last:border-0 hover:bg-muted/60 dark:border-border/60 dark:hover:bg-muted/40"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-mono text-xs text-slate-500">{asset.assetCode}</p>
-                        <p className="font-medium text-slate-900 dark:text-slate-100">{asset.name}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        {asset.type}
-                        <span className="ml-1 text-xs text-slate-400">
-                          · {asset.category === "IT" ? "IT" : "Non-IT"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">{formatAssetDateTime(assignee?.assignedAt)}</td>
-                      <td className="px-4 py-3">
-                        <AssetConditionBadge condition={asset.condition} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          <AssetStatusBadge status={asset.status} />
-                          {temporary && <StatusPill status="Temporary" />}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="grid gap-3 md:hidden">
-            {assets.map((asset) => {
-              const assignee = currentAssignee(asset);
-              const temporary = Boolean(assignee?.isTemporary);
-              return (
-                <motion.button
-                  key={asset.id}
-                  type="button"
-                  onClick={() => openAsset(asset)}
-                  whileTap={{ scale: 0.99 }}
-                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-mono text-xs text-slate-500">{asset.assetCode}</p>
-                      <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {asset.name}
-                      </p>
-                      <p className="mt-1 font-sans text-xs text-slate-500">
-                        {asset.type} · {formatAssetDateTime(assignee?.assignedAt)}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1.5">
-                      {temporary && <StatusPill status="Temporary" />}
-                      <AssetConditionBadge condition={asset.condition} />
-                    </div>
-                  </div>
-                </motion.button>
-              );
-            })}
-          </div>
-        </>
+        <AssetSection
+          title={category === "IT" ? "IT assets" : "Non-IT assets"}
+          count={filtered.length}
+          assets={filtered}
+          onOpen={openAsset}
+        />
       )}
 
       <AnimatePresence>
         {selected && <MyAssetDrawer key={selected.id} asset={selected} onClose={closeAsset} />}
       </AnimatePresence>
     </div>
+  );
+}
+
+function AssetSection({
+  title,
+  count,
+  assets,
+  onOpen,
+}: {
+  title: string;
+  count: number;
+  assets: Asset[];
+  onOpen: (asset: Asset) => void;
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h2 className="font-sans text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          {title}
+        </h2>
+        <p className="font-sans text-xs text-slate-500">
+          {count} item{count === 1 ? "" : "s"}
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {assets.map((asset, index) => (
+          <AssetCard key={asset.id} asset={asset} index={index} onOpen={onOpen} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AssetCard({
+  asset,
+  index,
+  onOpen,
+}: {
+  asset: Asset;
+  index: number;
+  onOpen: (asset: Asset) => void;
+}) {
+  const assignee = currentAssignee(asset);
+  const temporary = Boolean(assignee?.isTemporary);
+
+  return (
+    <motion.button
+      type="button"
+      layout
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(index * 0.04, 0.24), duration: 0.28 }}
+      whileHover={{ y: -2 }}
+      whileTap={{ scale: 0.98 }}
+      onClick={() => onOpen(asset)}
+      className="group rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md cursor-pointer dark:border-border dark:bg-card/90"
+    >
+      <div className="flex items-start gap-3">
+        <AssetTypeIcon type={asset.type} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-mono text-[11px] text-slate-500">{asset.assetCode}</p>
+              <p className="mt-0.5 truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {asset.name}
+              </p>
+              <p className="mt-1 font-sans text-xs text-slate-500">{asset.type}</p>
+            </div>
+            <StatusPill status={asset.category === "IT" ? "IT" : "Non-IT"} />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-border/60">
+        <AssetConditionBadge condition={asset.condition} />
+        {temporary && <StatusPill status="Temporary" />}
+        <span className="ml-auto font-sans text-[11px] text-slate-400">
+          Assigned {formatAssetDate(assignee?.assignedAt)}
+        </span>
+      </div>
+    </motion.button>
+  );
+}
+
+function EmptyState({ title, description }: { title: string; description: string }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70"
+    >
+      <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-[#071b3c]/10 to-[#224c94]/10 text-[#071b3c] dark:from-[#224c94]/30 dark:to-[#071b3c]/40 dark:text-slate-200">
+        <Package className="size-7" />
+      </span>
+      <p className="mt-4 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">{title}</p>
+      <p className="mt-1 font-sans text-xs text-slate-500">{description}</p>
+    </motion.div>
   );
 }
