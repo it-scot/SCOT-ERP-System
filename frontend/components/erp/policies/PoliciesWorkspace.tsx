@@ -1,12 +1,13 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { FileStack, Plus, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { PolicyDrawer } from "@/components/erp/policies/PolicyDrawer";
 import { PolicyRejectDialog } from "@/components/erp/policies/PolicyRejectDialog";
+import { PolicyTypeCard } from "@/components/erp/policies/PolicyTypeCard";
 import { PolicyUploadDialog } from "@/components/erp/policies/PolicyUploadDialog";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -19,14 +20,11 @@ import {
   useRejectPolicy,
 } from "@/hooks/use-policies";
 import {
-  downloadPolicyFile,
-  POLICY_STATUS_LABELS,
+  buildPolicyTypeCards,
   policyHref,
-  policyStatusBadgeClass,
   type PolicyDocument,
   type PolicyStatus,
 } from "@/lib/policies";
-import { cn } from "@/lib/utils";
 
 export function PoliciesWorkspace() {
   const { view, ready } = useDashboardView();
@@ -34,7 +32,6 @@ export function PoliciesWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedId = searchParams.get("id");
-  const typeFilter = searchParams.get("type") ?? "";
 
   const actorUserId = actor.user?.id ?? null;
   const actorRole = actor.user?.role ?? null;
@@ -50,10 +47,9 @@ export function PoliciesWorkspace() {
   const [rejectTarget, setRejectTarget] = useState<PolicyDocument | null>(null);
 
   const typesQuery = usePolicyTypes();
-  const listQuery = usePolicies(actorUserId, actorRole, {
-    status: statusFilter === "ALL" ? undefined : statusFilter,
-    typeId: typeFilter || undefined,
-  });
+  // Fetch all visible policies; status/search filter cards client-side so counts stay accurate.
+  // Never filter the API list by type — opening a card must not hide other types.
+  const listQuery = usePolicies(actorUserId, actorRole);
   const pendingQuery = usePendingPolicies(actorUserId, actorRole);
   const detailQuery = usePolicy(selectedId, actorUserId, actorRole);
   const approve = useApprovePolicy();
@@ -66,33 +62,69 @@ export function PoliciesWorkspace() {
     }
   }, [ready, router, view]);
 
-  const rows = useMemo(() => {
-    const source =
-      isCoo && statusFilter === "PENDING"
-        ? pendingQuery.data ?? listQuery.data ?? []
-        : listQuery.data ?? [];
+  // Drop legacy ?type= from the URL so old links do not keep filtering the grid.
+  useEffect(() => {
+    if (!searchParams.has("type")) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("type");
+    const qs = params.toString();
+    router.replace(qs ? `/policies?${qs}` : "/policies");
+  }, [router, searchParams]);
+
+  const documents = useMemo(() => {
+    if (isCoo && statusFilter === "PENDING") {
+      // Still group from full list so approved version info remains on cards,
+      // but pending-only mode prefers the pending queue source for completeness.
+      return listQuery.data ?? pendingQuery.data ?? [];
+    }
+    return listQuery.data ?? [];
+  }, [isCoo, listQuery.data, pendingQuery.data, statusFilter]);
+
+  const cards = useMemo(() => {
+    const built = buildPolicyTypeCards(typesQuery.data ?? [], documents);
     const q = search.trim().toLowerCase();
-    if (!q) return source;
-    return source.filter(
-      (row) =>
-        row.title.toLowerCase().includes(q) ||
-        row.type.name.toLowerCase().includes(q) ||
-        row.fileName.toLowerCase().includes(q),
-    );
-  }, [isCoo, listQuery.data, pendingQuery.data, search, statusFilter]);
+
+    return built.filter((card) => {
+      if (statusFilter !== "ALL") {
+        const matchesStatus =
+          statusFilter === "PENDING"
+            ? card.versions.some((doc) => doc.status === "PENDING")
+            : statusFilter === "APPROVED"
+              ? Boolean(card.latestApproved)
+              : card.versions.some((doc) => doc.status === "REJECTED");
+        if (!matchesStatus) return false;
+      }
+
+      if (!q) return true;
+      return (
+        card.typeName.toLowerCase().includes(q) ||
+        card.versions.some(
+          (doc) =>
+            doc.title.toLowerCase().includes(q) ||
+            doc.fileName.toLowerCase().includes(q),
+        )
+      );
+    });
+  }, [documents, search, statusFilter, typesQuery.data]);
 
   const selected =
     detailQuery.data ??
-    rows.find((row) => row.id === selectedId) ??
+    documents.find((row) => row.id === selectedId) ??
     null;
 
   const openPolicy = (policy: PolicyDocument) => {
-    router.push(policyHref(policy.id, policy.typeId));
+    router.push(policyHref(policy.id));
+  };
+
+  const openCard = (document: PolicyDocument | null) => {
+    if (!document) return;
+    router.push(policyHref(document.id));
   };
 
   const closeDrawer = () => {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("id");
+    params.delete("type");
     const qs = params.toString();
     router.push(qs ? `/policies?${qs}` : "/policies");
   };
@@ -107,6 +139,10 @@ export function PoliciesWorkspace() {
   }
 
   const pendingCount = pendingQuery.data?.length ?? 0;
+  const loading =
+    listQuery.isLoading ||
+    typesQuery.isLoading ||
+    (isCoo && pendingQuery.isLoading);
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -138,30 +174,11 @@ export function PoliciesWorkspace() {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search title or type…"
+            placeholder="Search type or title…"
             className="w-full rounded-xl border border-input bg-card py-2.5 pr-3 pl-9 text-sm outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          <select
-            value={typeFilter}
-            onChange={(event) => {
-              const params = new URLSearchParams(searchParams.toString());
-              if (event.target.value) params.set("type", event.target.value);
-              else params.delete("type");
-              params.delete("id");
-              const qs = params.toString();
-              router.push(qs ? `/policies?${qs}` : "/policies");
-            }}
-            className="rounded-xl border border-input bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-          >
-            <option value="">All types</option>
-            {(typesQuery.data ?? []).map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.name}
-              </option>
-            ))}
-          </select>
           {canManage && (
             <select
               value={statusFilter}
@@ -179,123 +196,48 @@ export function PoliciesWorkspace() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-border dark:bg-card/90">
-        {listQuery.isLoading || (isCoo && pendingQuery.isLoading) ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-14 animate-pulse rounded-xl bg-muted" />
-            ))}
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="flex flex-col items-center px-6 py-14 text-center">
-            <span className="grid size-12 place-items-center rounded-2xl bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold">
-              <FileStack className="size-6" />
-            </span>
-            <p className="mt-3 font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
-              No policies found
-            </p>
-            <p className="mt-1 font-sans text-xs text-slate-500">
-              {isHr
-                ? "Upload a PDF policy to start the COO approval flow."
-                : isCoo
-                  ? "Nothing is waiting for approval right now."
-                  : "Approved campus policies will appear here."}
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[44rem] text-left text-sm">
-                <thead className="border-b bg-slate-50/80 text-xs tracking-wide text-slate-500 uppercase dark:bg-muted/40 dark:text-slate-400">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Title</th>
-                    <th className="px-4 py-3 font-medium">Type</th>
-                    <th className="px-4 py-3 font-medium">Version</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Updated</th>
-                    <th className="px-4 py-3 font-medium" />
-                  </tr>
-                </thead>
-                <tbody>
-                  <AnimatePresence initial={false}>
-                    {rows.map((row) => (
-                      <motion.tr
-                        key={row.id}
-                        layout
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className={cn(
-                          "cursor-pointer border-b last:border-0 hover:bg-muted/50",
-                          selectedId === row.id && "bg-gold/10",
-                        )}
-                        onClick={() => openPolicy(row)}
-                      >
-                        <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
-                          {row.title}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                          {row.type.name}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                          v{row.version}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={policyStatusBadgeClass(row.status)}>
-                            {POLICY_STATUS_LABELS[row.status]}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-500">
-                          {new Date(row.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            className="text-xs font-medium text-steel hover:underline dark:text-primary"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              downloadPolicyFile(row);
-                            }}
-                          >
-                            Download
-                          </button>
-                        </td>
-                      </motion.tr>
-                    ))}
-                  </AnimatePresence>
-                </tbody>
-              </table>
-            </div>
-
-            <div className="grid gap-2 p-3 md:hidden">
-              {rows.map((row) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => openPolicy(row)}
-                  className={cn(
-                    "rounded-2xl border border-slate-200/80 bg-white/80 p-3 text-left dark:border-border dark:bg-card",
-                    selectedId === row.id && "border-gold/50 bg-gold/10",
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {row.title}
-                      </p>
-                      <p className="mt-0.5 font-sans text-xs text-slate-500">
-                        {row.type.name} · v{row.version}
-                      </p>
-                    </div>
-                    <span className={policyStatusBadgeClass(row.status)}>
-                      {POLICY_STATUS_LABELS[row.status]}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
+      {loading ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-36 animate-pulse rounded-2xl bg-muted" />
+          ))}
+        </div>
+      ) : cards.length === 0 ? (
+        <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white/90 px-6 py-14 text-center shadow-sm dark:border-border dark:bg-card/90">
+          <span className="grid size-12 place-items-center rounded-2xl bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold">
+            <FileStack className="size-6" />
+          </span>
+          <p className="mt-3 font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
+            No policy types found
+          </p>
+          <p className="mt-1 font-sans text-xs text-slate-500">
+            {isHr
+              ? "Upload a PDF policy to start the COO approval flow."
+              : isCoo
+                ? "Nothing matches this filter right now."
+                : "Approved campus policies will appear here."}
+          </p>
+        </div>
+      ) : (
+        <motion.div
+          layout
+          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        >
+          {cards.map((card) => (
+            <PolicyTypeCard
+              key={card.typeId}
+              card={card}
+              selected={
+                Boolean(selected) &&
+                (selected?.typeId === card.typeId ||
+                  selectedId === card.openDocument?.id ||
+                  selectedId === card.latestApproved?.id)
+              }
+              onOpen={() => openCard(card.openDocument)}
+            />
+          ))}
+        </motion.div>
+      )}
 
       <PolicyDrawer
         policy={selected}
