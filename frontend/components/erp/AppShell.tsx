@@ -26,6 +26,7 @@ import {
   Package,
   Search,
   Settings,
+  ShoppingCart,
   Sun,
   UserRound,
   Users,
@@ -67,7 +68,10 @@ function insertAfterHelpdesk(items: NavItem[], classroom: NavItem): NavItem[] {
   return [...items.slice(0, idx + 1), classroom, ...items.slice(idx + 1)];
 }
 
-function navFor(view: DashboardView, options?: { hasTeam?: boolean }): NavItem[] {
+function navFor(
+  view: DashboardView,
+  options?: { hasTeam?: boolean; isFinanceHod?: boolean },
+): NavItem[] {
   const staff = { to: "/staff", label: "Staff Directory", icon: Users };
   const manage = { to: "/staff", label: "Staff Management", icon: Users };
   const overview = { to: "/", label: "Overview", icon: LayoutDashboard };
@@ -91,6 +95,7 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }): NavItem[]
     label: "Policy Approvals",
     icon: FileStack,
   };
+  const procurement = { to: "/procurement", label: "Procurement", icon: ShoppingCart };
   const classroom: NavItem = {
     to: CLASSROOM_URL,
     label: "Classroom",
@@ -105,7 +110,10 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }): NavItem[]
     );
   }
   if (view === "COO") {
-    return insertAfterHelpdesk([overview, policyApprovals, staff, helpdesk], classroom);
+    return insertAfterHelpdesk(
+      [overview, policyApprovals, procurement, staff, helpdesk],
+      classroom,
+    );
   }
   if (view === "DI") {
     return insertAfterHelpdesk(
@@ -124,6 +132,7 @@ function navFor(view: DashboardView, options?: { hasTeam?: boolean }): NavItem[]
   if (view === "HOD") staffNav.push(teamTasks);
   else staffNav.push(myTasks);
   staffNav.push(myAssets, policies);
+  if (view === "HOD" && options?.isFinanceHod) staffNav.push(procurement);
   if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
   staffNav.push(staff, helpdesk);
   return insertAfterHelpdesk(staffNav, classroom);
@@ -329,7 +338,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const staffDashboard = isStaffDashboard(view);
   const hodPending = useHodPendingLeaves(staffDashboard ? actor.user?.id ?? null : null);
   const hasTeam = (hodPending.data?.subordinateCount ?? 0) > 0;
-  const nav = navFor(view, { hasTeam });
+  const isFinanceHod =
+    view === "HOD" &&
+    (actor.user?.department?.name ?? "").toLowerCase() === "finance";
+  const nav = navFor(view, { hasTeam, isFinanceHod });
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -372,6 +384,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {
       router.replace("/");
     }
+    if (path.startsWith("/procurement")) {
+      const financeHod =
+        view === "HOD" &&
+        (actor.user?.department?.name ?? "").toLowerCase() === "finance";
+      if (view !== "COO" && !financeHod) {
+        router.replace("/");
+      }
+    }
     if (path === "/admin" || path.startsWith("/admin/")) {
       router.replace("/");
     }
@@ -386,7 +406,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     } else if ((path === "/leaves" || path.startsWith("/leaves/")) && !isStaffDashboard(view)) {
       router.replace("/");
     }
-  }, [path, ready, router, view]);
+  }, [actor.user?.department?.name, path, ready, router, view]);
 
   return (
     <div className="flex min-h-screen w-full">

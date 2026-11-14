@@ -142,10 +142,101 @@ export function downloadPolicyFile(policy: Pick<PolicyDocument, "fileUrl" | "fil
   anchor.remove();
 }
 
-export function policyHref(policyId?: string | null, typeId?: string | null) {
-  const params = new URLSearchParams();
-  if (policyId) params.set("id", policyId);
-  if (typeId) params.set("type", typeId);
-  const qs = params.toString();
-  return qs ? `/policies?${qs}` : "/policies";
+/** Deep-link to a policy detail drawer. Does not set a type filter on the list. */
+export function policyHref(policyId?: string | null) {
+  if (!policyId) return "/policies";
+  return `/policies?id=${policyId}`;
+}
+
+/** Relative time for policy cards (e.g. "2 days ago"). */
+export function formatPolicyRelativeTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const diffMs = date.getTime() - Date.now();
+  const abs = Math.abs(diffMs);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const week = 7 * day;
+  const month = 30 * day;
+  const year = 365 * day;
+  if (abs < minute) return "just now";
+  if (abs < hour) return rtf.format(Math.round(diffMs / minute), "minute");
+  if (abs < day) return rtf.format(Math.round(diffMs / hour), "hour");
+  if (abs < week) return rtf.format(Math.round(diffMs / day), "day");
+  if (abs < month) return rtf.format(Math.round(diffMs / week), "week");
+  if (abs < year) return rtf.format(Math.round(diffMs / month), "month");
+  return rtf.format(Math.round(diffMs / year), "year");
+}
+
+export type PolicyTypeCardModel = {
+  typeId: string;
+  typeName: string;
+  versions: PolicyDocument[];
+  versionCount: number;
+  latestApproved: PolicyDocument | null;
+  /** Best document to open in the drawer (approved preferred, else newest). */
+  openDocument: PolicyDocument | null;
+  /** Headline status for the card badge. */
+  status: PolicyStatus | null;
+  lastUpdatedAt: string | null;
+};
+
+export function buildPolicyTypeCards(
+  types: PolicyType[],
+  documents: PolicyDocument[],
+): PolicyTypeCardModel[] {
+  const byType = new Map<string, PolicyDocument[]>();
+  for (const doc of documents) {
+    const list = byType.get(doc.typeId) ?? [];
+    list.push(doc);
+    byType.set(doc.typeId, list);
+  }
+
+  const typeIds = new Set<string>([
+    ...types.map((type) => type.id),
+    ...documents.map((doc) => doc.typeId),
+  ]);
+
+  const cards: PolicyTypeCardModel[] = [];
+  for (const typeId of typeIds) {
+    const typeMeta =
+      types.find((type) => type.id === typeId) ??
+      documents.find((doc) => doc.typeId === typeId)?.type;
+    if (!typeMeta) continue;
+
+    const versions = (byType.get(typeId) ?? [])
+      .slice()
+      .sort((a, b) => b.version - a.version);
+    const latestApproved =
+      versions.find((doc) => doc.status === "APPROVED") ?? null;
+    const openDocument = latestApproved ?? versions[0] ?? null;
+    const status: PolicyStatus | null = versions.some((doc) => doc.status === "PENDING")
+      ? "PENDING"
+      : latestApproved
+        ? "APPROVED"
+        : versions.some((doc) => doc.status === "REJECTED")
+          ? "REJECTED"
+          : null;
+    const lastUpdatedAt = versions.reduce<string | null>((latest, doc) => {
+      const stamp = doc.updatedAt || doc.createdAt;
+      if (!latest) return stamp;
+      return new Date(stamp).getTime() > new Date(latest).getTime() ? stamp : latest;
+    }, null);
+
+    cards.push({
+      typeId,
+      typeName: typeMeta.name,
+      versions,
+      versionCount: versions.length,
+      latestApproved,
+      openDocument,
+      status,
+      lastUpdatedAt,
+    });
+  }
+
+  return cards.sort((a, b) => a.typeName.localeCompare(b.typeName));
 }

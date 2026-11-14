@@ -162,6 +162,9 @@ enum NotificationType {
   PROCUREMENT_CREATED
   PROCUREMENT_SENT_TO_DI
   PROCUREMENT_VERIFIED
+  PROCUREMENT_PENDING_COO
+  PROCUREMENT_COO_APPROVED
+  PROCUREMENT_COO_REJECTED
   PROCUREMENT_REJECTED
   PROCUREMENT_PURCHASED
   PROCUREMENT_HANDED_OVER
@@ -236,6 +239,8 @@ enum ProcurementStatus {
   QUOTATIONS_ADDED
   SENT_TO_DI
   VERIFIED_BY_DI
+  PENDING_COO
+  APPROVED_BY_COO
   PURCHASED
   HANDED_OVER
   REJECTED
@@ -378,7 +383,9 @@ model User {
   repairsReported               RepairRecord[]       @relation("RepairReporter")
   procurementRequests           ProcurementRequest[] @relation("ProcurementRequester")
   procurementVerifications      ProcurementRequest[] @relation("ProcurementVerifier")
+  procurementCooApprovals       ProcurementRequest[] @relation("ProcurementCooApprover")
   procurementComments           ProcurementComment[]
+  procurementActivities         ProcurementActivity[]
   tasksAssigned                 Task[]               @relation("TaskAssignee")
   tasksCreated                  Task[]               @relation("TaskAssigner")
   taskComments                  TaskComment[]
@@ -818,16 +825,37 @@ model ProcurementRequest {
   verifiedById     String?
   verifiedAt       DateTime?
   sentToDiAt       DateTime?
+  cooApprovedBy    User?             @relation("ProcurementCooApprover", fields: [cooApprovedById], references: [id])
+  cooApprovedById  String?
+  cooApprovedAt    DateTime?
+  purchasedAt      DateTime?
+  handedOverAt     DateTime?
   rejectionReason  String?           @db.Text
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   quotations       Quotation[]
   comments         ProcurementComment[]
+  activities       ProcurementActivity[]
   notifications    Notification[]
 
   @@index([status])
   @@index([requestedById])
   @@map("procurement_requests")
+}
+
+model ProcurementActivity {
+  id                   String             @id @default(cuid())
+  procurementRequest   ProcurementRequest @relation(fields: [procurementRequestId], references: [id], onDelete: Cascade)
+  procurementRequestId String
+  actor                User?              @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorId              String?
+  action               String
+  message              String             @db.Text
+  metadata             Json?
+  createdAt            DateTime           @default(now())
+
+  @@index([procurementRequestId, createdAt])
+  @@map("procurement_activities")
 }
 
 model ProcurementComment {

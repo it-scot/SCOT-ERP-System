@@ -66,7 +66,9 @@ const PROCUREMENT_COLORS: Partial<Record<ProcurementStatus, string>> = {
   QUOTATIONS_ADDED: "#224c94",
   SENT_TO_DI: "#0ea5e9",
   VERIFIED_BY_DI: "#10b981",
-  PURCHASED: "#071b3c",
+  PENDING_COO: "#f4b700",
+  APPROVED_BY_COO: "#071b3c",
+  PURCHASED: "#224c94",
   HANDED_OVER: "#64748b",
   REJECTED: "#f43f5e",
 };

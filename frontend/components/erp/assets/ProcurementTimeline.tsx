@@ -1,10 +1,15 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { FileText } from "lucide-react";
+import { useState } from "react";
 import {
+  formatAssetDateTime,
+  formatMoney,
   PROCUREMENT_TIMELINE_STEPS,
   procurementTimelineIndex,
   procurementTimelineProgress,
+  type ProcurementRequest,
   type ProcurementStatus,
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
@@ -25,7 +30,6 @@ function StepCircle({
   scale: number;
 }) {
   return (
-    // Solid pad matches the timeline surface so the connector never shows through.
     <span className="relative z-10 inline-flex rounded-full bg-slate-50 p-1 dark:bg-slate-900">
       <motion.span
         initial={false}
@@ -49,67 +53,262 @@ function StepCircle({
   );
 }
 
+function StageDetails({
+  stepKey,
+  request,
+}: {
+  stepKey: string;
+  request: ProcurementRequest;
+}) {
+  const selected = request.quotations.find((quote) => quote.isSelected);
+
+  if (stepKey === "PENDING") {
+    return (
+      <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+        <p>
+          Requested by <span className="font-medium">{request.requestedBy.fullName}</span>
+        </p>
+        <p>Created {formatAssetDateTime(request.createdAt)}</p>
+        <p>Qty {request.quantity}</p>
+        {request.linkedTicket && (
+          <p>
+            Linked ticket {request.linkedTicket.ticketNo} · {request.linkedTicket.title}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (stepKey === "QUOTATIONS_ADDED" || stepKey === "SENT_TO_DI") {
+    if (request.quotations.length === 0) {
+      return (
+        <p className="font-sans text-xs text-slate-500">No quotations on this request yet.</p>
+      );
+    }
+    return (
+      <div className="grid gap-2">
+        {request.quotations.map((quote) => (
+          <div
+            key={quote.id}
+            className={cn(
+              "rounded-lg border px-3 py-2 font-sans text-xs",
+              quote.isSelected
+                ? "border-gold bg-amber-50/70 dark:border-gold dark:bg-amber-950/30"
+                : "border-slate-200 dark:border-border",
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-800 dark:text-slate-100">
+                {quote.supplierName}
+              </span>
+              <span>{formatMoney(quote.amount)}</span>
+            </div>
+            {quote.notes && <p className="mt-1 text-slate-500">{quote.notes}</p>}
+            {quote.fileUrl && (
+              <a
+                href={quote.fileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-flex items-center gap-1 text-steel hover:underline dark:text-primary"
+              >
+                <FileText className="size-3" />
+                {quote.fileName ?? "View PDF"}
+              </a>
+            )}
+            {quote.isSelected && (
+              <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
+            )}
+          </div>
+        ))}
+        {stepKey === "SENT_TO_DI" && request.sentToDiAt && (
+          <p className="text-slate-500">Sent {formatAssetDateTime(request.sentToDiAt)}</p>
+        )}
+      </div>
+    );
+  }
+
+  if (stepKey === "VERIFIED_BY_DI") {
+    if (!request.verifiedAt && !request.verifiedBy) {
+      return (
+        <p className="font-sans text-xs text-slate-500">DI has not verified a quotation yet.</p>
+      );
+    }
+    return (
+      <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+        <p>
+          Verified by{" "}
+          <span className="font-medium">{request.verifiedBy?.fullName ?? "DI"}</span>
+        </p>
+        {request.verifiedAt && <p>{formatAssetDateTime(request.verifiedAt)}</p>}
+        {selected && (
+          <p>
+            Selected: {selected.supplierName} · {formatMoney(selected.amount)}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (stepKey === "APPROVED_BY_COO") {
+    if (request.status === "PENDING_COO") {
+      return (
+        <p className="font-sans text-xs text-amber-700 dark:text-amber-300">
+          Awaiting COO approval.
+        </p>
+      );
+    }
+    if (request.cooApprovedAt || request.cooApprovedBy) {
+      return (
+        <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+          <p>
+            Approved by{" "}
+            <span className="font-medium">{request.cooApprovedBy?.fullName ?? "COO"}</span>
+          </p>
+          {request.cooApprovedAt && <p>{formatAssetDateTime(request.cooApprovedAt)}</p>}
+        </div>
+      );
+    }
+    if (
+      request.rejectionReason &&
+      (request.status === "QUOTATIONS_ADDED" || request.status === "REJECTED")
+    ) {
+      return (
+        <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-sans text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
+          Rejected: {request.rejectionReason}
+        </p>
+      );
+    }
+    return (
+      <p className="font-sans text-xs text-slate-500">No COO decision recorded yet.</p>
+    );
+  }
+
+  if (stepKey === "PURCHASED") {
+    if (!request.purchasedAt && request.status !== "PURCHASED" && request.status !== "HANDED_OVER") {
+      return (
+        <p className="font-sans text-xs text-slate-500">Not purchased yet.</p>
+      );
+    }
+    return (
+      <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+        {request.purchasedAt && <p>Purchased {formatAssetDateTime(request.purchasedAt)}</p>}
+        {selected && (
+          <p>
+            Supplier {selected.supplierName} · {formatMoney(selected.amount)}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (stepKey === "HANDED_OVER") {
+    if (!request.handedOverAt && request.status !== "HANDED_OVER") {
+      return (
+        <p className="font-sans text-xs text-slate-500">Not handed over yet.</p>
+      );
+    }
+    return (
+      <p className="font-sans text-xs text-slate-600 dark:text-slate-300">
+        Handed over {request.handedOverAt ? formatAssetDateTime(request.handedOverAt) : ""}
+      </p>
+    );
+  }
+
+  return null;
+}
+
 export function ProcurementTimeline({
   status,
   rejectionReason,
+  request,
 }: {
   status: ProcurementStatus;
   rejectionReason?: string | null;
+  /** When provided, steps are expandable with stage history. */
+  request?: ProcurementRequest;
 }) {
   const activeIndex = procurementTimelineIndex(status);
   const rejected = status === "REJECTED";
   const finished = status === "HANDED_OVER";
   const progress = procurementTimelineProgress(status);
   const lastIndex = PROCUREMENT_TIMELINE_STEPS.length - 1;
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  const toggle = (key: string) => {
+    if (!request) return;
+    setExpanded((current) => (current === key ? null : key));
+  };
+
+  const stepState = (index: number) => {
+    const complete = !rejected && (finished || index < activeIndex);
+    const current = !rejected && !finished && index === activeIndex;
+    const rejectedHere = rejected && index === 2;
+    const future = !complete && !current && !rejectedHere;
+    return { complete, current, rejectedHere, future };
+  };
 
   return (
     <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50 p-4 dark:border-border dark:bg-slate-900">
       <p className="mb-4 font-sans text-[11px] font-medium uppercase tracking-wide text-slate-500">
         Status timeline
+        {request ? (
+          <span className="ml-2 font-normal normal-case tracking-normal text-slate-400">
+            · click a step for details
+          </span>
+        ) : null}
       </p>
 
-      {/* Desktop / tablet: horizontal progress */}
       <div className="hidden sm:block">
         <div className="relative px-1 pt-1">
-          <div className="pointer-events-none absolute left-[8.33%] right-[8.33%] top-5 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
+          <div className="pointer-events-none absolute left-[7.14%] right-[7.14%] top-5 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
           <motion.div
             className={cn(
-              "pointer-events-none absolute left-[8.33%] top-5 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full",
+              "pointer-events-none absolute left-[7.14%] top-5 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full",
               rejected ? "bg-rose-400 dark:bg-rose-500" : "bg-emerald-500 dark:bg-emerald-400",
             )}
             initial={{ scaleX: 0 }}
             animate={{ scaleX: progress }}
             transition={{ duration: 0.55, ease: "easeOut" }}
-            style={{ width: "83.34%" }}
+            style={{ width: "85.72%" }}
           />
-          <ol className="relative z-10 grid grid-cols-6 gap-1">
+          <ol className="relative z-10 grid grid-cols-7 gap-0.5">
             {PROCUREMENT_TIMELINE_STEPS.map((step, index) => {
-              const complete = !rejected && (finished || index < activeIndex);
-              const current = !rejected && !finished && index === activeIndex;
-              const rejectedHere = rejected && index === 2;
-              const future = !complete && !current && !rejectedHere;
+              const { complete, current, rejectedHere, future } = stepState(index);
+              const isOpen = expanded === step.key;
 
               return (
-                <li key={step.status} className="flex flex-col items-center text-center">
-                  <StepCircle
-                    emoji={rejectedHere ? "❌" : step.emoji}
-                    complete={complete}
-                    current={current}
-                    rejectedHere={rejectedHere}
-                    future={future}
-                    scale={current || rejectedHere ? 1.08 : 1}
-                  />
-                  <span
+                <li key={step.key} className="flex flex-col items-center text-center">
+                  <button
+                    type="button"
+                    disabled={!request}
+                    onClick={() => toggle(step.key)}
                     className={cn(
-                      "mt-2 max-w-[5.5rem] font-sans text-[11px] font-medium leading-tight",
-                      complete && "text-emerald-700 dark:text-emerald-300",
-                      current && "text-amber-800 dark:text-amber-200",
-                      rejectedHere && "text-rose-700 dark:text-rose-300",
-                      future && "text-slate-400 dark:text-slate-500",
+                      "flex flex-col items-center rounded-lg px-0.5 py-0.5",
+                      request && "cursor-pointer hover:opacity-90",
+                      !request && "cursor-default",
+                      isOpen && "bg-white/70 dark:bg-slate-800/60",
                     )}
                   >
-                    {rejectedHere ? "Rejected" : step.label}
-                  </span>
+                    <StepCircle
+                      emoji={rejectedHere ? "❌" : step.emoji}
+                      complete={complete}
+                      current={current}
+                      rejectedHere={rejectedHere}
+                      future={future}
+                      scale={current || rejectedHere || isOpen ? 1.08 : 1}
+                    />
+                    <span
+                      className={cn(
+                        "mt-2 max-w-[5.25rem] font-sans text-[10px] font-medium leading-tight sm:text-[11px]",
+                        complete && "text-emerald-700 dark:text-emerald-300",
+                        current && "text-amber-800 dark:text-amber-200",
+                        rejectedHere && "text-rose-700 dark:text-rose-300",
+                        future && "text-slate-400 dark:text-slate-500",
+                      )}
+                    >
+                      {rejectedHere ? "Rejected" : step.label}
+                    </span>
+                  </button>
                 </li>
               );
             })}
@@ -117,7 +316,6 @@ export function ProcurementTimeline({
         </div>
       </div>
 
-      {/* Mobile: vertical progress */}
       <div className="sm:hidden">
         <ol className="relative space-y-0 pl-1">
           <div className="pointer-events-none absolute bottom-3 left-[1.6rem] top-3 z-0 w-1.5 -translate-x-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
@@ -132,49 +330,86 @@ export function ProcurementTimeline({
             style={{ height: `calc(100% - 1.5rem)` }}
           />
           {PROCUREMENT_TIMELINE_STEPS.map((step, index) => {
-            const complete = !rejected && (finished || index < activeIndex);
-            const current = !rejected && !finished && index === activeIndex;
-            const rejectedHere = rejected && index === 2;
-            const future = !complete && !current && !rejectedHere;
+            const { complete, current, rejectedHere, future } = stepState(index);
             const isLast = index === lastIndex;
+            const isOpen = expanded === step.key;
 
             return (
               <li
-                key={step.status}
+                key={step.key}
                 className={cn("relative z-10 flex items-start gap-3", !isLast && "pb-5")}
               >
-                <StepCircle
-                  emoji={rejectedHere ? "❌" : step.emoji}
-                  complete={complete}
-                  current={current}
-                  rejectedHere={rejectedHere}
-                  future={future}
-                  scale={current || rejectedHere ? 1.06 : 1}
-                />
-                <div className="min-w-0 pt-2">
-                  <p
-                    className={cn(
-                      "font-sans text-sm font-medium leading-tight",
-                      complete && "text-emerald-700 dark:text-emerald-300",
-                      current && "text-amber-800 dark:text-amber-200",
-                      rejectedHere && "text-rose-700 dark:text-rose-300",
-                      future && "text-slate-400 dark:text-slate-500",
-                    )}
-                  >
-                    {rejectedHere ? "Rejected" : step.label}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  disabled={!request}
+                  onClick={() => toggle(step.key)}
+                  className={cn(
+                    "flex min-w-0 flex-1 items-start gap-3 rounded-lg text-left",
+                    request && "cursor-pointer",
+                    isOpen && "bg-white/60 dark:bg-slate-800/50",
+                  )}
+                >
+                  <StepCircle
+                    emoji={rejectedHere ? "❌" : step.emoji}
+                    complete={complete}
+                    current={current}
+                    rejectedHere={rejectedHere}
+                    future={future}
+                    scale={current || rejectedHere ? 1.06 : 1}
+                  />
+                  <div className="min-w-0 pt-2">
+                    <p
+                      className={cn(
+                        "font-sans text-sm font-medium leading-tight",
+                        complete && "text-emerald-700 dark:text-emerald-300",
+                        current && "text-amber-800 dark:text-amber-200",
+                        rejectedHere && "text-rose-700 dark:text-rose-300",
+                        future && "text-slate-400 dark:text-slate-500",
+                      )}
+                    >
+                      {rejectedHere ? "Rejected" : step.label}
+                    </p>
+                  </div>
+                </button>
               </li>
             );
           })}
         </ol>
       </div>
 
+      <AnimatePresence initial={false}>
+        {request && expanded && (
+          <motion.div
+            key={expanded}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="mt-4 rounded-lg border border-slate-200 bg-white/90 p-3 dark:border-border dark:bg-card/80">
+              <p className="mb-2 font-sans text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                {PROCUREMENT_TIMELINE_STEPS.find((step) => step.key === expanded)?.label ??
+                  "Details"}
+              </p>
+              <StageDetails stepKey={expanded} request={request} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {rejected && rejectionReason && (
         <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-sans text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
           Rejection reason: {rejectionReason}
         </p>
       )}
+      {!rejected &&
+        rejectionReason &&
+        status === "QUOTATIONS_ADDED" && (
+          <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-sans text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
+            Returned by COO: {rejectionReason}
+          </p>
+        )}
     </div>
   );
 }

@@ -1,11 +1,30 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Download, Paperclip, Send, UserPlus, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  FileText,
+  Paperclip,
+  Send,
+  UserPlus,
+  UserRound,
+  Users,
+  XCircle,
+} from "lucide-react";
 import { useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { AssignInterDeptRequestDialog } from "@/components/erp/tasks/AssignInterDeptRequestDialog";
 import { DeliverInterDeptRequestDialog } from "@/components/erp/tasks/DeliverInterDeptRequestDialog";
+import {
+  DrawerDarkHeader,
+  DrawerMetaRow,
+  DrawerSection,
+} from "@/components/erp/tasks/DrawerMeta";
 import { InterDeptStatusBadge } from "@/components/erp/tasks/InterDeptStatusBadge";
 import { RefreshingIndicator } from "@/components/erp/tasks/RefreshingIndicator";
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
@@ -33,7 +52,20 @@ import {
   type InterDeptRequest,
 } from "@/lib/inter-dept-requests";
 import { downloadFromUrl } from "@/lib/profile";
-import { formatTaskDate, formatTaskDateTime, TASK_PRIORITY_LABELS } from "@/lib/tasks";
+import {
+  formatTaskDate,
+  formatTaskDateTime,
+  formatTaskDueRelative,
+  TASK_PRIORITY_LABELS,
+} from "@/lib/tasks";
+import { ROLE_LABELS, type Role } from "@/lib/users";
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+}
 
 export function InterDeptRequestDrawer({
   request,
@@ -68,6 +100,11 @@ export function InterDeptRequestDrawer({
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
+  const dueRelative = formatTaskDueRelative(detail.dueDate);
+  const dueLabel = dueRelative
+    ? `${formatTaskDate(detail.dueDate)} · ${dueRelative}`
+    : formatTaskDate(detail.dueDate);
+
   return (
     <>
       <motion.button
@@ -86,49 +123,39 @@ export function InterDeptRequestDrawer({
         animate={{ x: 0 }}
         exit={{ x: "100%" }}
         transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l bg-card shadow-2xl sm:max-w-lg"
+        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
       >
-        <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
-          <div className="min-w-0">
-            <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-              Inter-department request
-            </p>
-            <h2
-              id="inter-dept-detail-title"
-              className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
-            >
-              {detail.title}
-            </h2>
-            <p className="mt-1 font-sans text-sm text-slate-500">
-              {detail.fromDepartment.name} → {detail.toDepartment.name}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <RefreshingIndicator active={detailQuery.isFetching && !detailQuery.isLoading} />
-            <button
-              type="button"
-              onClick={onClose}
-              className="grid size-8 place-items-center rounded-lg hover:bg-muted"
-              aria-label="Close"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        </div>
+        <DrawerDarkHeader
+          eyebrow="Inter-department request"
+          title={detail.title}
+          subtitle={`${detail.fromDepartment.name} → ${detail.toDepartment.name}`}
+          icon={ArrowLeftRight}
+          onClose={onClose}
+          trailing={
+            <RefreshingIndicator
+              active={detailQuery.isFetching && !detailQuery.isLoading}
+            />
+          }
+          badges={
+            <>
+              <InterDeptStatusBadge status={detail.status} />
+              <StatusPill status={TASK_PRIORITY_LABELS[detail.priority]} />
+            </>
+          }
+        />
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <InterDeptStatusBadge status={detail.status} />
-            <StatusPill status={TASK_PRIORITY_LABELS[detail.priority]} />
-          </div>
-
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
           {(canAssign || canDeliver || canCancel) && (
-            <div className="flex flex-wrap gap-2">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex flex-wrap gap-2"
+            >
               {canAssign && (
                 <button
                   type="button"
                   onClick={() => setAssignOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-muted"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/90 px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:bg-card/90"
                 >
                   <UserPlus className="size-3.5" />
                   Assign team
@@ -138,7 +165,7 @@ export function InterDeptRequestDrawer({
                 <button
                   type="button"
                   onClick={() => setDeliverOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-muted"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/90 px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] dark:border-border dark:bg-card/90"
                 >
                   <Send className="size-3.5" />
                   Send result
@@ -148,58 +175,88 @@ export function InterDeptRequestDrawer({
                 <button
                   type="button"
                   onClick={() => setCancelOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 px-3 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
                 >
+                  <XCircle className="size-3.5" />
                   Cancel request
                 </button>
               )}
-            </div>
+            </motion.div>
           )}
 
-          <dl className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 text-sm dark:border-border dark:bg-card/80">
-            <Row label="Due date" value={formatTaskDate(detail.dueDate)} />
-            <Row label="From" value={`${detail.fromHod.fullName} · ${detail.fromDepartment.name}`} />
-            <Row label="To" value={`${detail.toHod.fullName} · ${detail.toDepartment.name}`} />
-            <Row label="Created" value={formatTaskDateTime(detail.createdAt)} />
-            {detail.deliveredAt && (
-              <Row label="Delivered" value={formatTaskDateTime(detail.deliveredAt)} />
-            )}
-            {detail.cancelledAt && (
-              <Row label="Cancelled" value={formatTaskDateTime(detail.cancelledAt)} />
-            )}
-          </dl>
+          <DrawerSection title="Details" delay={0.04}>
+            <div className="space-y-2.5">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <DrawerMetaRow
+                  icon={ClipboardList}
+                  label="Created"
+                  value={formatTaskDateTime(detail.createdAt)}
+                />
+                <DrawerMetaRow icon={CalendarClock} label="Due date" value={dueLabel} />
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <DrawerMetaRow
+                  icon={UserRound}
+                  label="From"
+                  value={`${detail.fromHod.fullName} · ${detail.fromDepartment.name}`}
+                />
+                <DrawerMetaRow
+                  icon={Building2}
+                  label="To"
+                  value={`${detail.toHod.fullName} · ${detail.toDepartment.name}`}
+                />
+              </div>
+              {(detail.deliveredAt || detail.cancelledAt) && (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {detail.deliveredAt && (
+                    <DrawerMetaRow
+                      icon={CheckCircle2}
+                      label="Delivered"
+                      value={formatTaskDateTime(detail.deliveredAt)}
+                      tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    />
+                  )}
+                  {detail.cancelledAt && (
+                    <DrawerMetaRow
+                      icon={XCircle}
+                      label="Cancelled"
+                      value={formatTaskDateTime(detail.cancelledAt)}
+                      tone="bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </DrawerSection>
 
-          <div>
-            <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-              Description
-            </p>
-            <p className="mt-2 whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-300">
+          <DrawerSection title="Description" icon={FileText} delay={0.08}>
+            <p className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-300">
               {detail.description || "No description provided."}
             </p>
-          </div>
+          </DrawerSection>
 
-          <AttachmentList title="Request attachments" files={detail.attachments} />
+          <AttachmentSection title="Request attachments" files={detail.attachments} delay={0.1} />
 
           {detail.assignments.length > 0 && (
-            <div>
-              <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-                Assignees
-              </p>
-              <div className="mt-2 space-y-2">
+            <DrawerSection title="Assignees" icon={Users} delay={0.12}>
+              <ul className="space-y-2">
                 {detail.assignments.map((row) => (
-                  <div
+                  <li
                     key={row.id}
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2.5 dark:border-border dark:bg-card/70"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                        {row.assignedTo.fullName}
-                      </p>
-                      {row.assignedTo.employeeId ? (
-                        <p className="font-sans text-[11px] text-slate-500">
-                          {row.assignedTo.employeeId}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy text-[11px] font-semibold text-white ring-2 ring-white dark:ring-card">
+                        {initials(row.assignedTo.fullName)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                          {row.assignedTo.fullName}
                         </p>
-                      ) : null}
+                        <p className="truncate font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                          {ROLE_LABELS[row.assignedTo.role as Role] ?? row.assignedTo.role}
+                        </p>
+                      </div>
                     </div>
                     <TaskStatusBadge
                       status={
@@ -210,29 +267,35 @@ export function InterDeptRequestDrawer({
                             : "COMPLETED"
                       }
                     />
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </div>
+              </ul>
+            </DrawerSection>
           )}
 
           {(detail.resultMessage || detail.resultAttachments.length > 0) && (
-            <div className="space-y-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/50 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
-              <p className="font-sans text-xs font-medium tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
-                Result
-              </p>
+            <DrawerSection
+              title="Result"
+              icon={Send}
+              delay={0.14}
+              className="border-emerald-200/70 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20"
+            >
               {detail.resultMessage ? (
                 <p className="whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-300">
                   {detail.resultMessage}
                 </p>
               ) : null}
-              <AttachmentList title="Result files" files={detail.resultAttachments} />
-            </div>
+              {detail.resultAttachments.length > 0 && (
+                <div className={detail.resultMessage ? "mt-3" : undefined}>
+                  <AttachmentList files={detail.resultAttachments} />
+                </div>
+              )}
+            </DrawerSection>
           )}
         </div>
 
         {role === "assignee" && myAssignment && nextAssignmentStatus && (
-          <div className="flex justify-end gap-2 border-t bg-muted/30 px-5 py-4">
+          <div className="flex justify-end gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
             <button
               type="button"
               disabled={updateAssignment.isPending}
@@ -243,7 +306,7 @@ export function InterDeptRequestDrawer({
                   status: nextAssignmentStatus,
                 })
               }
-              className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
+              className="btn-primary h-10 rounded-xl px-4 text-sm font-medium disabled:opacity-60"
             >
               {updateAssignment.isPending
                 ? "Updating…"
@@ -304,42 +367,42 @@ export function InterDeptRequestDrawer({
   );
 }
 
-function AttachmentList({
+function AttachmentSection({
   title,
   files,
+  delay,
 }: {
   title: string;
   files: Array<{ url: string; fileName: string }>;
+  delay?: number;
 }) {
   if (files.length === 0) return null;
   return (
-    <div>
-      <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">
-        {title}
-      </p>
-      <div className="mt-2 space-y-2">
-        {files.map((file) => (
-          <button
-            key={`${file.fileName}-${file.url.slice(0, 24)}`}
-            type="button"
-            onClick={() => downloadFromUrl(file.url, file.fileName)}
-            className="flex w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm hover:bg-muted"
-          >
-            <Paperclip className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{file.fileName}</span>
-            <Download className="size-3.5 opacity-60" />
-          </button>
-        ))}
-      </div>
-    </div>
+    <DrawerSection title={title} icon={Paperclip} delay={delay}>
+      <AttachmentList files={files} />
+    </DrawerSection>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function AttachmentList({
+  files,
+}: {
+  files: Array<{ url: string; fileName: string }>;
+}) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <dt className="font-sans text-xs text-slate-500">{label}</dt>
-      <dd className="text-right font-sans text-sm text-slate-800 dark:text-slate-200">{value}</dd>
+    <div className="space-y-2">
+      {files.map((file) => (
+        <button
+          key={`${file.fileName}-${file.url.slice(0, 24)}`}
+          type="button"
+          onClick={() => downloadFromUrl(file.url, file.fileName)}
+          className="flex w-full items-center gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted dark:border-border dark:bg-card/70"
+        >
+          <Paperclip className="size-4 shrink-0 text-steel dark:text-gold" />
+          <span className="min-w-0 flex-1 truncate">{file.fileName}</span>
+          <Download className="size-3.5 opacity-60" />
+        </button>
+      ))}
     </div>
   );
 }

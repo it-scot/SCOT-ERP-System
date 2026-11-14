@@ -1,9 +1,21 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, X } from "lucide-react";
+import {
+  BadgeCheck,
+  CalendarDays,
+  Download,
+  FileStack,
+  FileText,
+  History,
+  ShieldAlert,
+  UserCheck,
+  UserRound,
+  X,
+} from "lucide-react";
 import {
   downloadPolicyFile,
+  formatPolicyRelativeTime,
   POLICY_STATUS_LABELS,
   policyStatusBadgeClass,
   type PolicyDocument,
@@ -11,6 +23,40 @@ import {
 import { usePolicyVersions } from "@/hooks/use-policies";
 import type { Role } from "@/lib/users";
 import { PolicyVersionTimeline } from "@/components/erp/policies/PolicyVersionTimeline";
+import { cn } from "@/lib/utils";
+
+function MetaRow({
+  icon: Icon,
+  label,
+  value,
+  tone,
+}: {
+  icon: typeof UserRound;
+  label: string;
+  value: string;
+  tone?: string;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-slate-200/70 bg-white/80 px-3 py-2.5 dark:border-border dark:bg-card/70">
+      <span
+        className={cn(
+          "mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg",
+          tone ?? "bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold",
+        )}
+      >
+        <Icon className="size-3.5" />
+      </span>
+      <div className="min-w-0">
+        <p className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase">
+          {label}
+        </p>
+        <p className="mt-0.5 font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
+          {value}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 export function PolicyDrawer({
   policy,
@@ -40,6 +86,12 @@ export function PolicyDrawer({
     actorUserId,
     actorRole,
   );
+  const isCurrentApproved =
+    Boolean(policy) && versionsQuery.data?.currentVersionId === policy?.id;
+  const currentVersion = versionsQuery.data?.versions.find(
+    (row) => row.id === versionsQuery.data?.currentVersionId,
+  );
+  const reviewedAt = policy?.approvedAt || policy?.rejectedAt || null;
 
   return (
     <AnimatePresence>
@@ -48,7 +100,7 @@ export function PolicyDrawer({
           <motion.button
             type="button"
             aria-label="Close drawer"
-            className="fixed inset-0 z-[70] bg-navy/30 backdrop-blur-[2px] dark:bg-black/50"
+            className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -60,97 +112,191 @@ export function PolicyDrawer({
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 320, damping: 32 }}
-            className="fixed inset-y-0 right-0 z-[75] flex w-full max-w-lg flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border"
+            transition={{ type: "spring", stiffness: 300, damping: 34 }}
+            className="fixed inset-y-0 right-0 z-[75] flex h-dvh w-full max-w-lg flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border"
           >
-            <div className="flex items-start justify-between gap-3 border-b px-4 py-4 sm:px-5">
-              <div className="min-w-0">
-                <p className="font-sans text-[10px] font-semibold tracking-widest text-amber-700 uppercase dark:text-amber-400">
-                  {policy.type.name} · v{policy.version}
-                </p>
-                <h2
-                  id="policy-drawer-title"
-                  className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
-                >
-                  {policy.title}
-                </h2>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <span className={policyStatusBadgeClass(policy.status)}>
-                    {POLICY_STATUS_LABELS[policy.status]}
-                  </span>
+            <div className="relative overflow-hidden border-b border-slate-200/80 dark:border-border">
+              <div className="absolute inset-0 bg-gradient-to-br from-navy/90 via-[#12407a] to-steel dark:from-navy dark:via-[#0b274f] dark:to-[#163a6e]" />
+              <div className="absolute -top-10 -right-8 size-36 rounded-full bg-gold/20 blur-2xl" />
+              <div className="relative flex items-start justify-between gap-3 px-4 py-5 sm:px-5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/15 text-gold ring-1 ring-white/25 backdrop-blur-sm">
+                      <FileStack className="size-5" />
+                    </span>
+                    <p className="min-w-0 font-sans text-lg font-bold tracking-tight text-white sm:text-xl">
+                      <span className="text-gold">{policy.type.name}</span>
+                      <span className="mx-1.5 text-white/50">·</span>
+                      <span className="text-white">v{policy.version}</span>
+                    </p>
+                  </div>
+                  <h2
+                    id="policy-drawer-title"
+                    className="mt-2.5 font-sans text-base font-semibold tracking-tight text-white/85 sm:text-lg"
+                  >
+                    {policy.title}
+                  </h2>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className={policyStatusBadgeClass(policy.status)}>
+                      {POLICY_STATUS_LABELS[policy.status]}
+                    </span>
+                    {isCurrentApproved && (
+                      <motion.span
+                        initial={{ scale: 0.9, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-gold bg-gold px-3 py-1 text-xs font-semibold text-gold-foreground shadow-[0_0_0_4px_rgba(244,183,0,0.18)]"
+                      >
+                        <BadgeCheck className="size-3.5" />
+                        Current approved
+                      </motion.span>
+                    )}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="grid size-9 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="grid size-9 place-items-center rounded-lg hover:bg-muted"
-                aria-label="Close"
-              >
-                <X className="size-4" />
-              </button>
             </div>
 
             <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-5">
-              {policy.description && (
-                <section>
-                  <h3 className="font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                    Description
-                  </h3>
-                  <p className="mt-1 font-sans text-sm text-slate-700 dark:text-slate-300">
-                    {policy.description}
-                  </p>
-                </section>
+              {!isCurrentApproved && currentVersion && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="rounded-2xl border border-gold/40 bg-gold/10 px-3.5 py-3 text-sm text-amber-950 dark:border-gold/50 dark:bg-gold/10 dark:text-amber-50"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <BadgeCheck className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-gold" />
+                    <p>
+                      You are viewing a non-current version. Jump to{" "}
+                      <button
+                        type="button"
+                        className="font-semibold text-amber-900 underline underline-offset-2 dark:text-gold"
+                        onClick={() => onSelectVersion?.(currentVersion)}
+                      >
+                        v{currentVersion.version} (current approved)
+                      </button>
+                      .
+                    </p>
+                  </div>
+                </motion.div>
               )}
 
-              <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30">
-                <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="text-xs text-slate-500">Uploaded by</dt>
-                    <dd className="font-medium text-slate-800 dark:text-slate-200">
-                      {policy.uploadedBy.fullName}
-                    </dd>
+              {policy.description && (
+                <motion.section
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.04 }}
+                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90"
+                >
+                  <div className="mb-2 flex items-center gap-2">
+                    <FileText className="size-3.5 text-steel dark:text-gold" />
+                    <h3 className="font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                      Description
+                    </h3>
                   </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Uploaded on</dt>
-                    <dd className="font-medium text-slate-800 dark:text-slate-200">
-                      {new Date(policy.createdAt).toLocaleString()}
-                    </dd>
-                  </div>
+                  <p className="font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                    {policy.description}
+                  </p>
+                </motion.section>
+              )}
+
+              <motion.section
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.08 }}
+                className="space-y-2.5"
+              >
+                <h3 className="font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Details
+                </h3>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <MetaRow
+                    icon={UserRound}
+                    label="Uploaded by"
+                    value={policy.uploadedBy.fullName}
+                  />
+                  <MetaRow
+                    icon={CalendarDays}
+                    label="Uploaded"
+                    value={`${new Date(policy.createdAt).toLocaleDateString()} · ${formatPolicyRelativeTime(policy.createdAt)}`}
+                  />
                   {policy.reviewedBy && (
+                    <MetaRow
+                      icon={UserCheck}
+                      label="Reviewed by"
+                      value={policy.reviewedBy.fullName}
+                      tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    />
+                  )}
+                  {reviewedAt && (
+                    <MetaRow
+                      icon={CalendarDays}
+                      label={policy.status === "REJECTED" ? "Rejected" : "Approved"}
+                      value={`${new Date(reviewedAt).toLocaleDateString()} · ${formatPolicyRelativeTime(reviewedAt)}`}
+                      tone={
+                        policy.status === "REJECTED"
+                          ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                          : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      }
+                    />
+                  )}
+                </div>
+
+                {policy.rejectionReason && (
+                  <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 px-3.5 py-3 dark:border-rose-800 dark:bg-rose-950/30">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300">
+                      <ShieldAlert className="size-3.5" />
+                    </span>
                     <div>
-                      <dt className="text-xs text-slate-500">Reviewed by</dt>
-                      <dd className="font-medium text-slate-800 dark:text-slate-200">
-                        {policy.reviewedBy.fullName}
-                      </dd>
-                    </div>
-                  )}
-                  {policy.rejectionReason && (
-                    <div className="sm:col-span-2">
-                      <dt className="text-xs text-slate-500">Rejection reason</dt>
-                      <dd className="font-medium text-rose-700 dark:text-rose-300">
+                      <p className="font-sans text-[11px] font-medium tracking-wide text-rose-700 uppercase dark:text-rose-300">
+                        Rejection reason
+                      </p>
+                      <p className="mt-0.5 font-sans text-sm text-rose-800 dark:text-rose-200">
                         {policy.rejectionReason}
-                      </dd>
+                      </p>
                     </div>
-                  )}
-                </dl>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => downloadPolicyFile(policy)}
-                  className="btn-outline mt-3 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm"
+                  className="btn-primary mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm sm:w-auto"
                 >
                   <Download className="size-4" />
                   Download this version
                 </button>
-              </section>
+              </motion.section>
 
-              <section>
-                <h3 className="mb-3 font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                  Version history
-                </h3>
+              <motion.section
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.12 }}
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="size-3.5 text-steel dark:text-gold" />
+                    <h3 className="font-sans text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                      Version history
+                    </h3>
+                  </div>
+                  {versionsQuery.data?.versions.length ? (
+                    <span className="font-sans text-[11px] text-slate-500">
+                      {versionsQuery.data.versions.length} version
+                      {versionsQuery.data.versions.length === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
+                </div>
                 {versionsQuery.isLoading ? (
                   <div className="space-y-2">
                     {Array.from({ length: 3 }).map((_, i) => (
-                      <div key={i} className="h-16 animate-pulse rounded-xl bg-muted" />
+                      <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />
                     ))}
                   </div>
                 ) : (
@@ -161,16 +307,16 @@ export function PolicyDrawer({
                     onSelect={onSelectVersion}
                   />
                 )}
-              </section>
+              </motion.section>
             </div>
 
             {canReview && policy.status === "PENDING" && (
-              <div className="flex gap-2 border-t px-4 py-3 sm:px-5">
+              <div className="flex gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
                 <button
                   type="button"
                   disabled={rejecting || approving}
                   onClick={onReject}
-                  className="btn-outline flex-1 rounded-xl px-3 py-2.5 text-sm text-rose-700 dark:text-rose-300"
+                  className="btn-outline flex-1 rounded-xl px-3 py-2.5 text-sm text-rose-700 hover:scale-[1.01] active:scale-[0.99] dark:text-rose-300"
                 >
                   Reject
                 </button>
@@ -178,7 +324,7 @@ export function PolicyDrawer({
                   type="button"
                   disabled={approving || rejecting}
                   onClick={onApprove}
-                  className="btn-primary flex-1 rounded-xl px-3 py-2.5 text-sm"
+                  className="btn-primary flex-1 rounded-xl px-3 py-2.5 text-sm hover:scale-[1.01] active:scale-[0.99]"
                 >
                   {approving ? "Approving…" : "Approve"}
                 </button>

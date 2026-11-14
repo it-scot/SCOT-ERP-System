@@ -40,6 +40,8 @@ const STATUS_LABEL: Record<ProcurementStatus, string> = {
   QUOTATIONS_ADDED: 'Quotations added',
   SENT_TO_DI: 'Sent to DI',
   VERIFIED_BY_DI: 'Verified',
+  PENDING_COO: 'Pending COO',
+  APPROVED_BY_COO: 'COO approved',
   PURCHASED: 'Purchased',
   HANDED_OVER: 'Handed over',
   REJECTED: 'Rejected',
@@ -81,6 +83,17 @@ const commentSelect = {
   author: { select: staffSelect },
 } satisfies Prisma.ProcurementCommentSelect;
 
+const activitySelect = {
+  id: true,
+  procurementRequestId: true,
+  actorId: true,
+  action: true,
+  message: true,
+  metadata: true,
+  createdAt: true,
+  actor: { select: staffSelect },
+} satisfies Prisma.ProcurementActivitySelect;
+
 const requestSelect = {
   id: true,
   requestedById: true,
@@ -93,11 +106,16 @@ const requestSelect = {
   verifiedById: true,
   verifiedAt: true,
   sentToDiAt: true,
+  cooApprovedById: true,
+  cooApprovedAt: true,
+  purchasedAt: true,
+  handedOverAt: true,
   rejectionReason: true,
   createdAt: true,
   updatedAt: true,
   requestedBy: { select: staffSelect },
   verifiedBy: { select: staffSelect },
+  cooApprovedBy: { select: staffSelect },
   linkedTicket: { select: ticketSelect },
   quotations: {
     orderBy: { createdAt: 'asc' },
@@ -108,13 +126,24 @@ const requestSelect = {
     take: 200,
     select: commentSelect,
   },
+  activities: {
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    select: activitySelect,
+  },
 } satisfies Prisma.ProcurementRequestSelect;
 
 const ALLOWED: Record<ProcurementStatus, ProcurementStatus[]> = {
   PENDING: [ProcurementStatus.QUOTATIONS_ADDED, ProcurementStatus.REJECTED],
   QUOTATIONS_ADDED: [ProcurementStatus.SENT_TO_DI, ProcurementStatus.REJECTED],
-  SENT_TO_DI: [ProcurementStatus.VERIFIED_BY_DI, ProcurementStatus.REJECTED],
-  VERIFIED_BY_DI: [ProcurementStatus.PURCHASED],
+  SENT_TO_DI: [ProcurementStatus.PENDING_COO, ProcurementStatus.REJECTED],
+  // Legacy rows that were verified before COO step existed
+  VERIFIED_BY_DI: [ProcurementStatus.PENDING_COO, ProcurementStatus.APPROVED_BY_COO],
+  PENDING_COO: [
+    ProcurementStatus.APPROVED_BY_COO,
+    ProcurementStatus.QUOTATIONS_ADDED,
+  ],
+  APPROVED_BY_COO: [ProcurementStatus.PURCHASED],
   PURCHASED: [ProcurementStatus.HANDED_OVER],
   HANDED_OVER: [],
   REJECTED: [ProcurementStatus.QUOTATIONS_ADDED, ProcurementStatus.SENT_TO_DI],
@@ -145,6 +174,13 @@ export class ProcurementService {
       select: requestSelect,
     });
 
+    await this.logActivity({
+      procurementRequestId: request.id,
+      actorId: actor.id,
+      action: 'CREATED',
+      message: `${actor.fullName} created the request`,
+    });
+
     await this.notifyAdmins({
       type: NotificationType.PROCUREMENT_CREATED,
       title: 'New procurement request',
@@ -153,7 +189,7 @@ export class ProcurementService {
       excludeUserId: actor.id,
     });
 
-    return request;
+    return this.findOne(request.id);
   }
 
   async findAll(query: FindProcurementQueryDto) {
@@ -191,7 +227,7 @@ export class ProcurementService {
   }
 
   async addComment(requestId: string, dto: CreateProcurementCommentDto) {
-    this.assertProcurementActor(dto.actorRole);
+    this.assertCanComment(dto.actorRole);
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     const message = dto.message.trim();
@@ -208,10 +244,18 @@ export class ProcurementService {
       select: commentSelect,
     });
 
+    await this.logActivity({
+      procurementRequestId: requestId,
+      actorId: actor.id,
+      action: 'COMMENT',
+      message: `${actor.fullName} added a note`,
+      metadata: { commentId: comment.id },
+    });
+
     const preview =
       message.length > 120 ? `${message.slice(0, 117).trimEnd()}…` : message;
 
-    if (dto.actorRole === Role.DI) {
+    if (dto.actorRole === Role.DI || dto.actorRole === Role.COO) {
       await this.notifyAdmins({
         type: NotificationType.PROCUREMENT_COMMENT,
         title: 'Procurement comment',
@@ -219,16 +263,14 @@ export class ProcurementService {
         procurementRequestId: requestId,
         excludeUserId: actor.id,
       });
-    } else {
-      if (request.requestedById !== actor.id) {
-        await this.notifications.create({
-          userId: request.requestedById,
-          type: NotificationType.PROCUREMENT_COMMENT,
-          title: 'Procurement comment',
-          message: `${actor.fullName} on “${request.title}”: ${preview}`,
-          procurementRequestId: requestId,
-        });
-      }
+    } else if (request.requestedById !== actor.id) {
+      await this.notifications.create({
+        userId: request.requestedById,
+        type: NotificationType.PROCUREMENT_COMMENT,
+        title: 'Procurement comment',
+        message: `${actor.fullName} on “${request.title}”: ${preview}`,
+        procurementRequestId: requestId,
+      });
     }
 
     return comment;
@@ -236,7 +278,7 @@ export class ProcurementService {
 
   async addQuotation(requestId: string, dto: AddQuotationDto) {
     this.assertAdmin(dto.actorRole);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
 
@@ -253,6 +295,12 @@ export class ProcurementService {
       });
 
       await this.markQuotationsAdded(tx, requestId, request.status);
+      await this.writeActivity(tx, {
+        procurementRequestId: requestId,
+        actorId: actor.id,
+        action: 'QUOTATION_ADDED',
+        message: `${actor.fullName} added a quotation from ${dto.supplierName.trim()}`,
+      });
 
       return tx.procurementRequest.findUniqueOrThrow({
         where: { id: requestId },
@@ -263,7 +311,7 @@ export class ProcurementService {
 
   async addQuotationsBatch(requestId: string, dto: AddQuotationsBatchDto) {
     this.assertAdmin(dto.actorRole);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
 
@@ -280,6 +328,12 @@ export class ProcurementService {
       });
 
       await this.markQuotationsAdded(tx, requestId, request.status);
+      await this.writeActivity(tx, {
+        procurementRequestId: requestId,
+        actorId: actor.id,
+        action: 'QUOTATION_ADDED',
+        message: `${actor.fullName} added ${dto.quotations.length} quotation(s)`,
+      });
 
       return tx.procurementRequest.findUniqueOrThrow({
         where: { id: requestId },
@@ -294,7 +348,7 @@ export class ProcurementService {
     dto: UpdateQuotationDto,
   ) {
     this.assertAdmin(dto.actorRole);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
     await this.requireQuotation(requestId, quotationId);
@@ -320,6 +374,13 @@ export class ProcurementService {
       });
 
       await this.markQuotationsAdded(tx, requestId, request.status);
+      await this.writeActivity(tx, {
+        procurementRequestId: requestId,
+        actorId: actor.id,
+        action: 'QUOTATION_UPDATED',
+        message: `${actor.fullName} updated a quotation`,
+        metadata: { quotationId },
+      });
 
       return tx.procurementRequest.findUniqueOrThrow({
         where: { id: requestId },
@@ -334,7 +395,7 @@ export class ProcurementService {
     dto: DeleteQuotationDto,
   ) {
     this.assertAdmin(dto.actorRole);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
     await this.requireQuotation(requestId, quotationId);
@@ -355,11 +416,23 @@ export class ProcurementService {
             sentToDiAt: null,
             verifiedById: null,
             verifiedAt: null,
+            cooApprovedById: null,
+            cooApprovedAt: null,
+            purchasedAt: null,
+            handedOverAt: null,
           },
         });
       } else if (request.status === ProcurementStatus.REJECTED) {
         await this.markQuotationsAdded(tx, requestId, request.status);
       }
+
+      await this.writeActivity(tx, {
+        procurementRequestId: requestId,
+        actorId: actor.id,
+        action: 'QUOTATION_REMOVED',
+        message: `${actor.fullName} removed a quotation`,
+        metadata: { quotationId },
+      });
 
       return tx.procurementRequest.findUniqueOrThrow({
         where: { id: requestId },
@@ -374,7 +447,7 @@ export class ProcurementService {
     dto: SelectQuotationDto,
   ) {
     this.assertProcurementActor(dto.actorRole);
-    await this.requireUser(dto.actorUserId);
+    const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
 
     const adminEditable =
@@ -399,6 +472,13 @@ export class ProcurementService {
         where: { id: quotationId },
         data: { isSelected: true },
       });
+      await this.writeActivity(tx, {
+        procurementRequestId: requestId,
+        actorId: actor.id,
+        action: 'QUOTATION_SELECTED',
+        message: `${actor.fullName} selected a quotation`,
+        metadata: { quotationId },
+      });
       return tx.procurementRequest.findUniqueOrThrow({
         where: { id: requestId },
         select: requestSelect,
@@ -407,7 +487,7 @@ export class ProcurementService {
   }
 
   async updateStatus(id: string, dto: UpdateProcurementStatusDto) {
-    this.assertStatusActor(dto.actorRole, dto.status);
+    this.assertStatusActor(dto.actorRole, dto.status, dto);
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(id);
 
@@ -429,7 +509,7 @@ export class ProcurementService {
       }
     }
 
-    if (dto.status === ProcurementStatus.VERIFIED_BY_DI) {
+    if (dto.status === ProcurementStatus.PENDING_COO) {
       const selected = await this.prisma.quotation.findFirst({
         where: { procurementRequestId: id, isSelected: true },
         select: { id: true },
@@ -440,6 +520,11 @@ export class ProcurementService {
         );
       }
     }
+
+    const isCooReject =
+      dto.actorRole === Role.COO &&
+      request.status === ProcurementStatus.PENDING_COO &&
+      dto.status === ProcurementStatus.QUOTATIONS_ADDED;
 
     if (dto.status === ProcurementStatus.REJECTED) {
       if (request.status !== ProcurementStatus.SENT_TO_DI) {
@@ -455,6 +540,17 @@ export class ProcurementService {
       }
     }
 
+    if (isCooReject && !dto.rejectionReason?.trim()) {
+      throw new BadRequestException('A rejection reason is required');
+    }
+
+    if (
+      dto.status === ProcurementStatus.APPROVED_BY_COO &&
+      dto.actorRole !== Role.COO
+    ) {
+      throw new ForbiddenException('Only COO can approve procurement');
+    }
+
     const updated = await this.prisma.procurementRequest.update({
       where: { id },
       data: {
@@ -465,12 +561,25 @@ export class ProcurementService {
               rejectionReason: null,
               verifiedById: null,
               verifiedAt: null,
+              cooApprovedById: null,
+              cooApprovedAt: null,
+              purchasedAt: null,
+              handedOverAt: null,
             }
           : {}),
-        ...(dto.status === ProcurementStatus.VERIFIED_BY_DI
+        ...(dto.status === ProcurementStatus.PENDING_COO
           ? {
               verifiedById: dto.actorUserId,
               verifiedAt: new Date(),
+              rejectionReason: null,
+              cooApprovedById: null,
+              cooApprovedAt: null,
+            }
+          : {}),
+        ...(dto.status === ProcurementStatus.APPROVED_BY_COO
+          ? {
+              cooApprovedById: dto.actorUserId,
+              cooApprovedAt: new Date(),
               rejectionReason: null,
             }
           : {}),
@@ -480,13 +589,47 @@ export class ProcurementService {
               verifiedById: null,
               verifiedAt: null,
               sentToDiAt: null,
+              cooApprovedById: null,
+              cooApprovedAt: null,
             }
           : {}),
-        ...(dto.status === ProcurementStatus.QUOTATIONS_ADDED
+        ...(isCooReject
+          ? {
+              rejectionReason: dto.rejectionReason!.trim(),
+              sentToDiAt: null,
+              verifiedById: null,
+              verifiedAt: null,
+              cooApprovedById: null,
+              cooApprovedAt: null,
+            }
+          : {}),
+        ...(dto.status === ProcurementStatus.QUOTATIONS_ADDED && !isCooReject
           ? { rejectionReason: null }
+          : {}),
+        ...(dto.status === ProcurementStatus.PURCHASED
+          ? { purchasedAt: new Date() }
+          : {}),
+        ...(dto.status === ProcurementStatus.HANDED_OVER
+          ? { handedOverAt: new Date() }
           : {}),
       },
       select: requestSelect,
+    });
+
+    await this.logActivity({
+      procurementRequestId: id,
+      actorId: actor.id,
+      action: 'STATUS_CHANGE',
+      message: `${actor.fullName} set status to ${STATUS_LABEL[dto.status]}${
+        dto.rejectionReason?.trim()
+          ? ` — ${dto.rejectionReason.trim()}`
+          : ''
+      }`,
+      metadata: {
+        from: request.status,
+        to: dto.status,
+        rejectionReason: dto.rejectionReason?.trim() || null,
+      },
     });
 
     await this.notifyStatusChange({
@@ -495,9 +638,10 @@ export class ProcurementService {
       actorName: actor.fullName,
       actorId: actor.id,
       rejectionReason: dto.rejectionReason?.trim(),
+      isCooReject,
     });
 
-    return updated;
+    return this.findOne(id);
   }
 
   private async notifyStatusChange(input: {
@@ -506,6 +650,7 @@ export class ProcurementService {
     actorName: string;
     actorId: string;
     rejectionReason?: string;
+    isCooReject?: boolean;
   }) {
     const label = STATUS_LABEL[input.status];
     const base = `${input.actorName} updated “${input.request.title}” → ${label}`;
@@ -521,14 +666,55 @@ export class ProcurementService {
       return;
     }
 
-    if (input.status === ProcurementStatus.VERIFIED_BY_DI) {
-      await this.notifyAdmins({
-        type: NotificationType.PROCUREMENT_VERIFIED,
-        title: 'Quotation verified',
-        message: `${base}.`,
+    if (input.status === ProcurementStatus.PENDING_COO) {
+      await this.notifyCoos({
+        type: NotificationType.PROCUREMENT_PENDING_COO,
+        title: 'Procurement awaiting COO approval',
+        message: `${base}. DI verified the quotation — please approve or reject.`,
         procurementRequestId: input.request.id,
         excludeUserId: input.actorId,
       });
+      return;
+    }
+
+    if (input.status === ProcurementStatus.APPROVED_BY_COO) {
+      await this.notifyAdmins({
+        type: NotificationType.PROCUREMENT_COO_APPROVED,
+        title: 'COO approved procurement',
+        message: `${base}. You can proceed to purchase.`,
+        procurementRequestId: input.request.id,
+        excludeUserId: input.actorId,
+      });
+      await this.notifyFinanceHods({
+        type: NotificationType.PROCUREMENT_COO_APPROVED,
+        title: 'COO approved procurement',
+        message: `${base}. View-only record for Finance.`,
+        procurementRequestId: input.request.id,
+        excludeUserId: input.actorId,
+      });
+      return;
+    }
+
+    if (input.isCooReject) {
+      const reason = input.rejectionReason
+        ? ` Reason: ${input.rejectionReason}`
+        : '';
+      await this.notifyAdmins({
+        type: NotificationType.PROCUREMENT_COO_REJECTED,
+        title: 'COO rejected procurement',
+        message: `${base}.${reason}`,
+        procurementRequestId: input.request.id,
+        excludeUserId: input.actorId,
+      });
+      if (input.request.requestedById !== input.actorId) {
+        await this.notifications.create({
+          userId: input.request.requestedById,
+          type: NotificationType.PROCUREMENT_COO_REJECTED,
+          title: 'COO rejected procurement',
+          message: `${base}.${reason}`,
+          procurementRequestId: input.request.id,
+        });
+      }
       return;
     }
 
@@ -595,6 +781,102 @@ export class ProcurementService {
     }
   }
 
+  private async notifyCoos(input: {
+    type: NotificationType;
+    title: string;
+    message: string;
+    procurementRequestId: string;
+    excludeUserId?: string;
+  }) {
+    const coos = await this.prisma.user.findMany({
+      where: {
+        role: Role.COO,
+        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+
+    for (const coo of coos) {
+      if (input.excludeUserId && coo.id === input.excludeUserId) continue;
+      await this.notifications.create({
+        userId: coo.id,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        procurementRequestId: input.procurementRequestId,
+      });
+    }
+  }
+
+  private async notifyFinanceHods(input: {
+    type: NotificationType;
+    title: string;
+    message: string;
+    procurementRequestId: string;
+    excludeUserId?: string;
+  }) {
+    const financeHods = await this.prisma.user.findMany({
+      where: {
+        role: Role.HOD,
+        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        department: {
+          name: { equals: 'Finance', mode: 'insensitive' },
+        },
+      },
+      select: { id: true },
+    });
+
+    for (const hod of financeHods) {
+      if (input.excludeUserId && hod.id === input.excludeUserId) continue;
+      await this.notifications.create({
+        userId: hod.id,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        procurementRequestId: input.procurementRequestId,
+      });
+    }
+  }
+
+  private async logActivity(input: {
+    procurementRequestId: string;
+    actorId?: string | null;
+    action: string;
+    message: string;
+    metadata?: Prisma.InputJsonValue;
+  }) {
+    await this.prisma.procurementActivity.create({
+      data: {
+        procurementRequestId: input.procurementRequestId,
+        actorId: input.actorId ?? null,
+        action: input.action,
+        message: input.message,
+        metadata: input.metadata ?? Prisma.JsonNull,
+      },
+    });
+  }
+
+  private async writeActivity(
+    tx: Prisma.TransactionClient,
+    input: {
+      procurementRequestId: string;
+      actorId?: string | null;
+      action: string;
+      message: string;
+      metadata?: Prisma.InputJsonValue;
+    },
+  ) {
+    await tx.procurementActivity.create({
+      data: {
+        procurementRequestId: input.procurementRequestId,
+        actorId: input.actorId ?? null,
+        action: input.action,
+        message: input.message,
+        metadata: input.metadata ?? Prisma.JsonNull,
+      },
+    });
+  }
+
   private async markQuotationsAdded(
     tx: Prisma.TransactionClient,
     requestId: string,
@@ -612,6 +894,10 @@ export class ProcurementService {
           sentToDiAt: null,
           verifiedById: null,
           verifiedAt: null,
+          cooApprovedById: null,
+          cooApprovedAt: null,
+          purchasedAt: null,
+          handedOverAt: null,
         },
       });
     }
@@ -641,6 +927,12 @@ export class ProcurementService {
     }
   }
 
+  private assertCoo(role: Role) {
+    if (role !== Role.COO) {
+      throw new ForbiddenException('Only COO can approve or reject at this step');
+    }
+  }
+
   private assertProcurementActor(role: Role) {
     if (role !== Role.DI && role !== Role.ADMIN_LOGISTICS) {
       throw new ForbiddenException(
@@ -649,9 +941,36 @@ export class ProcurementService {
     }
   }
 
-  private assertStatusActor(role: Role, status: ProcurementStatus) {
-    if (status === ProcurementStatus.VERIFIED_BY_DI) {
+  private assertCanComment(role: Role) {
+    if (
+      role !== Role.DI &&
+      role !== Role.ADMIN_LOGISTICS &&
+      role !== Role.COO
+    ) {
+      throw new ForbiddenException(
+        'Only DI, Admin & Logistics, or COO can comment on procurement',
+      );
+    }
+  }
+
+  private assertStatusActor(
+    role: Role,
+    status: ProcurementStatus,
+    dto: UpdateProcurementStatusDto,
+  ) {
+    if (status === ProcurementStatus.PENDING_COO) {
       this.assertDi(role);
+      return;
+    }
+    if (status === ProcurementStatus.APPROVED_BY_COO) {
+      this.assertCoo(role);
+      return;
+    }
+    if (
+      status === ProcurementStatus.QUOTATIONS_ADDED &&
+      role === Role.COO
+    ) {
+      this.assertCoo(role);
       return;
     }
     if (status === ProcurementStatus.REJECTED) {
@@ -667,6 +986,7 @@ export class ProcurementService {
       this.assertAdmin(role);
       return;
     }
+    void dto;
     this.assertProcurementActor(role);
   }
 

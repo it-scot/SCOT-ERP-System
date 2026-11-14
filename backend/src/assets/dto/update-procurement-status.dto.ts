@@ -12,7 +12,12 @@ export class UpdateProcurementStatusDto {
   @IsEnum(ProcurementStatus)
   status!: ProcurementStatus;
 
-  @ValidateIf((dto: UpdateProcurementStatusDto) => dto.status === ProcurementStatus.REJECTED)
+  @ValidateIf(
+    (dto: UpdateProcurementStatusDto) =>
+      dto.status === ProcurementStatus.REJECTED ||
+      (dto.actorRole === Role.COO &&
+        dto.status === ProcurementStatus.QUOTATIONS_ADDED),
+  )
   @IsString()
   @IsNotEmpty({ message: 'A rejection reason is required' })
   @MaxLength(2000)
