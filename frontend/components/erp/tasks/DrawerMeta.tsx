@@ -81,6 +81,7 @@ export function DrawerDarkHeader({
   title,
   subtitle,
   icon: Icon,
+  leading,
   badges,
   onClose,
   trailing,
@@ -88,7 +89,9 @@ export function DrawerDarkHeader({
   eyebrow: string;
   title: string;
   subtitle?: string;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  /** Optional avatar / custom mark; replaces the Lucide icon when set. */
+  leading?: React.ReactNode;
   badges?: React.ReactNode;
   onClose: () => void;
   trailing?: React.ReactNode;
@@ -100,9 +103,13 @@ export function DrawerDarkHeader({
       <div className="relative flex items-start justify-between gap-3 px-4 py-5 sm:px-5">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/15 text-gold ring-1 ring-white/25 backdrop-blur-sm">
-              <Icon className="size-5" />
-            </span>
+            {leading ? (
+              leading
+            ) : Icon ? (
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/15 text-gold ring-1 ring-white/25 backdrop-blur-sm">
+                <Icon className="size-5" />
+              </span>
+            ) : null}
             <div className="min-w-0">
               <p className="font-sans text-[11px] font-medium tracking-wide text-white/70 uppercase">
                 {eyebrow}
@@ -124,7 +131,7 @@ export function DrawerDarkHeader({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-9 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+            className="grid size-9 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20 cursor-pointer"
             aria-label="Close"
           >
             <X className="size-4" />

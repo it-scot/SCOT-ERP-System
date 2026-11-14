@@ -3,16 +3,24 @@ import {
   Archive,
   Armchair,
   Cpu,
+  HardDrive,
   Keyboard,
   Laptop,
+  MemoryStick,
   Monitor,
   Mouse,
   Package,
+  Palette,
   Printer,
+  Ruler,
+  Snowflake,
   Sofa,
+  Sparkles,
   Table2,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
+import type { SpecIconKey } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
 const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
@@ -32,6 +40,24 @@ const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
 export function resolveAssetTypeIcon(type?: string | null): LucideIcon {
   if (!type) return Package;
   return TYPE_ICONS.find((row) => row.match.test(type))?.icon ?? Package;
+}
+
+const SPEC_ICONS: Record<SpecIconKey, LucideIcon> = {
+  cpu: Cpu,
+  memory: MemoryStick,
+  storage: HardDrive,
+  monitor: Monitor,
+  ruler: Ruler,
+  tag: Tag,
+  palette: Palette,
+  printer: Printer,
+  snowflake: Snowflake,
+  package: Package,
+  sparkles: Sparkles,
+};
+
+export function resolveSpecIcon(iconKey: SpecIconKey): LucideIcon {
+  return SPEC_ICONS[iconKey] ?? Sparkles;
 }
 
 export function AssetTypeIcon({

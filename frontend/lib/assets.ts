@@ -691,23 +691,37 @@ export function formatRelativeTime(value?: string | null) {
   return rtf.format(Math.round(diffMs / year), "year");
 }
 
-const SPEC_EMOJI: Record<string, string> = {
-  processor: "🧠",
-  cpu: "🧠",
-  ram: "🧬",
-  memory: "🧬",
-  storage: "💾",
-  disk: "💾",
-  display: "🖥️",
-  screen: "🖥️",
-  size: "📐",
-  resolution: "🖥️",
-  type: "🏷️",
-  color: "🎨",
-  duplex: "🖨️",
-  capacity: "❄️",
-  brand: "🏷️",
-  model: "📦",
+/** Lucide icon keys resolved in the UI (no emojis). */
+export type SpecIconKey =
+  | "cpu"
+  | "memory"
+  | "storage"
+  | "monitor"
+  | "ruler"
+  | "tag"
+  | "palette"
+  | "printer"
+  | "snowflake"
+  | "package"
+  | "sparkles";
+
+const SPEC_ICON: Record<string, SpecIconKey> = {
+  processor: "cpu",
+  cpu: "cpu",
+  ram: "memory",
+  memory: "memory",
+  storage: "storage",
+  disk: "storage",
+  display: "monitor",
+  screen: "monitor",
+  size: "ruler",
+  resolution: "monitor",
+  type: "tag",
+  color: "palette",
+  duplex: "printer",
+  capacity: "snowflake",
+  brand: "tag",
+  model: "package",
 };
 
 const SPEC_LABEL: Record<string, string> = {
@@ -729,7 +743,7 @@ const SPEC_LABEL: Record<string, string> = {
 
 export function specEntries(
   specifications: Record<string, unknown> | null | undefined,
-): Array<{ key: string; label: string; emoji: string; value: string }> {
+): Array<{ key: string; label: string; iconKey: SpecIconKey; value: string }> {
   if (!specifications) return [];
   return Object.entries(specifications)
     .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== "")
@@ -737,8 +751,10 @@ export function specEntries(
       const normalized = key.trim().toLowerCase();
       return {
         key,
-        label: SPEC_LABEL[normalized] ?? key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()),
-        emoji: SPEC_EMOJI[normalized] ?? "✨",
+        label:
+          SPEC_LABEL[normalized] ??
+          key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()),
+        iconKey: SPEC_ICON[normalized] ?? "sparkles",
         value: String(value),
       };
     });
