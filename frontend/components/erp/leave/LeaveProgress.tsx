@@ -1,45 +1,36 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { FilePenLine, PartyPopper, ThumbsUp, X } from "lucide-react";
+import { FilePenLine, ThumbsUp, X } from "lucide-react";
 import type { LeaveStatus } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 
-const FULL_STEPS = [
+const STEPS = [
   { key: "submitted", label: "Submitted", emoji: "📝", Icon: FilePenLine },
   { key: "hod", label: "HOD approved", emoji: "✅", Icon: ThumbsUp },
-  { key: "hr", label: "HR approved", emoji: "🎉", Icon: PartyPopper },
 ] as const;
 
-export function leaveRejectedBy(
-  status: LeaveStatus,
-  hodApprovedAt?: string | null,
-  skipHod = false,
-): "HOD" | "HR" | null {
+export function leaveRejectedBy(status: LeaveStatus): "HOD" | null {
   if (status !== "REJECTED") return null;
-  if (skipHod || hodApprovedAt) return "HR";
   return "HOD";
 }
 
 export function LeaveProgress({
   status,
-  hodApprovedAt,
-  skipHod = false,
 }: {
   status: LeaveStatus;
+  /** @deprecated HOD-only flow; kept for call-site compatibility */
   hodApprovedAt?: string | null;
+  /** @deprecated HOD-only flow; ignored */
   skipHod?: boolean;
 }) {
-  const steps = FULL_STEPS.filter((step) => !(skipHod && step.key === "hod"));
-  const current = skipHod ? skipHodStepIndex(status) : stepIndex(status, hodApprovedAt);
+  const current = stepIndex(status);
   const failed = status === "REJECTED" || status === "CANCELLED";
-  const last = steps.length - 1;
+  const last = STEPS.length - 1;
   const pct = last === 0 ? 1 : current / last;
-  const rejectedBy = leaveRejectedBy(status, hodApprovedAt, skipHod);
-
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-4 dark:border-border dark:bg-muted/30 sm:px-4">
-      <ol className={cn("relative grid", skipHod ? "grid-cols-2" : "grid-cols-3")}>
+    <div className="px-1 py-2 sm:px-2">
+      <ol className="relative grid grid-cols-2">
         <div className="pointer-events-none absolute top-5 right-[16%] left-[16%] h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-border sm:top-6">
           <motion.div
             className={cn(
@@ -51,8 +42,7 @@ export function LeaveProgress({
             transition={{ duration: 0.55, ease: "easeOut" }}
           />
         </div>
-        {steps.map((step, index) => {
-          // Completed steps stay behind the rejection point (Submitted never shows as rejected).
+        {STEPS.map((step, index) => {
           const completed = failed ? index < current : index <= current;
           const active = index === current && !failed && status !== "APPROVED";
           const rejectedHere = failed && index === current;
@@ -61,9 +51,7 @@ export function LeaveProgress({
           const label = rejectedHere
             ? status === "CANCELLED"
               ? "Cancelled"
-              : rejectedBy === "HR"
-                ? "HR rejected"
-                : "HOD rejected"
+              : "HOD rejected"
             : step.label;
           return (
             <li key={step.key} className="relative z-10 flex flex-col items-center gap-1.5 text-center">
@@ -140,23 +128,10 @@ export function LeaveProgress({
   );
 }
 
-function stepIndex(status: LeaveStatus, hodApprovedAt?: string | null) {
-  if (status === "APPROVED") return 2;
-  if (status === "PENDING_HR") return 1;
-  if (status === "REJECTED") {
-    // HOD reject → mark the HOD step (Submitted stays completed).
-    // HR reject after HOD approve → mark the HR step.
-    return hodApprovedAt ? 2 : 1;
-  }
-  if (status === "CANCELLED") {
-    return hodApprovedAt ? 1 : 0;
-  }
-  return 0;
-}
-
-function skipHodStepIndex(status: LeaveStatus) {
+function stepIndex(status: LeaveStatus) {
   if (status === "APPROVED") return 1;
-  if (status === "REJECTED") return 1; // HR step
+  if (status === "REJECTED") return 1;
   if (status === "CANCELLED") return 0;
+  // PENDING_HOD / legacy PENDING_HR
   return 0;
 }

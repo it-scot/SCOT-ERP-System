@@ -61,7 +61,7 @@ export function LeaveApprovalQueue({
         <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
           {mode === "hod"
             ? "Team applications will appear here for HOD review."
-            : "Requests that HOD has approved will appear here for final HR decision."}
+            : "Campus leave requests will appear here for HR to view."}
         </p>
       </div>
     );
@@ -239,37 +239,43 @@ function RowActions({
   onApprove: (request: LeaveRequest) => void;
   onReject: (request: LeaveRequest) => void;
 }) {
+  const readOnly = mode === "hr";
+
   return (
     <div className={compact ? "flex flex-nowrap items-center justify-end gap-1.5" : "flex flex-wrap items-center justify-end gap-2"}>
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onReject(row);
-        }}
-        className={
-          compact
-            ? "h-8 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-            : "h-9 rounded-lg border border-rose-200 bg-rose-50 px-4 text-sm font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-        }
-      >
-        Decline
-      </button>
-      <button
-        type="button"
-        disabled={approving}
-        onClick={(event) => {
-          event.stopPropagation();
-          onApprove(row);
-        }}
-        className={
-          compact
-            ? "btn-primary h-8 rounded-lg px-2.5 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
-            : "btn-primary h-9 rounded-lg px-4 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
-        }
-      >
-        {approving ? "Approving…" : mode === "hr" ? "Final approve" : "Approve"}
-      </button>
+      {!readOnly && (
+        <>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onReject(row);
+            }}
+            className={
+              compact
+                ? "h-8 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                : "h-9 rounded-lg border border-rose-200 bg-rose-50 px-4 text-sm font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+            }
+          >
+            Decline
+          </button>
+          <button
+            type="button"
+            disabled={approving}
+            onClick={(event) => {
+              event.stopPropagation();
+              onApprove(row);
+            }}
+            className={
+              compact
+                ? "btn-primary h-8 rounded-lg px-2.5 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                : "btn-primary h-9 rounded-lg px-4 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+            }
+          >
+            {approving ? "Approving…" : "Approve"}
+          </button>
+        </>
+      )}
       <button
         type="button"
         onClick={(event) => {

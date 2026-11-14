@@ -351,14 +351,12 @@ export function isPendingLeave(status: LeaveStatus) {
   return status === "PENDING_HOD" || status === "PENDING_HR";
 }
 
+/** @deprecated HOD-only approval; always false. */
 export function leaveSkipsHod(
-  request: Pick<LeaveRequest, "skipsHodApproval" | "hodApprovedAt" | "hodApprovedById" | "status" | "user">,
-  ownerRole?: string | null,
+  _request?: Pick<LeaveRequest, "skipsHodApproval" | "hodApprovedAt" | "hodApprovedById" | "status" | "user">,
+  _ownerRole?: string | null,
 ) {
-  if (request.skipsHodApproval) return true;
-  if (request.user?.role === "HOD" || ownerRole === "HOD") return true;
-  const noHodStamp = !request.hodApprovedAt && !request.hodApprovedById;
-  return noHodStamp && (request.status === "PENDING_HR" || request.status === "APPROVED");
+  return false;
 }
 
 export function occupiesFullDay(type: LeaveType, isHalfDay: boolean) {

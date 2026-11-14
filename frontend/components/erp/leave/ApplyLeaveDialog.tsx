@@ -64,7 +64,7 @@ export function ApplyLeaveDialog({
                 >
                   Apply leave
                 </h2>
-                <p className="font-sans text-xs text-slate-500">Balances update after HR approval.</p>
+                <p className="font-sans text-xs text-slate-500">Balances update after HOD approval.</p>
               </div>
               <button
                 type="button"
