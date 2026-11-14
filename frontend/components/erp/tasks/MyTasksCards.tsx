@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { CalendarClock, ClipboardList } from "lucide-react";
+import { useEffect, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { TaskAssigneesPreview } from "@/components/erp/tasks/TaskAssigneesList";
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
@@ -14,6 +15,8 @@ import {
   type TeamTask,
 } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
+
+const CARDS_PAGE_SIZE = 12;
 
 export function MyTasksCards({
   tasks,
@@ -30,6 +33,12 @@ export function MyTasksCards({
   emptyHint: string;
   onOpen: (task: TeamTask) => void;
 }) {
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tasks]);
+
   if (loading) {
     return (
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -68,13 +77,47 @@ export function MyTasksCards({
     );
   }
 
+  const pageCount = Math.max(1, Math.ceil(tasks.length / CARDS_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageTasks = tasks.slice(
+    (currentPage - 1) * CARDS_PAGE_SIZE,
+    currentPage * CARDS_PAGE_SIZE,
+  );
+
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <AnimatePresence mode="popLayout">
-        {tasks.map((task, index) => (
-          <MyTaskCard key={task.id} task={task} index={index} onOpen={onOpen} />
-        ))}
-      </AnimatePresence>
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <AnimatePresence mode="popLayout">
+          {pageTasks.map((task, index) => (
+            <MyTaskCard key={task.id} task={task} index={index} onOpen={onOpen} />
+          ))}
+        </AnimatePresence>
+      </div>
+      {pageCount > 1 && (
+        <div className="flex items-center justify-between border-t border-slate-200/80 pt-3 font-sans text-xs text-slate-500 dark:border-border dark:text-slate-400">
+          <span>
+            Page {currentPage} of {pageCount}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+              className="h-8 rounded-lg border bg-card px-3 disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+              className="h-8 rounded-lg border bg-card px-3 disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
