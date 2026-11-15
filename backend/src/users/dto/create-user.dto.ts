@@ -46,24 +46,24 @@ export class CreateUserDto {
   @MaxLength(10)
   employeeId?: string;
 
-  @IsOptional()
   @IsEnum(Title)
-  title?: Title;
-
-  @IsString()
   @IsNotEmpty()
-  @MaxLength(100)
-  firstName!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  lastName!: string;
+  title!: Title;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  lastName?: string;
+
+  @IsString()
+  @IsNotEmpty()
   @MaxLength(200)
-  fullName?: string;
+  fullName!: string;
 
   @IsOptional()
   @IsString()
@@ -78,9 +78,8 @@ export class CreateUserDto {
   @IsEnum(MaritalStatus)
   maritalStatus?: MaritalStatus;
 
-  @IsOptional()
   @IsEnum(Gender)
-  gender?: Gender;
+  gender!: Gender;
 
   @IsOptional()
   @IsString()
@@ -141,10 +140,10 @@ export class CreateUserDto {
   @IsDateString()
   resignedAt?: string;
 
-  @IsOptional()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(150)
-  designation?: string;
+  designation!: string;
 
   @IsOptional()
   @IsString()

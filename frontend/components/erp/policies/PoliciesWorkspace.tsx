@@ -34,7 +34,7 @@ export function PoliciesWorkspace() {
   const selectedId = searchParams.get("id");
 
   const actorUserId = actor.user?.id ?? null;
-  const actorRole = actor.user?.role ?? null;
+  const actorRole = actor.user?.role ?? (view === "HR" || view === "COO" ? view : null);
   const isHr = view === "HR";
   const isCoo = view === "COO";
   const canManage = isHr || isCoo;

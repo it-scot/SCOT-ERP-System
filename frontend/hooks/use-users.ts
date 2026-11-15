@@ -7,9 +7,12 @@ import {
   deleteUser,
   fetchMe,
   fetchNextEmployeeId,
+  fetchSystemAdmins,
   fetchUser,
   fetchUsers,
+  importStaffCsv,
   patchUserProfile,
+  reactivateUser,
   updateUser,
   type CreateStaffPayload,
   type Role,
@@ -22,6 +25,7 @@ import {
 export const userKeys = {
   all: ["users"] as const,
   list: (filters?: UsersFilters) => ["users", "list", filters ?? {}] as const,
+  systemAdmins: ["users", "system-admins"] as const,
   detail: (id: string) => ["users", "detail", id] as const,
   me: (email: string) => ["users", "me", email] as const,
   nextEmployeeId: ["users", "next-employee-id"] as const,
@@ -31,6 +35,13 @@ export function useUsers(filters?: UsersFilters) {
   return useQuery({
     queryKey: userKeys.list(filters),
     queryFn: () => fetchUsers(filters),
+  });
+}
+
+export function useSystemAdmins() {
+  return useQuery({
+    queryKey: userKeys.systemAdmins,
+    queryFn: fetchSystemAdmins,
   });
 }
 
@@ -100,6 +111,20 @@ export function useCreateUser() {
   });
 }
 
+export function useImportStaff() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ file, actorRole }: { file: File; actorRole: Role }) =>
+      importStaffCsv(file, actorRole),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      void queryClient.invalidateQueries({ queryKey: userKeys.nextEmployeeId });
+      void queryClient.invalidateQueries({ queryKey: leaveKeys.all });
+    },
+  });
+}
+
 export function useUpdateUser(userId: string | null) {
   const queryClient = useQueryClient();
 
@@ -139,6 +164,26 @@ export function useDeleteUser() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not remove staff");
+    },
+  });
+}
+
+export function useReactivateUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, actorRole }: { id: string; actorRole: Role }) =>
+      reactivateUser(id, actorRole),
+    onSuccess: (user) => {
+      queryClient.setQueryData(userKeys.detail(user.id), user);
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["settings", "role-limits"] });
+      toast.success("Staff member reactivated");
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error ? error.message : "Could not reactivate staff",
+      );
     },
   });
 }

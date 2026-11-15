@@ -82,7 +82,7 @@ const tickets: SeedTicket[] = [
         createdAt: new Date('2026-10-22T11:06:00'),
       },
       {
-        senderEmail: 'di.test@scot.lk',
+        senderEmail: 'it@scot.lk',
         body: 'Logged. I will check current DIMM configs this afternoon and confirm stock.',
         createdAt: new Date('2026-10-22T14:20:00'),
       },
@@ -107,7 +107,7 @@ const tickets: SeedTicket[] = [
         createdAt: new Date('2026-10-24T07:56:00'),
       },
       {
-        senderEmail: 'di.test@scot.lk',
+        senderEmail: 'it@scot.lk',
         body: 'On site shortly. Please keep the paper register until I confirm sync.',
         createdAt: new Date('2026-10-24T08:10:00'),
       },
@@ -116,7 +116,7 @@ const tickets: SeedTicket[] = [
   {
     ticketNo: 'TK-1030',
     openerEmail: 'isuru.bandara@scot.lk',
-    assigneeEmails: ['di.test@scot.lk'],
+    assigneeEmails: ['it@scot.lk'],
     solvingType: TicketSolvingType.ONSITE,
     title: 'Printer toner replacement',
     description: 'Finance floor printer FIN-P2 is printing faded pages. Toner warning is on.',
@@ -126,7 +126,7 @@ const tickets: SeedTicket[] = [
     createdAt: new Date('2026-10-20T10:18:00'),
     messages: [
       {
-        senderEmail: 'di.test@scot.lk',
+        senderEmail: 'it@scot.lk',
         body: 'Toner replaced and a test page printed cleanly. Please confirm from your side.',
         createdAt: new Date('2026-10-20T15:02:00'),
       },
@@ -135,7 +135,7 @@ const tickets: SeedTicket[] = [
   {
     ticketNo: 'TK-1027',
     openerEmail: 'kasun.rathnayake@scot.lk',
-    assigneeEmails: ['di.test@scot.lk'],
+    assigneeEmails: ['it@scot.lk'],
     solvingType: TicketSolvingType.REMOTE,
     title: 'VPN access for remote staff',
     description:
@@ -147,7 +147,7 @@ const tickets: SeedTicket[] = [
     closedAt: new Date('2026-10-12T11:05:00'),
     messages: [
       {
-        senderEmail: 'di.test@scot.lk',
+        senderEmail: 'it@scot.lk',
         body: 'Account provisioned. Connect with the campus VPN profile on the staff laptop.',
         createdAt: new Date('2026-10-11T09:15:00'),
       },
@@ -190,7 +190,7 @@ const tickets: SeedTicket[] = [
   },
   {
     ticketNo: 'TK-1021',
-    openerEmail: 'hr.test@scot.lk',
+    openerEmail: 'hr@scot.lk',
     title: 'Staff portal account locked',
     description:
       'A new HR intern cannot sign in to the staff portal. Password reset mail is not in use — please unlock in-app.',
@@ -202,8 +202,8 @@ const tickets: SeedTicket[] = [
   },
   {
     ticketNo: 'TK-1014',
-    openerEmail: 'admin.test@scot.lk',
-    assigneeEmails: ['di.test@scot.lk'],
+    openerEmail: 'admin@scot.lk',
+    assigneeEmails: ['it@scot.lk'],
     solvingType: TicketSolvingType.ONSITE,
     title: 'Projector not turning on in Hall 2',
     description:
@@ -215,7 +215,7 @@ const tickets: SeedTicket[] = [
     closedAt: new Date('2026-10-09T10:40:00'),
     messages: [
       {
-        senderEmail: 'di.test@scot.lk',
+        senderEmail: 'it@scot.lk',
         body: 'Lamp module replaced. Please power-cycle once before the session.',
         createdAt: new Date('2026-10-09T09:50:00'),
       },

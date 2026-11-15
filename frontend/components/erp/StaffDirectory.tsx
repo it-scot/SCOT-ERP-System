@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence } from "framer-motion";
-import { LayoutGrid, Plus, Search, Table2, Users } from "lucide-react";
+import { LayoutGrid, Plus, Search, Table2, Upload, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { StaffProfileDrawer } from "@/components/erp/StaffProfileDrawer";
@@ -9,18 +9,26 @@ import { ProfileImagePreview } from "@/components/erp/staff/ProfileImagePreview"
 import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
 import { StaffCards } from "@/components/erp/staff/StaffCards";
 import { StaffFormDialog } from "@/components/erp/staff/StaffFormDialog";
+import { StaffImportDialog } from "@/components/erp/staff/StaffImportDialog";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
 import {
   useCreateUser,
   useDeleteUser,
+  useReactivateUser,
   useUpdateUser,
   useUser,
   useUsers,
 } from "@/hooks/use-users";
-import { canManageStaff } from "@/lib/dashboard-view";
-import { ROLE_LABELS, type Role, type UserListItem } from "@/lib/users";
+import { canManageStaff, isAdminDashboard } from "@/lib/dashboard-view";
+import {
+  formatStaffCardName,
+  isInactiveStaff,
+  ROLE_LABELS,
+  type Role,
+  type UserListItem,
+} from "@/lib/users";
 import { cn } from "@/lib/utils";
 import {
   Select,
@@ -41,6 +49,9 @@ const roleBadge: Record<Role, string> = {
     "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
   DI: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
   COO: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800",
+  CEO: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800",
+  CFO: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
+  CAO: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800",
 };
 
 type SortKey = "fullName" | "role" | "department" | "email";
@@ -49,14 +60,17 @@ type StaffLayout = "cards" | "table";
 export function StaffDirectory() {
   const { view } = useDashboardView();
   const canManage = canManageStaff(view);
+  const canViewDeleted = isAdminDashboard(view);
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("all");
   const [sortKey, setSortKey] = useState<SortKey>("fullName");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const [layout, setLayout] = useState<StaffLayout>("cards");
+  const [showDeleted, setShowDeleted] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; imageUrl?: string | null } | null>(
     null,
@@ -73,18 +87,19 @@ export function StaffDirectory() {
   const createUser = useCreateUser();
   const updateUser = useUpdateUser(editingId);
   const deleteUser = useDeleteUser();
+  const reactivateUser = useReactivateUser();
 
-  const activeUsers = useMemo(
-    () =>
-      (usersQuery.data ?? []).filter(
-        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-      ),
-    [usersQuery.data],
-  );
+  const visibleUsers = useMemo(() => {
+    const all = usersQuery.data ?? [];
+    if (canViewDeleted && showDeleted) return all;
+    return all.filter((user) => !isInactiveStaff(user));
+  }, [canViewDeleted, showDeleted, usersQuery.data]);
 
   const sorted = useMemo(() => {
-    const copy = [...activeUsers];
+    const copy = [...visibleUsers];
     copy.sort((a, b) => {
+      const inactiveDelta = Number(isInactiveStaff(a)) - Number(isInactiveStaff(b));
+      if (inactiveDelta !== 0) return inactiveDelta;
       const left =
         sortKey === "department" ? (a.department?.name ?? "") : String(a[sortKey] ?? "");
       const right =
@@ -92,7 +107,7 @@ export function StaffDirectory() {
       return sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
     });
     return copy;
-  }, [activeUsers, sortDir, sortKey]);
+  }, [visibleUsers, sortDir, sortKey]);
 
   const pageSize = layout === "cards" ? CARDS_PAGE_SIZE : TABLE_PAGE_SIZE;
   const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
@@ -100,7 +115,10 @@ export function StaffDirectory() {
   const pageRows = sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const selected =
     pageRows.find((row) => row.id === selectedId) ??
-    activeUsers.find((row) => row.id === selectedId);
+    visibleUsers.find((row) => row.id === selectedId);
+  const selectedIsDeleted = selected ? isInactiveStaff(selected) : false;
+  const canManageSelected = canManage && !selectedIsDeleted;
+  const canReactivateSelected = canManage && selectedIsDeleted;
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
@@ -125,17 +143,27 @@ export function StaffDirectory() {
             {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
           </span>
           {canManage && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingId(null);
-                setFormOpen(true);
-              }}
-              className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            >
-              <Plus className="size-3.5" />
-              Add staff
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                <Upload className="size-3.5" />
+                Import Staff
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingId(null);
+                  setFormOpen(true);
+                }}
+                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                <Plus className="size-3.5" />
+                Add staff
+              </button>
+            </div>
           )}
         </div>
       </PageHeader>
@@ -174,6 +202,20 @@ export function StaffDirectory() {
                 ))}
               </SelectContent>
             </Select>
+            {canViewDeleted && (
+              <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200/80 bg-card px-3 font-sans text-xs text-slate-600 dark:border-border dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={showDeleted}
+                  onChange={(event) => {
+                    setShowDeleted(event.target.checked);
+                    setPage(1);
+                  }}
+                  className="size-3.5 rounded border-slate-300 text-navy accent-[#071b3c] dark:border-border dark:accent-[#f4b700]"
+                />
+                Show deleted
+              </label>
+            )}
           </div>
 
           <div
@@ -262,24 +304,39 @@ export function StaffDirectory() {
                       </tr>
                     </thead>
                     <tbody>
-                      {pageRows.map((user) => (
-                        <tr
-                          key={user.id}
-                          onClick={() => setSelectedId(user.id)}
-                          className="cursor-pointer border-b border-slate-100 last:border-0 transition-colors hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30"
-                        >
-                          <td className="px-4 py-3">
-                            <NameCell user={user} onPreview={() => openPreview(user)} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <RoleBadge role={user.role} />
-                          </td>
-                          <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
-                            {user.department?.name ?? "Unassigned"}
-                          </td>
-                          <td className="px-4 py-3">{user.email}</td>
-                        </tr>
-                      ))}
+                      {pageRows.map((user) => {
+                        const deleted = isInactiveStaff(user);
+                        return (
+                          <tr
+                            key={user.id}
+                            onClick={() => setSelectedId(user.id)}
+                            className={cn(
+                              "cursor-pointer border-b border-slate-100 last:border-0 transition-colors dark:border-border/60",
+                              deleted
+                                ? "bg-slate-50/80 opacity-80 hover:bg-slate-100/80 dark:bg-muted/20 dark:hover:bg-muted/35"
+                                : "hover:bg-slate-50/80 dark:hover:bg-muted/30",
+                            )}
+                          >
+                            <td className="px-4 py-3">
+                              <NameCell user={user} onPreview={() => openPreview(user)} />
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {deleted && (
+                                  <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                                    Deleted
+                                  </span>
+                                )}
+                                <RoleBadge role={user.role} />
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
+                              {user.department?.name ?? "Unassigned"}
+                            </td>
+                            <td className="px-4 py-3">{user.email}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -319,16 +376,40 @@ export function StaffDirectory() {
             user={selected}
             detail={detailQuery.data}
             loading={detailQuery.isLoading}
-            canManage={canManage}
+            canManage={canManageSelected}
+            canReactivate={canReactivateSelected}
             deleting={deleteUser.isPending}
-            onEdit={() => {
-              setEditingId(selected.id);
-              setFormOpen(true);
-            }}
-            onDelete={() =>
-              deleteUser.mutateAsync({ id: selected.id, actorRole: view }).then(() => {
-                setSelectedId(null);
-              })
+            reactivating={reactivateUser.isPending}
+            onEdit={
+              canManageSelected
+                ? () => {
+                    setEditingId(selected.id);
+                    setFormOpen(true);
+                  }
+                : undefined
+            }
+            onDelete={
+              canManageSelected
+                ? () =>
+                    deleteUser
+                      .mutateAsync({ id: selected.id, actorRole: view })
+                      .then(() => {
+                        setSelectedId(null);
+                      })
+                      .catch(() => undefined)
+                : undefined
+            }
+            onReactivate={
+              canReactivateSelected
+                ? () =>
+                    reactivateUser
+                      .mutateAsync({ id: selected.id, actorRole: view })
+                      .then(() => {
+                        setShowDeleted(false);
+                        setSelectedId(null);
+                      })
+                      .catch(() => undefined)
+                : undefined
             }
             onPreviewPhoto={() =>
               setPreview({
@@ -343,18 +424,25 @@ export function StaffDirectory() {
       </AnimatePresence>
 
       {canManage && (
-        <StaffFormDialog
-          open={formOpen}
-          onOpenChange={(open) => {
-            setFormOpen(open);
-            if (!open) setEditingId(null);
-          }}
-          actorView={view}
-          editing={editQuery.data}
-          saving={createUser.isPending || updateUser.isPending}
-          onCreate={(payload) => createUser.mutateAsync(payload)}
-          onUpdate={(payload) => updateUser.mutateAsync(payload)}
-        />
+        <>
+          <StaffFormDialog
+            open={formOpen}
+            onOpenChange={(open) => {
+              setFormOpen(open);
+              if (!open) setEditingId(null);
+            }}
+            actorView={view}
+            editing={editQuery.data}
+            saving={createUser.isPending || updateUser.isPending}
+            onCreate={(payload) => createUser.mutateAsync(payload)}
+            onUpdate={(payload) => updateUser.mutateAsync(payload)}
+          />
+          <StaffImportDialog
+            open={importOpen}
+            onOpenChange={setImportOpen}
+            actorRole={view}
+          />
+        </>
       )}
 
       <ProfileImagePreview
@@ -405,6 +493,8 @@ function NameCell({
   user: UserListItem;
   onPreview: () => void;
 }) {
+  const displayName = formatStaffCardName(user);
+  const deleted = isInactiveStaff(user);
   return (
     <div className="flex items-center gap-3">
       <span
@@ -421,18 +511,30 @@ function NameCell({
             onPreview();
           }
         }}
-        className="shrink-0 rounded-full ring-offset-background transition-transform hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-        aria-label={`Preview photo of ${user.fullName}`}
+        className={cn(
+          "shrink-0 rounded-full ring-offset-background transition-transform hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+          deleted && "grayscale",
+        )}
+        aria-label={`Preview photo of ${displayName}`}
       >
         <StaffAvatar
-          name={user.fullName}
+          name={displayName}
           imageUrl={user.profileImageUrl}
           size="sm"
           alt=""
         />
       </span>
       <div className="min-w-0">
-        <div className="truncate font-medium text-slate-900 dark:text-slate-100">{user.fullName}</div>
+        <div
+          className={cn(
+            "truncate font-medium",
+            deleted
+              ? "text-slate-500 line-through dark:text-slate-400"
+              : "text-slate-900 dark:text-slate-100",
+          )}
+        >
+          {displayName}
+        </div>
         <div className="truncate font-sans text-xs text-slate-500 dark:text-slate-400">
           {user.employeeId ?? "No employee ID"}
         </div>

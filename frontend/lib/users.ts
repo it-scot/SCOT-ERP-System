@@ -1,6 +1,15 @@
-import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData } from "@/lib/api";
 
-export type Role = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI" | "COO";
+export type Role =
+  | "EMPLOYEE"
+  | "HOD"
+  | "HR"
+  | "ADMIN_LOGISTICS"
+  | "DI"
+  | "COO"
+  | "CEO"
+  | "CFO"
+  | "CAO";
 export type StaffType = "ACADEMIC" | "NON_ACADEMIC";
 export type EmploymentStatus =
   | "PERMANENT"
@@ -82,13 +91,14 @@ export type UserListItem = {
   email: string;
   employeeId: string | null;
   title: Title | null;
-  firstName: string;
-  lastName: string;
+  firstName: string | null;
+  lastName: string | null;
   fullName: string;
   phone: string | null;
   role: Role;
   staffType: StaffType;
   status: EmploymentStatus;
+  isSystemAdmin?: boolean;
   departmentId: string | null;
   joinedAt: string | null;
   designation?: string | null;
@@ -189,6 +199,7 @@ export type StaffWritePayload = {
   nic?: string;
   dateOfBirth?: string;
   maritalStatus?: MaritalStatus;
+  gender?: Gender;
   phone?: string;
   address?: string;
   emergencyContactName?: string;
@@ -214,9 +225,38 @@ export type StaffWritePayload = {
 
 export type CreateStaffPayload = StaffWritePayload & {
   email: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
+  gender: Gender;
+  title: Title;
+  designation: string;
 };
+
+/** Soft-deleted / inactive staff (hidden from default directory). */
+export function isInactiveStaff(user: { status: EmploymentStatus }) {
+  return user.status === "RESIGNED" || user.status === "TERMINATED";
+}
+
+/** Card / table list: firstName + lastName (falls back to fullName). */
+export function formatStaffCardName(user: {
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName: string;
+}) {
+  const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+  return short || user.fullName;
+}
+
+/** Header / short display: Title + firstName + lastName (falls back to fullName). */
+export function formatStaffHeaderName(user: {
+  title?: Title | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName: string;
+}) {
+  const title = user.title ? `${TITLE_LABELS[user.title]}. ` : "";
+  const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+  return `${title}${short || user.fullName}`;
+}
 
 export type UsersFilters = {
   departmentId?: string;
@@ -231,6 +271,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   ADMIN_LOGISTICS: "Admin & Logistics",
   DI: "DI",
   COO: "COO",
+  CEO: "CEO",
+  CFO: "CFO",
+  CAO: "CAO",
 };
 
 export const TITLE_LABELS: Record<Title, string> = {
@@ -334,6 +377,11 @@ export function fetchUsers(filters?: UsersFilters) {
   });
 }
 
+/** Administrator login accounts for the dashboard switcher (not staff). */
+export function fetchSystemAdmins() {
+  return apiGet<UserListItem[]>("/users/system-admins");
+}
+
 export function fetchNextEmployeeId() {
   return apiGet<{ employeeId: string }>("/users/next-employee-id");
 }
@@ -354,10 +402,26 @@ export function createUser(payload: CreateStaffPayload) {
   return apiPost<UserDetail>("/users", payload);
 }
 
+export type StaffImportResult = {
+  imported: number;
+  users: UserListItem[];
+};
+
+export function importStaffCsv(file: File, actorRole: Role) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("actorRole", actorRole);
+  return apiPostFormData<StaffImportResult>("/users/import", formData);
+}
+
 export function updateUser(id: string, payload: StaffWritePayload) {
   return apiPatch<UserDetail>(`/users/${id}`, payload);
 }
 
 export function deleteUser(id: string, actorRole: Role) {
   return apiDelete<UserListItem>(`/users/${id}`, { actorRole });
+}
+
+export function reactivateUser(id: string, actorRole: Role) {
+  return apiPost<UserDetail>(`/users/${id}/reactivate`, { actorRole });
 }

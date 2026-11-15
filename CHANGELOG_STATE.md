@@ -1,25 +1,25 @@
 # CHANGELOG_STATE.md
 
 ## Last Updated
-2026-11-15 — Staff ID editable on edit with confirmation; next ID = MAX+1
+2026-11-15 — Staff import template: employeeId header gray
 
 ## Current System Overview
-SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender, **COO**, optional `epfName` / `designation` / `resignedAt`, plus optional 1:1 personal info and spouse, 1:many children and secondary roles), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings (including campus logo and leave policy PDF), **campus policy documents** (typed, versioned PDFs with COO approval), IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history, official asset documents), and department **team tasks** (with comments and CANCELLED) plus **inter-department requests**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), **Policies**, and **My Assets** exist on the staff dashboards. HOD can multi-assign, edit, cancel, reassign (including to multiple employees), review completed work, download a monthly letterhead PDF summary, and send/receive inter-department requests (assign to team, deliver results, cancel before delivery). Team Tasks has Tasks / Requests tabs; the table groups multi-assigned work into one row with assignee avatars/counts. Employees update their own task status and inter-dept assignments, add comments/attachments, and both sides poll every 12 seconds. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports; approve/reject with balance deduct) and the HR dashboard (read-only campus leave register). **Policies**: HR uploads PDF policies/amendments; COO approves or rejects; employees see only approved versions with a version timeline. HR, Admin & Logistics, DI, and **COO** are admin workspaces (COO handles policy approvals and procurement approval after DI verify; Finance HOD has view-only procurement). **Staff Management** (add/edit/delete) is DI and HR only; Admin & Logistics and COO have a view-only **Staff Directory**. Only one active COO can exist; COO is the supervisor of all HODs. Settings is role-scoped: upload limits + campus logo on DI only; leave policy PDF on DI and HR; Admin & Logistics / COO have no Settings nav item. Staff IDs are pure numbers (auto-assigned on create when blank). File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard has a visual **Overview** (tickets + work logs glance), IT Assets, Work Log, and **Reports**. Admin & Logistics has a matching **Overview**, Non-IT Assets, and **Reports**.
+SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreSQL and Adminer run via Docker Compose. Prisma holds departments, users (including gender, **COO**, optional `epfName` / `designation` / `resignedAt`, plus optional 1:1 personal info and spouse, 1:many children and secondary roles), shifts, work schedules, official letters, attendance, leave balances, leave requests, compensatory-off balances, system settings (including campus logo and leave policy PDF), **campus policy documents** (typed, versioned PDFs with COO approval), IT tickets (with chat + feedback), in-app notifications, campus assets (assignments, repairs, procurement, quotations, movement history, official asset documents), and department **team tasks** (with comments and CANCELLED) plus **inter-department requests**. **My Profile**, **My Attendance**, **My Leaves**, **My Tasks** (Employee), **Team Tasks** (HOD), **Policies**, and **My Assets** exist on the staff dashboards. HOD can multi-assign, edit, cancel, reassign (including to multiple employees), review completed work, download a monthly letterhead PDF summary, and send/receive inter-department requests (assign to team, deliver results, cancel before delivery). Team Tasks has Tasks / Requests tabs; the table groups multi-assigned work into one row with assignee avatars/counts. Employees update their own task status and inter-dept assignments, add comments/attachments, and both sides poll every 12 seconds. The mock HR **Employees & Assets** page is gone. Staff apply for leave from the My Leaves modal. **Leave Approvals** is on the HOD dashboard (direct reports; approve/reject with balance deduct) and the HR dashboard (read-only campus leave register). **Policies**: HR uploads PDF policies/amendments; COO approves or rejects; employees see only approved versions with a version timeline. HR, Admin & Logistics, DI, and **COO** are admin workspaces (COO handles policy approvals and procurement approval after DI verify; Finance HOD has view-only procurement). **Staff Management** (add/edit/delete/CSV import) is DI and HR only; Admin & Logistics and COO have a view-only **Staff Directory**. HR (`hr@scot.lk`), DI (`it@scot.lk`), and Admin (`admin@scot.lk`) are **system administrator accounts** (not staff — hidden from Staff Directory). Only one active COO can exist; COO is the supervisor of all HODs. Settings is role-scoped: **Role Limits** (HR/DI); upload limits + campus logo on DI only; leave policy PDF on DI and HR; Admin & Logistics / COO have no Settings nav item. Staff roles include CEO/COO/CFO/CAO/HOD/EMPLOYEE with configurable active headcount caps. Staff IDs are pure numbers (auto-assigned on create when blank). File uploads are typed and size-limited on both frontend and backend. Employees, HOD, HR, and Admin & Logistics raise IT tickets; only DI works the queue. The DI Dashboard has a visual **Overview** (tickets + work logs glance), IT Assets, Work Log, and **Reports**. Admin & Logistics has a matching **Overview**, Non-IT Assets, and **Reports**.
 
 ## Active Tech Stack & Dependencies
-- **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner
-- **Backend**: NestJS 11, TypeScript
+- **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, TanStack Query v5, Recharts, jsPDF + autotable, Sonner, ExcelJS (staff import template)
+- **Backend**: NestJS 11, TypeScript, ExcelJS (staff import .xlsx parse)
 - **Validation**: `class-validator`, `class-transformer`, `@nestjs/mapped-types` (global `ValidationPipe`: whitelist + forbidNonWhitelisted + transform)
 - **ORM**: Prisma 6 rust-free client (`engineType = "client"`) via `@prisma/adapter-pg` + `pg` (required on this Windows machine)
 - **Database**: PostgreSQL 16 (Docker service `scot-postgres` on port 5432)
 - **DB admin**: Adminer (Docker, port 8080)
-- **Auth**: Not implemented. Temporary in-app dashboard switcher (Employee / HOD / HR / Admin & Logistics / DI / COO)
+- **Auth**: Not implemented. Temporary in-app dashboard switcher (shows only roles that have at least one active user)
 - **Notifications**: In-app only (Zero-Email policy) via Sonner toasts plus a header notification bell (HOD ticket open/close alerts; policy upload/approve/reject)
 
 ## Database Schemas & Models Implemented
 
 ### Enums
-- `Role`: EMPLOYEE, HOD, HR, ADMIN_LOGISTICS, DI, COO
+- `Role`: EMPLOYEE, HOD, HR, ADMIN_LOGISTICS, DI, COO, CEO, CFO, CAO
 - `PolicyStatus`: PENDING, APPROVED, REJECTED
 - `StaffType`: ACADEMIC, NON_ACADEMIC
 - `EmploymentStatus`: PERMANENT, PROBATION, CONTRACT, ACTIVE, ON_LEAVE, RESIGNED, TERMINATED
@@ -55,7 +55,8 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 ### Models
 - `Department` (`departments`) — campus departments; related to users and shifts
 - `Shift` (`shifts`) — named time windows, optional department
-- `User` (`users`) — staff profile; `employeeId` is a unique numeric string (e.g. `167`); plus gender, bio, images, CV; optional `epfName`, `designation`, `resignedAt`
+- `User` (`users`) — staff profile; required `fullName` + `designation` (catalog name string); optional `firstName` / `lastName` (auto from `fullName` when blank: first word / **last word only**); `employeeId` is a unique numeric string (e.g. `167`); plus gender, bio, images, CV; optional `epfName`, `resignedAt`; **`isSystemAdmin`** marks HR/DI/Admin login accounts (not staff — excluded from Staff Directory)
+- `Designation` (`designations`) — catalog of preset + custom job titles (`name` unique, `isCustom`, `isActive`); User stores the name string
 - `EmployeePersonalInfo` (`employee_personal_info`) — 1:1 extended personal/medical/bank details for a user (`userId` unique)
 - `Spouse` (`spouses`) — 1:1 spouse/partner details for a user (`userId` unique)
 - `Child` (`children`) — 1:many children for a user; `order` 1–5 with unique `[userId, order]`; optional `gender`
@@ -67,6 +68,7 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - `LeaveRequest` (`leave_requests`) — staff leave applications with type, dates, duration hours, optional short-leave slot, optional attachment, HOD/HR approval timestamps, and status
 - `CompOffBalance` (`comp_off_balances`) — earned/used compensatory off (lieu) days per user per year; keep in sync with `LeaveBalance.COMP_OFF`
 - `SystemSettings` (`system_settings`) — singleton `default` row: `maxPhotoSizeMB` (default 2), `maxDocumentSizeMB` (default 5), legacy `leavePolicyText`, optional `leavePolicyPdfUrl` + `leavePolicyFileName` (downloadable leave policy), optional `campusLogoUrl` (wide logo for all PDF letterheads)
+- `RoleLimit` (`role_limits`) — per staff-role headcount cap (`role` unique; `maxCount` null = unlimited). Applies to CEO / COO / CFO / CAO / HOD / EMPLOYEE only (not HR / DI / ADMIN_LOGISTICS). Soft-deleted staff do not count
 - `AssetDocument` (`asset_documents`) — official paperwork: unique `documentNo` (`AH-YYYY-###` / `AR-YYYY-###` / `AC-YYYY-###`), type, DRAFT→CONFIRMED status, category, employee, issuer, JSON `assetIds` / `assignmentIds` / optional `conditions` map, optional notes
 - `Ticket` (`tickets`) — IT helpdesk ticket: title, description, category, priority (DI-set), status, optional `solvingType` (On-site / Remote), optional image/PDF attachment, opener, `queueNumber` + `queueDate` (daily 6:00 AM Asia/Colombo reset), timestamps, `closedAt`
 - `TicketAssignee` (`ticket_assignees`) — many-to-many DI staff assigned to a ticket (`ticketId` + `userId` unique)
@@ -99,24 +101,18 @@ SCOT Campus ERP workspace with a Next.js frontend and a NestJS backend. PostgreS
 - Apply-leave service rules: no overlapping approved/pending dates (short leave may share a day with other short leave up to 1.5h); annual max 3 applications/year; annual and paternity need 30 days’ notice; max 10 consecutive calendar days except maternity; 1 day = 8 hours; no-pay only when casual remaining is 0; maternity = female + married; paternity = male + married; sufficient Casual / Annual / Comp-off balance (pending requests reserved). All applicants start as `PENDING_HOD` and notify their supervisor. HOD can only act on other people’s direct reports (`PENDING_HOD` → `APPROVED` with balance deduct, or reject), never their own request. HR cannot approve/reject; HR has a read-only leave register. Rejection/cancellation does not deduct, and reverses if already deducted. On apply → HOD notified; on HOD decide → employee + HR notified.
 
 ### Seed Data
-15 departments upserted by unique `name`. Sample users upserted by unique `email`, now with numeric Staff IDs and `gender`. Default policy type **Attendance**. COO Yohan supervises all HODs:
-| Email | Role | Staff ID | Department |
-| --- | --- | --- | --- |
-| coo@scot.lk | COO | 407 | Industry Relations… (coo office) |
-| hr.test@scot.lk | HR | 56 | HR |
-| di.test@scot.lk | DI | 12 | Digital Infrastructure |
-| admin.test@scot.lk | ADMIN_LOGISTICS | 24 | Admin & Logistic |
-| hod.test@scot.lk | HOD | 41 | ME (supervisor: COO) |
-| sanduni.wijesinghe@scot.lk | EMPLOYEE | 137 | EEE |
-| kasun.rathnayake@scot.lk | EMPLOYEE | 167 | ME (supervisor: Nimal Senanayake, HOD) |
-| employee.me@scot.lk | EMPLOYEE | 406 | ME (Test employee — supervisor: Nimal Senanayake, HOD) |
-| employee.marketing@scot.lk | EMPLOYEE | 405 | Marketing (supervisor: Adam Linked, HOD) |
-| tharushi.gunasekara@scot.lk | HOD | 201 | Business |
-| hod.finance@scot.lk | HOD | 404 | Finance (Test HOD — inter-dept demos) |
-| isuru.bandara@scot.lk | EMPLOYEE | 318 | Finance (supervisor: Test HOD) |
-| hasitha.perera@scot.lk | EMPLOYEE | 401 | Digital Infrastructure (technician) |
-| malsha.fernando@scot.lk | EMPLOYEE | 402 | Digital Infrastructure (technician) |
-| ravindu.silva@scot.lk | EMPLOYEE | 403 | Digital Infrastructure (technician) |
+Modular seed under `prisma/seed/`:
+- **Default** (`npx prisma db seed`): 15 departments + system admin accounts `hr@scot.lk` / `it@scot.lk` / `admin@scot.lk` (not staff) + designations + system settings + Attendance policy type
+- **Optional demo** (`SEED_TEST_USERS=1`): full test staff, letters, attendance, tickets, assets, tasks, etc. (see `prisma/seed/test-users.ts`)
+
+Default **system admin** accounts (login only — not in Staff Directory):
+| Email | Dashboard | Notes |
+| --- | --- | --- |
+| hr@scot.lk | HR | No Staff ID / designation |
+| it@scot.lk | DI | Migrated from legacy `di@scot.lk` |
+| admin@scot.lk | Admin & Logistics | No Staff ID / designation |
+
+Optional test users (when `SEED_TEST_USERS=1`) also include COO Yohan, HODs, employees, sample letters/attendance/tickets/assets/tasks. COO supervises all HODs.
 
 Official letters are seeded per user. Kasun (167) has four letters for the Employee My Profile page.
 Extended employee sample data (upsert-safe via `seed-extended-employee.ts`) for **Kasun**, **Nimal** (`hod.test`), and **Tharushi**: `epfName` + `designation` on User; full `EmployeePersonalInfo` (passport, addresses, mobiles, medical, bank); spouse + children for married Nimal (2) and Tharushi (1); one `SecondaryRole` each with dates. Kasun (single) has no spouse/children. `resignedAt` left null for active demo staff.
@@ -125,29 +121,34 @@ Sample IT tickets TK-1014 through TK-1053 cover Open / In Progress / Resolved / 
 Sample assets: 6 IT (DI) and 4 Non-IT (Admin). Kasun holds IT-LAP-001, IT-MON-001, and FUR-DSK-001. Nimal holds FUR-CHR-001. IT-PRT-001 is UNDER_REPAIR (linked to TK-1030). Two procurement requests (Dell laptops with two quotations; HP toner verified by DI).
 Sample ME team tasks from Nimal (HOD) to Kasun: lab safety slides (Pending), project proposal review (In Progress), workshop inventory (Completed, awaiting review), meeting minutes (Reviewed), and an overdue CAD lab checklist.
 
-Dashboard switcher identities:
-- Employee · ME → `employee.me@scot.lk` (Test ME Employee)
-- Employee · Kasun → `kasun.rathnayake@scot.lk` (Kasun Rathnayake — sample data demos)
-- Employee · Marketing → `employee.marketing@scot.lk` (Test Marketing Employee)
-- HOD · ME → `hod.test@scot.lk` (Nimal Senanayake)
-- HOD · Marketing → `adam@scot.lk` (Adam Linked)
-- HOD · Finance → `hod.finance@scot.lk` (Test HOD)
-- HR → `hr.test@scot.lk`
-- Admin & Logistics → `admin.test@scot.lk`
-- DI → `di.test@scot.lk`
-- COO → `coo@scot.lk` (Yohan Perera)
+Dashboard switcher identities (only roles with ≥1 active user are shown):
+- Employee · ME → `employee.me@scot.lk` (when seeded)
+- Employee · Kasun → `kasun.rathnayake@scot.lk` (when seeded)
+- Employee · Marketing → `employee.marketing@scot.lk` (when seeded)
+- HOD · ME → `hod.test@scot.lk` (when seeded)
+- HOD · Marketing → `adam@scot.lk` (when seeded)
+- HOD · Finance → `hod.finance@scot.lk` (when seeded)
+- HR → `hr@scot.lk` (system admin)
+- Admin & Logistics → `admin@scot.lk` (system admin)
+- DI → `it@scot.lk` (system admin)
+- COO → `coo@scot.lk` (when seeded)
 
 ## API Endpoints Implemented
 - `GET /api` — NestJS starter hello
 - `GET /api/departments` — verification list of seeded departments
-- `POST /api/users` — create user (admin `actorRole` required; Staff ID digits only). Blank `employeeId` auto-assigns `max(numeric employeeId)+1` (or `1`). Also creates WorkSchedule + current-year LeaveBalance. Optional nested `personalInfo`, `spouse`, `children` (≤5), `secondaryRoles` (≤3), plus `epfName` / `designation` / `resignedAt`
-- `GET /api/users` — list users (optional query: `departmentId`, `role`, `search`); includes `designation`
+- `POST /api/users` — create user (admin `actorRole` required; **`title` + `fullName` + `gender` + `designation` required**; `firstName` / `lastName` optional and auto-derived from `fullName` when blank — first word / last word; Staff ID digits only). Designation must exist in the designations catalog. Blank `employeeId` auto-assigns `max(numeric employeeId)+1` (or `1`). Also creates WorkSchedule + current-year LeaveBalance. Optional nested `personalInfo`, `spouse`, `children` (≤5), `secondaryRoles` (≤3), plus `epfName` / `resignedAt`
+- `POST /api/users/import` — Staff import (HR/DI `actorRole` + multipart `file`; **`.xlsx` or `.csv`**). Required columns (amber): `employeeId`, `title`, `gender`, `fullName`, `email`, `department`, `role`, `designation`, `staffType`, `employmentStatus` (blank ID still auto-assigns). Designation dropdown = catalog presets + customs. Maps personal info, spouse, up to 5 children, up to 3 secondary roles. `employmentStatus` → User `status`. Validates all rows first; any error rejects the batch (`{ message, errors }`). New users only. Creates WorkSchedule + leave/comp-off balances like single create
+- `GET /api/designations` — list active designations (A–Z)
+- `POST /api/designations` — HR/DI add custom designation (`name` + `actorRole`)
+- `GET /api/users` — list **staff** only (`isSystemAdmin: false`; optional query: `departmentId`, `role`, `search`); includes `designation`
+- `GET /api/users/system-admins` — administrator login accounts for the dashboard switcher (not Staff Directory)
 - `GET /api/users/me?email=` — full profile for the dashboard-switcher identity (includes extended relations)
 - `GET /api/users/next-employee-id` — peek next Staff ID = `MAX(numeric employeeId)+1` (gaps ignored) for create-form prefill (`{ employeeId }`)
 - `GET /api/users/:id` — full staff profile (includes `personalInfo`, `spouse`, `children`, `secondaryRoles`, `epfName`, `designation`, `resignedAt`)
 - `PATCH /api/users/:id/profile` — self-service bio / photo / banner / CV (file type + size enforced)
 - `PATCH /api/users/:id` — update user (admin `actorRole` required; `employeeId` updatable with uniqueness check; recalculates leave if `joinedAt` changes; resyncs schedule if `staffType` changes; upserts personal/spouse and replaces children/secondary roles when provided)
 - `DELETE /api/users/:id` — soft delete (sets `status` to `RESIGNED`)
+- `POST /api/users/:id/reactivate` — restore soft-deleted staff to `ACTIVE` (HR/DI `actorRole`; enforces Role Limits; clears `resignedAt`)
 - `GET /api/letters?userId=` — private letters for a staff member
 - `POST /api/letters` — upload a letter (admin only; PDF/DOC/DOCX + size limit)
 - `DELETE /api/letters/:id?actorRole=` — soft-delete a letter (admin only)
@@ -168,6 +169,8 @@ Dashboard switcher identities:
 - `GET /api/leaves/balances?userId=&year=` — my balances including pending reservations and comp-off remaining
 - `POST /api/leaves/comp-off` — HR / Admin / DI manual addition of earned lieu days
 - `GET /api/settings` — upload limits, campus logo, leave policy PDF metadata/URL
+- `GET /api/settings/role-limits` — staff role headcount limits + active counts (CEO/COO/CFO/CAO/HOD/EMPLOYEE)
+- `PUT /api/settings/role-limits` — upsert role limits (`actorRole` HR or DI); `maxCount` null = unlimited
 - `PATCH /api/settings` — `actorRole` HR or DI; upload limits + `campusLogoUrl` require DI; leave policy PDF requires DI or HR
 - `POST /api/tickets` — create ticket (Employee / HOD / HR / Admin & Logistics; `actorRole` + `createdById`). Priority is optional and defaults to Medium; employees do not set it. Assigns the next daily queue number.
 - `GET /api/tickets` — my tickets (opened or assigned to me), or all tickets for DI. Each row includes `queueNumber`, `ticketsAhead`, `unreadCount`, `lastMessage`, `assignees`, `solvingType`, and opener department. Default sort is queue number. Daily 6:00 AM queue reset runs when tickets are fetched.
@@ -275,9 +278,9 @@ Dashboard switcher identities:
 - `/leaves` — My Leaves list (type, dates, duration, status, applied on) with detail drawer, approval progress, cancel if pending. `?id=` opens a request. Apply leave is a modal on this page (`?apply=1` opens it). Approved requests show a Google Calendar Out of Office reminder
 - `/leaves/apply` — redirects to `/leaves?apply=1` (standalone apply page removed)
 - `/leaves/approvals` — HOD team leave queue (direct reports; approve deducts balance / decline with reason) or HR read-only leave register with department/type filters. Progress is Submitted → HOD approved. `?id=` keeps the drawer open so status/progress update immediately after action
-- `/staff` — Staff Directory (employee/HOD/Admin & Logistics view-only) or Staff Management (HR/DI: create/edit/delete + letters). Search by name/email, department filter, clickable profile photo preview modal, taller banner in the detail drawer
+- `/staff` — Staff Directory (employee/HOD/Admin & Logistics view-only) or Staff Management (HR/DI: create/edit/delete/reactivate + letters). Search by name/email, department filter, optional **Show deleted** for HR / DI / Admin & Logistics only (RESIGNED/TERMINATED; HR/DI can Reactivate with Role Limit check; Employee/HOD never see Show deleted), clickable profile photo preview modal, taller banner in the detail drawer
 - `/policies` — Campus policies as **type cards** (latest approved version, version count, status badge, relative updated time, quick Download). HR: upload + manage types. COO: pending approvals (approve/reject with reason). Employees/HOD: approved only + version timeline + download. Card click opens detail drawer only (`?id=`) and does **not** filter the grid by type — all type cards stay visible. Current approved version highlighted. Search + status filter. Light/dark.
-- `/settings` — Role-scoped: upload limits + campus logo (DI); leave policy PDF (DI / HR); Admin empty / nav hidden
+- `/settings` — Role-scoped: **Role Limits** (HR / DI); upload limits + campus logo (DI); leave policy PDF (DI / HR); Admin empty / nav hidden
 - `/admin` — redirects to `/` (HR Employees & Assets mock page removed)
 - `/assets` — DI only. IT asset workspace: Overview, Assets, Assign/Return, Repairs, Procurement. `?tab=`, `?asset=` drawer, `?add=1` / `?assign=1` / `?repair=1` / `?new=1` / `?edit=`, `?request=` highlights a procurement card (notification deep link). Assets list filters by status, type, and a normal Department dropdown on `currentDepartmentId` (shows Stock - DI when unassigned). Assign / Return lists employees (with search + department filter); opening one shows their assigned IT assets for return
 - `/inventory` — Admin & Logistics only. Non-IT asset workspace (same tabs + Department filter on `currentDepartmentId`, Stock - Admin when unassigned). Assign / Return is employee-centric like DI. Procurement lists DI requests with live polling; `?quote=` opens the multi-quotation dialog; `?request=` highlights a procurement card. Purchase requires COO approval. Other dashboards redirect to `/`
@@ -287,9 +290,26 @@ Dashboard switcher identities:
 - `/` Admin & Logistics Dashboard **Overview** — matching layout: Non-IT summary cards, asset-status donut, procurement pulse, recent Non-IT movements, and links to Inventory / Reports / Helpdesk / Staff. No heavy filters or PDF
 - `/work-log` — DI only; create / view / edit / delete own work logs with date filter
 - `/reports` — **Department** tab is the deep-dive analysis (date filters, full charts, tables, PDF). DI Department: ticket status donut, over-time bars, staff performance, work-log summary, combined activity. Admin Department: live asset cards/donut, assets-by-type, procurement-in-range charts, movement list, procurement table, PDF. **Assets** tab: IT (DI) or Non-IT (Admin) register / assignments / repairs / procurement tables plus Handover / Return / Clearance documents (no summary cards on Assets). Other dashboards redirect to `/`
-- `/settings` — **Upload limits** and **campus logo** (DI only); **Leave Policy PDF** (DI + HR); Admin & Logistics has no Settings menu item
+- `/settings` — **Role Limits** (HR + DI); **Upload limits** and **campus logo** (DI only); **Leave Policy PDF** (DI + HR); Admin & Logistics has no Settings menu item
 
 ## Recent Changes Log
+- 2026-11-15 — **Staff import template: employeeId header gray.** Downloadable Excel template paints `employeeId` header slate/gray (optional / auto-assign when blank); other required columns stay amber. Column order, names, and validation unchanged.
+- 2026-11-15 — **Fix role-limit ApiError crash on reactivate.** Reactivate/delete confirm handlers catch rejected `mutateAsync` promises so Nest `409` role-limit (and other) `ApiError`s only toast — they no longer become unhandled runtime errors that crash the Next.js page. Create/update/import already caught these errors.
+- 2026-11-15 — **Reactivate soft-deleted staff (HR / DI).** Staff detail drawer shows **Reactivate** for deleted staff on HR/DI only (not Employee/HOD/Admin). Confirm dialog warns that Role Limits still apply. `POST /api/users/:id/reactivate` sets `status` to `ACTIVE`, clears `resignedAt`, and blocks with a clear error if the role headcount would be exceeded.
+- 2026-11-15 — **Seed: single active COO.** Seed keeps `coo@scot.lk` (Yohan Perera) as the only active COO. Any other COO rows are set to `RESIGNED` so they do not count toward Role Limits (`ensure-single-coo.ts` + test-users cleanup).
+- 2026-11-15 — **Role Limits settings.** New `RoleLimit` table + Settings → Role Limits (HR/DI). Staff roles only: CEO/COO/CFO/CAO (default max 1), HOD/EMPLOYEE (Unlimited). Soft-deleted excluded from counts. Enforced on staff create/update and Excel import. Add/Edit Role dropdown shows “Max N allowed” when limited. Staff-assignable roles expanded to include CEO/CFO/CAO.
+- 2026-11-15 — **Hide “Show deleted” for Employee/HOD.** Staff Directory checkbox is visible only on admin dashboards (HR, DI, Admin & Logistics via `isAdminDashboard`). Employee and HOD always see active staff only.
+- 2026-11-15 — **Administrator accounts ≠ staff.** `User.isSystemAdmin` for `hr@scot.lk` (HR), `it@scot.lk` (DI; migrated from `di@scot.lk`), `admin@scot.lk` (Admin & Logistics). Seed strips Staff ID / personal / designation and drops schedules/balances. Staff list API excludes them; create/import reject reserved emails and HR/DI/ADMIN_LOGISTICS roles. Dashboard switcher always shows these admin workspaces via `GET /users/system-admins`. Staff form roles: EMPLOYEE / HOD / COO only.
+- 2026-11-15 — **Designation required dropdown + custom add.** Staff Add/Edit: Designation is required Select (preset A–Z list + customs from DB). **+ Add designation** saves custom rows to `designations` table. Create/update/import validate against catalog. Excel required columns: `employeeId`, `title`, `gender`, `fullName`, `email`, `department`, `role`, `designation`, `staffType`, `employmentStatus` (amber + designation dropdown). Seed presets via `prisma/seed/designations.ts`.
+- 2026-11-15 — **Show deleted staff filter.** Staff Management/Directory has a default-off **Show deleted** toggle. When on, includes soft-deleted users (`status` RESIGNED / TERMINATED) with muted cards, strikethrough name, and a Deleted badge. Drawer is view-only for non-managers; HR/DI can Reactivate (see later entry). Next Staff ID still uses MAX over all numeric IDs (does not reuse deleted IDs).
+- 2026-11-15 — **Staff card name + Title required + import column order.** Staff Management/Directory cards and table show `firstName` + `lastName` (fallback `fullName`); detail drawer still shows Full Name. Title is required on Add/Edit (red `*`) and on create DTO / Excel import. Required Excel columns order: title, fullName, email, department, role, staffType, employmentStatus, gender, employeeId.
+- 2026-11-15 — **Staff import = full Add Staff form.** Excel template lists required columns first (amber header) then all optional Basic/Personal/Spouse/Children/Secondary Role fields. Dropdowns for title, department, role, staffType, employmentStatus, gender, maritalStatus, child1–5Gender. Import maps nested `personalInfo`, `spouse`, children, and secondary roles. Empty rows skipped.
+- 2026-11-15 — **Fixed Staff import Excel template.** Staff sheet is first (headers styled navy/bold); dropdown source lists live on a `veryHidden` sheet (not visible cells). Proper Excel data validations on rows 2–500 for department/role/staffType/gender/maritalStatus/employmentStatus. Column order matches the import spec; sample on row 2; blank fill rows thereafter. Empty rows skipped on preview/import.
+- 2026-11-15 — **Staff import Excel template.** Downloadable `.xlsx` (exceljs) with data-validation dropdowns for department, role, staffType, gender, maritalStatus, employmentStatus; sample row included. Upload accepts `.xlsx` / `.csv`. Added `employmentStatus` → User `status`. Invalid dropdown values return clear allowed-value error messages. Frontend preview + backend parse both formats.
+- 2026-11-15 — **Gender required on Staff Add/Edit.** Basic tab Gender dropdown (Male / Female / Other) with red `*`. Prefills on edit; sent on create/update. Create DTO requires `gender` (`IsEnum`); update remains optional via `PartialType`.
+- 2026-11-15 — **Staff Add/Edit polish.** Last-name auto-gen uses **last word only** of `fullName` (e.g. Krishan Malinda Chandrasinghe → Krishan / Chandrasinghe). Required fields show a red `*`. Duplicate Staff ID on edit shows toast and keeps the form open (no unhandled `ApiError` crash). Title dropdown aligned with Staff ID on the Basic tab.
+- 2026-11-15 — **User `fullName` + optional first/last.** Schema: `fullName` required; `firstName` / `lastName` optional (`String?`). Create/update/CSV import require `fullName`; missing first/last auto-split (first word / last word). CSV template includes `fullName`. Profile header stays Title + first + last; Personal info shows **Full Name** (`fullName`). Staff directory list, search, and header format unchanged. Applied via `prisma db push`.
+- 2026-11-15 — **Seed cleanup + CSV staff import + dynamic switcher.** Seed split into `prisma/seed/` (`index`, `departments`, `admin-accounts`, optional `test-users` behind `SEED_TEST_USERS=1`). Default admins: `hr@scot.lk` / `di@scot.lk` / `admin@scot.lk`. `POST /api/users/import` (multipart CSV, all-or-nothing validation). HR/DI Staff Management: Import Staff dialog (template download, preview with error highlight, confirm). Dashboard switcher hides roles with no active users. Existing create/edit staff flow unchanged.
 - 2026-11-15 — **Staff ID edit + MAX+1 auto-number.** Edit allows changing Staff ID with a confirmation dialog before save. Create still prefills next ID. `nextEmployeeId()` / `GET /api/users/next-employee-id` use SQL `MAX(CAST(employeeId AS INTEGER))+1` (gaps ignored). Update again persists `employeeId` with uniqueness checks.
 - 2026-11-15 — **Staff ID auto-number in create form.** Backend already assigned `max(numeric employeeId)+1` when Staff ID was blank. Added `GET /api/users/next-employee-id` and prefill on Add Staff (editable; clear still auto-assigns on save). Existing create/edit flow unchanged.
 - 2026-11-15 — **Extended employee details UI.** My Profile Overview and Staff Directory profile drawer (HR/Admin/DI privileged view) show Employment extras, Personal Info (incl. bank), Spouse, Children, and Secondary Roles via shared `ExtendedEmployeeDetails`. Empty sections/fields hidden. Responsive + dark mode. Existing profile/directory chrome unchanged.

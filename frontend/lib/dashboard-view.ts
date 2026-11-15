@@ -57,27 +57,24 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     shortLabel: "HR",
     headerTitle: "HR Dashboard",
     eyebrow: "Human Resources",
-    email: "hr.test@scot.lk",
-    lookupEmails: ["hr.test@scot.lk"],
-    employeeId: "56",
+    email: "hr@scot.lk",
+    lookupEmails: ["hr@scot.lk", "hr.test@scot.lk"],
   },
   ADMIN_LOGISTICS: {
     label: "Admin & Logistics Dashboard",
     shortLabel: "Admin & Logistics",
     headerTitle: "Admin & Logistics",
     eyebrow: "Campus Operations",
-    email: "admin.test@scot.lk",
-    lookupEmails: ["admin.test@scot.lk"],
-    employeeId: "24",
+    email: "admin@scot.lk",
+    lookupEmails: ["admin@scot.lk", "admin.test@scot.lk"],
   },
   DI: {
     label: "DI Dashboard",
     shortLabel: "DI",
     headerTitle: "Digital Infrastructure",
     eyebrow: "Campus Systems",
-    email: "di.test@scot.lk",
-    lookupEmails: ["di.test@scot.lk"],
-    employeeId: "12",
+    email: "it@scot.lk",
+    lookupEmails: ["it@scot.lk", "di@scot.lk", "di.test@scot.lk"],
   },
   COO: {
     label: "COO Dashboard",
@@ -233,12 +230,18 @@ export function canManageLeavePolicy(view: DashboardView) {
   return view === "DI" || view === "HR";
 }
 
+/** Role headcount limits — DI and HR Settings. */
+export function canManageRoleLimits(view: DashboardView) {
+  return view === "DI" || view === "HR";
+}
+
 /** Whether Settings has any editable sections for this dashboard. */
 export function hasSettingsSections(view: DashboardView) {
   return (
     canManageUploadLimits(view) ||
     canManageCampusLogo(view) ||
-    canManageLeavePolicy(view)
+    canManageLeavePolicy(view) ||
+    canManageRoleLimits(view)
   );
 }
 

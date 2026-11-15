@@ -92,7 +92,7 @@ export function ProfileOverview({
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Field label="Staff ID" value={user.employeeId} />
           <Field label="Title" value={user.title ? TITLE_LABELS[user.title] : null} />
-          <Field label="Full name" value={user.fullName} />
+          <Field label="Full Name" value={user.fullName} />
           <Field label="Date joined" value={formatProfileDate(user.joinedAt)} />
           <Field label="Date of birth" value={formatProfileDate(user.dateOfBirth)} />
           <Field label="Marital status" value={user.maritalStatus ? MARITAL_LABELS[user.maritalStatus] : null} />

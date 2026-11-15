@@ -32,10 +32,13 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useCreateDesignation, useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
-import { useNextEmployeeId, useUsers } from "@/hooks/use-users";
+import { useRoleLimits } from "@/hooks/use-role-limits";
+import { useNextEmployeeId } from "@/hooks/use-users";
 import { isValidStaffId } from "@/lib/files";
 import type { DashboardView } from "@/lib/dashboard-view";
+import { isSystemAdminEmail, isSystemAdminRole } from "@/lib/system-admins";
 import {
   GENDER_LABELS,
   MARITAL_LABELS,
@@ -55,6 +58,9 @@ import {
   type Title,
   type UserDetail,
 } from "@/lib/users";
+
+/** Staff-assignable roles only (HR / DI / Admin are system admins). */
+const STAFF_FORM_ROLES: Role[] = ["CEO", "COO", "CFO", "CAO", "HOD", "EMPLOYEE"];
 
 type ChildFormRow = {
   name: string;
@@ -83,6 +89,7 @@ const emptySecondaryRole = (): SecondaryRoleFormRow => ({
 const emptyForm = {
   employeeId: "",
   title: "" as Title | "",
+  fullName: "",
   firstName: "",
   lastName: "",
   email: "",
@@ -94,6 +101,7 @@ const emptyForm = {
   status: "PERMANENT" as EmploymentStatus,
   joinedAt: "",
   dateOfBirth: "",
+  gender: "" as Gender | "",
   maritalStatus: "" as MaritalStatus | "",
   nic: "",
   address: "",
@@ -154,30 +162,56 @@ export function StaffFormDialog({
   onUpdate: (payload: StaffWritePayload) => Promise<unknown>;
 }) {
   const { data: departments = [] } = useDepartments();
-  const { data: cooUsers = [] } = useUsers({ role: "COO" });
+  const { data: designations = [] } = useDesignations();
+  const createDesignation = useCreateDesignation();
+  const { data: roleLimits = [] } = useRoleLimits();
   const isCreate = open && !editing;
   const nextIdQuery = useNextEmployeeId(isCreate);
   const suggestedEmployeeId = nextIdQuery.data?.employeeId ?? "";
-  const cooTaken = cooUsers.some(
-    (user) =>
-      user.status !== "RESIGNED" &&
-      user.status !== "TERMINATED" &&
-      user.id !== editing?.id,
-  );
   const [form, setForm] = useState(emptyForm);
+  const limitByRole = new Map(roleLimits.map((row) => [row.role, row] as const));
+  const selectedRoleLimit = limitByRole.get(form.role);
+  const selectedRoleLimitNote =
+    selectedRoleLimit && !selectedRoleLimit.unlimited && selectedRoleLimit.maxCount !== null
+      ? `Max ${selectedRoleLimit.maxCount} allowed`
+      : null;
+
+  const roleAtCapacity = (role: Role) => {
+    const limit = limitByRole.get(role);
+    if (!limit || limit.unlimited || limit.maxCount === null) return false;
+    const editingSameRole = editing?.role === role;
+    const effectiveCount = editingSameRole
+      ? Math.max(0, limit.activeCount - 1)
+      : limit.activeCount;
+    return effectiveCount >= limit.maxCount;
+  };
   const [tab, setTab] = useState("basic");
   const [confirmStaffIdOpen, setConfirmStaffIdOpen] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<StaffWritePayload | null>(null);
+  const [addingDesignation, setAddingDesignation] = useState(false);
+  const [newDesignation, setNewDesignation] = useState("");
   const appliedSuggestedId = useRef(false);
+
+  const designationOptions = (() => {
+    const names = designations.map((d) => d.name);
+    if (form.designation && !names.includes(form.designation)) {
+      return [...names, form.designation].sort((a, b) => a.localeCompare(b));
+    }
+    return names;
+  })();
 
   useEffect(() => {
     if (!open) {
       appliedSuggestedId.current = false;
       setConfirmStaffIdOpen(false);
       setPendingPayload(null);
+      setAddingDesignation(false);
+      setNewDesignation("");
       return;
     }
     setTab("basic");
+    setAddingDesignation(false);
+    setNewDesignation("");
     if (!editing) {
       setForm(emptyForm);
       appliedSuggestedId.current = false;
@@ -205,8 +239,9 @@ export function StaffFormDialog({
     setForm({
       employeeId: editing.employeeId ?? "",
       title: editing.title ?? "",
-      firstName: editing.firstName,
-      lastName: editing.lastName,
+      fullName: editing.fullName,
+      firstName: editing.firstName ?? "",
+      lastName: editing.lastName ?? "",
       email: editing.email,
       personalEmail: editing.personalEmail ?? "",
       phone: editing.phone ?? "",
@@ -216,6 +251,7 @@ export function StaffFormDialog({
       status: editing.status,
       joinedAt: toDateInput(editing.joinedAt),
       dateOfBirth: toDateInput(editing.dateOfBirth),
+      gender: editing.gender ?? "",
       maritalStatus: editing.maritalStatus ?? "",
       nic: editing.nic ?? "",
       address: editing.address ?? "",
@@ -288,24 +324,56 @@ export function StaffFormDialog({
     form.employeeId.trim() !== (editing?.employeeId ?? "").trim();
 
   const persist = async (payload: StaffWritePayload) => {
-    if (editing) {
-      await onUpdate(payload);
-    } else {
-      await onCreate(payload as CreateStaffPayload);
+    try {
+      if (editing) {
+        await onUpdate(payload);
+      } else {
+        await onCreate(payload as CreateStaffPayload);
+      }
+      setPendingPayload(null);
+      setConfirmStaffIdOpen(false);
+      onOpenChange(false);
+    } catch {
+      // Mutation onError already shows a toast (e.g. duplicate Staff ID).
+      // Keep the form open so the user can correct the value.
+      setConfirmStaffIdOpen(false);
+      setPendingPayload(null);
     }
-    setPendingPayload(null);
-    setConfirmStaffIdOpen(false);
-    onOpenChange(false);
   };
 
   const submit = async () => {
-    if (!form.firstName.trim() || !form.lastName.trim()) {
-      toast.error("First and last name are required");
+    if (!form.title) {
+      toast.error("Title is required");
+      setTab("basic");
+      return;
+    }
+    if (!form.fullName.trim()) {
+      toast.error("Full name is required");
       setTab("basic");
       return;
     }
     if (!form.email.trim()) {
       toast.error("Official email is required");
+      setTab("basic");
+      return;
+    }
+    if (isSystemAdminEmail(form.email)) {
+      toast.error("That email is a reserved administrator login and cannot be used for staff");
+      setTab("basic");
+      return;
+    }
+    if (isSystemAdminRole(form.role)) {
+      toast.error("Administrator roles cannot be assigned to staff");
+      setTab("basic");
+      return;
+    }
+    if (!form.gender) {
+      toast.error("Gender is required");
+      setTab("basic");
+      return;
+    }
+    if (!form.designation.trim()) {
+      toast.error("Designation is required");
       setTab("basic");
       return;
     }
@@ -319,8 +387,13 @@ export function StaffFormDialog({
       setTab("basic");
       return;
     }
-    if (form.role === "COO" && cooTaken) {
-      toast.error("Only one COO can exist");
+    if (roleAtCapacity(form.role)) {
+      const limit = limitByRole.get(form.role);
+      toast.error(
+        limit && limit.maxCount !== null
+          ? `${ROLE_LABELS[form.role]} role limit reached (max ${limit.maxCount} active)`
+          : "This role has reached its limit",
+      );
       setTab("basic");
       return;
     }
@@ -367,10 +440,11 @@ export function StaffFormDialog({
 
     const payload: StaffWritePayload = {
       email: form.email.trim().toLowerCase(),
-      firstName: form.firstName.trim(),
-      lastName: form.lastName.trim(),
+      fullName: form.fullName.trim(),
+      firstName: opt(form.firstName),
+      lastName: opt(form.lastName),
       employeeId: form.employeeId.trim() || undefined,
-      title: form.title || undefined,
+      title: form.title as Title,
       personalEmail: opt(form.personalEmail),
       phone: opt(form.phone),
       departmentId: form.departmentId || undefined,
@@ -379,6 +453,7 @@ export function StaffFormDialog({
       status: form.status,
       joinedAt: opt(form.joinedAt),
       dateOfBirth: opt(form.dateOfBirth),
+      gender: form.gender,
       maritalStatus: form.maritalStatus || undefined,
       nic: opt(form.nic),
       address: opt(form.address),
@@ -386,7 +461,7 @@ export function StaffFormDialog({
       emergencyContactRelationship: opt(form.emergencyContactRelationship),
       emergencyContactPhone: opt(form.emergencyContactPhone),
       epfName: opt(form.epfName),
-      designation: opt(form.designation),
+      designation: form.designation.trim(),
       resignedAt: opt(form.resignedAt),
       personalInfo: {
         passportNumber: opt(form.passportNumber),
@@ -434,8 +509,8 @@ export function StaffFormDialog({
           <DialogTitle>{editing ? "Edit staff" : "Add staff"}</DialogTitle>
           <DialogDescription>
             {editing
-              ? "Staff ID is editable; changing it asks for confirmation because it may affect historical records. Only one COO is allowed."
-              : "Staff ID is numbers only. It is prefilled with the next available number (editable). Leaving it blank still auto-assigns on save. Only one COO is allowed."}
+              ? "Staff ID is editable; changing it asks for confirmation because it may affect historical records. Role headcount limits apply (see Settings)."
+              : "Staff ID is numbers only. It is prefilled with the next available number (editable). Leaving it blank still auto-assigns on save. Role headcount limits apply (see Settings)."}
           </DialogDescription>
         </DialogHeader>
 
@@ -465,66 +540,76 @@ export function StaffFormDialog({
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 custom-scrollbar">
-            <TabsContent value="basic" className="mt-0 grid gap-3 sm:grid-cols-2">
-              <Field
-                label={
-                  editing
-                    ? "Staff ID"
-                    : nextIdQuery.isLoading
-                      ? "Staff ID (loading next…)"
-                      : "Staff ID (next available)"
-                }
-              >
-                <Input
-                  inputMode="numeric"
-                  value={form.employeeId}
-                  onChange={(event) =>
-                    set("employeeId", event.target.value.replace(/[^\d]/g, ""))
+            <TabsContent value="basic" className="mt-0 grid items-start gap-3 sm:grid-cols-2">
+              <div className="contents">
+                <Field
+                  label={
+                    editing
+                      ? "Staff ID"
+                      : nextIdQuery.isLoading
+                        ? "Staff ID (loading next…)"
+                        : "Staff ID (next available)"
                   }
-                  placeholder={editing ? "167" : suggestedEmployeeId || "Auto if blank"}
-                />
-                {editing ? (
-                  <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                    Changing Staff ID requires confirmation on save.
-                  </p>
-                ) : suggestedEmployeeId ? (
-                  <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                    Suggested next ID is {suggestedEmployeeId} (current max + 1). Clear the field to
-                    let the server assign on save.
-                  </p>
-                ) : null}
-              </Field>
-              <Field label="Title">
-                <Select
-                  value={form.title || "none"}
-                  onValueChange={(value) => set("title", value === "none" ? "" : value)}
+                  required={Boolean(editing)}
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Title" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    {(Object.keys(TITLE_LABELS) as Title[]).map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {TITLE_LABELS[option]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <Input
+                    inputMode="numeric"
+                    className="h-9"
+                    value={form.employeeId}
+                    onChange={(event) =>
+                      set("employeeId", event.target.value.replace(/[^\d]/g, ""))
+                    }
+                    placeholder={editing ? "167" : suggestedEmployeeId || "Auto if blank"}
+                  />
+                </Field>
+                <Field label="Title" required>
+                  <Select
+                    value={form.title || undefined}
+                    onValueChange={(value) => set("title", value)}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="Select title" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(TITLE_LABELS) as Title[]).map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {TITLE_LABELS[option]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {(editing || suggestedEmployeeId) && (
+                  <p className="font-sans text-[11px] text-slate-500 sm:col-span-2 dark:text-slate-400">
+                    {editing
+                      ? "Changing Staff ID requires confirmation on save."
+                      : `Suggested next ID is ${suggestedEmployeeId} (current max + 1). Clear the field to let the server assign on save.`}
+                  </p>
+                )}
+              </div>
+              <Field label="Full name" required>
+                <Input
+                  value={form.fullName}
+                  onChange={(event) => set("fullName", event.target.value)}
+                  placeholder="e.g. Kasun Chamara Lakmal Rathnayake"
+                  required
+                />
               </Field>
-              <Field label="First name">
+              <Field label="First name (optional)">
                 <Input
                   value={form.firstName}
                   onChange={(event) => set("firstName", event.target.value)}
+                  placeholder="Auto from full name if blank"
                 />
               </Field>
-              <Field label="Last name">
+              <Field label="Last name (optional)">
                 <Input
                   value={form.lastName}
                   onChange={(event) => set("lastName", event.target.value)}
+                  placeholder="Auto from full name if blank"
                 />
               </Field>
-              <Field label="Official email">
+              <Field label="Official email" required>
                 <Input
                   type="email"
                   value={form.email}
@@ -541,27 +626,99 @@ export function StaffFormDialog({
               <Field label="Phone">
                 <Input value={form.phone} onChange={(event) => set("phone", event.target.value)} />
               </Field>
-              <Field label="Designation">
-                <Input
-                  value={form.designation}
-                  onChange={(event) => set("designation", event.target.value)}
-                  placeholder="e.g. Lecturer"
-                />
-              </Field>
+              <div className="space-y-2 sm:col-span-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Field label="Designation" required>
+                      <Select
+                        value={form.designation || undefined}
+                        onValueChange={(value) => set("designation", value)}
+                      >
+                        <SelectTrigger className="h-9">
+                          <SelectValue placeholder="Select designation" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {designationOptions.map((name) => (
+                            <SelectItem key={name} value={name}>
+                              {name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingDesignation((openAdd) => !openAdd);
+                      setNewDesignation("");
+                    }}
+                    className="btn-outline mb-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    Add designation
+                  </button>
+                </div>
+                {addingDesignation && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 sm:flex-row sm:items-center dark:border-border dark:bg-muted/30">
+                    <Input
+                      className="h-9 flex-1"
+                      value={newDesignation}
+                      onChange={(event) => setNewDesignation(event.target.value)}
+                      placeholder="New designation name"
+                      maxLength={150}
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={createDesignation.isPending || !newDesignation.trim()}
+                        onClick={async () => {
+                          const name = newDesignation.trim().replace(/\s+/g, " ");
+                          if (!name) return;
+                          try {
+                            const created = await createDesignation.mutateAsync({
+                              name,
+                              actorRole: actorView as Role,
+                            });
+                            set("designation", created.name);
+                            setAddingDesignation(false);
+                            setNewDesignation("");
+                          } catch {
+                            // Toast from mutation onError
+                          }
+                        }}
+                        className="btn-primary inline-flex h-9 items-center rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      >
+                        {createDesignation.isPending ? "Saving…" : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingDesignation(false);
+                          setNewDesignation("");
+                        }}
+                        className="btn-outline inline-flex h-9 items-center rounded-lg px-3 text-xs font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
               <Field label="EPF Name (optional)">
                 <Input
                   value={form.epfName}
                   onChange={(event) => set("epfName", event.target.value)}
                 />
               </Field>
-              <Field label="Department">
+              <Field label="Department" required>
                 <Select
                   value={form.departmentId || "none"}
                   onValueChange={(value) =>
                     set("departmentId", value === "none" ? "" : value)
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Department" />
                   </SelectTrigger>
                   <SelectContent>
@@ -574,30 +731,35 @@ export function StaffFormDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Role">
+              <Field label="Role" required>
                 <Select value={form.role} onValueChange={(value) => set("role", value)}>
-                  <SelectTrigger>
+                  <SelectTrigger className="h-9">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(Object.keys(ROLE_LABELS) as Role[]).map((option) => {
-                      const disabled = option === "COO" && cooTaken;
+                    {STAFF_FORM_ROLES.map((option) => {
+                      const disabled = roleAtCapacity(option);
                       return (
                         <SelectItem key={option} value={option} disabled={disabled}>
                           {ROLE_LABELS[option]}
-                          {disabled ? " (already assigned)" : ""}
+                          {disabled ? " (limit reached)" : ""}
                         </SelectItem>
                       );
                     })}
                   </SelectContent>
                 </Select>
+                {selectedRoleLimitNote && (
+                  <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+                    {selectedRoleLimitNote}
+                  </p>
+                )}
               </Field>
-              <Field label="Staff type">
+              <Field label="Staff type" required>
                 <Select
                   value={form.staffType}
                   onValueChange={(value) => set("staffType", value)}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="h-9">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -609,9 +771,9 @@ export function StaffFormDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Status">
+              <Field label="Status" required>
                 <Select value={form.status} onValueChange={(value) => set("status", value)}>
-                  <SelectTrigger>
+                  <SelectTrigger className="h-9">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -644,6 +806,28 @@ export function StaffFormDialog({
                   onChange={(event) => set("dateOfBirth", event.target.value)}
                 />
               </Field>
+              <Field label="Gender" required>
+                <Select
+                  value={form.gender || "none"}
+                  onValueChange={(value) =>
+                    set("gender", value === "none" ? "" : value)
+                  }
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select gender" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" disabled>
+                      Select gender
+                    </SelectItem>
+                    {(Object.keys(GENDER_LABELS) as Gender[]).map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {GENDER_LABELS[option]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label="Marital status">
                 <Select
                   value={form.maritalStatus || "none"}
@@ -651,7 +835,7 @@ export function StaffFormDialog({
                     set("maritalStatus", value === "none" ? "" : value)
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Marital status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1070,10 +1254,25 @@ export function StaffFormDialog({
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({
+  label,
+  children,
+  required = false,
+}: {
+  label: string;
+  children: ReactNode;
+  required?: boolean;
+}) {
   return (
-    <div className="grid gap-1.5">
-      <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">{label}</Label>
+    <div className="grid gap-1.5 self-start">
+      <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
+        {label}
+        {required ? (
+          <span className="ml-0.5 text-rose-600 dark:text-rose-400" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+      </Label>
       <div className="grid gap-1">{children}</div>
     </div>
   );

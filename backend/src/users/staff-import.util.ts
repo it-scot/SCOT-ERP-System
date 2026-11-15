@@ -1,0 +1,768 @@
+import {
+  EmploymentStatus,
+  Gender,
+  MaritalStatus,
+  Role,
+  StaffType,
+  Title,
+} from '@prisma/client';
+import ExcelJS from 'exceljs';
+
+/** Required columns first, then optional — matches Excel template order. */
+export const STAFF_IMPORT_REQUIRED_HEADERS = [
+  'employeeId',
+  'title',
+  'gender',
+  'fullName',
+  'email',
+  'department',
+  'role',
+  'designation',
+  'staffType',
+  'employmentStatus',
+] as const;
+
+export const STAFF_IMPORT_OPTIONAL_HEADERS = [
+  'firstName',
+  'lastName',
+  'phone',
+  'personalEmail',
+  'epfName',
+  'dateJoined',
+  'resignedDate',
+  'dateOfBirth',
+  'nic',
+  'address',
+  'maritalStatus',
+  'emergencyContact',
+  'emergencyRelationship',
+  'emergencyPhone',
+  'passportNumber',
+  'landline',
+  'personalMobile2',
+  'permanentAddress',
+  'temporaryAddress',
+  'medicalConditions',
+  'allergies',
+  'doctorName',
+  'doctorPhone',
+  'bankName',
+  'bankAccountNumber',
+  'bankBranch',
+  'spouseName',
+  'spouseNic',
+  'spouseDateOfBirth',
+  'spouseMobile',
+  'spouseWorkplace',
+  'spouseDesignation',
+  'spouseRelationship',
+  'spouseWorkplaceAddress',
+  'child1Name',
+  'child1DateOfBirth',
+  'child1Gender',
+  'child2Name',
+  'child2DateOfBirth',
+  'child2Gender',
+  'child3Name',
+  'child3DateOfBirth',
+  'child3Gender',
+  'child4Name',
+  'child4DateOfBirth',
+  'child4Gender',
+  'child5Name',
+  'child5DateOfBirth',
+  'child5Gender',
+  'secondaryRole1',
+  'secondaryRole1EffectiveDate',
+  'secondaryRole1EndDate',
+  'secondaryRole2',
+  'secondaryRole2EffectiveDate',
+  'secondaryRole2EndDate',
+  'secondaryRole3',
+  'secondaryRole3EffectiveDate',
+  'secondaryRole3EndDate',
+] as const;
+
+export const STAFF_IMPORT_HEADERS = [
+  ...STAFF_IMPORT_REQUIRED_HEADERS,
+  ...STAFF_IMPORT_OPTIONAL_HEADERS,
+] as const;
+
+export type StaffImportHeader = (typeof STAFF_IMPORT_HEADERS)[number];
+
+export type StaffImportRowError = {
+  row: number;
+  field?: string;
+  message: string;
+};
+
+export type ParsedStaffImportChild = {
+  name: string;
+  dateOfBirth?: string;
+  gender?: Gender;
+  order: number;
+};
+
+export type ParsedStaffImportSecondaryRole = {
+  role: string;
+  effectiveDate?: string;
+  endDate?: string;
+};
+
+export type ParsedStaffImportRow = {
+  row: number;
+  employeeId?: string;
+  title: Title;
+  fullName: string;
+  firstName?: string;
+  lastName?: string;
+  email: string;
+  personalEmail?: string;
+  phone?: string;
+  department: string;
+  role: Role;
+  staffType: StaffType;
+  status: EmploymentStatus;
+  designation: string;
+  epfName?: string;
+  gender: Gender;
+  dateJoined?: string;
+  resignedDate?: string;
+  dateOfBirth?: string;
+  nic?: string;
+  address?: string;
+  maritalStatus?: MaritalStatus;
+  emergencyContact?: string;
+  emergencyRelationship?: string;
+  emergencyPhone?: string;
+  passportNumber?: string;
+  landline?: string;
+  personalMobile2?: string;
+  permanentAddress?: string;
+  temporaryAddress?: string;
+  medicalConditions?: string;
+  allergies?: string;
+  doctorName?: string;
+  doctorPhone?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankBranch?: string;
+  spouseName?: string;
+  spouseNic?: string;
+  spouseDateOfBirth?: string;
+  spouseMobile?: string;
+  spouseWorkplace?: string;
+  spouseDesignation?: string;
+  spouseRelationship?: string;
+  spouseWorkplaceAddress?: string;
+  children: ParsedStaffImportChild[];
+  secondaryRoles: ParsedStaffImportSecondaryRole[];
+};
+
+/** Staff-assignable roles only (HR / DI / Admin & Logistics are system admins). */
+export const ROLE_VALUES: Role[] = [
+  Role.CEO,
+  Role.COO,
+  Role.CFO,
+  Role.CAO,
+  Role.HOD,
+  Role.EMPLOYEE,
+];
+
+const ADMIN_ROLE_VALUES = new Set<string>(['HR', 'DI', 'ADMIN_LOGISTICS']);
+export const STAFF_TYPE_VALUES = Object.values(StaffType);
+export const GENDER_VALUES = Object.values(Gender);
+export const MARITAL_VALUES = Object.values(MaritalStatus);
+export const EMPLOYMENT_STATUS_VALUES = Object.values(EmploymentStatus);
+export const TITLE_VALUES = Object.values(Title);
+
+const ROLE_SET = new Set<string>(ROLE_VALUES);
+const STAFF_TYPE_SET = new Set<string>(STAFF_TYPE_VALUES);
+const GENDER_SET = new Set<string>(GENDER_VALUES);
+const MARITAL_SET = new Set<string>(MARITAL_VALUES);
+const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
+const TITLE_SET = new Set<string>(TITLE_VALUES);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Legacy header aliases → canonical column name. */
+const HEADER_ALIASES: Record<string, StaffImportHeader> = {
+  emergencyName: 'emergencyContact',
+  emergencyRelation: 'emergencyRelationship',
+  resignedAt: 'resignedDate',
+  employmentStatus: 'employmentStatus',
+  spousePhone: 'spouseMobile',
+};
+
+export function splitCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i]!;
+    if (inQuotes) {
+      if (char === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (char === ',') {
+      cells.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  cells.push(current);
+  return cells.map((c) => c.trim());
+}
+
+export function parseCsvRows(text: string): string[][] {
+  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  return normalized
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .map(splitCsvLine);
+}
+
+export async function parseXlsxRows(buffer: Buffer): Promise<string[][]> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  const sheet =
+    workbook.getWorksheet('Staff') ??
+    workbook.worksheets.find((ws) => !ws.name.startsWith('_')) ??
+    workbook.worksheets[0];
+  if (!sheet) return [];
+
+  const table: string[][] = [];
+  sheet.eachRow({ includeEmpty: false }, (row) => {
+    const values = row.values as Array<string | number | Date | null | undefined>;
+    const cells: string[] = [];
+    for (let i = 1; i < values.length; i += 1) {
+      cells.push(cellToString(values[i]));
+    }
+    if (cells.some((c) => c.length > 0)) table.push(cells);
+  });
+  return table;
+}
+
+function cellToString(value: unknown): string {
+  if (value == null) return '';
+  if (value instanceof Date) {
+    const y = value.getUTCFullYear();
+    const m = String(value.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(value.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof value === 'object' && value !== null && 'text' in value) {
+    return String((value as { text: string }).text ?? '').trim();
+  }
+  if (typeof value === 'object' && value !== null && 'result' in value) {
+    return cellToString((value as { result: unknown }).result);
+  }
+  return String(value).trim();
+}
+
+function invalidEnumMessage(field: string, value: string, allowed: string[]): string {
+  return `Invalid ${field} "${value}". Allowed values: ${allowed.join(', ')}`;
+}
+
+function requireDate(
+  value: string,
+  field: string,
+  row: number,
+  errors: StaffImportRowError[],
+  required: boolean,
+): string | undefined {
+  if (!value) {
+    if (required) {
+      errors.push({ row, field, message: `${field} is required (YYYY-MM-DD)` });
+    }
+    return undefined;
+  }
+  if (!DATE_RE.test(value)) {
+    errors.push({ row, field, message: `${field} must be YYYY-MM-DD` });
+    return undefined;
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) {
+    errors.push({ row, field, message: `${field} is not a valid date` });
+    return undefined;
+  }
+  return value;
+}
+
+function optionalEnum<T extends string>(
+  value: string,
+  allowed: Set<string>,
+  allowedList: string[],
+  field: string,
+  row: number,
+  errors: StaffImportRowError[],
+): T | undefined {
+  if (!value) return undefined;
+  const upper = value.toUpperCase();
+  if (!allowed.has(upper)) {
+    errors.push({
+      row,
+      field,
+      message: invalidEnumMessage(field, value, allowedList),
+    });
+    return undefined;
+  }
+  return upper as T;
+}
+
+function resolveHeaderName(raw: string): string {
+  const trimmed = raw.trim();
+  return HEADER_ALIASES[trimmed] ?? trimmed;
+}
+
+export function parseAndValidateStaffTable(
+  table: string[][],
+  options: {
+    departmentNames: string[];
+    designationNames: string[];
+    existingEmails: Set<string>;
+    existingEmployeeIds: Set<string>;
+    reservedEmails?: string[];
+  },
+): { rows: ParsedStaffImportRow[]; errors: StaffImportRowError[] } {
+  const errors: StaffImportRowError[] = [];
+
+  if (table.length === 0) {
+    return { rows: [], errors: [{ row: 0, message: 'Import file is empty' }] };
+  }
+
+  const headerCells = table[0]!.map((h) => resolveHeaderName(h));
+  const headerIndex = new Map<string, number>();
+  headerCells.forEach((name, index) => {
+    if (name) headerIndex.set(name, index);
+  });
+
+  for (const required of STAFF_IMPORT_REQUIRED_HEADERS) {
+    if (!headerIndex.has(required)) {
+      errors.push({
+        row: 1,
+        field: required,
+        message: `Missing required column: ${required}`,
+      });
+    }
+  }
+
+  if (errors.length > 0) {
+    return { rows: [], errors };
+  }
+
+  const deptLookup = new Map(
+    options.departmentNames.map((name) => [name.trim().toLowerCase(), name]),
+  );
+  const designationLookup = new Map(
+    options.designationNames.map((name) => [name.trim().toLowerCase(), name]),
+  );
+  const reservedEmails = new Set(
+    (options.reservedEmails ?? []).map((email) => email.trim().toLowerCase()),
+  );
+  const seenEmails = new Set<string>();
+  const seenEmployeeIds = new Set<string>();
+  const rows: ParsedStaffImportRow[] = [];
+
+  const getCell = (line: string[], key: string) => {
+    const idx = headerIndex.get(key);
+    return idx === undefined ? '' : (line[idx] ?? '').trim();
+  };
+
+  for (let i = 1; i < table.length; i += 1) {
+    const line = table[i]!;
+    const rowNum = i + 1;
+    if (line.every((value) => !String(value ?? '').trim())) continue;
+
+    const fullName = getCell(line, 'fullName');
+    const emailRaw = getCell(line, 'email').toLowerCase();
+    const departmentRaw = getCell(line, 'department');
+    const roleRaw = getCell(line, 'role').toUpperCase();
+    const staffTypeRaw = getCell(line, 'staffType').toUpperCase();
+    const employmentRaw = getCell(line, 'employmentStatus').toUpperCase();
+    const genderRaw = getCell(line, 'gender').toUpperCase();
+    const employeeIdRaw = getCell(line, 'employeeId');
+    const firstName = getCell(line, 'firstName');
+    const lastName = getCell(line, 'lastName');
+
+    const titleRaw = getCell(line, 'title').toUpperCase();
+    let title: Title | undefined;
+    if (!titleRaw) {
+      errors.push({ row: rowNum, field: 'title', message: 'title is required' });
+    } else if (!TITLE_SET.has(titleRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'title',
+        message: invalidEnumMessage('title', titleRaw, TITLE_VALUES),
+      });
+    } else {
+      title = titleRaw as Title;
+    }
+
+    if (!fullName) {
+      errors.push({ row: rowNum, field: 'fullName', message: 'fullName is required' });
+    }
+    if (!emailRaw) {
+      errors.push({ row: rowNum, field: 'email', message: 'email is required' });
+    } else if (!EMAIL_RE.test(emailRaw)) {
+      errors.push({ row: rowNum, field: 'email', message: 'email is invalid' });
+    } else if (reservedEmails.has(emailRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'email',
+        message: `${emailRaw} is a reserved administrator login and cannot be imported as staff`,
+      });
+    } else if (options.existingEmails.has(emailRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'email',
+        message: `Email already exists: ${emailRaw}`,
+      });
+    } else if (seenEmails.has(emailRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'email',
+        message: `Duplicate email in file: ${emailRaw}`,
+      });
+    }
+
+    const matchedDept = deptLookup.get(departmentRaw.toLowerCase());
+    if (!departmentRaw) {
+      errors.push({ row: rowNum, field: 'department', message: 'department is required' });
+    } else if (!matchedDept) {
+      errors.push({
+        row: rowNum,
+        field: 'department',
+        message: `Unknown department "${departmentRaw}". Use a name from the department dropdown.`,
+      });
+    }
+
+    if (!roleRaw) {
+      errors.push({ row: rowNum, field: 'role', message: 'role is required' });
+    } else if (ADMIN_ROLE_VALUES.has(roleRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'role',
+        message: `${roleRaw} is an administrator role and cannot be assigned to staff`,
+      });
+    } else if (!ROLE_SET.has(roleRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'role',
+        message: invalidEnumMessage('role', roleRaw, ROLE_VALUES),
+      });
+    }
+
+    const designationRaw = getCell(line, 'designation').replace(/\s+/g, ' ').trim();
+    let designation: string | undefined;
+    if (!designationRaw) {
+      errors.push({ row: rowNum, field: 'designation', message: 'designation is required' });
+    } else {
+      const matched = designationLookup.get(designationRaw.toLowerCase());
+      if (!matched) {
+        errors.push({
+          row: rowNum,
+          field: 'designation',
+          message: `Unknown designation "${designationRaw}". Use a value from the designation dropdown.`,
+        });
+      } else {
+        designation = matched;
+      }
+    }
+
+    if (!staffTypeRaw) {
+      errors.push({ row: rowNum, field: 'staffType', message: 'staffType is required' });
+    } else if (!STAFF_TYPE_SET.has(staffTypeRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'staffType',
+        message: invalidEnumMessage('staffType', staffTypeRaw, STAFF_TYPE_VALUES),
+      });
+    }
+
+    let status: EmploymentStatus | undefined;
+    if (!employmentRaw) {
+      errors.push({
+        row: rowNum,
+        field: 'employmentStatus',
+        message: 'employmentStatus is required',
+      });
+    } else if (!EMPLOYMENT_SET.has(employmentRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'employmentStatus',
+        message: invalidEnumMessage(
+          'employmentStatus',
+          employmentRaw,
+          EMPLOYMENT_STATUS_VALUES,
+        ),
+      });
+    } else {
+      status = employmentRaw as EmploymentStatus;
+    }
+
+    let gender: Gender | undefined;
+    if (!genderRaw) {
+      errors.push({ row: rowNum, field: 'gender', message: 'gender is required' });
+    } else if (!GENDER_SET.has(genderRaw)) {
+      errors.push({
+        row: rowNum,
+        field: 'gender',
+        message: invalidEnumMessage('gender', genderRaw, GENDER_VALUES),
+      });
+    } else {
+      gender = genderRaw as Gender;
+    }
+
+    if (employeeIdRaw) {
+      if (!/^\d+$/.test(employeeIdRaw)) {
+        errors.push({
+          row: rowNum,
+          field: 'employeeId',
+          message: 'employeeId must contain numbers only',
+        });
+      } else if (options.existingEmployeeIds.has(employeeIdRaw)) {
+        errors.push({
+          row: rowNum,
+          field: 'employeeId',
+          message: `Staff ID already exists: ${employeeIdRaw}`,
+        });
+      } else if (seenEmployeeIds.has(employeeIdRaw)) {
+        errors.push({
+          row: rowNum,
+          field: 'employeeId',
+          message: `Duplicate Staff ID in file: ${employeeIdRaw}`,
+        });
+      } else {
+        seenEmployeeIds.add(employeeIdRaw);
+      }
+    }
+    const maritalStatus = optionalEnum<MaritalStatus>(
+      getCell(line, 'maritalStatus'),
+      MARITAL_SET,
+      MARITAL_VALUES,
+      'maritalStatus',
+      rowNum,
+      errors,
+    );
+
+    const dateJoined = requireDate(
+      getCell(line, 'dateJoined'),
+      'dateJoined',
+      rowNum,
+      errors,
+      false,
+    );
+    const resignedDate = requireDate(
+      getCell(line, 'resignedDate'),
+      'resignedDate',
+      rowNum,
+      errors,
+      false,
+    );
+    const dateOfBirth = requireDate(
+      getCell(line, 'dateOfBirth'),
+      'dateOfBirth',
+      rowNum,
+      errors,
+      false,
+    );
+    const spouseDateOfBirth = requireDate(
+      getCell(line, 'spouseDateOfBirth'),
+      'spouseDateOfBirth',
+      rowNum,
+      errors,
+      false,
+    );
+
+    const personalEmail = getCell(line, 'personalEmail').toLowerCase();
+    if (personalEmail && !EMAIL_RE.test(personalEmail)) {
+      errors.push({
+        row: rowNum,
+        field: 'personalEmail',
+        message: 'personalEmail is invalid',
+      });
+    }
+
+    const children: ParsedStaffImportChild[] = [];
+    for (let n = 1; n <= 5; n += 1) {
+      const name = getCell(line, `child${n}Name`);
+      const dob = getCell(line, `child${n}DateOfBirth`);
+      const genderCell = getCell(line, `child${n}Gender`).toUpperCase();
+      if (!name && !dob && !genderCell) continue;
+      if (!name) {
+        errors.push({
+          row: rowNum,
+          field: `child${n}Name`,
+          message: `child${n}Name is required when other child${n} fields are set`,
+        });
+        continue;
+      }
+      const childDob = requireDate(dob, `child${n}DateOfBirth`, rowNum, errors, false);
+      let childGender: Gender | undefined;
+      if (genderCell) {
+        if (!GENDER_SET.has(genderCell)) {
+          errors.push({
+            row: rowNum,
+            field: `child${n}Gender`,
+            message: invalidEnumMessage(`child${n}Gender`, genderCell, GENDER_VALUES),
+          });
+        } else {
+          childGender = genderCell as Gender;
+        }
+      }
+      children.push({
+        name,
+        dateOfBirth: childDob,
+        gender: childGender,
+        order: n,
+      });
+    }
+
+    const secondaryRoles: ParsedStaffImportSecondaryRole[] = [];
+    for (let n = 1; n <= 3; n += 1) {
+      const role = getCell(line, `secondaryRole${n}`);
+      const effective = getCell(line, `secondaryRole${n}EffectiveDate`);
+      const end = getCell(line, `secondaryRole${n}EndDate`);
+      if (!role && !effective && !end) continue;
+      if (!role) {
+        errors.push({
+          row: rowNum,
+          field: `secondaryRole${n}`,
+          message: `secondaryRole${n} is required when dates are set`,
+        });
+        continue;
+      }
+      const effectiveDate = requireDate(
+        effective,
+        `secondaryRole${n}EffectiveDate`,
+        rowNum,
+        errors,
+        false,
+      );
+      const endDate = requireDate(
+        end,
+        `secondaryRole${n}EndDate`,
+        rowNum,
+        errors,
+        false,
+      );
+      if (effectiveDate && endDate && endDate < effectiveDate) {
+        errors.push({
+          row: rowNum,
+          field: `secondaryRole${n}EndDate`,
+          message: `secondaryRole${n}EndDate must be on or after effective date`,
+        });
+      }
+      secondaryRoles.push({ role, effectiveDate, endDate });
+    }
+
+    if (emailRaw && EMAIL_RE.test(emailRaw)) seenEmails.add(emailRaw);
+
+    const rowHadErrors = errors.some((e) => e.row === rowNum);
+    if (rowHadErrors) continue;
+
+    rows.push({
+      row: rowNum,
+      employeeId: employeeIdRaw || undefined,
+      title: title!,
+      fullName,
+      firstName: firstName || undefined,
+      lastName: lastName || undefined,
+      email: emailRaw,
+      personalEmail: personalEmail || undefined,
+      phone: getCell(line, 'phone') || undefined,
+      department: matchedDept!,
+      role: roleRaw as Role,
+      staffType: staffTypeRaw as StaffType,
+      status: status!,
+      designation: designation!,
+      epfName: getCell(line, 'epfName') || undefined,
+      gender: gender!,
+      dateJoined,
+      resignedDate,
+      dateOfBirth,
+      nic: getCell(line, 'nic') || undefined,
+      address: getCell(line, 'address') || undefined,
+      maritalStatus,
+      emergencyContact: getCell(line, 'emergencyContact') || undefined,
+      emergencyRelationship: getCell(line, 'emergencyRelationship') || undefined,
+      emergencyPhone: getCell(line, 'emergencyPhone') || undefined,
+      passportNumber: getCell(line, 'passportNumber') || undefined,
+      landline: getCell(line, 'landline') || undefined,
+      personalMobile2: getCell(line, 'personalMobile2') || undefined,
+      permanentAddress: getCell(line, 'permanentAddress') || undefined,
+      temporaryAddress: getCell(line, 'temporaryAddress') || undefined,
+      medicalConditions: getCell(line, 'medicalConditions') || undefined,
+      allergies: getCell(line, 'allergies') || undefined,
+      doctorName: getCell(line, 'doctorName') || undefined,
+      doctorPhone: getCell(line, 'doctorPhone') || undefined,
+      bankName: getCell(line, 'bankName') || undefined,
+      bankAccountNumber: getCell(line, 'bankAccountNumber') || undefined,
+      bankBranch: getCell(line, 'bankBranch') || undefined,
+      spouseName: getCell(line, 'spouseName') || undefined,
+      spouseNic: getCell(line, 'spouseNic') || undefined,
+      spouseDateOfBirth,
+      spouseMobile: getCell(line, 'spouseMobile') || undefined,
+      spouseWorkplace: getCell(line, 'spouseWorkplace') || undefined,
+      spouseDesignation: getCell(line, 'spouseDesignation') || undefined,
+      spouseRelationship: getCell(line, 'spouseRelationship') || undefined,
+      spouseWorkplaceAddress: getCell(line, 'spouseWorkplaceAddress') || undefined,
+      children,
+      secondaryRoles,
+    });
+  }
+
+  if (table.length < 2 && errors.length === 0) {
+    errors.push({ row: 0, message: 'File has headers but no data rows' });
+  }
+
+  return { rows, errors };
+}
+
+export function parseAndValidateStaffCsv(
+  text: string,
+  options: {
+    departmentNames: string[];
+    designationNames: string[];
+    existingEmails: Set<string>;
+    existingEmployeeIds: Set<string>;
+    reservedEmails?: string[];
+  },
+) {
+  return parseAndValidateStaffTable(parseCsvRows(text), options);
+}
+
+export async function parseAndValidateStaffFile(
+  buffer: Buffer,
+  filename: string,
+  options: {
+    departmentNames: string[];
+    designationNames: string[];
+    existingEmails: Set<string>;
+    existingEmployeeIds: Set<string>;
+    reservedEmails?: string[];
+  },
+) {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+    const table = await parseXlsxRows(buffer);
+    return parseAndValidateStaffTable(table, options);
+  }
+  return parseAndValidateStaffCsv(buffer.toString('utf8'), options);
+}

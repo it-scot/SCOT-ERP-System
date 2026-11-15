@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/erp/StatusPill";
 import {
   ROLE_LABELS,
   STATUS_LABELS,
-  TITLE_LABELS,
+  formatStaffHeaderName,
   getDesignation,
   initials,
   type UserDetail,
@@ -32,7 +32,7 @@ export function ProfileHero({
   const { data: settings } = useSettings();
   const maxPhotoSizeMB = settings?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB;
   const designation = getDesignation(user);
-  const title = user.title ? `${TITLE_LABELS[user.title]}. ` : "";
+  const headerName = formatStaffHeaderName(user);
 
   const onPick = async (
     event: ChangeEvent<HTMLInputElement>,
@@ -132,8 +132,7 @@ export function ProfileHero({
               My Profile
             </p>
             <h1 className="mt-0.5 font-sans text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
-              {title}
-              {user.fullName}
+              {headerName}
             </h1>
             <p className="mt-1 font-sans text-sm text-slate-600 dark:text-slate-300">{designation}</p>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-slate-500 dark:text-slate-400">

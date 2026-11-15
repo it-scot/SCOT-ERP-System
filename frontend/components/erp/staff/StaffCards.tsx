@@ -3,7 +3,13 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Building2, Mail, Users } from "lucide-react";
 import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
-import { ROLE_LABELS, type Role, type UserListItem } from "@/lib/users";
+import {
+  formatStaffCardName,
+  isInactiveStaff,
+  ROLE_LABELS,
+  type Role,
+  type UserListItem,
+} from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const roleBadge: Record<Role, string> = {
@@ -15,6 +21,9 @@ const roleBadge: Record<Role, string> = {
     "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
   DI: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
   COO: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800",
+  CEO: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800",
+  CFO: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
+  CAO: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800",
 };
 
 export function StaffCards({
@@ -68,6 +77,8 @@ function StaffCard({
   onOpen: (user: UserListItem) => void;
   onPreview: (user: UserListItem) => void;
 }) {
+  const displayName = formatStaffCardName(user);
+  const deleted = isInactiveStaff(user);
   return (
     <motion.div
       layout
@@ -86,7 +97,12 @@ function StaffCard({
           onOpen(user);
         }
       }}
-      className="group rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md cursor-pointer dark:border-border dark:bg-card/90"
+      className={cn(
+        "group rounded-2xl border p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md cursor-pointer",
+        deleted
+          ? "border-dashed border-slate-300/90 bg-slate-100/70 opacity-80 dark:border-border dark:bg-muted/40"
+          : "border-slate-200/80 bg-white/90 dark:border-border dark:bg-card/90",
+      )}
     >
       <div className="flex items-start gap-3">
         <span
@@ -95,11 +111,14 @@ function StaffCard({
             event.stopPropagation();
             onPreview(user);
           }}
-          className="shrink-0 rounded-full ring-offset-background transition-transform hover:scale-[1.04] cursor-pointer"
-          aria-label={`Preview photo of ${user.fullName}`}
+          className={cn(
+            "shrink-0 rounded-full ring-offset-background transition-transform hover:scale-[1.04] cursor-pointer",
+            deleted && "grayscale",
+          )}
+          aria-label={`Preview photo of ${displayName}`}
         >
           <StaffAvatar
-            name={user.fullName}
+            name={displayName}
             imageUrl={user.profileImageUrl}
             size="md"
             alt=""
@@ -108,21 +127,37 @@ function StaffCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate font-sans text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                {user.fullName}
+              <p
+                className={cn(
+                  "truncate font-sans text-sm font-semibold tracking-tight",
+                  deleted
+                    ? "text-slate-500 line-through dark:text-slate-400"
+                    : "text-slate-900 dark:text-slate-100",
+                )}
+              >
+                {displayName}
               </p>
               <p className="mt-0.5 truncate font-sans text-xs text-slate-500 dark:text-slate-400">
                 {user.employeeId ?? "No staff ID"}
               </p>
             </div>
-            <span
-              className={cn(
-                "inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-medium",
-                roleBadge[user.role],
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              {deleted && (
+                <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                  Deleted
+                </span>
               )}
-            >
-              {ROLE_LABELS[user.role]}
-            </span>
+              <span
+                className={cn(
+                  "inline-flex rounded-full border px-3 py-1 text-xs font-medium",
+                  deleted
+                    ? "border-slate-200 bg-slate-50 text-slate-500 dark:border-border dark:bg-muted/50 dark:text-slate-400"
+                    : roleBadge[user.role],
+                )}
+              >
+                {ROLE_LABELS[user.role]}
+              </span>
+            </div>
           </div>
         </div>
       </div>

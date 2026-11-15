@@ -15,6 +15,9 @@ enum Role {
   ADMIN_LOGISTICS
   DI
   COO
+  CEO
+  CFO
+  CAO
 }
 
 enum PolicyStatus {
@@ -306,6 +309,18 @@ model Department {
   @@map("departments")
 }
 
+/// Catalog of staff designations (preset + custom). User.designation stores the name string.
+model Designation {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isCustom  Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("designations")
+}
+
 model Shift {
   id           String   @id @default(cuid())
   name         String
@@ -330,8 +345,8 @@ model User {
   personalEmail                 String?
   employeeId                    String?          @unique
   title                         Title?
-  firstName                     String
-  lastName                      String
+  firstName                     String?
+  lastName                      String?
   fullName                      String
   nic                           String?
   dateOfBirth                   DateTime?
@@ -346,6 +361,8 @@ model User {
   role                          Role             @default(EMPLOYEE)
   staffType                     StaffType        @default(NON_ACADEMIC)
   status                        EmploymentStatus @default(PERMANENT)
+  /// System login accounts (HR / DI / Admin). Not staff — hidden from Staff Directory.
+  isSystemAdmin                 Boolean          @default(false)
   joinedAt                      DateTime?
   probationEndDate              DateTime?
   epfName                       String?
@@ -611,6 +628,18 @@ model SystemSettings {
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
+}
+
+/// Max active staff allowed per employee role (`maxCount` null = unlimited).
+/// Does not apply to system admin roles (HR / DI / ADMIN_LOGISTICS).
+model RoleLimit {
+  id        String   @id @default(cuid())
+  role      Role     @unique
+  /// null = unlimited
+  maxCount  Int?
+  updatedAt DateTime @updatedAt
+
+  @@map("role_limits")
 }
 
 model Ticket {

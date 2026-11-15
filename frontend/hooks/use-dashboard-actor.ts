@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
-import { useUser, useUsers } from "@/hooks/use-users";
+import { useSystemAdmins, useUser, useUsers } from "@/hooks/use-users";
 import {
   DASHBOARD_VIEWS,
   DASHBOARD_WORKSPACES,
@@ -14,6 +14,7 @@ import {
   type EmployeeSwitcherProfile,
   type HodSwitcherProfile,
 } from "@/lib/dashboard-view";
+import { isSystemAdminView } from "@/lib/system-admins";
 import { initials, type UserListItem } from "@/lib/users";
 
 export function resolveSwitcherUser(
@@ -65,17 +66,23 @@ function resolveProfileUser(
 export function useSwitcherActors() {
   const { actorIds, setActorId, replaceActorIds } = useDashboardView();
   const usersQuery = useUsers();
+  const systemAdminsQuery = useSystemAdmins();
+
+  const switcherUsers = useMemo(
+    () => [...(usersQuery.data ?? []), ...(systemAdminsQuery.data ?? [])],
+    [systemAdminsQuery.data, usersQuery.data],
+  );
 
   const actors = useMemo(() => {
     const map = {} as Record<DashboardView, UserListItem | undefined>;
     for (const view of DASHBOARD_VIEWS) {
-      map[view] = resolveSwitcherUser(view, usersQuery.data ?? [], actorIds[view]);
+      map[view] = resolveSwitcherUser(view, switcherUsers, actorIds[view]);
     }
     return map;
-  }, [actorIds, usersQuery.data]);
+  }, [actorIds, switcherUsers]);
 
   useEffect(() => {
-    if (!usersQuery.data) return;
+    if (!usersQuery.data && !systemAdminsQuery.data) return;
     const next = { ...actorIds };
     let changed = false;
     for (const view of DASHBOARD_VIEWS) {
@@ -87,13 +94,13 @@ export function useSwitcherActors() {
     }
     if (!changed) return;
     replaceActorIds(next);
-  }, [actorIds, actors, replaceActorIds, usersQuery.data]);
+  }, [actorIds, actors, replaceActorIds, systemAdminsQuery.data, usersQuery.data]);
 
   const selectActor = (view: DashboardView, userId: string) => {
     setActorId(view, userId);
   };
 
-  return { actors, usersQuery, selectActor };
+  return { actors, usersQuery, systemAdminsQuery, selectActor };
 }
 
 export function useDashboardActor() {
@@ -122,16 +129,23 @@ export function useDashboardActor() {
         if (resolved?.id) void detailQuery.refetch();
       },
     },
-    displayName: user?.fullName ?? "",
-    firstName: user?.firstName ?? "",
-    initials: user?.fullName
-      ? initials(user.fullName)
-      : workspace.shortLabel.slice(0, 2).toUpperCase(),
-    title:
-      user?.department?.name ??
-      hodProfile?.department ??
-      employeeProfile?.department ??
-      workspace.eyebrow,
+    displayName: isSystemAdminView(view)
+      ? workspace.shortLabel
+      : (user?.fullName ?? ""),
+    firstName: isSystemAdminView(view)
+      ? workspace.shortLabel
+      : (user?.firstName ?? ""),
+    initials: isSystemAdminView(view)
+      ? workspace.shortLabel.slice(0, 2).toUpperCase()
+      : user?.fullName
+        ? initials(user.fullName)
+        : workspace.shortLabel.slice(0, 2).toUpperCase(),
+    title: isSystemAdminView(view)
+      ? workspace.eyebrow
+      : user?.department?.name ??
+        hodProfile?.department ??
+        employeeProfile?.department ??
+        workspace.eyebrow,
     switcherShortLabel:
       hodProfile?.shortLabel ?? employeeProfile?.shortLabel ?? workspace.shortLabel,
   };
@@ -147,14 +161,35 @@ export type SwitcherIdentity = {
   employeeProfile?: EmployeeSwitcherProfile;
 };
 
+const ACTIVE_STATUSES = new Set([
+  "PERMANENT",
+  "PROBATION",
+  "CONTRACT",
+  "ACTIVE",
+  "ON_LEAVE",
+]);
+
 export function useSwitcherIdentities(): SwitcherIdentity[] {
-  const { actors, usersQuery } = useSwitcherActors();
+  const { actors, usersQuery, systemAdminsQuery } = useSwitcherActors();
   const users = usersQuery.data ?? [];
+  const activeUsers = users.filter((user) => ACTIVE_STATUSES.has(user.status));
+  const rolesPresent = new Set(activeUsers.map((user) => user.role));
+  // Admin dashboards are always available (system accounts, not staff).
+  for (const admin of systemAdminsQuery.data ?? []) {
+    if (ACTIVE_STATUSES.has(admin.status)) rolesPresent.add(admin.role);
+  }
+  for (const view of ["HR", "DI", "ADMIN_LOGISTICS"] as const) {
+    rolesPresent.add(view);
+  }
 
   return DASHBOARD_VIEWS.flatMap((view) => {
+    // Hide roles that have no active users (e.g. no COO → no COO option).
+    // System admin views are always listed.
+    if (!rolesPresent.has(view) && !isSystemAdminView(view)) return [];
+
     if (view === "EMPLOYEE") {
-      return EMPLOYEE_SWITCHER_PROFILES.map((profile) => {
-        const user = resolveProfileUser(profile, users);
+      const profiles = EMPLOYEE_SWITCHER_PROFILES.map((profile) => {
+        const user = resolveProfileUser(profile, activeUsers);
         return {
           key: `EMPLOYEE:${profile.key}`,
           view: "EMPLOYEE" as const,
@@ -165,12 +200,28 @@ export function useSwitcherIdentities(): SwitcherIdentity[] {
           user,
           employeeProfile: profile,
         };
-      });
+      }).filter((identity) => Boolean(identity.user));
+
+      // Fallback: any employee not covered by named profiles.
+      if (profiles.length === 0) {
+        const user = actors.EMPLOYEE ?? activeUsers.find((u) => u.role === "EMPLOYEE");
+        if (!user) return [];
+        return [
+          {
+            key: "EMPLOYEE",
+            view: "EMPLOYEE" as const,
+            label: DASHBOARD_WORKSPACES.EMPLOYEE.label,
+            subtitle: user.fullName,
+            user,
+          },
+        ];
+      }
+      return profiles;
     }
 
     if (view === "HOD") {
-      return HOD_SWITCHER_PROFILES.map((profile) => {
-        const user = resolveProfileUser(profile, users);
+      const profiles = HOD_SWITCHER_PROFILES.map((profile) => {
+        const user = resolveProfileUser(profile, activeUsers);
         return {
           key: `HOD:${profile.key}`,
           view: "HOD" as const,
@@ -181,7 +232,22 @@ export function useSwitcherIdentities(): SwitcherIdentity[] {
           user,
           hodProfile: profile,
         };
-      });
+      }).filter((identity) => Boolean(identity.user));
+
+      if (profiles.length === 0) {
+        const user = actors.HOD ?? activeUsers.find((u) => u.role === "HOD");
+        if (!user) return [];
+        return [
+          {
+            key: "HOD",
+            view: "HOD" as const,
+            label: DASHBOARD_WORKSPACES.HOD.label,
+            subtitle: user.fullName,
+            user,
+          },
+        ];
+      }
+      return profiles;
     }
 
     const workspace = DASHBOARD_WORKSPACES[view];
@@ -191,7 +257,9 @@ export function useSwitcherIdentities(): SwitcherIdentity[] {
         key: view,
         view,
         label: workspace.label,
-        subtitle: user?.fullName || workspace.email,
+        subtitle: isSystemAdminView(view)
+          ? workspace.email
+          : user?.fullName || workspace.email,
         user,
       },
     ];
