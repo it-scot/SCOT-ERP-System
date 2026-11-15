@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { HeartHandshake, Save, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MARITAL_LABELS,
@@ -133,6 +134,10 @@ export function ProfileOverview({
           </div>
         </div>
       </motion.section>
+
+      <div className="lg:col-span-3">
+        <ExtendedEmployeeDetails user={user} variant="page" />
+      </div>
     </div>
   );
 }

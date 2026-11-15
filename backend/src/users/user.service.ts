@@ -13,6 +13,12 @@ import { LeaveService } from '../leave/leave.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import {
+  ChildDto,
+  EmployeePersonalInfoDto,
+  SecondaryRoleDto,
+  SpouseDto,
+} from './dto/employee-extended.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -34,6 +40,7 @@ const listSelect = {
   status: true,
   departmentId: true,
   joinedAt: true,
+  designation: true,
   createdAt: true,
   updatedAt: true,
   profileImageUrl: true,
@@ -55,12 +62,23 @@ const detailSelect = {
   emergencyContactPhone: true,
   emergencyContactAddress: true,
   probationEndDate: true,
+  epfName: true,
+  resignedAt: true,
+  designation: true,
   supervisorId: true,
   shiftId: true,
   bio: true,
   bannerImageUrl: true,
   cvUrl: true,
   cvFileName: true,
+  personalInfo: true,
+  spouse: true,
+  children: {
+    orderBy: { order: 'asc' as const },
+  },
+  secondaryRoles: {
+    orderBy: { createdAt: 'asc' as const },
+  },
   supervisor: {
     select: { id: true, fullName: true, email: true, employeeId: true },
   },
@@ -121,6 +139,11 @@ export class UserService {
     } catch (error) {
       this.handlePrismaError(error);
     }
+  }
+
+  /** Next numeric Staff ID (highest existing digits + 1, or 1 if none). */
+  async peekNextEmployeeId() {
+    return { employeeId: await this.nextEmployeeId() };
   }
 
   async findAll(filters?: FindUsersQueryDto) {
@@ -214,18 +237,19 @@ export class UserService {
       await this.assertUniqueEmployeeId(dto.employeeId, id);
     }
 
-    const nextRole = dto.role ?? existing.role;
+    const updateDto: UpdateUserDto = { ...dto };
+
+    const nextRole = updateDto.role ?? existing.role;
     if (nextRole === Role.COO && existing.role !== Role.COO) {
       await this.assertUniqueCoo(Role.COO, id);
     }
 
-    await this.assertRelatedRecords(dto, id);
-    await this.assertProfileFiles(dto);
+    await this.assertRelatedRecords(updateDto, id);
+    await this.assertProfileFiles(updateDto);
 
-    const updateDto: UpdateUserDto = { ...dto };
     if (
       nextRole === Role.HOD &&
-      dto.supervisorId === undefined &&
+      updateDto.supervisorId === undefined &&
       !existing.supervisorId
     ) {
       const cooId = await this.findActiveCooId();
@@ -239,14 +263,14 @@ export class UserService {
         select: detailSelect,
       });
 
-      if (dto.staffType && dto.staffType !== existing.staffType) {
-        await this.syncWorkSchedules(id, dto.staffType);
+      if (updateDto.staffType && updateDto.staffType !== existing.staffType) {
+        await this.syncWorkSchedules(id, updateDto.staffType);
       }
 
       if (
-        dto.joinedAt !== undefined ||
-        dto.gender !== undefined ||
-        dto.maritalStatus !== undefined
+        updateDto.joinedAt !== undefined ||
+        updateDto.gender !== undefined ||
+        updateDto.maritalStatus !== undefined
       ) {
         await this.leave.syncEntitlements(id, updated.joinedAt, undefined, undefined, {
           gender: updated.gender,
@@ -305,6 +329,9 @@ export class UserService {
       status: dto.status,
       joinedAt,
       probationEndDate: this.toDate(dto.probationEndDate),
+      epfName: dto.epfName?.trim() || null,
+      resignedAt: this.toDate(dto.resignedAt),
+      designation: dto.designation?.trim() || null,
       cvUrl: dto.cvUrl?.trim(),
       cvFileName: dto.cvFileName?.trim(),
       bio: dto.bio?.trim(),
@@ -317,6 +344,10 @@ export class UserService {
         ? { connect: { id: dto.supervisorId } }
         : undefined,
       shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
+      personalInfo: this.toPersonalInfoCreate(dto.personalInfo),
+      spouse: this.toSpouseCreate(dto.spouse),
+      children: this.toChildrenCreate(dto.children),
+      secondaryRoles: this.toSecondaryRolesCreate(dto.secondaryRoles),
       workSchedules: { create: buildDefaultWorkSchedules(staffType) },
       leaveBalances: {
         create: buildLeaveBalanceCreates(joinedAt, year, new Date(), {
@@ -375,6 +406,29 @@ export class UserService {
     if (dto.joinedAt !== undefined) data.joinedAt = this.toDate(dto.joinedAt);
     if (dto.probationEndDate !== undefined) {
       data.probationEndDate = this.toDate(dto.probationEndDate);
+    }
+    if (dto.epfName !== undefined) data.epfName = dto.epfName.trim() || null;
+    if (dto.resignedAt !== undefined) data.resignedAt = this.toDate(dto.resignedAt);
+    if (dto.designation !== undefined) {
+      data.designation = dto.designation.trim() || null;
+    }
+    if (dto.personalInfo !== undefined) {
+      data.personalInfo = this.toPersonalInfoUpsert(dto.personalInfo);
+    }
+    if (dto.spouse !== undefined) {
+      data.spouse = this.toSpouseUpsert(dto.spouse);
+    }
+    if (dto.children !== undefined) {
+      data.children = {
+        deleteMany: {},
+        ...(this.toChildrenCreate(dto.children) ?? {}),
+      };
+    }
+    if (dto.secondaryRoles !== undefined) {
+      data.secondaryRoles = {
+        deleteMany: {},
+        ...(this.toSecondaryRolesCreate(dto.secondaryRoles) ?? {}),
+      };
     }
     if (dto.cvUrl !== undefined) data.cvUrl = dto.cvUrl.trim() || null;
     if (dto.cvFileName !== undefined) data.cvFileName = dto.cvFileName.trim() || null;
@@ -544,17 +598,20 @@ export class UserService {
     });
   }
 
+  /**
+   * Next Staff ID = MAX(numeric employeeId) + 1 (gaps ignored).
+   * Pure-digit IDs only; non-numeric values are skipped.
+   */
   private async nextEmployeeId() {
-    const users = await this.prisma.user.findMany({
-      where: { employeeId: { not: null } },
-      select: { employeeId: true },
-    });
-    let max = 0;
-    for (const user of users) {
-      const n = Number(user.employeeId);
-      if (Number.isFinite(n) && n > max) max = n;
-    }
-    return String(max + 1);
+    const rows = await this.prisma.$queryRaw<Array<{ max: bigint | number | null }>>`
+      SELECT MAX(CAST("employeeId" AS INTEGER)) AS max
+      FROM users
+      WHERE "employeeId" IS NOT NULL
+        AND "employeeId" ~ '^[0-9]+$'
+    `;
+    const raw = rows[0]?.max;
+    const max = raw == null ? 0 : Number(raw);
+    return String((Number.isFinite(max) ? max : 0) + 1);
   }
 
   private async assertRelatedRecords(
@@ -593,6 +650,139 @@ export class UserService {
         throw new BadRequestException('Shift not found');
       }
     }
+  }
+
+  private emptyToNull(value?: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  private hasAnyString(values: Array<string | undefined | null>): boolean {
+    return values.some((value) => Boolean(value?.trim()));
+  }
+
+  private personalInfoData(dto: EmployeePersonalInfoDto) {
+    return {
+      passportNumber: this.emptyToNull(dto.passportNumber),
+      permanentAddress: this.emptyToNull(dto.permanentAddress),
+      temporaryAddress: this.emptyToNull(dto.temporaryAddress),
+      landline: this.emptyToNull(dto.landline),
+      personalMobile1: this.emptyToNull(dto.personalMobile1),
+      personalMobile2: this.emptyToNull(dto.personalMobile2),
+      personalEmail: this.emptyToNull(dto.personalEmail)?.toLowerCase() ?? null,
+      medicalConditions: this.emptyToNull(dto.medicalConditions),
+      allergies: this.emptyToNull(dto.allergies),
+      doctorName: this.emptyToNull(dto.doctorName),
+      doctorPhone: this.emptyToNull(dto.doctorPhone),
+      bankName: this.emptyToNull(dto.bankName),
+      bankAccountNumber: this.emptyToNull(dto.bankAccountNumber),
+      bankBranch: this.emptyToNull(dto.bankBranch),
+    };
+  }
+
+  private toPersonalInfoCreate(
+    dto?: EmployeePersonalInfoDto,
+  ): { create: ReturnType<UserService['personalInfoData']> } | undefined {
+    if (!dto) return undefined;
+    const data = this.personalInfoData(dto);
+    if (!this.hasAnyString(Object.values(data))) return undefined;
+    return { create: data };
+  }
+
+  private toPersonalInfoUpsert(dto: EmployeePersonalInfoDto): {
+    upsert: {
+      create: ReturnType<UserService['personalInfoData']>;
+      update: ReturnType<UserService['personalInfoData']>;
+    };
+  } {
+    const data = this.personalInfoData(dto);
+    return { upsert: { create: data, update: data } };
+  }
+
+  private spouseData(dto: SpouseDto) {
+    return {
+      name: this.emptyToNull(dto.name),
+      nic: this.emptyToNull(dto.nic),
+      dateOfBirth: this.toDate(dto.dateOfBirth) ?? null,
+      workplace: this.emptyToNull(dto.workplace),
+      designation: this.emptyToNull(dto.designation),
+      workplaceAddress: this.emptyToNull(dto.workplaceAddress),
+      mobile: this.emptyToNull(dto.mobile),
+      relationship: this.emptyToNull(dto.relationship),
+    };
+  }
+
+  private toSpouseCreate(
+    dto?: SpouseDto,
+  ): { create: ReturnType<UserService['spouseData']> } | undefined {
+    if (!dto) return undefined;
+    const data = this.spouseData(dto);
+    if (
+      !this.hasAnyString([
+        data.name,
+        data.nic,
+        data.workplace,
+        data.designation,
+        data.workplaceAddress,
+        data.mobile,
+        data.relationship,
+      ]) &&
+      !data.dateOfBirth
+    ) {
+      return undefined;
+    }
+    return { create: data };
+  }
+
+  private toSpouseUpsert(dto: SpouseDto): {
+    upsert: {
+      create: ReturnType<UserService['spouseData']>;
+      update: ReturnType<UserService['spouseData']>;
+    };
+  } {
+    const data = this.spouseData(dto);
+    return { upsert: { create: data, update: data } };
+  }
+
+  private toChildrenCreate(
+    children?: ChildDto[],
+  ): { create: Array<ReturnType<UserService['childData']>> } | undefined {
+    if (!children?.length) return undefined;
+    const rows = children
+      .filter((child) => child.name?.trim())
+      .slice(0, 5)
+      .map((child, index) => this.childData(child, index + 1));
+    if (!rows.length) return undefined;
+    return { create: rows };
+  }
+
+  private childData(dto: ChildDto, fallbackOrder: number) {
+    return {
+      name: dto.name.trim(),
+      dateOfBirth: this.toDate(dto.dateOfBirth) ?? null,
+      gender: dto.gender ?? null,
+      order: dto.order ?? fallbackOrder,
+    };
+  }
+
+  private toSecondaryRolesCreate(
+    roles?: SecondaryRoleDto[],
+  ): { create: Array<ReturnType<UserService['secondaryRoleData']>> } | undefined {
+    if (!roles?.length) return undefined;
+    const rows = roles
+      .filter((role) => role.role?.trim())
+      .slice(0, 3)
+      .map((role) => this.secondaryRoleData(role));
+    if (!rows.length) return undefined;
+    return { create: rows };
+  }
+
+  private secondaryRoleData(dto: SecondaryRoleDto) {
+    return {
+      role: dto.role.trim(),
+      effectiveDate: this.toDate(dto.effectiveDate) ?? null,
+      endDate: this.toDate(dto.endDate) ?? null,
+    };
   }
 
   private toDate(value?: string): Date | undefined {

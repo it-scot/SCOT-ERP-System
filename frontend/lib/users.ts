@@ -28,6 +28,55 @@ export type UserDepartment = {
   code: string | null;
 };
 
+export type EmployeePersonalInfo = {
+  id: string;
+  userId: string;
+  passportNumber: string | null;
+  permanentAddress: string | null;
+  temporaryAddress: string | null;
+  landline: string | null;
+  personalMobile1: string | null;
+  personalMobile2: string | null;
+  personalEmail: string | null;
+  medicalConditions: string | null;
+  allergies: string | null;
+  doctorName: string | null;
+  doctorPhone: string | null;
+  bankName: string | null;
+  bankAccountNumber: string | null;
+  bankBranch: string | null;
+};
+
+export type SpouseInfo = {
+  id: string;
+  userId: string;
+  name: string | null;
+  nic: string | null;
+  dateOfBirth: string | null;
+  workplace: string | null;
+  designation: string | null;
+  workplaceAddress: string | null;
+  mobile: string | null;
+  relationship: string | null;
+};
+
+export type ChildInfo = {
+  id: string;
+  userId: string;
+  name: string;
+  dateOfBirth: string | null;
+  gender: Gender | null;
+  order: number;
+};
+
+export type SecondaryRoleInfo = {
+  id: string;
+  userId: string;
+  role: string;
+  effectiveDate: string | null;
+  endDate: string | null;
+};
+
 export type UserListItem = {
   id: string;
   email: string;
@@ -42,6 +91,7 @@ export type UserListItem = {
   status: EmploymentStatus;
   departmentId: string | null;
   joinedAt: string | null;
+  designation?: string | null;
   createdAt: string;
   updatedAt: string;
   profileImageUrl?: string | null;
@@ -60,6 +110,9 @@ export type UserDetail = UserListItem & {
   emergencyContactPhone: string | null;
   emergencyContactAddress: string | null;
   probationEndDate: string | null;
+  epfName: string | null;
+  resignedAt: string | null;
+  designation: string | null;
   supervisorId: string | null;
   shiftId: string | null;
   bio: string | null;
@@ -67,6 +120,10 @@ export type UserDetail = UserListItem & {
   bannerImageUrl: string | null;
   cvUrl: string | null;
   cvFileName: string | null;
+  personalInfo: EmployeePersonalInfo | null;
+  spouse: SpouseInfo | null;
+  children: ChildInfo[];
+  secondaryRoles: SecondaryRoleInfo[];
   supervisor: { id: string; fullName: string; email: string; employeeId: string | null } | null;
   shift: { id: string; name: string; startTime: string; endTime: string } | null;
   workSchedules?: WorkSchedule[];
@@ -78,6 +135,47 @@ export type UpdateProfilePayload = {
   bannerImageUrl?: string;
   cvUrl?: string;
   cvFileName?: string;
+};
+
+export type PersonalInfoPayload = {
+  passportNumber?: string;
+  permanentAddress?: string;
+  temporaryAddress?: string;
+  landline?: string;
+  personalMobile1?: string;
+  personalMobile2?: string;
+  personalEmail?: string;
+  medicalConditions?: string;
+  allergies?: string;
+  doctorName?: string;
+  doctorPhone?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankBranch?: string;
+};
+
+export type SpousePayload = {
+  name?: string;
+  nic?: string;
+  dateOfBirth?: string;
+  workplace?: string;
+  designation?: string;
+  workplaceAddress?: string;
+  mobile?: string;
+  relationship?: string;
+};
+
+export type ChildPayload = {
+  name: string;
+  dateOfBirth?: string;
+  gender?: Gender;
+  order: number;
+};
+
+export type SecondaryRolePayload = {
+  role: string;
+  effectiveDate?: string;
+  endDate?: string;
 };
 
 export type StaffWritePayload = {
@@ -102,8 +200,15 @@ export type StaffWritePayload = {
   status?: EmploymentStatus;
   joinedAt?: string;
   probationEndDate?: string;
+  epfName?: string;
+  resignedAt?: string;
+  designation?: string;
   departmentId?: string;
   supervisorId?: string;
+  personalInfo?: PersonalInfoPayload;
+  spouse?: SpousePayload;
+  children?: ChildPayload[];
+  secondaryRoles?: SecondaryRolePayload[];
   actorRole: Role;
 };
 
@@ -145,6 +250,12 @@ export const MARITAL_LABELS: Record<MaritalStatus, string> = {
   OTHER: "Other",
 };
 
+export const GENDER_LABELS: Record<Gender, string> = {
+  MALE: "Male",
+  FEMALE: "Female",
+  OTHER: "Other",
+};
+
 export const STAFF_TYPE_LABELS: Record<StaffType, string> = {
   ACADEMIC: "Academic",
   NON_ACADEMIC: "Non-Academic",
@@ -160,7 +271,12 @@ export const WEEKDAY_LABELS: Record<number, string> = {
   7: "Sunday",
 };
 
-export function getDesignation(user: Pick<UserListItem, "role" | "staffType" | "department">) {
+export function getDesignation(
+  user: Pick<UserListItem, "role" | "staffType" | "department"> & {
+    designation?: string | null;
+  },
+) {
+  if (user.designation?.trim()) return user.designation.trim();
   if (user.role === "HR") return "Senior HR Executive";
   if (user.role === "DI") return "Head of Digital Infrastructure";
   if (user.role === "ADMIN_LOGISTICS") return "Manager, Admin & Logistics";
@@ -216,6 +332,10 @@ export function fetchUsers(filters?: UsersFilters) {
     role: filters?.role,
     search: filters?.search,
   });
+}
+
+export function fetchNextEmployeeId() {
+  return apiGet<{ employeeId: string }>("/users/next-employee-id");
 }
 
 export function fetchUser(id: string) {

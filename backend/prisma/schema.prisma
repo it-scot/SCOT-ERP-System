@@ -348,6 +348,9 @@ model User {
   status                        EmploymentStatus @default(PERMANENT)
   joinedAt                      DateTime?
   probationEndDate              DateTime?
+  epfName                       String?
+  resignedAt                    DateTime?
+  designation                   String?
   department                    Department?      @relation(fields: [departmentId], references: [id])
   departmentId                  String?
   supervisor                    User?            @relation("SupervisorRelation", fields: [supervisorId], references: [id])
@@ -362,6 +365,10 @@ model User {
   cvFileName                    String?
   createdAt                     DateTime         @default(now())
   updatedAt                     DateTime         @updatedAt
+  personalInfo                  EmployeePersonalInfo?
+  spouse                        Spouse?
+  children                      Child[]
+  secondaryRoles                SecondaryRole[]
   workSchedules                 WorkSchedule[]
   letters                       Letter[]         @relation("UserLetters")
   uploadedLetters               Letter[]         @relation("LetterUploader")
@@ -398,6 +405,78 @@ model User {
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
 
   @@map("users")
+}
+
+model EmployeePersonalInfo {
+  id                 String   @id @default(cuid())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String   @unique
+  passportNumber     String?
+  permanentAddress   String?
+  temporaryAddress   String?
+  landline           String?
+  personalMobile1    String?
+  personalMobile2    String?
+  personalEmail      String?
+  medicalConditions  String?
+  allergies          String?
+  doctorName         String?
+  doctorPhone        String?
+  bankName           String?
+  bankAccountNumber  String?
+  bankBranch         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("employee_personal_info")
+}
+
+model Spouse {
+  id               String    @id @default(cuid())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String    @unique
+  name             String?
+  nic              String?
+  dateOfBirth      DateTime?
+  workplace        String?
+  designation      String?
+  workplaceAddress String?
+  mobile           String?
+  relationship     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@map("spouses")
+}
+
+model Child {
+  id          String    @id @default(cuid())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  name        String
+  dateOfBirth DateTime?
+  gender      Gender?
+  order       Int
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, order])
+  @@index([userId])
+  @@map("children")
+}
+
+model SecondaryRole {
+  id            String    @id @default(cuid())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  role          String
+  effectiveDate DateTime?
+  endDate       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("secondary_roles")
 }
 
 model Letter {

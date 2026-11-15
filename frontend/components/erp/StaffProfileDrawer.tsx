@@ -16,6 +16,7 @@ import { useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
+import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -184,6 +185,8 @@ export function StaffProfileDrawer({
                       />
                     </FieldGrid>
                   </Section>
+
+                  {detail && <ExtendedEmployeeDetails user={detail} variant="drawer" />}
 
                   <Section icon={CalendarDays} title="Work schedule">
                     <div className="overflow-hidden rounded-xl border border-slate-200/80 dark:border-border">

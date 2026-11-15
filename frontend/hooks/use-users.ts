@@ -6,6 +6,7 @@ import {
   createUser,
   deleteUser,
   fetchMe,
+  fetchNextEmployeeId,
   fetchUser,
   fetchUsers,
   patchUserProfile,
@@ -23,12 +24,23 @@ export const userKeys = {
   list: (filters?: UsersFilters) => ["users", "list", filters ?? {}] as const,
   detail: (id: string) => ["users", "detail", id] as const,
   me: (email: string) => ["users", "me", email] as const,
+  nextEmployeeId: ["users", "next-employee-id"] as const,
 };
 
 export function useUsers(filters?: UsersFilters) {
   return useQuery({
     queryKey: userKeys.list(filters),
     queryFn: () => fetchUsers(filters),
+  });
+}
+
+export function useNextEmployeeId(enabled: boolean) {
+  return useQuery({
+    queryKey: userKeys.nextEmployeeId,
+    queryFn: fetchNextEmployeeId,
+    enabled,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 
@@ -78,6 +90,7 @@ export function useCreateUser() {
     mutationFn: (payload: CreateStaffPayload) => createUser(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      void queryClient.invalidateQueries({ queryKey: userKeys.nextEmployeeId });
       void queryClient.invalidateQueries({ queryKey: leaveKeys.all });
       toast.success("Staff member created");
     },
@@ -105,6 +118,7 @@ export function useUpdateUser(userId: string | null) {
       queryClient.setQueryData(userKeys.me(user.email), user);
       bindSwitcherActor(user, context?.previousEmail);
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      void queryClient.invalidateQueries({ queryKey: userKeys.nextEmployeeId });
       toast.success("Staff record updated");
     },
     onError: (error) => {

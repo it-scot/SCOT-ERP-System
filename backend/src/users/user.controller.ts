@@ -38,6 +38,12 @@ export class UserController {
     return this.userService.findByEmail(query.email);
   }
 
+  /** Must stay above `:id` so "next-employee-id" is not treated as an id. */
+  @Get('next-employee-id')
+  peekNextEmployeeId() {
+    return this.userService.peekNextEmployeeId();
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.userService.findOne(id);
