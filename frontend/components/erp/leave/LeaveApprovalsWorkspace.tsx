@@ -14,9 +14,7 @@ import {
   useHodApproveLeave,
   useHodPendingLeaves,
   useHodRejectLeave,
-  useHrApproveLeave,
   useHrPendingLeaves,
-  useHrRejectLeave,
 } from "@/hooks/use-leave";
 import { isStaffDashboard } from "@/lib/dashboard-view";
 import { APPLY_LEAVE_TYPES, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveType } from "@/lib/leave";
@@ -45,8 +43,6 @@ export function LeaveApprovalsWorkspace() {
 
   const hodApprove = useHodApproveLeave(userId);
   const hodReject = useHodRejectLeave(userId);
-  const hrApprove = useHrApproveLeave(userId);
-  const hrReject = useHrRejectLeave(userId);
 
   useEffect(() => {
     if (!ready) return;
@@ -66,13 +62,7 @@ export function LeaveApprovalsWorkspace() {
   const subordinateCount = hodQuery.data?.subordinateCount ?? 0;
   const loading = isHr ? hrQuery.isLoading : hodQuery.isLoading;
   const error = isHr ? hrQuery.isError : hodQuery.isError;
-  const approvingId = isHr
-    ? hrApprove.isPending
-      ? (hrApprove.variables ?? null)
-      : null
-    : hodApprove.isPending
-      ? (hodApprove.variables ?? null)
-      : null;
+  const approvingId = hodApprove.isPending ? (hodApprove.variables ?? null) : null;
 
   const departments = useMemo(
     () => (departmentsQuery.data ?? []).filter((row) => row.isActive !== false),
@@ -94,9 +84,8 @@ export function LeaveApprovalsWorkspace() {
   };
 
   const approve = async (row: LeaveRequest) => {
-    const updated = isHr
-      ? await hrApprove.mutateAsync(row.id)
-      : await hodApprove.mutateAsync(row.id);
+    if (isHr) return;
+    const updated = await hodApprove.mutateAsync(row.id);
     if (selectedId === updated.id) setHeld(updated);
   };
 
@@ -124,13 +113,13 @@ export function LeaveApprovalsWorkspace() {
     <div className="mx-auto max-w-7xl space-y-5">
       <PageHeader eyebrow={actor.workspace.eyebrow} title="Leave Approvals">
         <p className="font-sans text-sm text-slate-500">
-          {items.length} pending
+          {isHr ? `${items.length} requests` : `${items.length} pending`}
         </p>
       </PageHeader>
       <p className="font-sans text-sm text-slate-500 dark:text-slate-400">
         {isHr
-          ? "Final approval deducts the leave balance. Declining does not deduct."
-          : "Approve to send the request to HR, or decline with a reason the employee will see."}
+          ? "View-only campus leave register. Approval and rejection are handled by each staff member’s HOD."
+          : "Approve to deduct the leave balance, or decline with a reason the employee will see."}
       </p>
 
       {isHr && (
@@ -182,28 +171,28 @@ export function LeaveApprovalsWorkspace() {
             userId={selected.userId}
             mode="review"
             reviewFor={isHr ? "hr" : "hod"}
-            approveLabel={isHr ? "Final approve" : "Approve"}
+            approveLabel="Approve"
             approving={approvingId === selected.id}
             onClose={close}
-            onApprove={() => void approve(selected)}
-            onReject={() => setRejecting(selected)}
+            onApprove={isHr ? undefined : () => void approve(selected)}
+            onReject={isHr ? undefined : () => setRejecting(selected)}
           />
         )}
       </AnimatePresence>
 
-      <LeaveRejectDialog
-        request={rejecting}
-        pending={isHr ? hrReject.isPending : hodReject.isPending}
-        onClose={() => setRejecting(null)}
-        onConfirm={async (reason) => {
-          if (!rejecting) return;
-          const updated = isHr
-            ? await hrReject.mutateAsync({ id: rejecting.id, reason })
-            : await hodReject.mutateAsync({ id: rejecting.id, reason });
-          if (selectedId === updated.id) setHeld(updated);
-          setRejecting(null);
-        }}
-      />
+      {!isHr && (
+        <LeaveRejectDialog
+          request={rejecting}
+          pending={hodReject.isPending}
+          onClose={() => setRejecting(null)}
+          onConfirm={async (reason) => {
+            if (!rejecting) return;
+            const updated = await hodReject.mutateAsync({ id: rejecting.id, reason });
+            if (selectedId === updated.id) setHeld(updated);
+            setRejecting(null);
+          }}
+        />
+      )}
     </div>
   );
 }

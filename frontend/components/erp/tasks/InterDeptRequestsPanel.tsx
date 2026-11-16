@@ -38,6 +38,8 @@ import {
 } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 
+const CARDS_PAGE_SIZE = 12;
+
 const filterSelect =
   "h-9 rounded-lg border border-slate-200/80 bg-white/90 px-3 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-200";
 
@@ -59,6 +61,7 @@ export function InterDeptRequestsPanel({
   const [lane, setLane] = useState<"incoming" | "outgoing">(isHod ? "incoming" : "outgoing");
   const [status, setStatus] = useState<InterDeptRequestStatus | "ALL">("ALL");
   const [sort, setSort] = useState<InterDeptRequestSort>("dueAsc");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     setSort(readInterDeptRequestSort());
@@ -86,6 +89,17 @@ export function InterDeptRequestsPanel({
     })();
     return sortInterDeptRequests(raw, sort);
   }, [isHod, listQuery.data, mine.data, sort, status]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [lane, status, sort]);
+
+  const pageCount = Math.max(1, Math.ceil(rows.length / CARDS_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = rows.slice(
+    (currentPage - 1) * CARDS_PAGE_SIZE,
+    currentPage * CARDS_PAGE_SIZE,
+  );
 
   const onSortChange = (next: InterDeptRequestSort) => {
     setSort(next);
@@ -200,17 +214,44 @@ export function InterDeptRequestsPanel({
           </p>
         </motion.div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <AnimatePresence mode="popLayout">
-            {rows.map((row, index) => (
-              <RequestCard
-                key={row.id}
-                request={row}
-                index={index}
-                onOpen={() => onOpenRequest(row.id)}
-              />
-            ))}
-          </AnimatePresence>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <AnimatePresence mode="popLayout">
+              {pageRows.map((row, index) => (
+                <RequestCard
+                  key={row.id}
+                  request={row}
+                  index={index}
+                  onOpen={() => onOpenRequest(row.id)}
+                />
+              ))}
+            </AnimatePresence>
+          </div>
+          {pageCount > 1 && (
+            <div className="flex items-center justify-between border-t border-slate-200/80 pt-3 font-sans text-xs text-slate-500 dark:border-border dark:text-slate-400">
+              <span>
+                Page {currentPage} of {pageCount}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((value) => Math.max(1, value - 1))}
+                  className="h-8 rounded-lg border bg-card px-3 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= pageCount}
+                  onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+                  className="h-8 rounded-lg border bg-card px-3 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

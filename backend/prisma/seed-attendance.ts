@@ -67,9 +67,9 @@ function novemberShowcaseKind(
     }
     if (staffType === StaffType.NON_ACADEMIC && (d === 1 || d === 7)) {
       if (
-        email === 'di.test@scot.lk' ||
+        email === 'it@scot.lk' ||
         email === 'hasitha.perera@scot.lk' ||
-        email === 'admin.test@scot.lk'
+        email === 'admin@scot.lk'
       ) {
         return 'OFF_DAY';
       }
@@ -79,9 +79,9 @@ function novemberShowcaseKind(
 
   // Rotate statuses across staff + day so cards/charts are non-empty.
   const roster: Record<string, ShowcaseKind[]> = {
-    'hr.test@scot.lk': ['PRESENT', 'LATE', 'PRESENT_OT', 'PRESENT', 'PRESENT', 'LATE', 'PRESENT'],
-    'di.test@scot.lk': ['PRESENT_OT', 'PRESENT', 'LATE', 'PRESENT', 'ABSENT', 'PRESENT_OT', 'OFF_DAY'],
-    'admin.test@scot.lk': ['PRESENT', 'PRESENT', 'PRESENT_OT', 'LATE', 'PRESENT', 'ON_LEAVE', 'OFF_DAY'],
+    'hr@scot.lk': ['PRESENT', 'LATE', 'PRESENT_OT', 'PRESENT', 'PRESENT', 'LATE', 'PRESENT'],
+    'it@scot.lk': ['PRESENT_OT', 'PRESENT', 'LATE', 'PRESENT', 'ABSENT', 'PRESENT_OT', 'OFF_DAY'],
+    'admin@scot.lk': ['PRESENT', 'PRESENT', 'PRESENT_OT', 'LATE', 'PRESENT', 'ON_LEAVE', 'OFF_DAY'],
     'hod.test@scot.lk': ['LATE', 'PRESENT', 'OFF_DAY', 'OFF_DAY', 'PRESENT_OT', 'PRESENT', 'LATE'],
     'sanduni.wijesinghe@scot.lk': [
       'PRESENT',

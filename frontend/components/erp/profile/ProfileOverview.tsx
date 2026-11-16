@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { HeartHandshake, Save, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MARITAL_LABELS,
@@ -91,7 +92,7 @@ export function ProfileOverview({
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Field label="Staff ID" value={user.employeeId} />
           <Field label="Title" value={user.title ? TITLE_LABELS[user.title] : null} />
-          <Field label="Full name" value={user.fullName} />
+          <Field label="Full Name" value={user.fullName} />
           <Field label="Date joined" value={formatProfileDate(user.joinedAt)} />
           <Field label="Date of birth" value={formatProfileDate(user.dateOfBirth)} />
           <Field label="Marital status" value={user.maritalStatus ? MARITAL_LABELS[user.maritalStatus] : null} />
@@ -133,6 +134,10 @@ export function ProfileOverview({
           </div>
         </div>
       </motion.section>
+
+      <div className="lg:col-span-3">
+        <ExtendedEmployeeDetails user={user} variant="page" />
+      </div>
     </div>
   );
 }

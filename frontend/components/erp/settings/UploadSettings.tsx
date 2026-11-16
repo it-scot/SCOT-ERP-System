@@ -6,6 +6,7 @@ import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,6 +22,7 @@ import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
 import {
   canManageCampusLogo,
   canManageLeavePolicy,
+  canManageRoleLimits,
   canManageUploadLimits,
   hasSettingsSections,
   isAdminDashboard,
@@ -53,6 +55,7 @@ export function UploadSettings() {
   const showLimits = canManageUploadLimits(view);
   const showLogo = canManageCampusLogo(view);
   const showPolicy = canManageLeavePolicy(view);
+  const showRoleLimits = canManageRoleLimits(view);
   const showAnySection = hasSettingsSections(view);
 
   useEffect(() => {
@@ -209,6 +212,10 @@ export function UploadSettings() {
           </button>
         )}
       </PageHeader>
+
+      {showRoleLimits && (view === "HR" || view === "DI") && (
+        <RoleLimitsSettings actorView={view} />
+      )}
 
       {showLimits && (
         <div>

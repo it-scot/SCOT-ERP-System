@@ -72,12 +72,12 @@ function syncLeaveCaches(
   }
 
   patchPendingQueue(queryClient, "pending-hod", request, "PENDING_HOD");
-  patchPendingQueue(queryClient, "pending-hr", request, "PENDING_HR");
+  patchHrRegister(queryClient, request);
 }
 
 function patchPendingQueue(
   queryClient: ReturnType<typeof useQueryClient>,
-  bucket: "pending-hod" | "pending-hr",
+  bucket: "pending-hod",
   request: LeaveRequest,
   keepStatus: LeaveRequest["status"],
 ) {
@@ -92,6 +92,23 @@ function patchPendingQueue(
       items: exists
         ? current.items.map((row) => (row.id === request.id ? { ...row, ...request } : row))
         : [...current.items, request],
+    };
+  });
+}
+
+/** HR register is read-only and includes all statuses — upsert the row in place. */
+function patchHrRegister(
+  queryClient: ReturnType<typeof useQueryClient>,
+  request: LeaveRequest,
+) {
+  queryClient.setQueriesData<PendingLeavesResponse>({ queryKey: ["leave", "pending-hr"] }, (current) => {
+    if (!current?.items) return current;
+    const exists = current.items.some((row) => row.id === request.id);
+    return {
+      ...current,
+      items: exists
+        ? current.items.map((row) => (row.id === request.id ? { ...row, ...request } : row))
+        : [request, ...current.items],
     };
   });
 }
@@ -338,7 +355,7 @@ export function useHodApproveLeave(actorUserId: string | null) {
     onSuccess: async (request) => {
       syncLeaveCaches(queryClient, request);
       await invalidateLeave(queryClient, request);
-      toast.success("Leave sent to HR");
+      toast.success("Leave approved. Balance deducted.");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not approve leave");

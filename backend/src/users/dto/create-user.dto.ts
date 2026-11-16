@@ -1,5 +1,7 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsEmail,
   IsEnum,
@@ -8,6 +10,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 import {
   EmploymentStatus,
@@ -17,6 +20,12 @@ import {
   StaffType,
   Title,
 } from '@prisma/client';
+import {
+  ChildDto,
+  EmployeePersonalInfoDto,
+  SecondaryRoleDto,
+  SpouseDto,
+} from './employee-extended.dto';
 
 export class CreateUserDto {
   @IsEmail()
@@ -37,24 +46,24 @@ export class CreateUserDto {
   @MaxLength(10)
   employeeId?: string;
 
-  @IsOptional()
   @IsEnum(Title)
-  title?: Title;
-
-  @IsString()
   @IsNotEmpty()
-  @MaxLength(100)
-  firstName!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  lastName!: string;
+  title!: Title;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  lastName?: string;
+
+  @IsString()
+  @IsNotEmpty()
   @MaxLength(200)
-  fullName?: string;
+  fullName!: string;
 
   @IsOptional()
   @IsString()
@@ -69,9 +78,8 @@ export class CreateUserDto {
   @IsEnum(MaritalStatus)
   maritalStatus?: MaritalStatus;
 
-  @IsOptional()
   @IsEnum(Gender)
-  gender?: Gender;
+  gender!: Gender;
 
   @IsOptional()
   @IsString()
@@ -125,6 +133,20 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(200)
+  epfName?: string;
+
+  @IsOptional()
+  @IsDateString()
+  resignedAt?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  designation!: string;
+
+  @IsOptional()
+  @IsString()
   departmentId?: string;
 
   @IsOptional()
@@ -159,6 +181,30 @@ export class CreateUserDto {
   @IsString()
   @MaxLength(8_000_000)
   bannerImageUrl?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EmployeePersonalInfoDto)
+  personalInfo?: EmployeePersonalInfoDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SpouseDto)
+  spouse?: SpouseDto;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => ChildDto)
+  children?: ChildDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ValidateNested({ each: true })
+  @Type(() => SecondaryRoleDto)
+  secondaryRoles?: SecondaryRoleDto[];
 
   @IsOptional()
   @IsEnum(Role)

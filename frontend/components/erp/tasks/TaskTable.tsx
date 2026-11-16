@@ -22,7 +22,7 @@ import {
 } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 12;
 type SortKey = "title" | "dueDate" | "priority" | "status" | "assignee";
 
 export function TaskTable({

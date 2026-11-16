@@ -4,7 +4,7 @@ export async function seedWorkLogs(
   prisma: PrismaClient,
   userIdByEmail: Record<string, string>,
 ) {
-  const diId = userIdByEmail['di.test@scot.lk'];
+  const diId = userIdByEmail['it@scot.lk'];
   if (!diId) return 0;
 
   const vpn = await prisma.ticket.findUnique({

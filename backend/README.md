@@ -33,6 +33,40 @@ This API listens on port **3001** by default so it does not collide with the Nex
 $ npm install
 ```
 
+## Database Reset (Development)
+
+Always run these commands from the `backend` folder so the local Prisma CLI is used. This project uses `prisma db push` (no migration history).
+
+```bash
+cd backend
+
+# 1. Drop all data and tables
+npx prisma migrate reset --skip-seed
+
+# 2. Sync schema to database (project has no migration files)
+npx prisma db push
+
+# 3. Seed departments + admin accounts
+npx prisma db seed
+```
+
+Seeding creates the 15 departments and 3 **system admin** accounts (`hr@scot.lk` → HR, `it@scot.lk` → DI, `admin@scot.lk` → Admin & Logistics). These are login accounts only — not staff records (no Staff ID / designation; hidden from Staff Directory).
+
+To also seed demo staff and sample data, set `SEED_TEST_USERS=1` before running the seed command:
+
+Powershell
+```bash
+$env:SEED_TEST_USERS="1"; npx prisma db seed
+```
+CMD
+```bash
+set SEED_TEST_USERS=1 && npx prisma db seed
+```
+
+```bash
+$ SEED_TEST_USERS=1 npx prisma db seed
+```
+
 ## Compile and run the project
 
 ```bash

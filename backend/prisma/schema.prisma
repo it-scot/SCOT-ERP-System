@@ -15,6 +15,9 @@ enum Role {
   ADMIN_LOGISTICS
   DI
   COO
+  CEO
+  CFO
+  CAO
 }
 
 enum PolicyStatus {
@@ -306,6 +309,18 @@ model Department {
   @@map("departments")
 }
 
+/// Catalog of staff designations (preset + custom). User.designation stores the name string.
+model Designation {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isCustom  Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("designations")
+}
+
 model Shift {
   id           String   @id @default(cuid())
   name         String
@@ -330,8 +345,8 @@ model User {
   personalEmail                 String?
   employeeId                    String?          @unique
   title                         Title?
-  firstName                     String
-  lastName                      String
+  firstName                     String?
+  lastName                      String?
   fullName                      String
   nic                           String?
   dateOfBirth                   DateTime?
@@ -346,8 +361,13 @@ model User {
   role                          Role             @default(EMPLOYEE)
   staffType                     StaffType        @default(NON_ACADEMIC)
   status                        EmploymentStatus @default(PERMANENT)
+  /// System login accounts (HR / DI / Admin). Not staff — hidden from Staff Directory.
+  isSystemAdmin                 Boolean          @default(false)
   joinedAt                      DateTime?
   probationEndDate              DateTime?
+  epfName                       String?
+  resignedAt                    DateTime?
+  designation                   String?
   department                    Department?      @relation(fields: [departmentId], references: [id])
   departmentId                  String?
   supervisor                    User?            @relation("SupervisorRelation", fields: [supervisorId], references: [id])
@@ -362,6 +382,10 @@ model User {
   cvFileName                    String?
   createdAt                     DateTime         @default(now())
   updatedAt                     DateTime         @updatedAt
+  personalInfo                  EmployeePersonalInfo?
+  spouse                        Spouse?
+  children                      Child[]
+  secondaryRoles                SecondaryRole[]
   workSchedules                 WorkSchedule[]
   letters                       Letter[]         @relation("UserLetters")
   uploadedLetters               Letter[]         @relation("LetterUploader")
@@ -398,6 +422,78 @@ model User {
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
 
   @@map("users")
+}
+
+model EmployeePersonalInfo {
+  id                 String   @id @default(cuid())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String   @unique
+  passportNumber     String?
+  permanentAddress   String?
+  temporaryAddress   String?
+  landline           String?
+  personalMobile1    String?
+  personalMobile2    String?
+  personalEmail      String?
+  medicalConditions  String?
+  allergies          String?
+  doctorName         String?
+  doctorPhone        String?
+  bankName           String?
+  bankAccountNumber  String?
+  bankBranch         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("employee_personal_info")
+}
+
+model Spouse {
+  id               String    @id @default(cuid())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String    @unique
+  name             String?
+  nic              String?
+  dateOfBirth      DateTime?
+  workplace        String?
+  designation      String?
+  workplaceAddress String?
+  mobile           String?
+  relationship     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@map("spouses")
+}
+
+model Child {
+  id          String    @id @default(cuid())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  name        String
+  dateOfBirth DateTime?
+  gender      Gender?
+  order       Int
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, order])
+  @@index([userId])
+  @@map("children")
+}
+
+model SecondaryRole {
+  id            String    @id @default(cuid())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  role          String
+  effectiveDate DateTime?
+  endDate       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("secondary_roles")
 }
 
 model Letter {
@@ -532,6 +628,18 @@ model SystemSettings {
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
+}
+
+/// Max active staff allowed per employee role (`maxCount` null = unlimited).
+/// Does not apply to system admin roles (HR / DI / ADMIN_LOGISTICS).
+model RoleLimit {
+  id        String   @id @default(cuid())
+  role      Role     @unique
+  /// null = unlimited
+  maxCount  Int?
+  updatedAt DateTime @updatedAt
+
+  @@map("role_limits")
 }
 
 model Ticket {

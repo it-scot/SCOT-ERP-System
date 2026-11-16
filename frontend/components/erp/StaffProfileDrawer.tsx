@@ -16,6 +16,7 @@ import { useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
+import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,8 +38,10 @@ import {
   STATUS_LABELS,
   TITLE_LABELS,
   WEEKDAY_LABELS,
+  formatStaffHeaderName,
   getDesignation,
   initials,
+  isInactiveStaff,
   type UserDetail,
   type UserListItem,
 } from "@/lib/users";
@@ -61,9 +64,12 @@ export function StaffProfileDrawer({
   detail,
   loading,
   canManage = false,
+  canReactivate = false,
   deleting = false,
+  reactivating = false,
   onEdit,
   onDelete,
+  onReactivate,
   onPreviewPhoto,
   onClose,
 }: {
@@ -71,9 +77,13 @@ export function StaffProfileDrawer({
   detail?: UserDetail;
   loading: boolean;
   canManage?: boolean;
+  /** HR / DI only — restore soft-deleted staff. */
+  canReactivate?: boolean;
   deleting?: boolean;
+  reactivating?: boolean;
   onEdit?: () => void;
   onDelete?: () => void | Promise<unknown>;
+  onReactivate?: () => void | Promise<unknown>;
   onPreviewPhoto?: () => void;
   onClose: () => void;
 }) {
@@ -81,7 +91,9 @@ export function StaffProfileDrawer({
   const actor = useDashboardActor();
   const canViewFull = PRIVILEGED_VIEWS.has(view);
   const profile = detail ?? user;
+  const deleted = isInactiveStaff(profile);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReactivate, setConfirmReactivate] = useState(false);
   const leaveQuery = useLeaveBalances(
     canViewFull ? user.id : null,
     new Date().getFullYear(),
@@ -115,6 +127,7 @@ export function StaffProfileDrawer({
         <DrawerHero
           profile={profile}
           detail={detail}
+          deleted={deleted}
           onClose={onClose}
           onPreviewPhoto={onPreviewPhoto}
         />
@@ -132,6 +145,7 @@ export function StaffProfileDrawer({
                 <FieldGrid>
                   <Field label="Title" value={profile.title ? TITLE_LABELS[profile.title] : "Not provided"} />
                   <Field label="Staff ID" value={profile.employeeId ?? "Not provided"} />
+                  <Field label="Full Name" value={profile.fullName} />
                   <Field label="Date of birth" value={formatDate(detail?.dateOfBirth)} />
                   <Field
                     label="Marital status"
@@ -184,6 +198,8 @@ export function StaffProfileDrawer({
                       />
                     </FieldGrid>
                   </Section>
+
+                  {detail && <ExtendedEmployeeDetails user={detail} variant="drawer" />}
 
                   <Section icon={CalendarDays} title="Work schedule">
                     <div className="overflow-hidden rounded-xl border border-slate-200/80 dark:border-border">
@@ -274,6 +290,21 @@ export function StaffProfileDrawer({
         </div>
 
         <div className="shrink-0 space-y-2 border-t border-border bg-white p-4 dark:bg-card">
+          {deleted && !canReactivate && (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-center font-sans text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
+              Deleted staff are view-only.
+            </p>
+          )}
+          {deleted && canReactivate && onReactivate && (
+            <button
+              type="button"
+              disabled={reactivating}
+              onClick={() => setConfirmReactivate(true)}
+              className="btn-primary h-10 w-full rounded-lg text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {reactivating ? "Reactivating…" : "Reactivate"}
+            </button>
+          )}
           {canManage && onEdit && (
             <button
               type="button"
@@ -318,10 +349,49 @@ export function StaffProfileDrawer({
               disabled={deleting}
               className="bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
               onClick={() => {
-                void Promise.resolve(onDelete?.()).finally(() => setConfirmDelete(false));
+                void (async () => {
+                  try {
+                    await onDelete?.();
+                  } catch {
+                    // Mutation onError already toasts (e.g. ApiError).
+                  } finally {
+                    setConfirmDelete(false);
+                  }
+                })();
               }}
             >
               {deleting ? "Removing…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmReactivate} onOpenChange={setConfirmReactivate}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reactivate this staff member?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will restore the staff member as active. Role limits will still apply.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={reactivating}
+              className="cursor-pointer"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await onReactivate?.();
+                  } catch {
+                    // Mutation onError already toasts role-limit / API errors.
+                  } finally {
+                    setConfirmReactivate(false);
+                  }
+                })();
+              }}
+            >
+              {reactivating ? "Reactivating…" : "Confirm"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -333,16 +403,18 @@ export function StaffProfileDrawer({
 function DrawerHero({
   profile,
   detail,
+  deleted = false,
   onClose,
   onPreviewPhoto,
 }: {
   profile: UserListItem;
   detail?: UserDetail;
+  deleted?: boolean;
   onClose: () => void;
   onPreviewPhoto?: () => void;
 }) {
   const designation = getDesignation(profile);
-  const title = profile.title ? `${TITLE_LABELS[profile.title]}. ` : "";
+  const headerName = formatStaffHeaderName(profile);
   const bannerUrl = detail?.bannerImageUrl;
   const photoUrl = detail?.profileImageUrl ?? profile.profileImageUrl;
 
@@ -403,12 +475,22 @@ function DrawerHero({
             transition={{ duration: 0.35, delay: 0.05, ease: "easeOut" }}
             className="min-w-0 flex-1 pb-0.5 pr-8 text-white"
           >
-            <p className="font-sans text-[10px] font-medium tracking-wider text-gold uppercase sm:text-[11px]">
-              Staff profile
-            </p>
-            <h2 className="mt-0.5 font-sans text-lg font-bold tracking-tight sm:text-xl">
-              {title}
-              {profile.fullName}
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-sans text-[10px] font-medium tracking-wider text-gold uppercase sm:text-[11px]">
+                Staff profile
+              </p>
+              {deleted && (
+                <span className="inline-flex rounded-full border border-rose-200/80 bg-rose-50/95 px-2.5 py-0.5 text-[10px] font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-300">
+                  Deleted
+                </span>
+              )}
+            </div>
+            <h2
+              className={`mt-0.5 font-sans text-lg font-bold tracking-tight sm:text-xl ${
+                deleted ? "text-white/70 line-through" : ""
+              }`}
+            >
+              {headerName}
             </h2>
             <p className="mt-0.5 font-sans text-sm text-white/85">{designation}</p>
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-sans text-xs text-white/75">

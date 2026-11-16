@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Put } from '@nestjs/common';
+import { UpdateRoleLimitsDto } from './dto/update-role-limits.dto';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { SettingsService } from './settings.service';
 
@@ -9,6 +10,16 @@ export class SettingsController {
   @Get()
   get() {
     return this.settingsService.get();
+  }
+
+  @Get('role-limits')
+  getRoleLimits() {
+    return this.settingsService.getRoleLimits();
+  }
+
+  @Put('role-limits')
+  updateRoleLimits(@Body() dto: UpdateRoleLimitsDto) {
+    return this.settingsService.updateRoleLimits(dto);
   }
 
   @Patch()

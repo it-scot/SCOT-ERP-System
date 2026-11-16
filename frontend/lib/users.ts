@@ -1,6 +1,15 @@
-import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData } from "@/lib/api";
 
-export type Role = "EMPLOYEE" | "HOD" | "HR" | "ADMIN_LOGISTICS" | "DI" | "COO";
+export type Role =
+  | "EMPLOYEE"
+  | "HOD"
+  | "HR"
+  | "ADMIN_LOGISTICS"
+  | "DI"
+  | "COO"
+  | "CEO"
+  | "CFO"
+  | "CAO";
 export type StaffType = "ACADEMIC" | "NON_ACADEMIC";
 export type EmploymentStatus =
   | "PERMANENT"
@@ -28,20 +37,71 @@ export type UserDepartment = {
   code: string | null;
 };
 
+export type EmployeePersonalInfo = {
+  id: string;
+  userId: string;
+  passportNumber: string | null;
+  permanentAddress: string | null;
+  temporaryAddress: string | null;
+  landline: string | null;
+  personalMobile1: string | null;
+  personalMobile2: string | null;
+  personalEmail: string | null;
+  medicalConditions: string | null;
+  allergies: string | null;
+  doctorName: string | null;
+  doctorPhone: string | null;
+  bankName: string | null;
+  bankAccountNumber: string | null;
+  bankBranch: string | null;
+};
+
+export type SpouseInfo = {
+  id: string;
+  userId: string;
+  name: string | null;
+  nic: string | null;
+  dateOfBirth: string | null;
+  workplace: string | null;
+  designation: string | null;
+  workplaceAddress: string | null;
+  mobile: string | null;
+  relationship: string | null;
+};
+
+export type ChildInfo = {
+  id: string;
+  userId: string;
+  name: string;
+  dateOfBirth: string | null;
+  gender: Gender | null;
+  order: number;
+};
+
+export type SecondaryRoleInfo = {
+  id: string;
+  userId: string;
+  role: string;
+  effectiveDate: string | null;
+  endDate: string | null;
+};
+
 export type UserListItem = {
   id: string;
   email: string;
   employeeId: string | null;
   title: Title | null;
-  firstName: string;
-  lastName: string;
+  firstName: string | null;
+  lastName: string | null;
   fullName: string;
   phone: string | null;
   role: Role;
   staffType: StaffType;
   status: EmploymentStatus;
+  isSystemAdmin?: boolean;
   departmentId: string | null;
   joinedAt: string | null;
+  designation?: string | null;
   createdAt: string;
   updatedAt: string;
   profileImageUrl?: string | null;
@@ -60,6 +120,9 @@ export type UserDetail = UserListItem & {
   emergencyContactPhone: string | null;
   emergencyContactAddress: string | null;
   probationEndDate: string | null;
+  epfName: string | null;
+  resignedAt: string | null;
+  designation: string | null;
   supervisorId: string | null;
   shiftId: string | null;
   bio: string | null;
@@ -67,6 +130,10 @@ export type UserDetail = UserListItem & {
   bannerImageUrl: string | null;
   cvUrl: string | null;
   cvFileName: string | null;
+  personalInfo: EmployeePersonalInfo | null;
+  spouse: SpouseInfo | null;
+  children: ChildInfo[];
+  secondaryRoles: SecondaryRoleInfo[];
   supervisor: { id: string; fullName: string; email: string; employeeId: string | null } | null;
   shift: { id: string; name: string; startTime: string; endTime: string } | null;
   workSchedules?: WorkSchedule[];
@@ -80,6 +147,47 @@ export type UpdateProfilePayload = {
   cvFileName?: string;
 };
 
+export type PersonalInfoPayload = {
+  passportNumber?: string;
+  permanentAddress?: string;
+  temporaryAddress?: string;
+  landline?: string;
+  personalMobile1?: string;
+  personalMobile2?: string;
+  personalEmail?: string;
+  medicalConditions?: string;
+  allergies?: string;
+  doctorName?: string;
+  doctorPhone?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankBranch?: string;
+};
+
+export type SpousePayload = {
+  name?: string;
+  nic?: string;
+  dateOfBirth?: string;
+  workplace?: string;
+  designation?: string;
+  workplaceAddress?: string;
+  mobile?: string;
+  relationship?: string;
+};
+
+export type ChildPayload = {
+  name: string;
+  dateOfBirth?: string;
+  gender?: Gender;
+  order: number;
+};
+
+export type SecondaryRolePayload = {
+  role: string;
+  effectiveDate?: string;
+  endDate?: string;
+};
+
 export type StaffWritePayload = {
   email?: string;
   personalEmail?: string;
@@ -91,6 +199,7 @@ export type StaffWritePayload = {
   nic?: string;
   dateOfBirth?: string;
   maritalStatus?: MaritalStatus;
+  gender?: Gender;
   phone?: string;
   address?: string;
   emergencyContactName?: string;
@@ -102,16 +211,52 @@ export type StaffWritePayload = {
   status?: EmploymentStatus;
   joinedAt?: string;
   probationEndDate?: string;
+  epfName?: string;
+  resignedAt?: string;
+  designation?: string;
   departmentId?: string;
   supervisorId?: string;
+  personalInfo?: PersonalInfoPayload;
+  spouse?: SpousePayload;
+  children?: ChildPayload[];
+  secondaryRoles?: SecondaryRolePayload[];
   actorRole: Role;
 };
 
 export type CreateStaffPayload = StaffWritePayload & {
   email: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
+  gender: Gender;
+  title: Title;
+  designation: string;
 };
+
+/** Soft-deleted / inactive staff (hidden from default directory). */
+export function isInactiveStaff(user: { status: EmploymentStatus }) {
+  return user.status === "RESIGNED" || user.status === "TERMINATED";
+}
+
+/** Card / table list: firstName + lastName (falls back to fullName). */
+export function formatStaffCardName(user: {
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName: string;
+}) {
+  const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+  return short || user.fullName;
+}
+
+/** Header / short display: Title + firstName + lastName (falls back to fullName). */
+export function formatStaffHeaderName(user: {
+  title?: Title | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName: string;
+}) {
+  const title = user.title ? `${TITLE_LABELS[user.title]}. ` : "";
+  const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+  return `${title}${short || user.fullName}`;
+}
 
 export type UsersFilters = {
   departmentId?: string;
@@ -126,6 +271,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   ADMIN_LOGISTICS: "Admin & Logistics",
   DI: "DI",
   COO: "COO",
+  CEO: "CEO",
+  CFO: "CFO",
+  CAO: "CAO",
 };
 
 export const TITLE_LABELS: Record<Title, string> = {
@@ -145,6 +293,12 @@ export const MARITAL_LABELS: Record<MaritalStatus, string> = {
   OTHER: "Other",
 };
 
+export const GENDER_LABELS: Record<Gender, string> = {
+  MALE: "Male",
+  FEMALE: "Female",
+  OTHER: "Other",
+};
+
 export const STAFF_TYPE_LABELS: Record<StaffType, string> = {
   ACADEMIC: "Academic",
   NON_ACADEMIC: "Non-Academic",
@@ -160,7 +314,12 @@ export const WEEKDAY_LABELS: Record<number, string> = {
   7: "Sunday",
 };
 
-export function getDesignation(user: Pick<UserListItem, "role" | "staffType" | "department">) {
+export function getDesignation(
+  user: Pick<UserListItem, "role" | "staffType" | "department"> & {
+    designation?: string | null;
+  },
+) {
+  if (user.designation?.trim()) return user.designation.trim();
   if (user.role === "HR") return "Senior HR Executive";
   if (user.role === "DI") return "Head of Digital Infrastructure";
   if (user.role === "ADMIN_LOGISTICS") return "Manager, Admin & Logistics";
@@ -218,6 +377,15 @@ export function fetchUsers(filters?: UsersFilters) {
   });
 }
 
+/** Administrator login accounts for the dashboard switcher (not staff). */
+export function fetchSystemAdmins() {
+  return apiGet<UserListItem[]>("/users/system-admins");
+}
+
+export function fetchNextEmployeeId() {
+  return apiGet<{ employeeId: string }>("/users/next-employee-id");
+}
+
 export function fetchUser(id: string) {
   return apiGet<UserDetail>(`/users/${id}`);
 }
@@ -234,10 +402,26 @@ export function createUser(payload: CreateStaffPayload) {
   return apiPost<UserDetail>("/users", payload);
 }
 
+export type StaffImportResult = {
+  imported: number;
+  users: UserListItem[];
+};
+
+export function importStaffCsv(file: File, actorRole: Role) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("actorRole", actorRole);
+  return apiPostFormData<StaffImportResult>("/users/import", formData);
+}
+
 export function updateUser(id: string, payload: StaffWritePayload) {
   return apiPatch<UserDetail>(`/users/${id}`, payload);
 }
 
 export function deleteUser(id: string, actorRole: Role) {
   return apiDelete<UserListItem>(`/users/${id}`, { actorRole });
+}
+
+export function reactivateUser(id: string, actorRole: Role) {
+  return apiPost<UserDetail>(`/users/${id}/reactivate`, { actorRole });
 }

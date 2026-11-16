@@ -21,6 +21,7 @@ import {
   isInterDeptNotification,
   isLeaveNotification,
   isLeaveApprovalsNotification,
+  isLeaveHrInfoNotification,
   isPolicyNotification,
   isProcurementNotification,
   isTaskNotification,
@@ -139,8 +140,13 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (!item.isRead) markRead.mutate(item.id);
                     setOpen(false);
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
+                      const role = actor.user?.role ?? null;
                       if (isLeaveApprovalsNotification(item.type)) {
-                        if ((actor.user?.role ?? null) === "HR") setView("HR");
+                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        return;
+                      }
+                      if (role === "HR" && isLeaveHrInfoNotification(item.type)) {
+                        setView("HR");
                         router.push(leaveApprovalsHref(item.leaveRequestId));
                         return;
                       }

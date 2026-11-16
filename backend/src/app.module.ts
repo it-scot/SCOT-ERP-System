@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { AssetsModule } from './assets/assets.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { DepartmentsController } from './departments/departments.controller';
+import { DesignationsController } from './designations/designations.controller';
 import { LeaveModule } from './leave/leave.module';
 import { LetterModule } from './letters/letter.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -34,7 +35,7 @@ import { PoliciesModule } from './policies/policies.module';
     AssetsModule,
     PoliciesModule,
   ],
-  controllers: [AppController, DepartmentsController],
+  controllers: [AppController, DepartmentsController, DesignationsController],
   providers: [AppService],
 })
 export class AppModule {}

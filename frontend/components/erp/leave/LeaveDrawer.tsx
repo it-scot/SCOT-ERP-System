@@ -1,19 +1,30 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Download, Paperclip, X } from "lucide-react";
+import {
+  CalendarDays,
+  CalendarRange,
+  Clock3,
+  Download,
+  FileText,
+  Hourglass,
+  Paperclip,
+  UserRound,
+} from "lucide-react";
 import { useState } from "react";
 import { LeaveProgress, leaveRejectedBy } from "@/components/erp/leave/LeaveProgress";
 import { LeaveStatusBadge } from "@/components/erp/leave/LeaveStatusBadge";
-import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import {
+  DrawerDarkHeader,
+  DrawerMetaRow,
+  DrawerSection,
+} from "@/components/erp/tasks/DrawerMeta";
 import { useCancelLeave, useLeaveRequest } from "@/hooks/use-leave";
 import {
-  formatLeaveDate,
   formatLeaveDateRange,
   formatLeaveDateTime,
   formatLeaveDuration,
   isPendingLeave,
-  leaveSkipsHod,
   LEAVE_TYPE_LABELS,
   type LeaveRequest,
 } from "@/lib/leave";
@@ -40,7 +51,6 @@ export function LeaveDrawer({
   onApprove?: () => void;
   onReject?: () => void;
 }) {
-  const actor = useDashboardActor();
   const detailQuery = useLeaveRequest(request.id, userId);
   const cancel = useCancelLeave(userId);
   const [confirm, setConfirm] = useState(false);
@@ -50,13 +60,16 @@ export function LeaveDrawer({
     user: detailQuery.data?.user ?? request.user,
   };
   const pending = isPendingLeave(detail.status);
-  const ownerRole =
-    detail.user?.role ?? (mode === "own" ? (actor.user?.role ?? actor.view) : undefined);
-  const skipHod = leaveSkipsHod(detail, ownerRole);
   const canReview =
-    mode === "review" &&
-    ((reviewFor === "hr" && detail.status === "PENDING_HR") ||
-      (reviewFor !== "hr" && detail.status === "PENDING_HOD"));
+    mode === "review" && reviewFor === "hod" && detail.status === "PENDING_HOD";
+
+  const eyebrow =
+    mode === "own" ? "My leave" : reviewFor === "hr" ? "Leave register" : "Leave approval";
+
+  const subtitle =
+    mode === "review" && detail.user?.fullName
+      ? `${detail.user.fullName}${detail.user.employeeId ? ` · ${detail.user.employeeId}` : ""}`
+      : formatLeaveDuration(detail);
 
   const remove = async () => {
     try {
@@ -88,107 +101,140 @@ export function LeaveDrawer({
         animate={{ x: 0 }}
         exit={{ x: "100%" }}
         transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l bg-card shadow-2xl sm:max-w-lg"
+        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
       >
-        <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
-          <div>
-            <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">Leave request</p>
-            <h2
-              id="leave-detail-title"
-              className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
+        <DrawerDarkHeader
+          eyebrow={eyebrow}
+          title={LEAVE_TYPE_LABELS[detail.type]}
+          subtitle={subtitle}
+          icon={CalendarDays}
+          onClose={onClose}
+          badges={
+            <>
+              <LeaveStatusBadge status={detail.status} />
+              <span className="inline-flex items-center rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
+                {formatLeaveDuration(detail)}
+              </span>
+            </>
+          }
+        />
+
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          <DrawerSection title="Progress" icon={Hourglass} delay={0.02}>
+            <LeaveProgress status={detail.status} />
+          </DrawerSection>
+
+          {detail.status === "APPROVED" && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.05, duration: 0.28 }}
+              className="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-gold/10 px-4 py-3 dark:border-amber-900/60 dark:from-amber-950/40 dark:to-gold/5"
             >
-              {LEAVE_TYPE_LABELS[detail.type]}
-            </h2>
-            {mode === "review" && detail.user?.fullName && (
-              <p className="mt-1 font-sans text-sm text-slate-500 dark:text-slate-400">
-                {detail.user.fullName}
-                {detail.user.employeeId ? ` · ${detail.user.employeeId}` : ""}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid size-8 place-items-center rounded-lg hover:bg-muted"
-            aria-label="Close"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <LeaveStatusBadge status={detail.status} />
-            <span className="font-sans text-xs text-slate-500">{formatLeaveDuration(detail)}</span>
-          </div>
-
-          <LeaveProgress
-            status={detail.status}
-            hodApprovedAt={detail.hodApprovedAt}
-            skipHod={skipHod}
-          />
+              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                <CalendarDays className="size-3.5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-sans text-xs font-semibold tracking-wide text-amber-800 uppercase dark:text-amber-200">
+                  Google Calendar
+                </p>
+                <p className="mt-0.5 font-sans text-sm text-amber-800/90 dark:text-amber-200/90">
+                  Remember to set your calendar to Out of Office for these dates.
+                </p>
+              </div>
+            </motion.div>
+          )}
 
           {detail.status === "REJECTED" && detail.rejectionReason && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 dark:border-rose-900 dark:bg-rose-950/40">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.05, duration: 0.28 }}
+              className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 dark:border-rose-900 dark:bg-rose-950/40"
+            >
               <p className="font-sans text-xs font-medium text-rose-800 dark:text-rose-300">
-                Rejected by {leaveRejectedBy(detail.status, detail.hodApprovedAt, skipHod) ?? "approver"}
+                Rejected by {leaveRejectedBy(detail.status) ?? "HOD"}
               </p>
-              <p className="mt-1 font-sans text-sm text-rose-700 dark:text-rose-400">{detail.rejectionReason}</p>
-            </div>
+              <p className="mt-1 font-sans text-sm text-rose-700 dark:text-rose-400">
+                {detail.rejectionReason}
+              </p>
+            </motion.div>
           )}
 
           {detail.status === "CANCELLED" && (
-            <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-sans text-sm text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.05, duration: 0.28 }}
+              className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 font-sans text-sm text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300"
+            >
               This request was cancelled and did not deduct from your balance.
-            </p>
+            </motion.div>
           )}
 
-          {detail.status === "APPROVED" && (
-            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 font-sans text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-              Remember to set your Google Calendar to Out of Office.
-            </p>
-          )}
+          <DrawerSection title="Details" delay={0.08}>
+            <div className="space-y-2.5">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <DrawerMetaRow
+                  icon={CalendarRange}
+                  label="Dates"
+                  value={formatLeaveDateRange(detail.startDate, detail.endDate)}
+                />
+                <DrawerMetaRow
+                  icon={Clock3}
+                  label="Duration"
+                  value={formatLeaveDuration(detail)}
+                />
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <DrawerMetaRow
+                  icon={Hourglass}
+                  label="Applied on"
+                  value={formatLeaveDateTime(detail.createdAt)}
+                />
+                <DrawerMetaRow
+                  icon={UserRound}
+                  label="HOD"
+                  value={hodDetailValue(detail)}
+                  tone={
+                    detail.status === "REJECTED"
+                      ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                      : detail.status === "APPROVED"
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                        : undefined
+                  }
+                />
+              </div>
+            </div>
+          </DrawerSection>
 
-          <dl className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 text-sm dark:border-border dark:bg-card/80">
-            <Row label="Dates" value={formatLeaveDateRange(detail.startDate, detail.endDate)} />
-            <Row label="Duration" value={formatLeaveDuration(detail)} />
-            <Row label="Applied on" value={formatLeaveDateTime(detail.createdAt)} />
-            {detail.hodApprovedBy && (
-              <Row
-                label="HOD"
-                value={`${detail.hodApprovedBy.fullName}${detail.hodApprovedAt ? ` · ${formatLeaveDateTime(detail.hodApprovedAt)}` : ""}`}
-              />
-            )}
-            {detail.hrApprovedBy && (
-              <Row
-                label="HR"
-                value={`${detail.hrApprovedBy.fullName}${detail.hrApprovedAt ? ` · ${formatLeaveDateTime(detail.hrApprovedAt)}` : ""}`}
-              />
-            )}
-          </dl>
-
-          <div>
-            <p className="font-sans text-xs font-medium tracking-wide text-slate-500 uppercase">Reason</p>
-            <p className="mt-2 whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-300">
+          <DrawerSection title="Reason" icon={FileText} delay={0.12}>
+            <p className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-300">
               {detail.reason}
             </p>
-          </div>
+          </DrawerSection>
 
           {detail.attachmentUrl && (
-            <button
-              type="button"
-              onClick={() => downloadFromUrl(detail.attachmentUrl!, `leave-${detail.id}`)}
-              className="btn-outline inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm cursor-pointer"
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.14, duration: 0.28 }}
             >
-              <Paperclip className="size-4" />
-              View attachment
-              <Download className="size-3.5 opacity-60" />
-            </button>
+              <button
+                type="button"
+                onClick={() => downloadFromUrl(detail.attachmentUrl!, `leave-${detail.id}`)}
+                className="btn-outline inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm cursor-pointer sm:w-auto"
+              >
+                <Paperclip className="size-4" />
+                View attachment
+                <Download className="size-3.5 opacity-60" />
+              </button>
+            </motion.div>
           )}
         </div>
 
         {canReview && (
-          <div className="flex flex-wrap justify-end gap-2 border-t bg-muted/30 px-5 py-4">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200/80 bg-muted/30 px-4 py-4 sm:px-5 dark:border-border">
             <button
               type="button"
               onClick={onReject}
@@ -208,7 +254,7 @@ export function LeaveDrawer({
         )}
 
         {pending && mode === "own" && (
-          <div className="border-t bg-muted/30 px-5 py-4">
+          <div className="border-t border-slate-200/80 bg-muted/30 px-4 py-4 sm:px-5 dark:border-border">
             {confirm ? (
               <div className="space-y-3">
                 <p className="font-sans text-sm text-slate-600 dark:text-slate-300">
@@ -248,11 +294,25 @@ export function LeaveDrawer({
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <dt className="font-sans text-xs text-slate-500">{label}</dt>
-      <dd className="text-right font-sans text-sm text-slate-800 dark:text-slate-100">{value}</dd>
-    </div>
-  );
+function hodDetailValue(detail: LeaveRequest): string {
+  if (detail.status === "APPROVED") {
+    const name = detail.hodApprovedBy?.fullName;
+    const when = detail.hodApprovedAt
+      ? formatLeaveDateTime(detail.hodApprovedAt)
+      : null;
+    if (name && when) return `${name} · ${when}`;
+    if (name) return name;
+    return "Approved";
+  }
+
+  if (detail.status === "REJECTED") {
+    const name = detail.hodApprovedBy?.fullName;
+    const when = formatLeaveDateTime(detail.updatedAt);
+    if (name && when) return `${name} · Rejected ${when}`;
+    if (name) return `${name} · Rejected`;
+    if (when) return `Rejected · ${when}`;
+    return "Rejected";
+  }
+
+  return "Pending";
 }

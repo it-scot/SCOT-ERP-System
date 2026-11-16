@@ -13,9 +13,31 @@ import { LeaveService } from '../leave/leave.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import {
+  ChildDto,
+  EmployeePersonalInfoDto,
+  SecondaryRoleDto,
+  SpouseDto,
+} from './dto/employee-extended.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
+import { resolveNameParts } from './name.util';
+import {
+  parseAndValidateStaffFile,
+  type ParsedStaffImportRow,
+  type StaffImportRowError,
+} from './staff-import.util';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import {
+  ACTIVE_EMPLOYMENT_STATUSES,
+  isStaffLimitRole,
+  roleLimitLabel,
+} from '../common/role-limits';
+import {
+  isSystemAdminEmail,
+  isSystemAdminRole,
+  SYSTEM_ADMIN_EMAILS,
+} from '../common/system-admins';
 
 /** Create / update / soft-delete staff — HR and DI only. Admin may still list/view. */
 const STAFF_MANAGE_ROLES = new Set<Role>([Role.HR, Role.DI]);
@@ -32,8 +54,10 @@ const listSelect = {
   role: true,
   staffType: true,
   status: true,
+  isSystemAdmin: true,
   departmentId: true,
   joinedAt: true,
+  designation: true,
   createdAt: true,
   updatedAt: true,
   profileImageUrl: true,
@@ -55,12 +79,23 @@ const detailSelect = {
   emergencyContactPhone: true,
   emergencyContactAddress: true,
   probationEndDate: true,
+  epfName: true,
+  resignedAt: true,
+  designation: true,
   supervisorId: true,
   shiftId: true,
   bio: true,
   bannerImageUrl: true,
   cvUrl: true,
   cvFileName: true,
+  personalInfo: true,
+  spouse: true,
+  children: {
+    orderBy: { order: 'asc' as const },
+  },
+  secondaryRoles: {
+    orderBy: { createdAt: 'asc' as const },
+  },
   supervisor: {
     select: { id: true, fullName: true, email: true, employeeId: true },
   },
@@ -89,11 +124,19 @@ export class UserService {
 
   async create(dto: CreateUserDto) {
     this.assertAdmin(dto.actorRole);
+    if (!dto.fullName?.trim()) {
+      throw new BadRequestException('fullName is required');
+    }
+    if (!dto.designation?.trim()) {
+      throw new BadRequestException('designation is required');
+    }
+    this.assertNotSystemAdminStaff(dto.email, dto.role);
     await this.assertUniqueEmail(dto.email);
-    await this.assertUniqueCoo(dto.role);
+    await this.settings.assertRoleCapacity(dto.role ?? Role.EMPLOYEE);
     if (dto.employeeId) {
       await this.assertUniqueEmployeeId(dto.employeeId);
     }
+    const designation = await this.assertDesignation(dto.designation);
     await this.assertRelatedRecords(dto);
     await this.assertProfileFiles(dto);
 
@@ -101,8 +144,17 @@ export class UserService {
     if (!supervisorId && dto.role === Role.HOD) {
       supervisorId = (await this.findActiveCooId()) ?? undefined;
     }
+    const names = resolveNameParts({
+      fullName: dto.fullName,
+      firstName: dto.firstName,
+      lastName: dto.lastName,
+    });
     const createDto: CreateUserDto = {
       ...dto,
+      designation,
+      fullName: names.fullName,
+      firstName: names.firstName ?? undefined,
+      lastName: names.lastName ?? undefined,
       employeeId: dto.employeeId?.trim() || (await this.nextEmployeeId()),
       supervisorId,
     };
@@ -123,8 +175,261 @@ export class UserService {
     }
   }
 
+  /** Next numeric Staff ID (highest existing digits + 1, or 1 if none). */
+  async peekNextEmployeeId() {
+    return { employeeId: await this.nextEmployeeId() };
+  }
+
+  /**
+   * CSV/XLSX staff import — validates every row first; rejects the whole batch on any error.
+   * Creates new users only (existing emails / Staff IDs fail validation).
+   */
+  async importFromFile(buffer: Buffer, filename: string, actorRole?: Role) {
+    this.assertAdmin(actorRole);
+
+    const [departments, designations, existingUsers] = await Promise.all([
+      this.prisma.department.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true },
+      }),
+      this.prisma.designation.findMany({
+        where: { isActive: true },
+        select: { name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.user.findMany({
+        select: { email: true, employeeId: true },
+      }),
+    ]);
+
+    const departmentIdByName = new Map(
+      departments.map((d) => [d.name.trim().toLowerCase(), d.id]),
+    );
+    const existingEmails = new Set(
+      existingUsers.map((u) => u.email.trim().toLowerCase()),
+    );
+    const existingEmployeeIds = new Set(
+      existingUsers
+        .map((u) => u.employeeId?.trim())
+        .filter((id): id is string => Boolean(id)),
+    );
+
+    const { rows, errors } = await parseAndValidateStaffFile(buffer, filename, {
+      departmentNames: departments.map((d) => d.name),
+      designationNames: designations.map((d) => d.name),
+      existingEmails,
+      existingEmployeeIds,
+      reservedEmails: [...SYSTEM_ADMIN_EMAILS],
+    });
+
+    if (errors.length > 0) {
+      throw new BadRequestException({
+        message: 'Import validation failed',
+        errors,
+      });
+    }
+
+    if (rows.length === 0) {
+      throw new BadRequestException({
+        message: 'Import validation failed',
+        errors: [{ row: 0, message: 'No rows to import' } satisfies StaffImportRowError],
+      });
+    }
+
+    const roleLimitErrors = await this.validateImportRoleLimits(rows);
+    if (roleLimitErrors.length > 0) {
+      throw new BadRequestException({
+        message: 'Import validation failed',
+        errors: roleLimitErrors,
+      });
+    }
+
+    let nextId = Number(await this.nextEmployeeId());
+    const prepared: Array<ParsedStaffImportRow & { employeeId: string; departmentId: string }> =
+      [];
+
+    for (const row of rows) {
+      const departmentId = departmentIdByName.get(row.department.trim().toLowerCase());
+      if (!departmentId) {
+        throw new BadRequestException({
+          message: 'Import validation failed',
+          errors: [
+            {
+              row: row.row,
+              field: 'department',
+              message: `Unknown department: ${row.department}`,
+            } satisfies StaffImportRowError,
+          ],
+        });
+      }
+
+      let employeeId = row.employeeId?.trim();
+      if (!employeeId) {
+        employeeId = String(nextId);
+        nextId += 1;
+      }
+
+      prepared.push({ ...row, employeeId, departmentId });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const results = [];
+      for (const row of prepared) {
+        let supervisorId: string | undefined;
+        if (row.role === Role.HOD) {
+          const coo = await tx.user.findFirst({
+            where: {
+              role: Role.COO,
+              status: {
+                in: [
+                  EmploymentStatus.PERMANENT,
+                  EmploymentStatus.PROBATION,
+                  EmploymentStatus.CONTRACT,
+                  EmploymentStatus.ACTIVE,
+                  EmploymentStatus.ON_LEAVE,
+                ],
+              },
+            },
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+          });
+          supervisorId = coo?.id;
+        }
+
+        const names = resolveNameParts({
+          fullName: row.fullName,
+          firstName: row.firstName,
+          lastName: row.lastName,
+        });
+        const hasPersonalInfo = Boolean(
+          row.passportNumber ||
+            row.landline ||
+            row.personalMobile2 ||
+            row.permanentAddress ||
+            row.temporaryAddress ||
+            row.medicalConditions ||
+            row.allergies ||
+            row.doctorName ||
+            row.doctorPhone ||
+            row.bankName ||
+            row.bankAccountNumber ||
+            row.bankBranch ||
+            row.personalEmail,
+        );
+        const hasSpouse = Boolean(
+          row.spouseName ||
+            row.spouseNic ||
+            row.spouseDateOfBirth ||
+            row.spouseMobile ||
+            row.spouseWorkplace ||
+            row.spouseDesignation ||
+            row.spouseRelationship ||
+            row.spouseWorkplaceAddress,
+        );
+        const dto: CreateUserDto = {
+          email: row.email,
+          employeeId: row.employeeId,
+          title: row.title,
+          fullName: names.fullName,
+          firstName: names.firstName ?? undefined,
+          lastName: names.lastName ?? undefined,
+          personalEmail: row.personalEmail,
+          phone: row.phone,
+          departmentId: row.departmentId,
+          role: row.role,
+          staffType: row.staffType,
+          status: row.status,
+          joinedAt: row.dateJoined,
+          resignedAt: row.resignedDate,
+          designation: row.designation,
+          epfName: row.epfName,
+          gender: row.gender,
+          dateOfBirth: row.dateOfBirth,
+          nic: row.nic,
+          address: row.address,
+          maritalStatus: row.maritalStatus,
+          emergencyContactName: row.emergencyContact,
+          emergencyContactPhone: row.emergencyPhone,
+          emergencyContactRelationship: row.emergencyRelationship,
+          supervisorId,
+          actorRole,
+          personalInfo: hasPersonalInfo
+            ? {
+                passportNumber: row.passportNumber,
+                landline: row.landline,
+                personalMobile2: row.personalMobile2,
+                permanentAddress: row.permanentAddress,
+                temporaryAddress: row.temporaryAddress,
+                medicalConditions: row.medicalConditions,
+                allergies: row.allergies,
+                doctorName: row.doctorName,
+                doctorPhone: row.doctorPhone,
+                bankName: row.bankName,
+                bankAccountNumber: row.bankAccountNumber,
+                bankBranch: row.bankBranch,
+                personalEmail: row.personalEmail,
+              }
+            : undefined,
+          spouse: hasSpouse
+            ? {
+                name: row.spouseName,
+                nic: row.spouseNic,
+                dateOfBirth: row.spouseDateOfBirth,
+                mobile: row.spouseMobile,
+                workplace: row.spouseWorkplace,
+                designation: row.spouseDesignation,
+                relationship: row.spouseRelationship,
+                workplaceAddress: row.spouseWorkplaceAddress,
+              }
+            : undefined,
+          children: row.children.length
+            ? row.children.map((child) => ({
+                name: child.name,
+                dateOfBirth: child.dateOfBirth,
+                gender: child.gender,
+                order: child.order,
+              }))
+            : undefined,
+          secondaryRoles: row.secondaryRoles.length
+            ? row.secondaryRoles.map((role) => ({
+                role: role.role,
+                effectiveDate: role.effectiveDate,
+                endDate: role.endDate,
+              }))
+            : undefined,
+        };
+
+        const user = await tx.user.create({
+          data: this.toCreateData(dto),
+          select: listSelect,
+        });
+        results.push(user);
+
+        if (user.role === Role.COO) {
+          await tx.user.updateMany({
+            where: {
+              role: Role.HOD,
+              id: { not: user.id },
+              OR: [{ supervisorId: null }, { supervisorId: { not: user.id } }],
+            },
+            data: { supervisorId: user.id },
+          });
+        }
+      }
+      return results;
+    });
+
+    return {
+      imported: created.length,
+      users: created,
+    };
+  }
+
   async findAll(filters?: FindUsersQueryDto) {
-    const where: Prisma.UserWhereInput = {};
+    const where: Prisma.UserWhereInput = {
+      // Staff directory never includes administrator login accounts.
+      isSystemAdmin: false,
+    };
 
     if (filters?.departmentId) {
       where.departmentId = filters.departmentId;
@@ -149,6 +454,15 @@ export class UserService {
       where,
       select: listSelect,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    });
+  }
+
+  /** Administrator login accounts for the dashboard switcher (not staff). */
+  async findSystemAdmins() {
+    return this.prisma.user.findMany({
+      where: { isSystemAdmin: true, status: { notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED] } },
+      select: listSelect,
+      orderBy: { email: 'asc' },
     });
   }
 
@@ -205,27 +519,61 @@ export class UserService {
   async update(id: string, dto: UpdateUserDto) {
     this.assertAdmin(dto.actorRole);
     const existing = await this.findOne(id);
+    if (existing.isSystemAdmin) {
+      throw new BadRequestException('System administrator accounts cannot be edited as staff');
+    }
 
     if (dto.email && dto.email !== existing.email) {
+      this.assertNotSystemAdminStaff(dto.email, dto.role ?? existing.role);
       await this.assertUniqueEmail(dto.email, id);
+    }
+    if (dto.role) {
+      this.assertNotSystemAdminStaff(dto.email ?? existing.email, dto.role);
     }
 
     if (dto.employeeId && dto.employeeId !== existing.employeeId) {
       await this.assertUniqueEmployeeId(dto.employeeId, id);
     }
 
-    const nextRole = dto.role ?? existing.role;
-    if (nextRole === Role.COO && existing.role !== Role.COO) {
-      await this.assertUniqueCoo(Role.COO, id);
+    const updateDto: UpdateUserDto = { ...dto };
+
+    if (dto.fullName !== undefined) {
+      if (!dto.fullName.trim()) {
+        throw new BadRequestException('fullName is required');
+      }
+      const names = resolveNameParts({
+        fullName: dto.fullName,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+      });
+      updateDto.fullName = names.fullName;
+      updateDto.firstName = names.firstName ?? undefined;
+      updateDto.lastName = names.lastName ?? undefined;
     }
 
-    await this.assertRelatedRecords(dto, id);
-    await this.assertProfileFiles(dto);
+    const nextRole = updateDto.role ?? existing.role;
+    const nextStatus = updateDto.status ?? existing.status;
+    const becomingActive =
+      ACTIVE_EMPLOYMENT_STATUSES.includes(nextStatus) &&
+      (!ACTIVE_EMPLOYMENT_STATUSES.includes(existing.status) ||
+        nextRole !== existing.role);
+    if (becomingActive && isStaffLimitRole(nextRole)) {
+      await this.settings.assertRoleCapacity(nextRole, id);
+    }
 
-    const updateDto: UpdateUserDto = { ...dto };
+    if (updateDto.designation !== undefined) {
+      if (!updateDto.designation.trim()) {
+        throw new BadRequestException('designation is required');
+      }
+      updateDto.designation = await this.assertDesignation(updateDto.designation);
+    }
+
+    await this.assertRelatedRecords(updateDto, id);
+    await this.assertProfileFiles(updateDto);
+
     if (
       nextRole === Role.HOD &&
-      dto.supervisorId === undefined &&
+      updateDto.supervisorId === undefined &&
       !existing.supervisorId
     ) {
       const cooId = await this.findActiveCooId();
@@ -235,18 +583,18 @@ export class UserService {
     try {
       const updated = await this.prisma.user.update({
         where: { id },
-        data: this.toUpdateData(updateDto, existing),
+        data: this.toUpdateData(updateDto),
         select: detailSelect,
       });
 
-      if (dto.staffType && dto.staffType !== existing.staffType) {
-        await this.syncWorkSchedules(id, dto.staffType);
+      if (updateDto.staffType && updateDto.staffType !== existing.staffType) {
+        await this.syncWorkSchedules(id, updateDto.staffType);
       }
 
       if (
-        dto.joinedAt !== undefined ||
-        dto.gender !== undefined ||
-        dto.maritalStatus !== undefined
+        updateDto.joinedAt !== undefined ||
+        updateDto.gender !== undefined ||
+        updateDto.maritalStatus !== undefined
       ) {
         await this.leave.syncEntitlements(id, updated.joinedAt, undefined, undefined, {
           gender: updated.gender,
@@ -266,7 +614,10 @@ export class UserService {
 
   async remove(id: string, actorRole?: Role) {
     this.assertStaffManager(actorRole);
-    await this.findOne(id);
+    const existing = await this.findOne(id);
+    if (existing.isSystemAdmin) {
+      throw new BadRequestException('System administrator accounts cannot be deleted as staff');
+    }
 
     return this.prisma.user.update({
       where: { id },
@@ -275,9 +626,50 @@ export class UserService {
     });
   }
 
+  /** Restore a soft-deleted staff member (HR / DI). Role limits still apply. */
+  async reactivate(id: string, actorRole?: Role) {
+    this.assertStaffManager(actorRole);
+    const existing = await this.findOne(id);
+    if (existing.isSystemAdmin) {
+      throw new BadRequestException(
+        'System administrator accounts cannot be reactivated as staff',
+      );
+    }
+    if (ACTIVE_EMPLOYMENT_STATUSES.includes(existing.status)) {
+      throw new BadRequestException('This staff member is already active');
+    }
+
+    await this.settings.assertRoleCapacity(existing.role, id);
+
+    return this.prisma.user.update({
+      where: { id },
+      data: {
+        status: EmploymentStatus.ACTIVE,
+        resignedAt: null,
+      },
+      select: detailSelect,
+    });
+  }
+
+  private assertNotSystemAdminStaff(email: string, role?: Role) {
+    if (isSystemAdminEmail(email)) {
+      throw new BadRequestException(
+        `${email.trim().toLowerCase()} is a reserved administrator login and cannot be created as staff`,
+      );
+    }
+    if (role && isSystemAdminRole(role)) {
+      throw new BadRequestException(
+        `${role} is an administrator role and cannot be assigned to staff. Use EMPLOYEE, HOD, COO, CEO, CFO, or CAO.`,
+      );
+    }
+  }
+
   private toCreateData(dto: CreateUserDto): Prisma.UserCreateInput {
-    const fullName =
-      dto.fullName?.trim() || `${dto.firstName.trim()} ${dto.lastName.trim()}`;
+    const names = resolveNameParts({
+      fullName: dto.fullName,
+      firstName: dto.firstName,
+      lastName: dto.lastName,
+    });
     const staffType = dto.staffType ?? StaffType.NON_ACADEMIC;
     const joinedAt = this.toDate(dto.joinedAt) ?? new Date();
     const year = new Date().getFullYear();
@@ -287,9 +679,9 @@ export class UserService {
       personalEmail: dto.personalEmail?.trim().toLowerCase(),
       employeeId: dto.employeeId?.trim(),
       title: dto.title,
-      firstName: dto.firstName.trim(),
-      lastName: dto.lastName.trim(),
-      fullName,
+      firstName: names.firstName,
+      lastName: names.lastName,
+      fullName: names.fullName,
       nic: dto.nic?.trim(),
       dateOfBirth: this.toDate(dto.dateOfBirth),
       maritalStatus: dto.maritalStatus,
@@ -303,8 +695,12 @@ export class UserService {
       role: dto.role,
       staffType,
       status: dto.status,
+      isSystemAdmin: false,
       joinedAt,
       probationEndDate: this.toDate(dto.probationEndDate),
+      epfName: dto.epfName?.trim() || null,
+      resignedAt: this.toDate(dto.resignedAt),
+      designation: dto.designation.trim(),
       cvUrl: dto.cvUrl?.trim(),
       cvFileName: dto.cvFileName?.trim(),
       bio: dto.bio?.trim(),
@@ -317,6 +713,10 @@ export class UserService {
         ? { connect: { id: dto.supervisorId } }
         : undefined,
       shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
+      personalInfo: this.toPersonalInfoCreate(dto.personalInfo),
+      spouse: this.toSpouseCreate(dto.spouse),
+      children: this.toChildrenCreate(dto.children),
+      secondaryRoles: this.toSecondaryRolesCreate(dto.secondaryRoles),
       workSchedules: { create: buildDefaultWorkSchedules(staffType) },
       leaveBalances: {
         create: buildLeaveBalanceCreates(joinedAt, year, new Date(), {
@@ -328,18 +728,7 @@ export class UserService {
     };
   }
 
-  private toUpdateData(
-    dto: UpdateUserDto,
-    existing: { firstName: string; lastName: string; fullName: string },
-  ): Prisma.UserUpdateInput {
-    const firstName = dto.firstName?.trim() ?? existing.firstName;
-    const lastName = dto.lastName?.trim() ?? existing.lastName;
-    const fullName = dto.fullName?.trim()
-      ? dto.fullName.trim()
-      : dto.firstName || dto.lastName
-        ? `${firstName} ${lastName}`
-        : undefined;
-
+  private toUpdateData(dto: UpdateUserDto): Prisma.UserUpdateInput {
     const data: Prisma.UserUpdateInput = {};
 
     if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
@@ -348,9 +737,25 @@ export class UserService {
     }
     if (dto.employeeId !== undefined) data.employeeId = dto.employeeId.trim();
     if (dto.title !== undefined) data.title = dto.title;
-    if (dto.firstName !== undefined) data.firstName = firstName;
-    if (dto.lastName !== undefined) data.lastName = lastName;
-    if (fullName !== undefined) data.fullName = fullName;
+
+    if (dto.fullName !== undefined) {
+      const names = resolveNameParts({
+        fullName: dto.fullName,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+      });
+      data.fullName = names.fullName;
+      data.firstName = names.firstName;
+      data.lastName = names.lastName;
+    } else {
+      if (dto.firstName !== undefined) {
+        data.firstName = dto.firstName.trim() || null;
+      }
+      if (dto.lastName !== undefined) {
+        data.lastName = dto.lastName.trim() || null;
+      }
+    }
+
     if (dto.nic !== undefined) data.nic = dto.nic.trim();
     if (dto.dateOfBirth !== undefined) data.dateOfBirth = this.toDate(dto.dateOfBirth);
     if (dto.maritalStatus !== undefined) data.maritalStatus = dto.maritalStatus;
@@ -375,6 +780,29 @@ export class UserService {
     if (dto.joinedAt !== undefined) data.joinedAt = this.toDate(dto.joinedAt);
     if (dto.probationEndDate !== undefined) {
       data.probationEndDate = this.toDate(dto.probationEndDate);
+    }
+    if (dto.epfName !== undefined) data.epfName = dto.epfName.trim() || null;
+    if (dto.resignedAt !== undefined) data.resignedAt = this.toDate(dto.resignedAt);
+    if (dto.designation !== undefined) {
+      data.designation = dto.designation.trim() || null;
+    }
+    if (dto.personalInfo !== undefined) {
+      data.personalInfo = this.toPersonalInfoUpsert(dto.personalInfo);
+    }
+    if (dto.spouse !== undefined) {
+      data.spouse = this.toSpouseUpsert(dto.spouse);
+    }
+    if (dto.children !== undefined) {
+      data.children = {
+        deleteMany: {},
+        ...(this.toChildrenCreate(dto.children) ?? {}),
+      };
+    }
+    if (dto.secondaryRoles !== undefined) {
+      data.secondaryRoles = {
+        deleteMany: {},
+        ...(this.toSecondaryRolesCreate(dto.secondaryRoles) ?? {}),
+      };
     }
     if (dto.cvUrl !== undefined) data.cvUrl = dto.cvUrl.trim() || null;
     if (dto.cvFileName !== undefined) data.cvFileName = dto.cvFileName.trim() || null;
@@ -486,45 +914,43 @@ export class UserService {
     }
   }
 
-  /** Campus allows only one active COO. */
-  private async assertUniqueCoo(role?: Role, excludeId?: string) {
-    if (role !== Role.COO) return;
-    const existing = await this.prisma.user.findFirst({
-      where: {
-        role: Role.COO,
-        ...(excludeId ? { id: { not: excludeId } } : {}),
-        status: {
-          in: [
-            EmploymentStatus.PERMANENT,
-            EmploymentStatus.PROBATION,
-            EmploymentStatus.CONTRACT,
-            EmploymentStatus.ACTIVE,
-            EmploymentStatus.ON_LEAVE,
-          ],
-        },
-      },
-      select: { id: true, fullName: true },
-    });
-    if (existing) {
-      throw new ConflictException(
-        `Only one COO can exist (${existing.fullName} already holds the role)`,
-      );
+  /** Reject import rows that would exceed configured role headcount limits. */
+  private async validateImportRoleLimits(
+    rows: ParsedStaffImportRow[],
+  ): Promise<StaffImportRowError[]> {
+    const limits = await this.settings.getRoleLimits();
+    const limitByRole = new Map(
+      limits.map((row) => [row.role, row] as const),
+    );
+    const errors: StaffImportRowError[] = [];
+    const acceptedByRole = new Map<Role, number>();
+
+    for (const row of rows) {
+      if (!isStaffLimitRole(row.role)) continue;
+      const limit = limitByRole.get(row.role);
+      if (!limit || limit.unlimited || limit.maxCount === null) continue;
+
+      const alreadyAccepted = acceptedByRole.get(row.role) ?? 0;
+      if (limit.activeCount + alreadyAccepted >= limit.maxCount) {
+        const label = roleLimitLabel(row.role);
+        errors.push({
+          row: row.row,
+          field: 'role',
+          message: `${label} role limit reached (max ${limit.maxCount} active). Soft-deleted staff do not count.`,
+        });
+        continue;
+      }
+      acceptedByRole.set(row.role, alreadyAccepted + 1);
     }
+
+    return errors;
   }
 
   private async findActiveCooId() {
     const coo = await this.prisma.user.findFirst({
       where: {
         role: Role.COO,
-        status: {
-          in: [
-            EmploymentStatus.PERMANENT,
-            EmploymentStatus.PROBATION,
-            EmploymentStatus.CONTRACT,
-            EmploymentStatus.ACTIVE,
-            EmploymentStatus.ON_LEAVE,
-          ],
-        },
+        status: { in: ACTIVE_EMPLOYMENT_STATUSES },
       },
       select: { id: true },
       orderBy: { createdAt: 'asc' },
@@ -544,17 +970,37 @@ export class UserService {
     });
   }
 
+  /**
+   * Next Staff ID = MAX(numeric employeeId) + 1 (gaps ignored).
+   * Pure-digit IDs only; non-numeric values are skipped.
+   */
   private async nextEmployeeId() {
-    const users = await this.prisma.user.findMany({
-      where: { employeeId: { not: null } },
-      select: { employeeId: true },
+    const rows = await this.prisma.$queryRaw<Array<{ max: bigint | number | null }>>`
+      SELECT MAX(CAST("employeeId" AS INTEGER)) AS max
+      FROM users
+      WHERE "employeeId" IS NOT NULL
+        AND "employeeId" ~ '^[0-9]+$'
+    `;
+    const raw = rows[0]?.max;
+    const max = raw == null ? 0 : Number(raw);
+    return String((Number.isFinite(max) ? max : 0) + 1);
+  }
+
+  private async assertDesignation(raw: string) {
+    const name = raw.trim().replace(/\s+/g, ' ');
+    const found = await this.prisma.designation.findFirst({
+      where: {
+        isActive: true,
+        name: { equals: name, mode: 'insensitive' },
+      },
+      select: { name: true },
     });
-    let max = 0;
-    for (const user of users) {
-      const n = Number(user.employeeId);
-      if (Number.isFinite(n) && n > max) max = n;
+    if (!found) {
+      throw new BadRequestException(
+        `Unknown designation "${name}". Choose from the list or add a custom designation first.`,
+      );
     }
-    return String(max + 1);
+    return found.name;
   }
 
   private async assertRelatedRecords(
@@ -593,6 +1039,139 @@ export class UserService {
         throw new BadRequestException('Shift not found');
       }
     }
+  }
+
+  private emptyToNull(value?: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  private hasAnyString(values: Array<string | undefined | null>): boolean {
+    return values.some((value) => Boolean(value?.trim()));
+  }
+
+  private personalInfoData(dto: EmployeePersonalInfoDto) {
+    return {
+      passportNumber: this.emptyToNull(dto.passportNumber),
+      permanentAddress: this.emptyToNull(dto.permanentAddress),
+      temporaryAddress: this.emptyToNull(dto.temporaryAddress),
+      landline: this.emptyToNull(dto.landline),
+      personalMobile1: this.emptyToNull(dto.personalMobile1),
+      personalMobile2: this.emptyToNull(dto.personalMobile2),
+      personalEmail: this.emptyToNull(dto.personalEmail)?.toLowerCase() ?? null,
+      medicalConditions: this.emptyToNull(dto.medicalConditions),
+      allergies: this.emptyToNull(dto.allergies),
+      doctorName: this.emptyToNull(dto.doctorName),
+      doctorPhone: this.emptyToNull(dto.doctorPhone),
+      bankName: this.emptyToNull(dto.bankName),
+      bankAccountNumber: this.emptyToNull(dto.bankAccountNumber),
+      bankBranch: this.emptyToNull(dto.bankBranch),
+    };
+  }
+
+  private toPersonalInfoCreate(
+    dto?: EmployeePersonalInfoDto,
+  ): { create: ReturnType<UserService['personalInfoData']> } | undefined {
+    if (!dto) return undefined;
+    const data = this.personalInfoData(dto);
+    if (!this.hasAnyString(Object.values(data))) return undefined;
+    return { create: data };
+  }
+
+  private toPersonalInfoUpsert(dto: EmployeePersonalInfoDto): {
+    upsert: {
+      create: ReturnType<UserService['personalInfoData']>;
+      update: ReturnType<UserService['personalInfoData']>;
+    };
+  } {
+    const data = this.personalInfoData(dto);
+    return { upsert: { create: data, update: data } };
+  }
+
+  private spouseData(dto: SpouseDto) {
+    return {
+      name: this.emptyToNull(dto.name),
+      nic: this.emptyToNull(dto.nic),
+      dateOfBirth: this.toDate(dto.dateOfBirth) ?? null,
+      workplace: this.emptyToNull(dto.workplace),
+      designation: this.emptyToNull(dto.designation),
+      workplaceAddress: this.emptyToNull(dto.workplaceAddress),
+      mobile: this.emptyToNull(dto.mobile),
+      relationship: this.emptyToNull(dto.relationship),
+    };
+  }
+
+  private toSpouseCreate(
+    dto?: SpouseDto,
+  ): { create: ReturnType<UserService['spouseData']> } | undefined {
+    if (!dto) return undefined;
+    const data = this.spouseData(dto);
+    if (
+      !this.hasAnyString([
+        data.name,
+        data.nic,
+        data.workplace,
+        data.designation,
+        data.workplaceAddress,
+        data.mobile,
+        data.relationship,
+      ]) &&
+      !data.dateOfBirth
+    ) {
+      return undefined;
+    }
+    return { create: data };
+  }
+
+  private toSpouseUpsert(dto: SpouseDto): {
+    upsert: {
+      create: ReturnType<UserService['spouseData']>;
+      update: ReturnType<UserService['spouseData']>;
+    };
+  } {
+    const data = this.spouseData(dto);
+    return { upsert: { create: data, update: data } };
+  }
+
+  private toChildrenCreate(
+    children?: ChildDto[],
+  ): { create: Array<ReturnType<UserService['childData']>> } | undefined {
+    if (!children?.length) return undefined;
+    const rows = children
+      .filter((child) => child.name?.trim())
+      .slice(0, 5)
+      .map((child, index) => this.childData(child, index + 1));
+    if (!rows.length) return undefined;
+    return { create: rows };
+  }
+
+  private childData(dto: ChildDto, fallbackOrder: number) {
+    return {
+      name: dto.name.trim(),
+      dateOfBirth: this.toDate(dto.dateOfBirth) ?? null,
+      gender: dto.gender ?? null,
+      order: dto.order ?? fallbackOrder,
+    };
+  }
+
+  private toSecondaryRolesCreate(
+    roles?: SecondaryRoleDto[],
+  ): { create: Array<ReturnType<UserService['secondaryRoleData']>> } | undefined {
+    if (!roles?.length) return undefined;
+    const rows = roles
+      .filter((role) => role.role?.trim())
+      .slice(0, 3)
+      .map((role) => this.secondaryRoleData(role));
+    if (!rows.length) return undefined;
+    return { create: rows };
+  }
+
+  private secondaryRoleData(dto: SecondaryRoleDto) {
+    return {
+      role: dto.role.trim(),
+      effectiveDate: this.toDate(dto.effectiveDate) ?? null,
+      endDate: this.toDate(dto.endDate) ?? null,
+    };
   }
 
   private toDate(value?: string): Date | undefined {

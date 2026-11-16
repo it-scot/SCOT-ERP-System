@@ -29,8 +29,8 @@ export async function seedAssets(
   prisma: PrismaClient,
   userIdByEmail: Record<string, string>,
 ) {
-  const diId = userIdByEmail['di.test@scot.lk'];
-  const adminId = userIdByEmail['admin.test@scot.lk'];
+  const diId = userIdByEmail['di@scot.lk'];
+  const adminId = userIdByEmail['admin@scot.lk'];
   const kasunId = userIdByEmail['kasun.rathnayake@scot.lk'];
   const nimalId = userIdByEmail['hod.test@scot.lk'];
   const isuruId = userIdByEmail['isuru.bandara@scot.lk'];

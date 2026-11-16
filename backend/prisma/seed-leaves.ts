@@ -114,7 +114,7 @@ export async function seedLeaveRequests(
   });
   const staffByEmail = Object.fromEntries(staff.map((row) => [row.email, row]));
 
-  const hrId = userIdByEmail['hr.test@scot.lk'];
+  const hrId = userIdByEmail['hr@scot.lk'];
   const hodId = userIdByEmail['hod.test@scot.lk'];
 
   type SeedLeave = {

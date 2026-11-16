@@ -112,7 +112,13 @@ export function isLeaveSubmittedNotification(type: NotificationType) {
 }
 
 export function isLeaveApprovalsNotification(type: NotificationType) {
-  return type === "LEAVE_SUBMITTED" || type === "LEAVE_PENDING_HR";
+  // HOD queue deep-link on new applications only.
+  return type === "LEAVE_SUBMITTED";
+}
+
+/** Informational leave alerts for HR (approve/reject by HOD). */
+export function isLeaveHrInfoNotification(type: NotificationType) {
+  return type === "LEAVE_HOD_APPROVED" || type === "LEAVE_REJECTED";
 }
 
 export function isTaskNotification(type: NotificationType) {
