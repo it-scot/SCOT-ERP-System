@@ -194,6 +194,11 @@ const HEADER_ALIASES: Record<string, StaffImportHeader> = {
   spousePhone: 'spouseMobile',
 };
 
+/** Google Form / Sheet export columns that must never map or error. */
+function isIgnoredImportHeader(name: string) {
+  return name.trim().toLowerCase() === 'timestamp';
+}
+
 export function splitCsvLine(line: string): string[] {
   const cells: string[] = [];
   let current = '';
@@ -349,7 +354,8 @@ export function parseAndValidateStaffTable(
   const headerCells = table[0]!.map((h) => resolveHeaderName(h));
   const headerIndex = new Map<string, number>();
   headerCells.forEach((name, index) => {
-    if (name) headerIndex.set(name, index);
+    if (!name || isIgnoredImportHeader(name)) return;
+    headerIndex.set(name, index);
   });
 
   for (const required of STAFF_IMPORT_REQUIRED_HEADERS) {

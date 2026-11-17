@@ -142,7 +142,6 @@ const GENDER_SET = new Set<string>(GENDER_VALUES);
 const MARITAL_SET = new Set<string>(MARITAL_VALUES);
 const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
 const TITLE_SET = new Set<string>(TITLE_VALUES);
-const REQUIRED_SET = new Set<string>(STAFF_IMPORT_REQUIRED_HEADERS);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -152,6 +151,11 @@ const HEADER_ALIASES: Record<string, string> = {
   resignedAt: "resignedDate",
   spousePhone: "spouseMobile",
 };
+
+/** Google Form / Sheet export columns that must never map or error. */
+function isIgnoredImportHeader(name: string) {
+  return name.trim().toLowerCase() === "timestamp";
+}
 
 function invalidEnumMessage(field: string, value: string, allowed: string[]) {
   return `Invalid ${field} "${value}". Allowed values: ${allowed.join(", ")}`;
@@ -231,175 +235,9 @@ async function parseXlsxRows(file: File): Promise<string[][]> {
   return table;
 }
 
-function colLetter(index1Based: number): string {
-  let n = index1Based;
-  let s = "";
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    s = String.fromCharCode(65 + rem) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-}
-
 function resolveHeaderName(raw: string): string {
   const trimmed = raw.trim();
   return HEADER_ALIASES[trimmed] ?? trimmed;
-}
-
-/**
- * Download .xlsx template with all Add Staff fields.
- * Required value headers: amber fill + bold. Optional (incl. employeeId): gray.
- * Dropdown lists on a veryHidden sheet.
- */
-export async function downloadStaffImportTemplate(options: {
-  departmentNames: string[];
-  designationNames: string[];
-}) {
-  const ExcelJS = (await import("exceljs")).default;
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = "SCOT Campus ERP";
-
-  const sheet = workbook.addWorksheet("Staff", {
-    views: [{ state: "frozen", ySplit: 1 }],
-  });
-
-  const headerRow = sheet.addRow([...STAFF_IMPORT_TEMPLATE_HEADERS]);
-  headerRow.height = 24;
-  headerRow.alignment = { vertical: "middle", wrapText: true };
-
-  STAFF_IMPORT_TEMPLATE_HEADERS.forEach((header, index) => {
-    const cell = headerRow.getCell(index + 1);
-    cell.font = { bold: true, color: { argb: "FF0F172A" } };
-    // employeeId stays in the template but is optional (auto-assigned when blank) → gray.
-    const amberRequired = REQUIRED_SET.has(header) && header !== "employeeId";
-    cell.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: {
-        argb: amberRequired ? "FFFDE68A" : "FFE2E8F0",
-      },
-    };
-    cell.border = {
-      bottom: { style: "thin", color: { argb: "FF94A3B8" } },
-    };
-  });
-
-  const depts =
-    options.departmentNames.length > 0
-      ? [...options.departmentNames].sort((a, b) => a.localeCompare(b))
-      : ["HR", "ME"];
-  const designations =
-    options.designationNames.length > 0
-      ? [...options.designationNames].sort((a, b) => a.localeCompare(b))
-      : ["Lecturer - Grade II"];
-  const sampleDept = depts.includes("ME") ? "ME" : depts[0]!;
-  const sampleDesignation = designations.includes("Lecturer - Grade II")
-    ? "Lecturer - Grade II"
-    : designations[0]!;
-
-  // One sample row aligned to the new column order.
-  const sample: Record<string, string> = {
-    employeeId: "",
-    title: "MR",
-    gender: "MALE",
-    fullName: "Kasun Chamara Lakmal Rathnayake",
-    email: "sample.staff@scot.lk",
-    department: sampleDept,
-    role: "EMPLOYEE",
-    designation: sampleDesignation,
-    staffType: "ACADEMIC",
-    employmentStatus: "PERMANENT",
-    firstName: "Kasun",
-    lastName: "Rathnayake",
-    phone: "+94 77 000 0000",
-    dateJoined: "2024-01-15",
-    dateOfBirth: "1994-06-09",
-    maritalStatus: "SINGLE",
-  };
-  sheet.addRow(STAFF_IMPORT_TEMPLATE_HEADERS.map((h) => sample[h] ?? ""));
-
-  for (let r = 3; r <= 40; r += 1) {
-    sheet.addRow(STAFF_IMPORT_TEMPLATE_HEADERS.map(() => ""));
-  }
-
-  const lists = workbook.addWorksheet("_DropdownLists");
-  lists.state = "veryHidden";
-
-  const writeListColumn = (col: number, values: string[]) => {
-    values.forEach((value, index) => {
-      lists.getCell(index + 1, col).value = value;
-    });
-  };
-
-  writeListColumn(1, depts);
-  writeListColumn(2, ROLE_VALUES);
-  writeListColumn(3, STAFF_TYPE_VALUES);
-  writeListColumn(4, GENDER_VALUES);
-  writeListColumn(5, MARITAL_VALUES);
-  writeListColumn(6, EMPLOYMENT_STATUS_VALUES);
-  writeListColumn(7, TITLE_VALUES);
-  writeListColumn(8, designations);
-
-  const headerIndex = Object.fromEntries(
-    STAFF_IMPORT_TEMPLATE_HEADERS.map((h, i) => [h, i + 1]),
-  ) as Record<string, number>;
-
-  const addListValidation = (
-    field: string,
-    listCol: number,
-    listLen: number,
-    allowBlank: boolean,
-  ) => {
-    const col = headerIndex[field];
-    if (!col || listLen < 1) return;
-    const letter = colLetter(col);
-    const listLetter = colLetter(listCol);
-    const formula = `'${lists.name}'!$${listLetter}$1:$${listLetter}$${listLen}`;
-    sheet.dataValidations.add(`${letter}2:${letter}500`, {
-      type: "list",
-      allowBlank,
-      formulae: [formula],
-      showErrorMessage: true,
-      errorStyle: "error",
-      errorTitle: "Invalid value",
-      error: `Please select a valid ${field} from the dropdown.`,
-      showInputMessage: true,
-      promptTitle: field,
-      prompt: allowBlank ? `Select a ${field} (optional)` : `Select a ${field}`,
-    });
-  };
-
-  addListValidation("department", 1, depts.length, false);
-  addListValidation("role", 2, ROLE_VALUES.length, false);
-  addListValidation("staffType", 3, STAFF_TYPE_VALUES.length, false);
-  addListValidation("gender", 4, GENDER_VALUES.length, false);
-  addListValidation("maritalStatus", 5, MARITAL_VALUES.length, true);
-  addListValidation("employmentStatus", 6, EMPLOYMENT_STATUS_VALUES.length, false);
-  addListValidation("title", 7, TITLE_VALUES.length, false);
-  addListValidation("designation", 8, designations.length, false);
-  for (let n = 1; n <= 5; n += 1) {
-    addListValidation(`child${n}Gender`, 4, GENDER_VALUES.length, true);
-  }
-
-  STAFF_IMPORT_TEMPLATE_HEADERS.forEach((header, index) => {
-    sheet.getColumn(index + 1).width = Math.min(28, Math.max(12, header.length + 2));
-  });
-
-  workbook.views = [
-    { x: 0, y: 0, width: 12000, height: 8000, firstSheet: 0, activeTab: 0 },
-  ];
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([buffer], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "scot-staff-import-template.xlsx";
-  anchor.click();
-  URL.revokeObjectURL(url);
 }
 
 export function previewStaffImportTable(
@@ -419,7 +257,8 @@ export function previewStaffImportTable(
   const headerCells = table[0]!.map((h) => resolveHeaderName(h));
   const headerIndex = new Map<string, number>();
   headerCells.forEach((name, index) => {
-    if (name) headerIndex.set(name, index);
+    if (!name || isIgnoredImportHeader(name)) return;
+    headerIndex.set(name, index);
   });
 
   for (const required of STAFF_IMPORT_REQUIRED_HEADERS) {

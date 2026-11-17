@@ -1,6 +1,6 @@
 "use client";
 
-import { Upload } from "lucide-react";
+import { Copy, ExternalLink, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -17,12 +17,15 @@ import { useImportStaff, useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
 import type { Role } from "@/lib/users";
 import {
-  downloadStaffImportTemplate,
   previewStaffImportFile,
   type StaffImportPreviewError,
   type StaffImportPreviewRow,
 } from "@/lib/staff-import";
 import { cn } from "@/lib/utils";
+
+const TEMPLATE_SHEET_URL = process.env.NEXT_PUBLIC_STAFF_TEMPLATE_SHEET_URL ?? "";
+const FORM_URL = process.env.NEXT_PUBLIC_STAFF_FORM_URL ?? "";
+const FORM_SHEET_URL = process.env.NEXT_PUBLIC_STAFF_FORM_SHEET_URL ?? "";
 
 type Props = {
   open: boolean;
@@ -33,6 +36,29 @@ type Props = {
 function isSupportedImportFile(name: string) {
   const lower = name.toLowerCase();
   return lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv");
+}
+
+function openEnvUrl(url: string, missingMessage: string) {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    toast.error(missingMessage);
+    return;
+  }
+  window.open(trimmed, "_blank", "noopener,noreferrer");
+}
+
+async function copyEnvUrl(url: string, missingMessage: string, successMessage: string) {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    toast.error(missingMessage);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(trimmed);
+    toast.success(successMessage);
+  } catch {
+    toast.error("Could not copy to clipboard");
+  }
 }
 
 export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
@@ -140,46 +166,73 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
             Import Staff
           </DialogTitle>
           <DialogDescription className="font-sans text-sm text-slate-500 dark:text-slate-400">
-            Download the Excel template (all Add Staff fields + dropdowns). Required
-            columns are highlighted amber. Upload .xlsx or .csv — one error rejects the
-            whole import.
+            Open the template or form sheet, fill / collect data, download as Excel
+            (.xlsx), then upload here. One error rejects the whole import.
           </DialogDescription>
         </DialogHeader>
 
         <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-6 py-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <button
-              type="button"
-              onClick={() => {
-                void downloadStaffImportTemplate({
-                  departmentNames: departments.map((d) => d.name),
-                  designationNames: designations.map((d) => d.name),
-                }).catch(() => {
-                  toast.error("Could not generate Excel template");
-                });
-              }}
-              className="btn-outline inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            >
-              Download template
-            </button>
-            <div className="flex items-center gap-2">
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-                className="hidden"
-                onChange={(event) => {
-                  void onFileSelected(event.target.files?.[0] ?? null);
-                }}
-              />
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <button
                 type="button"
-                onClick={() => fileRef.current?.click()}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                onClick={() =>
+                  openEnvUrl(
+                    TEMPLATE_SHEET_URL,
+                    "Staff template sheet URL is not configured",
+                  )
+                }
+                className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
-                <Upload className="size-3.5" />
-                {parsing ? "Reading…" : "Choose file"}
+                <ExternalLink className="size-3.5" />
+                Open Template
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void copyEnvUrl(
+                    FORM_URL,
+                    "Staff form URL is not configured",
+                    "Form link copied",
+                  )
+                }
+                className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                <Copy className="size-3.5" />
+                Copy Form Link
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openEnvUrl(
+                    FORM_SHEET_URL,
+                    "Staff form sheet URL is not configured",
+                  )
+                }
+                className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                <ExternalLink className="size-3.5" />
+                Open Form Sheet
+              </button>
+              <div className="flex items-center gap-2 sm:ml-auto">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                  className="hidden"
+                  onChange={(event) => {
+                    void onFileSelected(event.target.files?.[0] ?? null);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                >
+                  <Upload className="size-3.5" />
+                  {parsing ? "Reading…" : "Choose file"}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -261,9 +314,8 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
 
           {!file && (
             <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center font-sans text-sm text-slate-500 dark:border-border dark:text-slate-400">
-              Download the Excel template (Basic / Personal / Spouse / Children /
-              Secondary Roles columns), fill rows using the dropdowns, then upload to
-              preview.
+              Open the template or form sheet, fill / collect data, download as Excel
+              (.xlsx), then upload here.
             </p>
           )}
         </div>
