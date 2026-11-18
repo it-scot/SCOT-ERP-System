@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -786,24 +787,24 @@ export function StaffFormDialog({
                 </Select>
               </Field>
               <Field label="Date joined">
-                <Input
-                  type="date"
+                <DatePicker
                   value={form.joinedAt}
-                  onChange={(event) => set("joinedAt", event.target.value)}
+                  onChange={(value) => set("joinedAt", value)}
+                  className="h-9 rounded-md"
                 />
               </Field>
               <Field label="Resigned date (optional)">
-                <Input
-                  type="date"
+                <DatePicker
                   value={form.resignedAt}
-                  onChange={(event) => set("resignedAt", event.target.value)}
+                  onChange={(value) => set("resignedAt", value)}
+                  className="h-9 rounded-md"
                 />
               </Field>
               <Field label="Date of birth">
-                <Input
-                  type="date"
+                <DatePicker
                   value={form.dateOfBirth}
-                  onChange={(event) => set("dateOfBirth", event.target.value)}
+                  onChange={(value) => set("dateOfBirth", value)}
+                  className="h-9 rounded-md"
                 />
               </Field>
               <Field label="Gender" required>
@@ -988,10 +989,10 @@ export function StaffFormDialog({
                 />
               </Field>
               <Field label="Date of birth">
-                <Input
-                  type="date"
+                <DatePicker
                   value={form.spouseDateOfBirth}
-                  onChange={(event) => set("spouseDateOfBirth", event.target.value)}
+                  onChange={(value) => set("spouseDateOfBirth", value)}
+                  className="h-9 rounded-md"
                 />
               </Field>
               <Field label="Mobile">
@@ -1068,12 +1069,12 @@ export function StaffFormDialog({
                       />
                     </Field>
                     <Field label="Date of birth">
-                      <Input
-                        type="date"
+                      <DatePicker
                         value={child.dateOfBirth}
-                        onChange={(event) =>
-                          setChild(index, "dateOfBirth", event.target.value)
+                        onChange={(value) =>
+                          setChild(index, "dateOfBirth", value)
                         }
+                        className="h-9 rounded-md"
                       />
                     </Field>
                     <Field label="Gender">
@@ -1158,21 +1159,21 @@ export function StaffFormDialog({
                       />
                     </Field>
                     <Field label="Effective date">
-                      <Input
-                        type="date"
+                      <DatePicker
                         value={row.effectiveDate}
-                        onChange={(event) =>
-                          setSecondaryRole(index, "effectiveDate", event.target.value)
+                        onChange={(value) =>
+                          setSecondaryRole(index, "effectiveDate", value)
                         }
+                        className="h-9 rounded-md"
                       />
                     </Field>
                     <Field label="End date">
-                      <Input
-                        type="date"
+                      <DatePicker
                         value={row.endDate}
-                        onChange={(event) =>
-                          setSecondaryRole(index, "endDate", event.target.value)
+                        onChange={(value) =>
+                          setSecondaryRole(index, "endDate", value)
                         }
+                        className="h-9 rounded-md"
                       />
                     </Field>
                   </div>

@@ -6,6 +6,7 @@
  */
 /// <reference types="node" />
 import { seedAdminAccounts } from './admin-accounts';
+import { seedClassroomRooms } from './classroom-rooms';
 import { prisma } from './client';
 import { seedDepartments } from './departments';
 import { seedDesignations } from './designations';
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
   await seedDesignations(prisma);
   await seedRoleLimits(prisma);
   await seedAdminAccounts(prisma);
+  await seedClassroomRooms(prisma);
 
   await prisma.systemSettings.upsert({
     where: { id: 'default' },

@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -380,11 +381,11 @@ function UploadLetterDialog({
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="letter-date">Issue date</Label>
-            <Input
+            <DatePicker
               id="letter-date"
-              type="date"
               value={issuedAt}
-              onChange={(event) => setIssuedAt(event.target.value)}
+              onChange={setIssuedAt}
+              className="h-9 rounded-md"
             />
           </div>
           <div className="grid gap-1.5">

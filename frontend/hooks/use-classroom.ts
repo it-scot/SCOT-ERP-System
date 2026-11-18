@@ -1,0 +1,227 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ApiError } from "@/lib/api";
+import type { DashboardView } from "@/lib/dashboard-view";
+import {
+  cancelBooking,
+  createBooking,
+  createRoom,
+  deleteRoom,
+  fetchAllBookings,
+  fetchCalendarBookings,
+  fetchDepartmentBookings,
+  fetchMyBookings,
+  fetchRooms,
+  updateRoom,
+  type BookingFilters,
+  type CancelBookingPayload,
+  type ClassroomCalendarScope,
+  type CreateBookingPayload,
+  type CreateRoomPayload,
+  type UpdateRoomPayload,
+} from "@/lib/classroom";
+
+export const classroomKeys = {
+  all: ["classroom"] as const,
+  rooms: (includeInactive: boolean) =>
+    ["classroom", "rooms", includeInactive] as const,
+  mine: (userId: string, filters?: BookingFilters) =>
+    ["classroom", "mine", userId, filters ?? {}] as const,
+  department: (hodUserId: string, filters?: BookingFilters) =>
+    ["classroom", "department", hodUserId, filters ?? {}] as const,
+  allBookings: (actorUserId: string, filters?: BookingFilters) =>
+    ["classroom", "all", actorUserId, filters ?? {}] as const,
+  calendar: (
+    actorUserId: string,
+    year: number,
+    month: number,
+    scope?: string,
+    roomId?: string,
+    departmentId?: string,
+  ) =>
+    [
+      "classroom",
+      "calendar",
+      actorUserId,
+      year,
+      month,
+      scope ?? "ALL",
+      roomId,
+      departmentId,
+    ] as const,
+};
+
+function toastErr(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    const isConflict =
+      error.status === 409 ||
+      /room conflict/i.test(error.message);
+    toast.error(error.message || (isConflict ? "Room conflict" : fallback));
+    return;
+  }
+  toast.error(fallback);
+}
+
+async function invalidateClassroom(qc: ReturnType<typeof useQueryClient>) {
+  await qc.invalidateQueries({ queryKey: classroomKeys.all, refetchType: "all" });
+}
+
+export function useClassroomRooms(includeInactive = false) {
+  return useQuery({
+    queryKey: classroomKeys.rooms(includeInactive),
+    queryFn: () => fetchRooms(includeInactive),
+    staleTime: 30_000,
+  });
+}
+
+export function useMyClassroomBookings(
+  userId: string | null,
+  filters?: BookingFilters,
+) {
+  return useQuery({
+    queryKey: classroomKeys.mine(userId ?? "", filters),
+    queryFn: () => fetchMyBookings(userId!, filters),
+    enabled: Boolean(userId),
+    staleTime: 0,
+  });
+}
+
+export function useDepartmentClassroomBookings(
+  hodUserId: string | null,
+  filters?: BookingFilters,
+) {
+  return useQuery({
+    queryKey: classroomKeys.department(hodUserId ?? "", filters),
+    queryFn: () => fetchDepartmentBookings(hodUserId!, filters),
+    enabled: Boolean(hodUserId),
+    staleTime: 0,
+  });
+}
+
+export function useAllClassroomBookings(
+  actorUserId: string | null,
+  actorRole: DashboardView | null,
+  filters?: BookingFilters,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: classroomKeys.allBookings(actorUserId ?? "", filters),
+    queryFn: () => fetchAllBookings(actorUserId!, actorRole!, filters),
+    enabled: Boolean(actorUserId && actorRole && enabled),
+    staleTime: 0,
+  });
+}
+
+export function useClassroomCalendar(
+  actorUserId: string | null,
+  actorRole: DashboardView | null,
+  year: number,
+  month: number,
+  scope: ClassroomCalendarScope = "ALL",
+  roomId?: string,
+  departmentId?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: classroomKeys.calendar(
+      actorUserId ?? "",
+      year,
+      month,
+      scope,
+      roomId,
+      departmentId,
+    ),
+    queryFn: () =>
+      fetchCalendarBookings({
+        actorUserId: actorUserId!,
+        actorRole: actorRole!,
+        year,
+        month,
+        scope,
+        roomId,
+        departmentId,
+      }),
+    enabled: Boolean(actorUserId && actorRole && enabled),
+    staleTime: 0,
+  });
+}
+
+export function useCreateRoom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateRoomPayload) => createRoom(payload),
+    onSuccess: async () => {
+      toast.success("Room created");
+      await invalidateClassroom(qc);
+    },
+    onError: (e) => toastErr(e, "Could not create room"),
+  });
+}
+
+export function useUpdateRoom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateRoomPayload }) =>
+      updateRoom(id, payload),
+    onSuccess: async () => {
+      toast.success("Room updated");
+      await invalidateClassroom(qc);
+    },
+    onError: (e) => toastErr(e, "Could not update room"),
+  });
+}
+
+export function useDeleteRoom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      actorUserId,
+      actorRole,
+    }: {
+      id: string;
+      actorUserId: string;
+      actorRole: DashboardView;
+    }) => deleteRoom(id, actorUserId, actorRole),
+    onSuccess: async () => {
+      toast.success("Room removed");
+      await invalidateClassroom(qc);
+    },
+    onError: (e) => toastErr(e, "Could not delete room"),
+  });
+}
+
+export function useCreateBooking() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateBookingPayload) => createBooking(payload),
+    onSuccess: async (result) => {
+      const count = Array.isArray(result) ? result.length : 1;
+      toast.success(
+        count > 1
+          ? `${count} bookings confirmed`
+          : "Classroom booking confirmed",
+      );
+      await invalidateClassroom(qc);
+    },
+    onError: (e) => toastErr(e, "Could not create booking"),
+  });
+}
+
+export function useCancelBooking() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: CancelBookingPayload;
+    }) => cancelBooking(id, payload),
+    onSuccess: async () => {
+      toast.success("Booking cancelled");
+      await invalidateClassroom(qc);
+    },
+    onError: (e) => toastErr(e, "Could not cancel booking"),
+  });
+}

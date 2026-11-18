@@ -18,6 +18,7 @@ import {
   type WorkLog,
   type WorkLogType,
 } from "@/lib/work-logs";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const field =
   "h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -72,8 +73,8 @@ export function WorkLogWorkspace() {
       </p>
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className={field} aria-label="From date" />
-        <input type="date" value={to} onChange={(event) => setTo(event.target.value)} className={field} aria-label="To date" />
+        <DatePicker value={from} onChange={setFrom} className={`${field} w-[10.5rem]`} aria-label="From date" />
+        <DatePicker value={to} onChange={setTo} className={`${field} w-[10.5rem]`} aria-label="To date" />
         <select
           value={workType}
           onChange={(event) => setWorkType(event.target.value)}

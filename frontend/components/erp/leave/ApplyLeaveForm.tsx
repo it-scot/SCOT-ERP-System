@@ -22,6 +22,7 @@ import {
 } from "@/lib/leave";
 import { cvFileToDataUrl } from "@/lib/profile";
 import type { Gender, MaritalStatus, WorkSchedule } from "@/lib/users";
+import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -254,21 +255,19 @@ export function ApplyLeaveForm({
           <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
             {singleDay ? "Date" : "Start date"}
           </span>
-          <input
-            type="date"
+          <DatePicker
             value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
+            onChange={setStartDate}
             className={field}
           />
         </label>
         {!singleDay && (
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-slate-600 dark:text-slate-300">End date</span>
-            <input
-              type="date"
+            <DatePicker
               value={endDate}
               min={startDate}
-              onChange={(event) => setEndDate(event.target.value)}
+              onChange={setEndDate}
               className={field}
             />
           </label>

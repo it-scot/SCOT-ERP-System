@@ -14,7 +14,6 @@ import {
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
-  ExternalLink,
   FileStack,
   ListTodo,
   Clock,
@@ -41,10 +40,6 @@ import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import { isAdminDashboard, isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
-
-/** External Classroom app — replace with the real hosted URL when available. */
-const CLASSROOM_URL =
-  process.env.NEXT_PUBLIC_CLASSROOM_URL ?? "https://class-room-management-system.vercel.app/";
 
 type NavItem = {
   to: string;
@@ -97,10 +92,9 @@ function navFor(
   };
   const procurement = { to: "/procurement", label: "Procurement", icon: ShoppingCart };
   const classroom: NavItem = {
-    to: CLASSROOM_URL,
+    to: "/classroom",
     label: "Classroom",
     icon: GraduationCap,
-    external: true,
   };
 
   if (view === "HR") {
@@ -273,13 +267,6 @@ function SidebarNav({
               >
                 <n.icon className="size-[18px] shrink-0" />
                 <span className={cn("min-w-0 flex-1 whitespace-nowrap", labelClass)}>{n.label}</span>
-                <ExternalLink
-                  className={cn(
-                    "size-3.5 shrink-0 opacity-40 transition-opacity group-hover:opacity-70",
-                    collapsed ? "md:size-3" : "ml-auto",
-                  )}
-                  aria-hidden
-                />
               </a>
             );
           }
@@ -289,7 +276,8 @@ function SidebarNav({
             (n.to === "/assets" && path.startsWith("/assets")) ||
             (n.to === "/inventory" && path.startsWith("/inventory")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
-            (n.to === "/tasks" && path.startsWith("/tasks"));
+            (n.to === "/tasks" && path.startsWith("/tasks")) ||
+            (n.to === "/classroom" && path.startsWith("/classroom"));
           return (
             <Link
               key={`${n.label}-${n.to}`}

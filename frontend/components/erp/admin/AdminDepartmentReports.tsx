@@ -46,6 +46,7 @@ import {
   thisMonthRange,
   thisWeekRange,
 } from "@/lib/work-logs";
+import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -253,18 +254,16 @@ export function AdminDepartmentReports() {
         </select>
         {preset === "custom" && (
           <>
-            <input
-              type="date"
+            <DatePicker
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
-              className={field}
+              onChange={setFrom}
+              className={`${field} w-[10.5rem]`}
               aria-label="From date"
             />
-            <input
-              type="date"
+            <DatePicker
               value={to}
-              onChange={(event) => setTo(event.target.value)}
-              className={field}
+              onChange={setTo}
+              className={`${field} w-[10.5rem]`}
               aria-label="To date"
             />
           </>

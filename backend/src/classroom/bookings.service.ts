@@ -1,0 +1,466 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ClassroomBookingStatus,
+  ClassroomRecurrenceFreq,
+  Prisma,
+  Role,
+} from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertFacilities,
+  assertTimeRange,
+  earliestBookableDate,
+  expandRecurrenceDates,
+  formatDateOnly,
+  isDateFrozen,
+  parseDateOnly,
+  parseTimeToMinutes,
+  timesOverlap,
+} from './classroom-rules';
+import { CancelBookingDto } from './dto/cancel-booking.dto';
+import { CreateBookingDto } from './dto/create-booking.dto';
+import {
+  ClassroomCalendarScope,
+  FindAllBookingsQueryDto,
+  FindCalendarQueryDto,
+  FindDepartmentBookingsQueryDto,
+  FindMyBookingsQueryDto,
+} from './dto/find-bookings-query.dto';
+
+const BOOKING_INCLUDE = {
+  rooms: {
+    include: {
+      room: true,
+    },
+  },
+  booker: {
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      employeeId: true,
+      email: true,
+      role: true,
+      departmentId: true,
+      department: { select: { id: true, name: true, code: true } },
+    },
+  },
+  department: { select: { id: true, name: true, code: true } },
+  cancelledBy: {
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      role: true,
+    },
+  },
+} satisfies Prisma.ClassroomBookingInclude;
+
+const VIEW_ALL_ROLES = new Set<Role>([
+  Role.ADMIN_LOGISTICS,
+  Role.DI,
+  Role.HR,
+  Role.COO,
+]);
+
+@Injectable()
+export class BookingsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private async resolveBooker(bookerId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: bookerId },
+      select: {
+        id: true,
+        role: true,
+        departmentId: true,
+        status: true,
+        isSystemAdmin: true,
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+    if (!user) throw new NotFoundException('Booker not found.');
+    if (
+      user.status === 'RESIGNED' ||
+      user.status === 'TERMINATED'
+    ) {
+      throw new BadRequestException('Inactive staff cannot book rooms.');
+    }
+    if (!user.departmentId) {
+      throw new BadRequestException(
+        'You must belong to a department to book a classroom.',
+      );
+    }
+    return user as typeof user & { departmentId: string };
+  }
+
+  private assertCanViewAll(role: Role) {
+    if (!VIEW_ALL_ROLES.has(role)) {
+      throw new ForbiddenException('Not allowed to view all bookings.');
+    }
+  }
+
+  private assertCanOverrideFreeze(role?: Role) {
+    if (role !== Role.ADMIN_LOGISTICS && role !== Role.DI) {
+      throw new ForbiddenException(
+        'Only Admin & Logistics or DI can override the Friday freeze.',
+      );
+    }
+  }
+
+  async create(dto: CreateBookingDto) {
+    const booker = await this.resolveBooker(dto.bookerId);
+    const { start, end } = assertTimeRange(dto.startTime, dto.endTime);
+    const facilities = dto.facilities ?? [];
+    assertFacilities(facilities, dto.facilitiesOther);
+
+    const date = parseDateOnly(dto.date, 'date');
+    const earliest = earliestBookableDate();
+    if (date.getTime() < earliest.getTime()) {
+      throw new BadRequestException(
+        `Bookings require at least 2 days' notice. Earliest date: ${formatDateOnly(earliest)}.`,
+      );
+    }
+
+    const frozen = isDateFrozen(date);
+    if (frozen) {
+      const reason = dto.freezeOverrideReason?.trim();
+      if (!reason) {
+        throw new BadRequestException(
+          'Saturday and Sunday of this weekend are frozen (Friday 2:30 PM Asia/Colombo). Admin/DI may override with a reason.',
+        );
+      }
+      this.assertCanOverrideFreeze(dto.actorRole);
+    }
+
+    const roomIds = [...new Set(dto.roomIds)];
+    const rooms = await this.prisma.classroomRoom.findMany({
+      where: { id: { in: roomIds }, isActive: true },
+    });
+    if (rooms.length !== roomIds.length) {
+      throw new BadRequestException('One or more rooms are invalid or inactive.');
+    }
+
+    const maxCapacity = Math.max(...rooms.map((r) => r.capacity));
+    if (dto.seats > maxCapacity && rooms.length === 1) {
+      throw new BadRequestException(
+        `Seats (${dto.seats}) exceed room capacity (${maxCapacity}).`,
+      );
+    }
+    const totalCapacity = rooms.reduce((sum, r) => sum + r.capacity, 0);
+    if (dto.seats > totalCapacity) {
+      throw new BadRequestException(
+        `Seats (${dto.seats}) exceed combined room capacity (${totalCapacity}).`,
+      );
+    }
+
+    const freq = dto.recurrenceFreq ?? ClassroomRecurrenceFreq.NONE;
+    const count =
+      freq === ClassroomRecurrenceFreq.NONE ? 1 : (dto.recurrenceCount ?? 1);
+    const dates = expandRecurrenceDates(date, freq, count);
+
+    for (const occurrence of dates) {
+      if (occurrence.getTime() < earliest.getTime()) {
+        throw new BadRequestException(
+          `Recurring date ${formatDateOnly(occurrence)} is within the 2-day lead time.`,
+        );
+      }
+      if (isDateFrozen(occurrence) && !dto.freezeOverrideReason?.trim()) {
+        throw new BadRequestException(
+          `Recurring date ${formatDateOnly(occurrence)} falls on a frozen weekend. Provide a freeze override reason (Admin/DI).`,
+        );
+      }
+      if (isDateFrozen(occurrence)) {
+        this.assertCanOverrideFreeze(dto.actorRole);
+      }
+    }
+
+    await this.assertNoOverlaps(roomIds, dates, dto.startTime, dto.endTime, start, end);
+
+    const groupId =
+      freq === ClassroomRecurrenceFreq.NONE ? null : randomUUID();
+    const overrideReason = frozen || dates.some((d) => isDateFrozen(d))
+      ? dto.freezeOverrideReason!.trim()
+      : null;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const rows = [];
+      for (let i = 0; i < dates.length; i++) {
+        const occurrence = dates[i]!;
+        const booking = await tx.classroomBooking.create({
+          data: {
+            bookerId: booker.id,
+            departmentId: booker.departmentId,
+            date: occurrence,
+            startTime: dto.startTime,
+            endTime: dto.endTime,
+            seats: dto.seats,
+            reason: dto.reason.trim(),
+            facilities,
+            facilitiesOther: facilities.includes('OTHER')
+              ? dto.facilitiesOther!.trim()
+              : null,
+            status: ClassroomBookingStatus.CONFIRMED,
+            recurrenceFreq: freq,
+            recurrenceGroupId: groupId,
+            recurrenceIndex: i,
+            freezeOverrideReason: isDateFrozen(occurrence)
+              ? overrideReason
+              : null,
+            rooms: {
+              create: roomIds.map((roomId) => ({ roomId })),
+            },
+          },
+          include: BOOKING_INCLUDE,
+        });
+
+        if (isDateFrozen(occurrence) && overrideReason && dto.actorRole) {
+          await tx.classroomFreezeOverride.create({
+            data: {
+              bookingId: booking.id,
+              actorId: dto.bookerId,
+              reason: overrideReason,
+              targetDate: occurrence,
+            },
+          });
+        }
+
+        rows.push(booking);
+      }
+      return rows;
+    });
+
+    return created.length === 1 ? created[0] : created;
+  }
+
+  private async assertNoOverlaps(
+    roomIds: string[],
+    dates: Date[],
+    startTime: string,
+    endTime: string,
+    startMin: number,
+    endMin: number,
+    excludeBookingIds: string[] = [],
+  ) {
+    const existing = await this.prisma.classroomBooking.findMany({
+      where: {
+        status: ClassroomBookingStatus.CONFIRMED,
+        date: { in: dates },
+        ...(excludeBookingIds.length
+          ? { id: { notIn: excludeBookingIds } }
+          : {}),
+        rooms: { some: { roomId: { in: roomIds } } },
+      },
+      include: {
+        rooms: { include: { room: true } },
+      },
+    });
+
+    for (const booking of existing) {
+      const bStart = parseTimeToMinutes(booking.startTime);
+      const bEnd = parseTimeToMinutes(booking.endTime);
+      if (!timesOverlap(startMin, endMin, bStart, bEnd)) continue;
+
+      const clashRooms = booking.rooms
+        .filter((r) => roomIds.includes(r.roomId))
+        .map((r) => `${r.room.building} · ${r.room.name}`);
+      if (clashRooms.length === 0) continue;
+
+      throw new BadRequestException(
+        `Room conflict on ${formatDateOnly(booking.date)} ${booking.startTime}–${booking.endTime}: ${clashRooms.join(', ')}.`,
+      );
+    }
+
+    // Silence unused for future edit flow
+    void startTime;
+    void endTime;
+  }
+
+  async findMine(query: FindMyBookingsQueryDto) {
+    const where: Prisma.ClassroomBookingWhereInput = {
+      bookerId: query.userId,
+      ...(query.status ? { status: query.status } : {}),
+      ...this.dateRange(query.from, query.to),
+    };
+    return this.prisma.classroomBooking.findMany({
+      where,
+      include: BOOKING_INCLUDE,
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+    });
+  }
+
+  async findDepartment(query: FindDepartmentBookingsQueryDto) {
+    const hod = await this.prisma.user.findUnique({
+      where: { id: query.hodUserId },
+      select: { id: true, role: true, departmentId: true },
+    });
+    if (!hod) throw new NotFoundException('HOD not found.');
+    if (hod.role !== Role.HOD && hod.role !== Role.COO) {
+      // Allow department head style: must be HOD for Phase 1
+      throw new ForbiddenException('Only HOD can view department bookings.');
+    }
+    if (!hod.departmentId) {
+      throw new BadRequestException('HOD has no department.');
+    }
+
+    return this.prisma.classroomBooking.findMany({
+      where: {
+        departmentId: hod.departmentId,
+        ...(query.status ? { status: query.status } : {}),
+        ...this.dateRange(query.from, query.to),
+      },
+      include: BOOKING_INCLUDE,
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+    });
+  }
+
+  async findAll(query: FindAllBookingsQueryDto) {
+    this.assertCanViewAll(query.actorRole);
+    return this.prisma.classroomBooking.findMany({
+      where: {
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+        ...(query.roomId
+          ? { rooms: { some: { roomId: query.roomId } } }
+          : {}),
+        ...this.dateRange(query.from, query.to),
+      },
+      include: BOOKING_INCLUDE,
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+    });
+  }
+
+  async findCalendar(query: FindCalendarQueryDto) {
+    const from = new Date(Date.UTC(query.year, query.month - 1, 1));
+    const to = new Date(Date.UTC(query.year, query.month, 0)); // last day of month
+
+    const actor = await this.prisma.user.findUnique({
+      where: { id: query.actorUserId },
+      select: { id: true, role: true, departmentId: true },
+    });
+    if (!actor) throw new NotFoundException('User not found.');
+
+    const scope = query.scope ?? ClassroomCalendarScope.ALL;
+
+    const where: Prisma.ClassroomBookingWhereInput = {
+      status: ClassroomBookingStatus.CONFIRMED,
+      date: { gte: from, lte: to },
+      ...(query.roomId ? { rooms: { some: { roomId: query.roomId } } } : {}),
+    };
+
+    if (scope === ClassroomCalendarScope.MINE) {
+      where.bookerId = actor.id;
+    } else if (scope === ClassroomCalendarScope.DEPARTMENT) {
+      const departmentId = query.departmentId ?? actor.departmentId;
+      if (!departmentId) {
+        throw new BadRequestException(
+          'Department filter requires a department.',
+        );
+      }
+      where.departmentId = departmentId;
+    } else if (query.departmentId) {
+      // ALL scope with optional department refine
+      where.departmentId = query.departmentId;
+    }
+
+    return this.prisma.classroomBooking.findMany({
+      where,
+      include: BOOKING_INCLUDE,
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+    });
+  }
+
+  async findOne(id: string, actorUserId: string, actorRole: Role) {
+    const booking = await this.prisma.classroomBooking.findUnique({
+      where: { id },
+      include: BOOKING_INCLUDE,
+    });
+    if (!booking) throw new NotFoundException('Booking not found.');
+
+    // Campus calendar is shared — any authenticated actor may view confirmed bookings.
+    if (booking.status === ClassroomBookingStatus.CONFIRMED) return booking;
+    if (VIEW_ALL_ROLES.has(actorRole)) return booking;
+    if (booking.bookerId === actorUserId) return booking;
+
+    if (actorRole === Role.HOD) {
+      const hod = await this.prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: { departmentId: true },
+      });
+      if (hod?.departmentId && hod.departmentId === booking.departmentId) {
+        return booking;
+      }
+    }
+
+    throw new ForbiddenException('Not allowed to view this booking.');
+  }
+
+  async cancel(id: string, dto: CancelBookingDto) {
+    const booking = await this.prisma.classroomBooking.findUnique({
+      where: { id },
+      include: BOOKING_INCLUDE,
+    });
+    if (!booking) throw new NotFoundException('Booking not found.');
+    if (booking.status === ClassroomBookingStatus.CANCELLED) {
+      throw new BadRequestException('Booking is already cancelled.');
+    }
+
+    const isOwn = booking.bookerId === dto.actorUserId;
+    let allowed = isOwn;
+
+    if (!allowed && dto.actorRole === Role.DI) {
+      allowed = true;
+    }
+
+    if (!allowed && dto.actorRole === Role.HOD) {
+      const hod = await this.prisma.user.findUnique({
+        where: { id: dto.actorUserId },
+        select: { departmentId: true, role: true },
+      });
+      if (hod?.departmentId && hod.departmentId === booking.departmentId) {
+        allowed = true;
+      }
+    }
+
+    if (!allowed) {
+      throw new ForbiddenException('Not allowed to cancel this booking.');
+    }
+
+    if (!isOwn) {
+      const reason = dto.reason?.trim();
+      if (!reason || reason.length < 3) {
+        throw new BadRequestException(
+          'A cancellation reason is required when cancelling another person\'s booking.',
+        );
+      }
+    }
+
+    return this.prisma.classroomBooking.update({
+      where: { id },
+      data: {
+        status: ClassroomBookingStatus.CANCELLED,
+        cancelledAt: new Date(),
+        cancelledById: dto.actorUserId,
+        cancelReason: dto.reason?.trim() || (isOwn ? 'Cancelled by booker' : null),
+      },
+      include: BOOKING_INCLUDE,
+    });
+  }
+
+  private dateRange(from?: string, to?: string): Prisma.ClassroomBookingWhereInput {
+    if (!from && !to) return {};
+    return {
+      date: {
+        ...(from ? { gte: parseDateOnly(from, 'from') } : {}),
+        ...(to ? { lte: parseDateOnly(to, 'to') } : {}),
+      },
+    };
+  }
+}

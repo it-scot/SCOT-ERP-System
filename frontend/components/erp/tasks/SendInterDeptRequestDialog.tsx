@@ -17,6 +17,7 @@ import {
 } from "@/lib/inter-dept-requests";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, type TaskPriority } from "@/lib/tasks";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -161,10 +162,9 @@ export function SendInterDeptRequestDialog({
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block space-y-1.5">
                   <span className="text-xs font-medium">Due date</span>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={dueDate}
-                    onChange={(event) => setDueDate(event.target.value)}
+                    onChange={setDueDate}
                     className={field}
                   />
                 </label>

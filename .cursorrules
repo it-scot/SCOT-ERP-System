@@ -159,6 +159,17 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 
 ---
 
+## ⚠️ ERROR HANDLING (Mandatory)
+
+### Error Handling
+- Never let unhandled API errors crash the UI or the backend.
+- Always catch errors from API calls and show user-friendly toasts (Sonner).
+- For expected business errors (conflicts, validation, permission), show the message and keep the user on the same screen/modal.
+- Use try/catch around mutations (`mutateAsync`) and handle `ApiError` gracefully.
+- Mutation `onError` toasts are not enough when awaiting `mutateAsync` — always catch the rejection so it does not become a runtime crash.
+
+---
+
 ## 📝 MANDATORY CHANGELOG RULE
 
 You MUST maintain `CHANGELOG_STATE.md` at the **project root**.

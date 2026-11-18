@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useCreateWorkLog, useUpdateWorkLog } from "@/hooks/use-work-logs";
 import { useTickets } from "@/hooks/use-tickets";
 import { isoDate, splitMinutes, WORK_LOG_TYPE_LABELS, WORK_LOG_TYPES, type WorkLog } from "@/lib/work-logs";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -135,7 +136,7 @@ export function WorkLogDialog({
             <div className="space-y-4 p-5">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Date</span>
-                <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={field} />
+                <DatePicker value={date} onChange={setDate} className={field} />
               </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Work type</span>

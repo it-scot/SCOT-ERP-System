@@ -1,0 +1,126 @@
+import { Type } from 'class-transformer';
+import {
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
+import { ClassroomBookingStatus, Role } from '@prisma/client';
+
+export class FindMyBookingsQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  userId!: string;
+
+  @IsOptional()
+  @IsEnum(ClassroomBookingStatus)
+  status?: ClassroomBookingStatus;
+
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
+
+export class FindDepartmentBookingsQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  hodUserId!: string;
+
+  @IsOptional()
+  @IsEnum(ClassroomBookingStatus)
+  status?: ClassroomBookingStatus;
+
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
+
+export class FindAllBookingsQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+
+  @IsOptional()
+  @IsEnum(ClassroomBookingStatus)
+  status?: ClassroomBookingStatus;
+
+  @IsOptional()
+  @IsString()
+  departmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  roomId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
+
+export enum ClassroomCalendarScope {
+  ALL = 'ALL',
+  MINE = 'MINE',
+  DEPARTMENT = 'DEPARTMENT',
+}
+
+export class FindCalendarQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  year!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  month!: number;
+
+  /** Campus calendar filter — default ALL (every confirmed booking). */
+  @IsOptional()
+  @IsEnum(ClassroomCalendarScope)
+  scope?: ClassroomCalendarScope;
+
+  @IsOptional()
+  @IsString()
+  roomId?: string;
+
+  @IsOptional()
+  @IsString()
+  departmentId?: string;
+}
+
+export class DeleteRoomQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+}

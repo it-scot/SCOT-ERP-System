@@ -17,6 +17,7 @@ import { TicketsModule } from './tickets/tickets.module';
 import { UserModule } from './users/user.module';
 import { WorkLogsModule } from './work-logs/work-logs.module';
 import { PoliciesModule } from './policies/policies.module';
+import { ClassroomModule } from './classroom/classroom.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { PoliciesModule } from './policies/policies.module';
     ReportsModule,
     AssetsModule,
     PoliciesModule,
+    ClassroomModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],
   providers: [AppService],

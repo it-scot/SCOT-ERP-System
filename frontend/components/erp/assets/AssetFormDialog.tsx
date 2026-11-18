@@ -21,6 +21,7 @@ import {
   type AssetCategory,
   type AssetCondition,
 } from "@/lib/assets";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -389,7 +390,7 @@ export function AssetFormDialog({
               </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Purchase date</span>
-                <input type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={field} />
+                <DatePicker value={purchaseDate} onChange={setPurchaseDate} className={field} />
               </label>
 
               {hasType &&
