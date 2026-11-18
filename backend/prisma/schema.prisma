@@ -178,6 +178,9 @@ enum NotificationType {
   POLICY_UPLOADED
   POLICY_APPROVED
   POLICY_REJECTED
+  CLASSROOM_BOOKED
+  CLASSROOM_CANCELLED
+  CLASSROOM_WEEKEND_SUMMARY
 }
 
 enum AssetDocumentType {
@@ -794,6 +797,8 @@ model Notification {
   assetDocumentId      String?
   policyDocument       PolicyDocument?     @relation(fields: [policyDocumentId], references: [id], onDelete: SetNull)
   policyDocumentId     String?
+  classroomBooking     ClassroomBooking?   @relation(fields: [classroomBookingId], references: [id], onDelete: SetNull)
+  classroomBookingId   String?
   isRead               Boolean             @default(false)
   createdAt            DateTime            @default(now())
 
@@ -1204,12 +1209,24 @@ model ClassroomBooking {
   updatedAt          DateTime                @updatedAt
   rooms              ClassroomBookingRoom[]
   freezeOverrides    ClassroomFreezeOverride[]
+  notifications      Notification[]
 
   @@index([bookerId, status, date])
   @@index([departmentId, status, date])
   @@index([date, status])
   @@index([recurrenceGroupId])
   @@map("classroom_bookings")
+}
+
+/// Dedupes Friday 14:30 weekend summary notifications (one row per Saturday).
+model ClassroomWeekendSummaryLog {
+  id            String   @id @default(cuid())
+  saturdayDate  DateTime @unique @db.Date
+  sundayDate    DateTime @db.Date
+  bookingCount  Int
+  sentAt        DateTime @default(now())
+
+  @@map("classroom_weekend_summary_logs")
 }
 
 model ClassroomBookingRoom {

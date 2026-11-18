@@ -19,6 +19,8 @@ import {
   FindCalendarQueryDto,
   FindDepartmentBookingsQueryDto,
   FindMyBookingsQueryDto,
+  FindTimelineQueryDto,
+  FindWeekendQueryDto,
 } from './dto/find-bookings-query.dto';
 
 class FindBookingQueryDto {
@@ -58,6 +60,16 @@ export class BookingsController {
   @Get('calendar')
   findCalendar(@Query() query: FindCalendarQueryDto) {
     return this.bookings.findCalendar(query);
+  }
+
+  @Get('weekend')
+  findWeekend(@Query() query: FindWeekendQueryDto) {
+    return this.bookings.findWeekend(query);
+  }
+
+  @Get('timeline')
+  findTimeline(@Query() query: FindTimelineQueryDto) {
+    return this.bookings.findTimeline(query);
   }
 
   @Get(':id')

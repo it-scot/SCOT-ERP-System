@@ -15,8 +15,10 @@ import { useSyncLeaveFromNotifications } from "@/hooks/use-leave";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
+  classroomNotificationHref,
   helpdeskTicketHref,
   interDeptNotificationHref,
+  isClassroomNotification,
   isFeedbackNotification,
   isInterDeptNotification,
   isLeaveNotification,
@@ -174,6 +176,22 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       if (role === "COO") setView("COO");
                       if (role === "HR") setView("HR");
                       router.push(policyNotificationHref(item.policyDocumentId));
+                      return;
+                    }
+                    if (
+                      item.classroomBookingId ||
+                      isClassroomNotification(item.type)
+                    ) {
+                      const role = actor.user?.role ?? null;
+                      if (role === "DI") setView("DI");
+                      if (role === "ADMIN_LOGISTICS") setView("ADMIN_LOGISTICS");
+                      if (role === "HOD") setView("HOD");
+                      router.push(
+                        classroomNotificationHref(
+                          item.type,
+                          item.classroomBookingId,
+                        ),
+                      );
                       return;
                     }
                     if (!item.ticketId) return;

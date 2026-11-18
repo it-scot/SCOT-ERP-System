@@ -96,6 +96,11 @@ function navFor(
     label: "Classroom",
     icon: GraduationCap,
   };
+  const weekendClassroom: NavItem = {
+    to: "/classroom/weekend",
+    label: "Weekend Classrooms",
+    icon: CalendarDays,
+  };
 
   if (view === "HR") {
     return insertAfterHelpdesk(
@@ -111,14 +116,32 @@ function navFor(
   }
   if (view === "DI") {
     return insertAfterHelpdesk(
-      [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings],
+      [
+        overview,
+        helpdesk,
+        itAssets,
+        workLog,
+        reports,
+        manage,
+        staffAttendance,
+        settings,
+        weekendClassroom,
+      ],
       classroom,
     );
   }
   // Admin & Logistics: Staff Directory is view-only (no Settings nav)
   if (view === "ADMIN_LOGISTICS") {
     return insertAfterHelpdesk(
-      [overview, staff, staffAttendance, nonItAssets, reports, helpdesk],
+      [
+        overview,
+        staff,
+        staffAttendance,
+        nonItAssets,
+        reports,
+        helpdesk,
+        weekendClassroom,
+      ],
       classroom,
     );
   }
@@ -277,7 +300,10 @@ function SidebarNav({
             (n.to === "/inventory" && path.startsWith("/inventory")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
             (n.to === "/tasks" && path.startsWith("/tasks")) ||
-            (n.to === "/classroom" && path.startsWith("/classroom"));
+            (n.to === "/classroom/weekend" && path.startsWith("/classroom/weekend")) ||
+            (n.to === "/classroom" &&
+              path.startsWith("/classroom") &&
+              !path.startsWith("/classroom/weekend"));
           return (
             <Link
               key={`${n.label}-${n.to}`}

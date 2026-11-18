@@ -9,7 +9,9 @@ import { BookClassroomDialog } from "@/components/erp/classroom/BookClassroomDia
 import { BookingDrawer } from "@/components/erp/classroom/BookingDrawer";
 import { CalendarDayDialog } from "@/components/erp/classroom/CalendarDayDialog";
 import { ClassroomCalendar } from "@/components/erp/classroom/ClassroomCalendar";
+import { DailyTimelinePanel } from "@/components/erp/classroom/DailyTimelinePanel";
 import { RoomsManager } from "@/components/erp/classroom/RoomsManager";
+import { WeekendBookingsPanel } from "@/components/erp/classroom/WeekendBookingsPanel";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -31,7 +33,14 @@ import {
 } from "@/lib/classroom";
 import { cn } from "@/lib/utils";
 
-type Tab = "mine" | "department" | "all" | "calendar" | "rooms";
+type Tab =
+  | "mine"
+  | "department"
+  | "all"
+  | "calendar"
+  | "timeline"
+  | "weekend"
+  | "rooms";
 
 const filterSelect =
   "h-9 rounded-lg border border-slate-200/80 bg-white/90 px-3 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-200";
@@ -47,6 +56,9 @@ export function ClassroomWorkspace() {
   const manageRooms = canManageRooms(view);
   const viewAll = canViewAllBookings(view);
   const isHod = view === "HOD";
+  const showWeekend = view === "DI" || view === "ADMIN_LOGISTICS";
+  const showTimeline =
+    view === "DI" || view === "ADMIN_LOGISTICS" || view === "HOD";
 
   const tabParam = searchParams.get("tab");
   const selectedId = searchParams.get("id");
@@ -60,15 +72,31 @@ export function ClassroomWorkspace() {
 
   const activeTab: Tab = useMemo(() => {
     if (tabParam === "rooms" && manageRooms) return "rooms";
+    if (tabParam === "weekend" && showWeekend) return "weekend";
+    if (tabParam === "timeline" && showTimeline) return "timeline";
     if (tabParam === "all" && viewAll) return "all";
     if (tabParam === "department" && isHod) return "department";
     if (tabParam === "calendar") return "calendar";
     if (tabParam === "mine") return "mine";
-    if (tabParam === "rooms" || tabParam === "all" || tabParam === "department") {
+    if (
+      tabParam === "rooms" ||
+      tabParam === "all" ||
+      tabParam === "department" ||
+      tabParam === "weekend" ||
+      tabParam === "timeline"
+    ) {
       return defaultTab;
     }
     return defaultTab;
-  }, [tabParam, manageRooms, viewAll, isHod, defaultTab]);
+  }, [
+    tabParam,
+    manageRooms,
+    viewAll,
+    isHod,
+    defaultTab,
+    showWeekend,
+    showTimeline,
+  ]);
 
   const [bookOpen, setBookOpen] = useState(false);
   const [bookPrefill, setBookPrefill] = useState<BookClassroomPrefill | null>(
@@ -186,6 +214,8 @@ export function ClassroomWorkspace() {
     { id: "department", label: "Department", show: isHod },
     { id: "all", label: "All bookings", show: viewAll },
     { id: "calendar", label: "Calendar", show: true },
+    { id: "timeline", label: "Daily timeline", show: showTimeline },
+    { id: "weekend", label: "Weekend", show: showWeekend },
     { id: "rooms", label: "Rooms", show: manageRooms },
   ];
 
@@ -252,6 +282,22 @@ export function ClassroomWorkspace() {
 
       {activeTab === "rooms" && manageRooms && (
         <RoomsManager actorUserId={userId} actorRole={view} />
+      )}
+
+      {activeTab === "weekend" && showWeekend && (
+        <WeekendBookingsPanel
+          actorUserId={userId}
+          actorRole={view}
+          onSelect={openBooking}
+        />
+      )}
+
+      {activeTab === "timeline" && showTimeline && (
+        <DailyTimelinePanel
+          actorUserId={userId}
+          actorRole={view}
+          onSelect={openBooking}
+        />
       )}
 
       {activeTab === "calendar" && (

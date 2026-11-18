@@ -7,10 +7,12 @@ import {
 import {
   ClassroomBookingStatus,
   ClassroomRecurrenceFreq,
+  NotificationType,
   Prisma,
   Role,
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   assertFacilities,
@@ -22,7 +24,11 @@ import {
   parseDateOnly,
   parseTimeToMinutes,
   timesOverlap,
+  todayInColombo,
+  addUtcDays,
+  utcWeekday,
 } from './classroom-rules';
+import { notifyClassroomStakeholders } from './classroom-notify';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import {
@@ -31,6 +37,8 @@ import {
   FindCalendarQueryDto,
   FindDepartmentBookingsQueryDto,
   FindMyBookingsQueryDto,
+  FindTimelineQueryDto,
+  FindWeekendQueryDto,
 } from './dto/find-bookings-query.dto';
 
 const BOOKING_INCLUDE = {
@@ -72,7 +80,10 @@ const VIEW_ALL_ROLES = new Set<Role>([
 
 @Injectable()
 export class BookingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private async resolveBooker(bookerId: string) {
     const user = await this.prisma.user.findUnique({
@@ -236,6 +247,24 @@ export class BookingsService {
       }
       return rows;
     });
+
+    const first = created[0]!;
+    const note =
+      created.length > 1
+        ? `${created.length} occurrences in this series`
+        : undefined;
+    try {
+      await notifyClassroomStakeholders(
+        this.prisma,
+        this.notifications,
+        first,
+        NotificationType.CLASSROOM_BOOKED,
+        'Booked',
+        note,
+      );
+    } catch {
+      // Booking succeeded; notification failure must not roll it back.
+    }
 
     return created.length === 1 ? created[0] : created;
   }
@@ -442,7 +471,7 @@ export class BookingsService {
       }
     }
 
-    return this.prisma.classroomBooking.update({
+    const updated = await this.prisma.classroomBooking.update({
       where: { id },
       data: {
         status: ClassroomBookingStatus.CANCELLED,
@@ -452,6 +481,128 @@ export class BookingsService {
       },
       include: BOOKING_INCLUDE,
     });
+
+    try {
+      await notifyClassroomStakeholders(
+        this.prisma,
+        this.notifications,
+        updated,
+        NotificationType.CLASSROOM_CANCELLED,
+        'Cancelled',
+      );
+    } catch {
+      // Cancellation succeeded; notification failure must not roll it back.
+    }
+
+    return updated;
+  }
+
+  /** Sat/Sun of the "current" weekend (upcoming if Mon–Fri, this weekend if Sat/Sun). */
+  weekendDates(now = new Date()) {
+    const today = todayInColombo(now);
+    const dow = utcWeekday(today); // 0=Sun … 6=Sat
+    let saturday: Date;
+    let sunday: Date;
+    if (dow === 0) {
+      saturday = addUtcDays(today, -1);
+      sunday = today;
+    } else if (dow === 6) {
+      saturday = today;
+      sunday = addUtcDays(today, 1);
+    } else {
+      // Mon=1 … Fri=5 → upcoming weekend
+      saturday = addUtcDays(today, 6 - dow);
+      sunday = addUtcDays(saturday, 1);
+    }
+    return { saturday, sunday };
+  }
+
+  async findWeekend(query: FindWeekendQueryDto) {
+    if (query.actorRole !== Role.DI && query.actorRole !== Role.ADMIN_LOGISTICS) {
+      throw new ForbiddenException(
+        'Only DI or Admin & Logistics can view weekend classroom bookings.',
+      );
+    }
+    const { saturday, sunday } = this.weekendDates();
+    const bookings = await this.prisma.classroomBooking.findMany({
+      where: {
+        status: ClassroomBookingStatus.CONFIRMED,
+        date: { in: [saturday, sunday] },
+      },
+      include: BOOKING_INCLUDE,
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+    });
+
+    return {
+      saturday: formatDateOnly(saturday),
+      sunday: formatDateOnly(sunday),
+      bookings,
+      byDate: {
+        [formatDateOnly(saturday)]: bookings.filter(
+          (b) => formatDateOnly(b.date) === formatDateOnly(saturday),
+        ),
+        [formatDateOnly(sunday)]: bookings.filter(
+          (b) => formatDateOnly(b.date) === formatDateOnly(sunday),
+        ),
+      },
+    };
+  }
+
+  async findTimeline(query: FindTimelineQueryDto) {
+    const date = parseDateOnly(query.date, 'date');
+    const actor = await this.prisma.user.findUnique({
+      where: { id: query.actorUserId },
+      select: { id: true, role: true, departmentId: true },
+    });
+    if (!actor) throw new NotFoundException('User not found.');
+
+    const where: Prisma.ClassroomBookingWhereInput = {
+      status: ClassroomBookingStatus.CONFIRMED,
+      date,
+    };
+
+    if (query.actorRole === Role.HOD) {
+      if (!actor.departmentId) {
+        throw new BadRequestException('HOD has no department.');
+      }
+      where.departmentId = actor.departmentId;
+    } else if (
+      query.actorRole !== Role.DI &&
+      query.actorRole !== Role.ADMIN_LOGISTICS &&
+      query.actorRole !== Role.HR &&
+      query.actorRole !== Role.COO
+    ) {
+      throw new ForbiddenException(
+        'Daily timeline is available to HOD, Admin & Logistics, and DI.',
+      );
+    } else if (query.departmentId) {
+      where.departmentId = query.departmentId;
+    }
+
+    const [rooms, bookings] = await Promise.all([
+      this.prisma.classroomRoom.findMany({
+        where: { isActive: true },
+        orderBy: [{ building: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.classroomBooking.findMany({
+        where,
+        include: BOOKING_INCLUDE,
+        orderBy: [{ startTime: 'asc' }],
+      }),
+    ]);
+
+    const rows = rooms.map((room) => ({
+      room,
+      bookings: bookings.filter((b) =>
+        b.rooms.some((link) => link.roomId === room.id),
+      ),
+    }));
+
+    return {
+      date: formatDateOnly(date),
+      rooms: rows,
+      bookings,
+    };
   }
 
   private dateRange(from?: string, to?: string): Prisma.ClassroomBookingWhereInput {

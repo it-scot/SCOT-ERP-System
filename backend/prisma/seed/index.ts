@@ -6,6 +6,7 @@
  */
 /// <reference types="node" />
 import { seedAdminAccounts } from './admin-accounts';
+import { seedClassroomBookings } from './classroom-bookings';
 import { seedClassroomRooms } from './classroom-rooms';
 import { prisma } from './client';
 import { seedDepartments } from './departments';
@@ -48,6 +49,9 @@ async function main(): Promise<void> {
       'Skipped test users (set SEED_TEST_USERS=1 to include demo staff + sample data).',
     );
   }
+
+  // Sample classroom bookings need department-linked staff (demo users or prior seed).
+  await seedClassroomBookings(prisma);
 
   // Role Limits: only one active COO (prefer coo@scot.lk; resign extras).
   await ensureSingleActiveCoo(prisma);

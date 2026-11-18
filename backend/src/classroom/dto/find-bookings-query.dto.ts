@@ -124,3 +124,28 @@ export class DeleteRoomQueryDto {
   @IsEnum(Role)
   actorRole!: Role;
 }
+
+export class FindWeekendQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+}
+
+export class FindTimelineQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+
+  @IsDateString()
+  date!: string;
+
+  @IsOptional()
+  @IsString()
+  departmentId?: string;
+}

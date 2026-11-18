@@ -41,7 +41,10 @@ export type NotificationType =
   | "ASSET_CLEARANCE"
   | "POLICY_UPLOADED"
   | "POLICY_APPROVED"
-  | "POLICY_REJECTED";
+  | "POLICY_REJECTED"
+  | "CLASSROOM_BOOKED"
+  | "CLASSROOM_CANCELLED"
+  | "CLASSROOM_WEEKEND_SUMMARY";
 
 export type AppNotification = {
   id: string;
@@ -56,6 +59,7 @@ export type AppNotification = {
   procurementRequestId: string | null;
   assetDocumentId: string | null;
   policyDocumentId: string | null;
+  classroomBookingId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -203,6 +207,27 @@ export function isPolicyNotification(type: NotificationType) {
 export function policyNotificationHref(policyDocumentId: string | null | undefined) {
   if (!policyDocumentId) return "/policies";
   return `/policies?id=${policyDocumentId}`;
+}
+
+export function isClassroomNotification(type: NotificationType) {
+  return (
+    type === "CLASSROOM_BOOKED" ||
+    type === "CLASSROOM_CANCELLED" ||
+    type === "CLASSROOM_WEEKEND_SUMMARY"
+  );
+}
+
+export function classroomNotificationHref(
+  type: NotificationType,
+  classroomBookingId?: string | null,
+) {
+  if (type === "CLASSROOM_WEEKEND_SUMMARY") {
+    return "/classroom/weekend";
+  }
+  if (classroomBookingId) {
+    return `/classroom?tab=calendar&id=${classroomBookingId}`;
+  }
+  return "/classroom?tab=calendar";
 }
 
 export function helpdeskTicketHref(

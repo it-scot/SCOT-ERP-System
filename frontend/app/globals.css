@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @source "../app";
 @source "../components";
+@source "../lib";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
@@ -317,4 +318,37 @@
 
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/**
+ * Daily Timeline booking tiles — department color → transparent (L→R).
+ * Uses --dept-rgb (space-separated channels) set inline; not Tailwind utilities
+ * so colors always render even if a class string lives outside scanned folders.
+ */
+.timeline-dept-tile {
+  border-color: rgb(var(--dept-rgb) / 0.55);
+  background-image: linear-gradient(
+    to right,
+    rgb(var(--dept-rgb) / 0.72) 0%,
+    rgb(var(--dept-rgb) / 0.38) 42%,
+    rgb(var(--dept-rgb) / 0.1) 78%,
+    transparent 100%
+  );
+  background-color: rgb(255 255 255 / 0.55);
+}
+
+.dark .timeline-dept-tile {
+  border-color: rgb(var(--dept-rgb) / 0.65);
+  background-image: linear-gradient(
+    to right,
+    rgb(var(--dept-rgb) / 0.62) 0%,
+    rgb(var(--dept-rgb) / 0.32) 45%,
+    rgb(var(--dept-rgb) / 0.08) 80%,
+    transparent 100%
+  );
+  background-color: rgb(15 23 42 / 0.45);
+}
+
+.timeline-dept-swatch {
+  background-color: rgb(var(--dept-rgb));
 }

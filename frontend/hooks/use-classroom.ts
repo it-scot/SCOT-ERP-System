@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import type { DashboardView } from "@/lib/dashboard-view";
+import { notificationKeys } from "@/hooks/use-notifications";
 import {
   cancelBooking,
   createBooking,
@@ -12,6 +13,8 @@ import {
   fetchDepartmentBookings,
   fetchMyBookings,
   fetchRooms,
+  fetchTimelineBookings,
+  fetchWeekendBookings,
   updateRoom,
   type BookingFilters,
   type CancelBookingPayload,
@@ -49,6 +52,10 @@ export const classroomKeys = {
       roomId,
       departmentId,
     ] as const,
+  weekend: (actorUserId: string) =>
+    ["classroom", "weekend", actorUserId] as const,
+  timeline: (actorUserId: string, date: string, departmentId?: string) =>
+    ["classroom", "timeline", actorUserId, date, departmentId ?? ""] as const,
 };
 
 function toastErr(error: unknown, fallback: string) {
@@ -64,6 +71,7 @@ function toastErr(error: unknown, fallback: string) {
 
 async function invalidateClassroom(qc: ReturnType<typeof useQueryClient>) {
   await qc.invalidateQueries({ queryKey: classroomKeys.all, refetchType: "all" });
+  await qc.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" });
 }
 
 export function useClassroomRooms(includeInactive = false) {
@@ -142,6 +150,40 @@ export function useClassroomCalendar(
         departmentId,
       }),
     enabled: Boolean(actorUserId && actorRole && enabled),
+    staleTime: 0,
+  });
+}
+
+export function useWeekendClassroomBookings(
+  actorUserId: string | null,
+  actorRole: DashboardView | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: classroomKeys.weekend(actorUserId ?? ""),
+    queryFn: () => fetchWeekendBookings(actorUserId!, actorRole!),
+    enabled: Boolean(actorUserId && actorRole && enabled),
+    staleTime: 0,
+  });
+}
+
+export function useClassroomTimeline(
+  actorUserId: string | null,
+  actorRole: DashboardView | null,
+  date: string,
+  departmentId?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: classroomKeys.timeline(actorUserId ?? "", date, departmentId),
+    queryFn: () =>
+      fetchTimelineBookings({
+        actorUserId: actorUserId!,
+        actorRole: actorRole!,
+        date,
+        departmentId,
+      }),
+    enabled: Boolean(actorUserId && actorRole && date && enabled),
     staleTime: 0,
   });
 }

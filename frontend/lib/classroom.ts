@@ -374,3 +374,45 @@ export function fetchBooking(
 export function cancelBooking(id: string, payload: CancelBookingPayload) {
   return apiPatch<ClassroomBooking>(`/classroom/bookings/${id}/cancel`, payload);
 }
+
+export type WeekendBookingsResponse = {
+  saturday: string;
+  sunday: string;
+  bookings: ClassroomBooking[];
+  byDate: Record<string, ClassroomBooking[]>;
+};
+
+export type TimelineRoomRow = {
+  room: ClassroomRoom;
+  bookings: ClassroomBooking[];
+};
+
+export type TimelineResponse = {
+  date: string;
+  rooms: TimelineRoomRow[];
+  bookings: ClassroomBooking[];
+};
+
+export function fetchWeekendBookings(
+  actorUserId: string,
+  actorRole: DashboardView,
+) {
+  return apiGet<WeekendBookingsResponse>("/classroom/bookings/weekend", {
+    actorUserId,
+    actorRole,
+  });
+}
+
+export function fetchTimelineBookings(params: {
+  actorUserId: string;
+  actorRole: DashboardView;
+  date: string;
+  departmentId?: string;
+}) {
+  return apiGet<TimelineResponse>("/classroom/bookings/timeline", {
+    actorUserId: params.actorUserId,
+    actorRole: params.actorRole,
+    date: params.date,
+    departmentId: params.departmentId,
+  });
+}
