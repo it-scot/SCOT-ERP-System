@@ -255,17 +255,13 @@ export function InterDeptRequestsPanel({
         </div>
       )}
 
-      <AnimatePresence>
-        {selected && (
-          <InterDeptRequestDrawer
-            request={selected}
-            actorUserId={userId}
-            role={selectedRole}
-            departmentId={departmentId}
-            onClose={onCloseRequest}
-          />
-        )}
-      </AnimatePresence>
+      <InterDeptRequestDrawer
+        request={selected}
+        actorUserId={userId}
+        role={selectedRole}
+        departmentId={departmentId}
+        onClose={onCloseRequest}
+      />
     </div>
   );
 }

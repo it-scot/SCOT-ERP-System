@@ -1,6 +1,8 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
+import { useRef } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import {
   BadgeCheck,
   CalendarDays,
@@ -81,40 +83,33 @@ export function PolicyDrawer({
   onReject?: () => void;
   onSelectVersion?: (policy: PolicyDocument) => void;
 }) {
+  const cached = useRef<PolicyDocument | null>(policy);
+  if (policy) cached.current = policy;
+  const display = policy ?? cached.current;
+  const open = Boolean(policy);
   const versionsQuery = usePolicyVersions(
-    policy?.typeId,
+    display?.typeId,
     actorUserId,
     actorRole,
   );
   const isCurrentApproved =
-    Boolean(policy) && versionsQuery.data?.currentVersionId === policy?.id;
+    Boolean(display) && versionsQuery.data?.currentVersionId === display?.id;
   const currentVersion = versionsQuery.data?.versions.find(
     (row) => row.id === versionsQuery.data?.currentVersionId,
   );
-  const reviewedAt = policy?.approvedAt || policy?.rejectedAt || null;
+  const reviewedAt = display?.approvedAt || display?.rejectedAt || null;
+
+  if (!display) return null;
+
+  const doc = display;
 
   return (
-    <AnimatePresence>
-      {policy && (
-        <>
-          <motion.button
-            type="button"
-            aria-label="Close drawer"
-            className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-          <motion.aside
-            role="dialog"
-            aria-labelledby="policy-drawer-title"
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 300, damping: 34 }}
-            className="fixed inset-y-0 right-0 z-[75] flex h-dvh w-full max-w-lg flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border"
-          >
+    <ViewDrawerChrome
+      open={open}
+      onClose={onClose}
+      labelledBy="policy-drawer-title"
+      panelClassName="max-w-lg"
+    >
             <div className="relative overflow-hidden border-b border-slate-200/80 dark:border-border">
               <div className="absolute inset-0 bg-gradient-to-br from-navy/90 via-[#12407a] to-steel dark:from-navy dark:via-[#0b274f] dark:to-[#163a6e]" />
               <div className="absolute -top-10 -right-8 size-36 rounded-full bg-gold/20 blur-2xl" />
@@ -125,20 +120,20 @@ export function PolicyDrawer({
                       <FileStack className="size-5" />
                     </span>
                     <p className="min-w-0 font-sans text-lg font-bold tracking-tight text-white sm:text-xl">
-                      <span className="text-gold">{policy.type.name}</span>
+                      <span className="text-gold">{doc.type.name}</span>
                       <span className="mx-1.5 text-white/50">·</span>
-                      <span className="text-white">v{policy.version}</span>
+                      <span className="text-white">v{doc.version}</span>
                     </p>
                   </div>
                   <h2
                     id="policy-drawer-title"
                     className="mt-2.5 font-sans text-base font-semibold tracking-tight text-white/85 sm:text-lg"
                   >
-                    {policy.title}
+                    {doc.title}
                   </h2>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className={policyStatusBadgeClass(policy.status)}>
-                      {POLICY_STATUS_LABELS[policy.status]}
+                    <span className={policyStatusBadgeClass(doc.status)}>
+                      {POLICY_STATUS_LABELS[doc.status]}
                     </span>
                     {isCurrentApproved && (
                       <motion.span
@@ -187,7 +182,7 @@ export function PolicyDrawer({
                 </motion.div>
               )}
 
-              {policy.description && (
+              {doc.description && (
                 <motion.section
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -201,7 +196,7 @@ export function PolicyDrawer({
                     </h3>
                   </div>
                   <p className="font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                    {policy.description}
+                    {doc.description}
                   </p>
                 </motion.section>
               )}
@@ -219,28 +214,28 @@ export function PolicyDrawer({
                   <MetaRow
                     icon={UserRound}
                     label="Uploaded by"
-                    value={policy.uploadedBy.fullName}
+                    value={doc.uploadedBy.fullName}
                   />
                   <MetaRow
                     icon={CalendarDays}
                     label="Uploaded"
-                    value={`${new Date(policy.createdAt).toLocaleDateString()} · ${formatPolicyRelativeTime(policy.createdAt)}`}
+                    value={`${new Date(doc.createdAt).toLocaleDateString()} · ${formatPolicyRelativeTime(doc.createdAt)}`}
                   />
-                  {policy.reviewedBy && (
+                  {doc.reviewedBy && (
                     <MetaRow
                       icon={UserCheck}
                       label="Reviewed by"
-                      value={policy.reviewedBy.fullName}
+                      value={doc.reviewedBy.fullName}
                       tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
                     />
                   )}
                   {reviewedAt && (
                     <MetaRow
                       icon={CalendarDays}
-                      label={policy.status === "REJECTED" ? "Rejected" : "Approved"}
+                      label={doc.status === "REJECTED" ? "Rejected" : "Approved"}
                       value={`${new Date(reviewedAt).toLocaleDateString()} · ${formatPolicyRelativeTime(reviewedAt)}`}
                       tone={
-                        policy.status === "REJECTED"
+                        doc.status === "REJECTED"
                           ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
                           : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
                       }
@@ -248,7 +243,7 @@ export function PolicyDrawer({
                   )}
                 </div>
 
-                {policy.rejectionReason && (
+                {doc.rejectionReason && (
                   <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 px-3.5 py-3 dark:border-rose-800 dark:bg-rose-950/30">
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300">
                       <ShieldAlert className="size-3.5" />
@@ -258,7 +253,7 @@ export function PolicyDrawer({
                         Rejection reason
                       </p>
                       <p className="mt-0.5 font-sans text-sm text-rose-800 dark:text-rose-200">
-                        {policy.rejectionReason}
+                        {doc.rejectionReason}
                       </p>
                     </div>
                   </div>
@@ -266,7 +261,7 @@ export function PolicyDrawer({
 
                 <button
                   type="button"
-                  onClick={() => downloadPolicyFile(policy)}
+                  onClick={() => downloadPolicyFile(doc)}
                   className="btn-primary mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm sm:w-auto"
                 >
                   <Download className="size-4" />
@@ -303,14 +298,14 @@ export function PolicyDrawer({
                   <PolicyVersionTimeline
                     versions={versionsQuery.data?.versions ?? []}
                     currentVersionId={versionsQuery.data?.currentVersionId ?? null}
-                    selectedId={policy.id}
+                    selectedId={doc.id}
                     onSelect={onSelectVersion}
                   />
                 )}
               </motion.section>
             </div>
 
-            {canReview && policy.status === "PENDING" && (
+            {canReview && doc.status === "PENDING" && (
               <div className="flex gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
                 <button
                   type="button"
@@ -330,9 +325,6 @@ export function PolicyDrawer({
                 </button>
               </div>
             )}
-          </motion.aside>
-        </>
-      )}
-    </AnimatePresence>
+    </ViewDrawerChrome>
   );
 }

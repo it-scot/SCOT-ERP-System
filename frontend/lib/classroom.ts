@@ -58,6 +58,9 @@ export type ClassroomBooking = {
   reason: string;
   facilities: string[];
   facilitiesOther: string | null;
+  generatorReason: string | null;
+  inChargeUserId: string | null;
+  inChargeOther: string | null;
   status: ClassroomBookingStatus;
   recurrenceFreq: ClassroomRecurrenceFreq;
   recurrenceGroupId: string | null;
@@ -74,6 +77,7 @@ export type ClassroomBooking = {
     room: ClassroomRoom;
   }[];
   booker: ClassroomPerson;
+  inChargeUser: ClassroomPerson | null;
   department: { id: string; name: string; code: string | null };
   cancelledBy: {
     id: string;
@@ -112,11 +116,21 @@ export type CreateBookingPayload = {
   reason: string;
   facilities?: ClassroomFacility[];
   facilitiesOther?: string;
+  generatorReason?: string;
+  inChargeUserId?: string;
+  inChargeOther?: string;
   recurrenceFreq?: ClassroomRecurrenceFreq;
   recurrenceCount?: number;
   freezeOverrideReason?: string;
   actorRole?: DashboardView;
 };
+
+/** Display label for who is conducting the session. */
+export function formatInCharge(booking: ClassroomBooking) {
+  if (booking.inChargeOther?.trim()) return booking.inChargeOther.trim();
+  if (booking.inChargeUser?.fullName) return booking.inChargeUser.fullName;
+  return booking.booker.fullName;
+}
 
 export type CancelBookingPayload = {
   actorUserId: string;
@@ -131,6 +145,7 @@ export type BookingFilters = {
   to?: string;
   departmentId?: string;
   roomId?: string;
+  bookerId?: string;
 };
 
 export function canManageRooms(view: DashboardView) {
@@ -310,6 +325,8 @@ export function fetchMyBookings(userId: string, filters?: BookingFilters) {
     status: filters?.status,
     from: filters?.from,
     to: filters?.to,
+    roomId: filters?.roomId,
+    bookerId: filters?.bookerId,
   });
 }
 
@@ -322,6 +339,8 @@ export function fetchDepartmentBookings(
     status: filters?.status,
     from: filters?.from,
     to: filters?.to,
+    roomId: filters?.roomId,
+    bookerId: filters?.bookerId,
   });
 }
 
@@ -338,6 +357,7 @@ export function fetchAllBookings(
     to: filters?.to,
     departmentId: filters?.departmentId,
     roomId: filters?.roomId,
+    bookerId: filters?.bookerId,
   });
 }
 

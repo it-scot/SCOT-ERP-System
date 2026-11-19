@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
@@ -419,31 +418,27 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
         </>
       )}
 
-      <AnimatePresence>
-        {selected && (
-          <AssetDrawer
-            key={selected.id}
-            asset={selected}
-            onClose={closeAsset}
-            onEdit={() => setParams({ edit: selected.id })}
-            onAssign={() => setParams({ assign: "1", asset: selected.id })}
-            onRepair={() => setParams({ repair: "1", asset: selected.id })}
-            onLoanReplacement={
-              selected.status === "UNDER_REPAIR"
-                ? () => {
-                    const openRepair = (repairsQuery.data ?? []).find(
-                      (repair) =>
-                        repair.assetId === selected.id &&
-                        (repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
-                    );
-                    if (openRepair) handleLoanReplacement(openRepair);
-                    else setParams({ assign: "1", temp: "1", asset: selected.id });
-                  }
-                : undefined
-            }
-          />
-        )}
-      </AnimatePresence>
+      <AssetDrawer
+        asset={selected}
+        onClose={closeAsset}
+        onEdit={() => selected && setParams({ edit: selected.id })}
+        onAssign={() => selected && setParams({ assign: "1", asset: selected.id })}
+        onRepair={() => selected && setParams({ repair: "1", asset: selected.id })}
+        onLoanReplacement={
+          selected?.status === "UNDER_REPAIR"
+            ? () => {
+                if (!selected) return;
+                const openRepair = (repairsQuery.data ?? []).find(
+                  (repair) =>
+                    repair.assetId === selected.id &&
+                    (repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
+                );
+                if (openRepair) handleLoanReplacement(openRepair);
+                else setParams({ assign: "1", temp: "1", asset: selected.id });
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

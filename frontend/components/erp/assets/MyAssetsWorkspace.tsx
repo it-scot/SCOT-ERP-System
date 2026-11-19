@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Package, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -175,9 +175,7 @@ export function MyAssetsWorkspace() {
         />
       )}
 
-      <AnimatePresence>
-        {selected && <MyAssetDrawer key={selected.id} asset={selected} onClose={closeAsset} />}
-      </AnimatePresence>
+      <MyAssetDrawer asset={selected} onClose={closeAsset} />
     </div>
   );
 }

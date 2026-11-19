@@ -668,6 +668,10 @@ export async function seedClassroomBookings(prisma: PrismaClient): Promise<void>
         seats: Math.min(sample.seats, room.capacity),
         reason,
         facilities: sample.facilities,
+        generatorReason: sample.facilities.includes('GENERATOR')
+          ? 'Seed: backup power for AV / exam equipment'
+          : null,
+        inChargeUserId: booker.id,
         status: ClassroomBookingStatus.CONFIRMED,
         recurrenceFreq: ClassroomRecurrenceFreq.NONE,
         rooms: {

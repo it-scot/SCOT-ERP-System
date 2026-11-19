@@ -102,7 +102,7 @@ export function DailyTimelinePanel({
         <div
           className={cn(
             "flex min-h-[280px] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm",
-            "h-[calc(100vh-340px)] max-h-[calc(100vh-340px)]",
+            "h-[calc(100vh-300px)] max-h-[calc(100vh-300px)]",
             "dark:border-border dark:bg-card/90",
           )}
         >
@@ -209,35 +209,45 @@ export function DailyTimelinePanel({
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {!query.isLoading && rows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <span className="text-[11px] font-medium text-slate-500">
-            Department colors
-          </span>
-          {activeLegend.map((tone) => (
-            <span
-              key={tone.label}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/80 px-2.5 py-1 text-[10px] text-slate-700 dark:border-border dark:bg-card/80 dark:text-slate-200"
+          {/* Legend pinned to bottom of timeline card — does not scroll with rooms */}
+          {rows.length > 0 && (
+            <div
+              className={cn(
+                "shrink-0 border-t border-slate-200/80 bg-white/95 px-3 py-2.5 sm:px-4",
+                "dark:border-border dark:bg-card/95",
+              )}
             >
-              <span
-                className="timeline-dept-swatch size-2.5 rounded-full"
-                style={{ ["--dept-rgb" as string]: tone.rgb }}
-                aria-hidden
-              />
-              {tone.label}
-            </span>
-          ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500">
+                  Department colors
+                </span>
+                {activeLegend.map((tone) => (
+                  <span
+                    key={tone.label}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50/90 px-2.5 py-1 text-[10px] text-slate-700 dark:border-border dark:bg-muted/40 dark:text-slate-200"
+                  >
+                    <span
+                      className="timeline-dept-swatch size-2.5 rounded-full"
+                      style={{ ["--dept-rgb" as string]: tone.rgb }}
+                      aria-hidden
+                    />
+                    {tone.label}
+                  </span>
+                ))}
+              </div>
+              {rows.some((r) => r.bookings.length > 0) && (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Click a block to open booking details
+                  {rows[0]
+                    ? ` · rooms like ${formatRoomLabel(rows[0].room)}`
+                    : ""}
+                  .
+                </p>
+              )}
+            </div>
+          )}
         </div>
-      )}
-
-      {!query.isLoading && rows.some((r) => r.bookings.length > 0) && (
-        <p className="text-[11px] text-slate-500 shrink-0">
-          Click a block to open booking details
-          {rows[0] ? ` · rooms like ${formatRoomLabel(rows[0].room)}` : ""}.
-        </p>
       )}
     </div>
   );

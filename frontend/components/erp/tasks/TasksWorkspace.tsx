@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { FileDown, LayoutGrid, Plus, SendHorizontal, Table2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -450,18 +449,16 @@ export function TasksWorkspace() {
             </>
           )}
 
-          <AnimatePresence>
-            {selected && userId && (
-              <TaskDrawer
-                task={selected}
-                actorUserId={userId}
-                mode={isHod ? "team" : "own"}
-                departmentId={actor.user?.departmentId ?? null}
-                onClose={() => router.push("/tasks")}
-                onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
-              />
-            )}
-          </AnimatePresence>
+          {userId && (
+            <TaskDrawer
+              task={selected}
+              actorUserId={userId}
+              mode={isHod ? "team" : "own"}
+              departmentId={actor.user?.departmentId ?? null}
+              onClose={() => router.push("/tasks")}
+              onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
+            />
+          )}
         </>
       )}
       </div>

@@ -12,7 +12,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
@@ -73,7 +74,7 @@ export function StaffProfileDrawer({
   onPreviewPhoto,
   onClose,
 }: {
-  user: UserListItem;
+  user: UserListItem | null;
   detail?: UserDetail;
   loading: boolean;
   canManage?: boolean;
@@ -87,42 +88,35 @@ export function StaffProfileDrawer({
   onPreviewPhoto?: () => void;
   onClose: () => void;
 }) {
+  const cached = useRef<UserListItem | null>(user);
+  if (user) cached.current = user;
+  const subject = user ?? cached.current;
+  const open = Boolean(user);
   const { view } = useDashboardView();
   const actor = useDashboardActor();
   const canViewFull = PRIVILEGED_VIEWS.has(view);
-  const profile = detail ?? user;
-  const deleted = isInactiveStaff(profile);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [confirmReactivate, setConfirmReactivate] = useState(false);
   const leaveQuery = useLeaveBalances(
-    canViewFull ? user.id : null,
+    canViewFull && subject ? subject.id : null,
     new Date().getFullYear(),
   );
   const annual = pickBalance(leaveQuery.data?.balances, "ANNUAL");
   const casual = pickBalance(leaveQuery.data?.balances, "CASUAL");
-  const lettersQuery = useLetters(canViewFull ? user.id : null);
-  const createLetter = useCreateLetter(user.id);
-  const deleteLetter = useDeleteLetter(user.id);
+  const lettersQuery = useLetters(canViewFull && subject ? subject.id : null);
+  const createLetter = useCreateLetter(subject?.id ?? "");
+  const deleteLetter = useDeleteLetter(subject?.id ?? "");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReactivate, setConfirmReactivate] = useState(false);
+  if (!subject) return null;
+  const profile = detail ?? subject;
+  const deleted = isInactiveStaff(profile);
 
   return (
     <>
-      <motion.div
-        className="fixed inset-0 z-[60] bg-navy/30 backdrop-blur-sm dark:bg-black/55"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={(event) => {
-          if (event.target !== event.currentTarget) return;
-          if (document.querySelector('[role="dialog"][data-state="open"]')) return;
-          onClose();
-        }}
-      />
-      <motion.aside
-        className="fixed inset-y-0 right-0 z-[70] flex h-dvh w-full max-w-xl flex-col overflow-hidden border-l border-border bg-background shadow-2xl"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        panelClassName="max-w-xl overflow-hidden border-border bg-background"
+        backdropClassName="bg-navy/30 backdrop-blur-sm dark:bg-black/55"
       >
         <DrawerHero
           profile={profile}
@@ -332,9 +326,9 @@ export function StaffProfileDrawer({
             Close
           </button>
         </div>
-      </motion.aside>
+      </ViewDrawerChrome>
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+      <AlertDialog open={confirmDelete && open} onOpenChange={setConfirmDelete}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this staff member?</AlertDialogTitle>
@@ -366,7 +360,7 @@ export function StaffProfileDrawer({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={confirmReactivate} onOpenChange={setConfirmReactivate}>
+      <AlertDialog open={confirmReactivate && open} onOpenChange={setConfirmReactivate}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Reactivate this staff member?</AlertDialogTitle>

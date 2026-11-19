@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { CalendarPlus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -93,15 +92,13 @@ export function LeaveWorkspace() {
         />
       )}
 
-      <AnimatePresence>
-        {selected && userId && (
-          <LeaveDrawer
-            request={selected}
-            userId={userId}
-            onClose={() => router.push("/leaves")}
-          />
-        )}
-      </AnimatePresence>
+      {userId && (
+        <LeaveDrawer
+          request={selected}
+          userId={userId}
+          onClose={() => router.push("/leaves")}
+        />
+      )}
 
       {userId && (
         <ApplyLeaveDialog

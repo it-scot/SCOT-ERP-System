@@ -3,7 +3,14 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  InChargeSelect,
+  type InChargeMode,
+} from "@/components/erp/classroom/InChargeSelect";
+import { DatePicker } from "@/components/ui/date-picker";
 import { useCreateBooking, useClassroomRooms } from "@/hooks/use-classroom";
+import { useUsers } from "@/hooks/use-users";
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
   canOverrideFreeze,
@@ -15,7 +22,6 @@ import {
   type ClassroomFacility,
   type ClassroomRecurrenceFreq,
 } from "@/lib/classroom";
-import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -38,6 +44,7 @@ export function BookClassroomDialog({
   onClose: () => void;
 }) {
   const roomsQuery = useClassroomRooms(false);
+  const staffQuery = useUsers();
   const create = useCreateBooking();
   const minDate = earliestBookableDateISO();
   const canFreeze = canOverrideFreeze(actorRole);
@@ -50,6 +57,10 @@ export function BookClassroomDialog({
   const [reason, setReason] = useState("");
   const [facilities, setFacilities] = useState<ClassroomFacility[]>([]);
   const [facilitiesOther, setFacilitiesOther] = useState("");
+  const [generatorReason, setGeneratorReason] = useState("");
+  const [inChargeMode, setInChargeMode] = useState<InChargeMode>("staff");
+  const [inChargeUserId, setInChargeUserId] = useState(bookerId);
+  const [inChargeOther, setInChargeOther] = useState("");
   const [recurrenceFreq, setRecurrenceFreq] =
     useState<ClassroomRecurrenceFreq>("NONE");
   const [recurrenceCount, setRecurrenceCount] = useState(2);
@@ -67,10 +78,14 @@ export function BookClassroomDialog({
     setReason("");
     setFacilities([]);
     setFacilitiesOther("");
+    setGeneratorReason("");
+    setInChargeMode("staff");
+    setInChargeUserId(bookerId);
+    setInChargeOther("");
     setRecurrenceFreq("NONE");
     setRecurrenceCount(2);
     setFreezeOverrideReason("");
-  }, [open, minDate, prefill]);
+  }, [open, minDate, prefill, bookerId]);
 
   useEffect(() => {
     if (!open) return;
@@ -95,14 +110,24 @@ export function BookClassroomDialog({
   };
 
   const toggleFacility = (f: ClassroomFacility) => {
-    setFacilities((prev) =>
-      prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f],
-    );
+    setFacilities((prev) => {
+      const next = prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f];
+      if (!next.includes("GENERATOR")) setGeneratorReason("");
+      return next;
+    });
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roomIds.length) return;
+    if (facilities.includes("GENERATOR") && generatorReason.trim().length < 3) {
+      toast.error("Please enter a generator reason (at least 3 characters).");
+      return;
+    }
+    if (inChargeMode === "other" && inChargeOther.trim().length < 2) {
+      toast.error("Please enter the in-charge / lecturer name.");
+      return;
+    }
     try {
       await create.mutateAsync({
         bookerId,
@@ -116,6 +141,13 @@ export function BookClassroomDialog({
         facilitiesOther: facilities.includes("OTHER")
           ? facilitiesOther.trim()
           : undefined,
+        generatorReason: facilities.includes("GENERATOR")
+          ? generatorReason.trim()
+          : undefined,
+        inChargeUserId:
+          inChargeMode === "staff" ? inChargeUserId || bookerId : undefined,
+        inChargeOther:
+          inChargeMode === "other" ? inChargeOther.trim() : undefined,
         recurrenceFreq,
         recurrenceCount:
           recurrenceFreq === "NONE" ? undefined : recurrenceCount,
@@ -309,6 +341,23 @@ export function BookClassroomDialog({
               </div>
 
               <div>
+                <label className={labelCls}>In charge / Lecturer</label>
+                <p className="mb-1.5 text-[11px] text-slate-500">
+                  Defaults to you. Pick another staff member or Other for a guest.
+                </p>
+                <InChargeSelect
+                  staff={staffQuery.data ?? []}
+                  mode={inChargeMode}
+                  userId={inChargeUserId}
+                  otherName={inChargeOther}
+                  onModeChange={setInChargeMode}
+                  onUserChange={setInChargeUserId}
+                  onOtherChange={setInChargeOther}
+                  loading={staffQuery.isLoading}
+                />
+              </div>
+
+              <div>
                 <p className={labelCls}>Facilities</p>
                 <div className="flex flex-wrap gap-2">
                   {FACILITY_OPTIONS.map((f) => {
@@ -330,6 +379,23 @@ export function BookClassroomDialog({
                     );
                   })}
                 </div>
+                {facilities.includes("GENERATOR") && (
+                  <div className="mt-2">
+                    <label className={labelCls} htmlFor="cb-generator-reason">
+                      Generator reason <span className="text-rose-600">*</span>
+                    </label>
+                    <textarea
+                      id="cb-generator-reason"
+                      required
+                      minLength={3}
+                      rows={2}
+                      value={generatorReason}
+                      onChange={(e) => setGeneratorReason(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200/80 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-200"
+                      placeholder="Why is a generator required?"
+                    />
+                  </div>
+                )}
                 {facilities.includes("OTHER") && (
                   <input
                     className={cn(field, "mt-2")}

@@ -1,6 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useRef } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import {
   Building2,
   CalendarClock,
@@ -75,14 +77,18 @@ export function TaskDrawer({
   onClose,
   onSelectAssignee,
 }: {
-  task: TeamTask;
+  task: TeamTask | null;
   actorUserId: string;
   mode: "own" | "team";
   departmentId?: string | null;
   onClose: () => void;
   onSelectAssignee?: (taskId: string) => void;
 }) {
-  const detailQuery = useTask(task.id, actorUserId);
+  const cached = useRef<TeamTask | null>(task);
+  if (task) cached.current = task;
+  const row = task ?? cached.current;
+  const open = Boolean(task);
+  const detailQuery = useTask(row?.id ?? null, actorUserId);
   const updateStatus = useUpdateTaskStatus(actorUserId);
   const review = useReviewTask(actorUserId);
   const cancel = useCancelTask(actorUserId);
@@ -90,7 +96,19 @@ export function TaskDrawer({
   const addAttachments = useAddTaskAttachments(actorUserId);
   const settingsQuery = useSettings();
 
-  const detail = detailQuery.data ?? task;
+  const [editOpen, setEditOpen] = useState(false);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [comment, setComment] = useState("");
+
+  const maxMb = Math.max(
+    settingsQuery.data?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB,
+    settingsQuery.data?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB,
+  );
+
+  if (!row) return null;
+
+  const detail = detailQuery.data ?? row;
   const groupAssignees = resolveGroupAssignees(detail);
   const isMultiAssign = groupAssignees.length > 1;
   const nextStatus = TASK_NEXT_STATUS[detail.status];
@@ -106,16 +124,6 @@ export function TaskDrawer({
   const canComment =
     detail.status !== "CANCELLED" &&
     (mode === "team" || detail.assignedToId === actorUserId);
-
-  const [editOpen, setEditOpen] = useState(false);
-  const [reassignOpen, setReassignOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [comment, setComment] = useState("");
-
-  const maxMb = Math.max(
-    settingsQuery.data?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB,
-    settingsQuery.data?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB,
-  );
 
   const dueRelative = formatTaskDueRelative(detail.dueDate);
   const dueLabel = dueRelative
@@ -137,7 +145,7 @@ export function TaskDrawer({
   };
 
   const onUpload = async (list: FileList | null) => {
-    if (!list?.length) return;
+    if (!list?.length || !detail) return;
     try {
       const attachments = await filesToTaskAttachments(Array.from(list), maxMb);
       await addAttachments.mutateAsync({ id: detail.id, attachments });
@@ -148,25 +156,11 @@ export function TaskDrawer({
 
   return (
     <>
-      <motion.button
-        type="button"
-        key="task-backdrop"
-        aria-label="Close task details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        key="task-panel"
-        role="dialog"
-        aria-labelledby="task-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        labelledBy="task-detail-title"
+        panelClassName="z-[80] max-w-md sm:max-w-lg"
       >
         <DrawerDarkHeader
           eyebrow={mode === "team" ? "Team task" : "My task"}
@@ -421,11 +415,11 @@ export function TaskDrawer({
             )}
           </div>
         )}
-      </motion.aside>
+      </ViewDrawerChrome>
 
       {canEdit && (
         <EditTaskDialog
-          open={editOpen}
+          open={editOpen && open}
           task={detail}
           actorUserId={actorUserId}
           onClose={() => setEditOpen(false)}
@@ -434,7 +428,7 @@ export function TaskDrawer({
 
       {canReassign && (
         <ReassignTaskDialog
-          open={reassignOpen}
+          open={reassignOpen && open}
           task={detail}
           actorUserId={actorUserId}
           departmentId={departmentId ?? detail.departmentId}
@@ -442,7 +436,7 @@ export function TaskDrawer({
         />
       )}
 
-      <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+      <AlertDialog open={cancelOpen && open} onOpenChange={setCancelOpen}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel this task?</AlertDialogTitle>

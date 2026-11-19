@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import {
   ClipboardList,
   Download,
@@ -671,37 +670,36 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         />
       )}
 
-      <AnimatePresence>
-        {selectedAsset && (
-          <AssetDrawer
-            key={selectedAsset.id}
-            asset={selectedAsset}
-            onClose={() => setSelectedAssetId(null)}
-            onEdit={() => {
-              setSelectedAssetId(null);
-              router.push(`${assetsPath}?edit=${selectedAsset.id}`);
-            }}
-            onAssign={() => {
-              setSelectedAssetId(null);
-              router.push(`${assetsPath}?assign=1&asset=${selectedAsset.id}`);
-            }}
-            onRepair={() => {
-              setSelectedAssetId(null);
-              router.push(`${assetsPath}?repair=1&asset=${selectedAsset.id}`);
-            }}
-            onLoanReplacement={
-              selectedAsset.status === "UNDER_REPAIR"
-                ? () => {
-                    setSelectedAssetId(null);
-                    router.push(
-                      `${assetsPath}?assign=1&temp=1&asset=${selectedAsset.id}`,
-                    );
-                  }
-                : undefined
-            }
-          />
-        )}
-      </AnimatePresence>
+      <AssetDrawer
+        asset={selectedAsset}
+        onClose={() => setSelectedAssetId(null)}
+        onEdit={() => {
+          if (!selectedAsset) return;
+          setSelectedAssetId(null);
+          router.push(`${assetsPath}?edit=${selectedAsset.id}`);
+        }}
+        onAssign={() => {
+          if (!selectedAsset) return;
+          setSelectedAssetId(null);
+          router.push(`${assetsPath}?assign=1&asset=${selectedAsset.id}`);
+        }}
+        onRepair={() => {
+          if (!selectedAsset) return;
+          setSelectedAssetId(null);
+          router.push(`${assetsPath}?repair=1&asset=${selectedAsset.id}`);
+        }}
+        onLoanReplacement={
+          selectedAsset?.status === "UNDER_REPAIR"
+            ? () => {
+                if (!selectedAsset) return;
+                setSelectedAssetId(null);
+                router.push(
+                  `${assetsPath}?assign=1&temp=1&asset=${selectedAsset.id}`,
+                );
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

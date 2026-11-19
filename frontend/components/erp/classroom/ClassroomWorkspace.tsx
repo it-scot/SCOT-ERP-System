@@ -1,12 +1,15 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { CalendarPlus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { BookClassroomDialog } from "@/components/erp/classroom/BookClassroomDialog";
 import { BookingDrawer } from "@/components/erp/classroom/BookingDrawer";
+import {
+  BookingListFilters,
+  type BookingListFilterState,
+} from "@/components/erp/classroom/BookingListFilters";
 import { CalendarDayDialog } from "@/components/erp/classroom/CalendarDayDialog";
 import { ClassroomCalendar } from "@/components/erp/classroom/ClassroomCalendar";
 import { ClassroomActivityLogPanel } from "@/components/erp/classroom/ClassroomActivityLogPanel";
@@ -18,6 +21,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   useAllClassroomBookings,
   useClassroomCalendar,
+  useClassroomRooms,
   useDepartmentClassroomBookings,
   useMyClassroomBookings,
 } from "@/hooks/use-classroom";
@@ -30,8 +34,8 @@ import {
   formatRoomLabel,
   type BookClassroomPrefill,
   type ClassroomBooking,
-  type ClassroomBookingStatus,
   type ClassroomCalendarScope,
+  type ClassroomPerson,
 } from "@/lib/classroom";
 import { cn } from "@/lib/utils";
 
@@ -45,8 +49,13 @@ type Tab =
   | "rooms"
   | "activity";
 
-const filterSelect =
-  "h-9 rounded-lg border border-slate-200/80 bg-white/90 px-3 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-200";
+const EMPTY_LIST_FILTERS: BookingListFilterState = {
+  status: "ALL",
+  from: "",
+  to: "",
+  bookerId: "",
+  roomId: "",
+};
 
 export function ClassroomWorkspace() {
   const router = useRouter();
@@ -114,7 +123,8 @@ export function ClassroomWorkspace() {
     null,
   );
   const [dayISO, setDayISO] = useState<string | null>(null);
-  const [status, setStatus] = useState<ClassroomBookingStatus | "ALL">("ALL");
+  const [listFilters, setListFilters] =
+    useState<BookingListFilterState>(EMPTY_LIST_FILTERS);
   const now = new Date();
   const [calYear, setCalYear] = useState(now.getFullYear());
   const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
@@ -125,10 +135,23 @@ export function ClassroomWorkspace() {
     if (!showMyBookings && calScope === "MINE") setCalScope("ALL");
   }, [showMyBookings, calScope]);
 
+  const showListFilters =
+    activeTab === "mine" ||
+    activeTab === "department" ||
+    activeTab === "all";
+
+  /** Status / date / room via API; booker applied client-side so dropdown options stay stable. */
   const filters = useMemo(
-    () => ({ status: status === "ALL" ? undefined : status }),
-    [status],
+    () => ({
+      status: listFilters.status === "ALL" ? undefined : listFilters.status,
+      from: listFilters.from || undefined,
+      to: listFilters.to || undefined,
+      roomId: listFilters.roomId || undefined,
+    }),
+    [listFilters.status, listFilters.from, listFilters.to, listFilters.roomId],
   );
+
+  const roomsQuery = useClassroomRooms(false);
 
   const mine = useMyClassroomBookings(
     activeTab === "mine" ? userId : null,
@@ -166,7 +189,7 @@ export function ClassroomWorkspace() {
     activeTab === "calendar",
   );
 
-  const list: ClassroomBooking[] =
+  const listRaw: ClassroomBooking[] =
     activeTab === "mine"
       ? (mine.data ?? [])
       : activeTab === "department"
@@ -174,6 +197,19 @@ export function ClassroomWorkspace() {
         : activeTab === "all"
           ? (all.data ?? [])
           : [];
+
+  const bookerOptions = useMemo(() => {
+    const map = new Map<string, ClassroomPerson>();
+    for (const row of listRaw) {
+      map.set(row.booker.id, row.booker);
+    }
+    return Array.from(map.values());
+  }, [listRaw]);
+
+  const list = useMemo(() => {
+    if (!listFilters.bookerId) return listRaw;
+    return listRaw.filter((row) => row.bookerId === listFilters.bookerId);
+  }, [listRaw, listFilters.bookerId]);
 
   const selected = useMemo(() => {
     const pools = [
@@ -204,6 +240,7 @@ export function ClassroomWorkspace() {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", tab);
     params.delete("id");
+    setListFilters(EMPTY_LIST_FILTERS);
     router.push(`/classroom?${params.toString()}`);
   };
 
@@ -260,40 +297,37 @@ export function ClassroomWorkspace() {
         )}
       </PageHeader>
 
-      <div className="sticky top-16 z-20 -mx-1 flex flex-wrap items-center gap-2 border-b border-slate-200/60 bg-[#f0f3ff]/95 px-1 py-3 backdrop-blur-md dark:border-border dark:bg-background/95">
-        <div className="flex flex-wrap gap-1 rounded-xl bg-white/80 p-1 dark:bg-card/80">
-          {tabs
-            .filter((t) => t.show)
-            .map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                  activeTab === t.id
-                    ? "bg-[#071b3c] text-white dark:bg-[#224c94]"
-                    : "text-slate-600 hover:bg-muted dark:text-slate-300",
-                )}
-              >
-                {t.label}
-              </button>
-            ))}
+      <div className="sticky top-16 z-20 -mx-1 space-y-3 border-b border-slate-200/60 bg-[#f0f3ff]/95 px-1 py-3 backdrop-blur-md dark:border-border dark:bg-background/95">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1 rounded-xl bg-white/80 p-1 dark:bg-card/80">
+            {tabs
+              .filter((t) => t.show)
+              .map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                    activeTab === t.id
+                      ? "bg-[#071b3c] text-white dark:bg-[#224c94]"
+                      : "text-slate-600 hover:bg-muted dark:text-slate-300",
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+          </div>
         </div>
-        {(activeTab === "mine" ||
-          activeTab === "department" ||
-          activeTab === "all") && (
-          <select
-            value={status}
-            onChange={(e) =>
-              setStatus(e.target.value as ClassroomBookingStatus | "ALL")
-            }
-            className={cn(filterSelect, "ml-auto")}
-          >
-            <option value="ALL">All statuses</option>
-            <option value="CONFIRMED">Confirmed</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
+        {showListFilters && (
+          <BookingListFilters
+            value={listFilters}
+            onChange={setListFilters}
+            bookers={bookerOptions}
+            rooms={roomsQuery.data ?? []}
+            bookersLoading={listLoading}
+            roomsLoading={roomsQuery.isLoading}
+          />
         )}
       </div>
 
@@ -361,17 +395,28 @@ export function ClassroomWorkspace() {
                 No bookings found
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                {canBook
-                  ? "Book a classroom at least 2 days in advance."
-                  : "Nothing to show for this filter."}
+                {listFilters.status !== "ALL" ||
+                listFilters.from ||
+                listFilters.to ||
+                listFilters.bookerId ||
+                listFilters.roomId
+                  ? "Try clearing or adjusting the filters above."
+                  : canBook
+                    ? "Book a classroom at least 2 days in advance."
+                    : "Nothing to show yet."}
               </p>
             </div>
           )}
           {!listLoading && list.length > 0 && (
             <>
-              <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm md:block dark:border-border dark:bg-card/90">
+              <div
+                className={cn(
+                  "hidden max-h-[calc(100vh-20rem)] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm md:block",
+                  "dark:border-border dark:bg-card/90",
+                )}
+              >
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500 dark:bg-muted/40 dark:text-slate-400">
+                  <thead className="sticky top-0 z-10 border-b bg-slate-50/95 text-xs uppercase tracking-wide text-slate-500 backdrop-blur-sm dark:bg-muted/95 dark:text-slate-400">
                     <tr>
                       <th className="px-4 py-3 font-medium">Date</th>
                       <th className="px-4 py-3 font-medium">Time</th>
@@ -411,7 +456,7 @@ export function ClassroomWorkspace() {
                 </table>
               </div>
 
-              <div className="grid gap-3 md:hidden">
+              <div className="grid max-h-[calc(100vh-20rem)] gap-3 overflow-y-auto md:hidden">
                 {list.map((row) => (
                   <button
                     key={row.id}
@@ -444,16 +489,12 @@ export function ClassroomWorkspace() {
         </>
       )}
 
-      <AnimatePresence>
-        {selected && (
-          <BookingDrawer
-            booking={selected}
-            actorUserId={userId}
-            actorRole={view}
-            onClose={closeDrawer}
-          />
-        )}
-      </AnimatePresence>
+      <BookingDrawer
+        booking={selected}
+        actorUserId={userId}
+        actorRole={view}
+        onClose={closeDrawer}
+      />
 
       <CalendarDayDialog
         open={Boolean(dayISO)}

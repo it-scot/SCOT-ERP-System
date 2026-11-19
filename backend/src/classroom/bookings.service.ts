@@ -8,6 +8,7 @@ import {
   ClassroomBookingLogAction,
   ClassroomBookingStatus,
   ClassroomRecurrenceFreq,
+  EmploymentStatus,
   NotificationType,
   Prisma,
   Role,
@@ -44,6 +45,18 @@ import {
   FindWeekendQueryDto,
 } from './dto/find-bookings-query.dto';
 
+const PERSON_SELECT = {
+  id: true,
+  fullName: true,
+  firstName: true,
+  lastName: true,
+  employeeId: true,
+  email: true,
+  role: true,
+  departmentId: true,
+  department: { select: { id: true, name: true, code: true } },
+} satisfies Prisma.UserSelect;
+
 const BOOKING_INCLUDE = {
   rooms: {
     include: {
@@ -51,17 +64,10 @@ const BOOKING_INCLUDE = {
     },
   },
   booker: {
-    select: {
-      id: true,
-      fullName: true,
-      firstName: true,
-      lastName: true,
-      employeeId: true,
-      email: true,
-      role: true,
-      departmentId: true,
-      department: { select: { id: true, name: true, code: true } },
-    },
+    select: PERSON_SELECT,
+  },
+  inChargeUser: {
+    select: PERSON_SELECT,
   },
   department: { select: { id: true, name: true, code: true } },
   cancelledBy: {
@@ -133,7 +139,39 @@ export class BookingsService {
     const booker = await this.resolveBooker(dto.bookerId);
     const { start, end } = assertTimeRange(dto.startTime, dto.endTime);
     const facilities = dto.facilities ?? [];
-    assertFacilities(facilities, dto.facilitiesOther);
+    assertFacilities(facilities, dto.facilitiesOther, dto.generatorReason);
+
+    const inChargeOther = dto.inChargeOther?.trim() || null;
+    let inChargeUserId: string | null = null;
+    if (inChargeOther) {
+      if (inChargeOther.length < 2) {
+        throw new BadRequestException(
+          'In charge name must be at least 2 characters.',
+        );
+      }
+      inChargeUserId = null;
+    } else if (dto.inChargeUserId?.trim()) {
+      const inCharge = await this.prisma.user.findFirst({
+        where: {
+          id: dto.inChargeUserId.trim(),
+          isSystemAdmin: false,
+          status: {
+            notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED],
+          },
+        },
+        select: { id: true },
+      });
+      if (!inCharge) {
+        throw new BadRequestException('Selected in-charge staff member is invalid.');
+      }
+      inChargeUserId = inCharge.id;
+    } else {
+      inChargeUserId = booker.id;
+    }
+
+    const generatorReason = facilities.includes('GENERATOR')
+      ? dto.generatorReason!.trim()
+      : null;
 
     const date = parseDateOnly(dto.date, 'date');
     const earliest = earliestBookableDate();
@@ -221,6 +259,9 @@ export class BookingsService {
             facilitiesOther: facilities.includes('OTHER')
               ? dto.facilitiesOther!.trim()
               : null,
+            generatorReason,
+            inChargeUserId,
+            inChargeOther,
             status: ClassroomBookingStatus.CONFIRMED,
             recurrenceFreq: freq,
             recurrenceGroupId: groupId,
@@ -322,9 +363,15 @@ export class BookingsService {
   }
 
   async findMine(query: FindMyBookingsQueryDto) {
+    if (query.bookerId && query.bookerId !== query.userId) {
+      return [];
+    }
     const where: Prisma.ClassroomBookingWhereInput = {
       bookerId: query.userId,
       ...(query.status ? { status: query.status } : {}),
+      ...(query.roomId
+        ? { rooms: { some: { roomId: query.roomId } } }
+        : {}),
       ...this.dateRange(query.from, query.to),
     };
     return this.prisma.classroomBooking.findMany({
@@ -352,6 +399,10 @@ export class BookingsService {
       where: {
         departmentId: hod.departmentId,
         ...(query.status ? { status: query.status } : {}),
+        ...(query.bookerId ? { bookerId: query.bookerId } : {}),
+        ...(query.roomId
+          ? { rooms: { some: { roomId: query.roomId } } }
+          : {}),
         ...this.dateRange(query.from, query.to),
       },
       include: BOOKING_INCLUDE,
@@ -365,6 +416,7 @@ export class BookingsService {
       where: {
         ...(query.status ? { status: query.status } : {}),
         ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+        ...(query.bookerId ? { bookerId: query.bookerId } : {}),
         ...(query.roomId
           ? { rooms: { some: { roomId: query.roomId } } }
           : {}),

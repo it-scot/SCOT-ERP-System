@@ -1,6 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useRef, useState } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import {
   CalendarDays,
   CalendarRange,
@@ -11,7 +13,6 @@ import {
   Paperclip,
   UserRound,
 } from "lucide-react";
-import { useState } from "react";
 import { LeaveProgress, leaveRejectedBy } from "@/components/erp/leave/LeaveProgress";
 import { LeaveStatusBadge } from "@/components/erp/leave/LeaveStatusBadge";
 import {
@@ -41,7 +42,7 @@ export function LeaveDrawer({
   onApprove,
   onReject,
 }: {
-  request: LeaveRequest;
+  request: LeaveRequest | null;
   userId: string;
   onClose: () => void;
   mode?: "own" | "review";
@@ -51,13 +52,18 @@ export function LeaveDrawer({
   onApprove?: () => void;
   onReject?: () => void;
 }) {
-  const detailQuery = useLeaveRequest(request.id, userId);
+  const cached = useRef<LeaveRequest | null>(request);
+  if (request) cached.current = request;
+  const display = request ?? cached.current;
+  const open = Boolean(request);
+  const detailQuery = useLeaveRequest(display?.id ?? null, userId);
   const cancel = useCancelLeave(userId);
   const [confirm, setConfirm] = useState(false);
+  if (!display) return null;
   const detail = {
-    ...request,
+    ...display,
     ...detailQuery.data,
-    user: detailQuery.data?.user ?? request.user,
+    user: detailQuery.data?.user ?? display.user,
   };
   const pending = isPendingLeave(detail.status);
   const canReview =
@@ -82,27 +88,12 @@ export function LeaveDrawer({
   };
 
   return (
-    <>
-      <motion.button
-        type="button"
-        key="leave-backdrop"
-        aria-label="Close leave details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        key="leave-panel"
-        role="dialog"
-        aria-labelledby="leave-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
-      >
+    <ViewDrawerChrome
+      open={open}
+      onClose={onClose}
+      labelledBy="leave-detail-title"
+      panelClassName="z-[80] max-w-md sm:max-w-lg"
+    >
         <DrawerDarkHeader
           eyebrow={eyebrow}
           title={LEAVE_TYPE_LABELS[detail.type]}
@@ -289,8 +280,7 @@ export function LeaveDrawer({
             )}
           </div>
         )}
-      </motion.aside>
-    </>
+    </ViewDrawerChrome>
   );
 }
 

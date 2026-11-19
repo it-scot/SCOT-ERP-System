@@ -560,22 +560,18 @@ export function AssetAssignmentsPanel({
         </section>
       )}
 
-      <AnimatePresence>
-        {selectedEmployee && (
-          <EmployeeAssetsDrawer
-            key={selectedEmployee.userId}
-            employee={selectedEmployee}
-            assets={assets}
-            scope={scope}
-            onClose={() => setSelectedUserId(null)}
-            onOpenAsset={onOpen}
-            onRecordReturn={() => {
-              onReturnEmployee(selectedEmployee.userId);
-              setSelectedUserId(null);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      <EmployeeAssetsDrawer
+        employee={selectedEmployee}
+        assets={assets}
+        scope={scope}
+        onClose={() => setSelectedUserId(null)}
+        onOpenAsset={onOpen}
+        onRecordReturn={() => {
+          if (!selectedEmployee) return;
+          onReturnEmployee(selectedEmployee.userId);
+          setSelectedUserId(null);
+        }}
+      />
     </div>
   );
 }

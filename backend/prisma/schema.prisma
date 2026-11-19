@@ -450,6 +450,7 @@ model User {
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
   classroomBookings             ClassroomBooking[]   @relation("ClassroomBooker")
   classroomCancellations        ClassroomBooking[]   @relation("ClassroomCanceller")
+  classroomInChargeBookings     ClassroomBooking[]   @relation("ClassroomInCharge")
   classroomFreezeOverrides      ClassroomFreezeOverride[] @relation("ClassroomFreezeActor")
   classroomRoomsCreated         ClassroomRoom[]      @relation("ClassroomRoomCreator")
   classroomBookingLogs          ClassroomBookingLog[] @relation("ClassroomBookingLogActor")
@@ -1204,6 +1205,13 @@ model ClassroomBooking {
   /// Requested facilities: GENERATOR, EXTENSION_CORD, MONITOR, OTHER
   facilities         String[]                @default([])
   facilitiesOther    String?
+  /// Required when GENERATOR is among requested facilities
+  generatorReason    String?
+  /// Staff member conducting the session (defaults to booker when set)
+  inChargeUser       User?                   @relation("ClassroomInCharge", fields: [inChargeUserId], references: [id])
+  inChargeUserId     String?
+  /// Free-text in-charge when not a staff member (guest lecturer, etc.)
+  inChargeOther      String?
   status             ClassroomBookingStatus  @default(CONFIRMED)
   recurrenceFreq     ClassroomRecurrenceFreq @default(NONE)
   recurrenceGroupId  String?

@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
@@ -164,21 +163,19 @@ export function LeaveApprovalsWorkspace() {
         onReject={setRejecting}
       />
 
-      <AnimatePresence>
-        {selected && (
-          <LeaveDrawer
-            request={selected}
-            userId={selected.userId}
-            mode="review"
-            reviewFor={isHr ? "hr" : "hod"}
-            approveLabel="Approve"
-            approving={approvingId === selected.id}
-            onClose={close}
-            onApprove={isHr ? undefined : () => void approve(selected)}
-            onReject={isHr ? undefined : () => setRejecting(selected)}
-          />
-        )}
-      </AnimatePresence>
+      <LeaveDrawer
+        request={selected}
+        userId={selected?.userId ?? ""}
+        mode="review"
+        reviewFor={isHr ? "hr" : "hod"}
+        approveLabel="Approve"
+        approving={Boolean(selected && approvingId === selected.id)}
+        onClose={close}
+        onApprove={
+          isHr || !selected ? undefined : () => void approve(selected)
+        }
+        onReject={isHr || !selected ? undefined : () => setRejecting(selected)}
+      />
 
       {!isHr && (
         <LeaveRejectDialog

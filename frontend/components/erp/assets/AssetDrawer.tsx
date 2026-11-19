@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import {
   Activity,
   Archive,
@@ -129,21 +129,26 @@ export function AssetDrawer({
   onRepair,
   onLoanReplacement,
 }: {
-  asset: Asset;
+  asset: Asset | null;
   onClose: () => void;
   onEdit: () => void;
   onAssign: () => void;
   onRepair: () => void;
   onLoanReplacement?: () => void;
 }) {
+  const cached = useRef<Asset | null>(asset);
+  if (asset) cached.current = asset;
+  const display = asset ?? cached.current;
+  const open = Boolean(asset);
   const actor = useDashboardActor();
   const deleteAsset = useDeleteAsset();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
-  const detailQuery = useAsset(asset.id);
-  const historyQuery = useAssetHistory(asset.id);
-  const assignmentsQuery = useAssetAssignments({ assetId: asset.id });
-  const detail = detailQuery.data ?? asset;
+  const detailQuery = useAsset(display?.id ?? null);
+  const historyQuery = useAssetHistory(display?.id ?? null);
+  const assignmentsQuery = useAssetAssignments({ assetId: display?.id });
+  if (!display) return null;
+  const detail = detailQuery.data ?? display;
   const assignee = currentAssignee(detail);
   const repairs = detail.repairs ?? [];
   const assignments = assignmentsQuery.data ?? detail.assignments ?? [];
@@ -167,23 +172,11 @@ export function AssetDrawer({
 
   return (
     <TooltipProvider delayDuration={200}>
-      <motion.button
-        type="button"
-        aria-label="Close asset details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        role="dialog"
-        aria-labelledby="asset-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[75] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-xl"
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        labelledBy="asset-detail-title"
+        panelClassName="max-w-md sm:max-w-xl"
       >
         <DrawerDarkHeader
           eyebrow={detail.assetCode}
@@ -487,10 +480,10 @@ export function AssetDrawer({
             )}
           </DrawerSection>
         </div>
-      </motion.aside>
+      </ViewDrawerChrome>
 
       <ProcurementConfirmDialog
-        open={deleteOpen}
+        open={deleteOpen && open}
         title={`Delete ${detail.assetCode}?`}
         description={`Delete ${detail.assetCode} (${detail.name})? This retires the asset so it no longer appears in the default list. Assigned or under-repair assets cannot be deleted.`}
         confirmLabel="Delete"

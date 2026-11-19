@@ -160,6 +160,7 @@ export function expandRecurrenceDates(
 export function assertFacilities(
   facilities: string[],
   facilitiesOther?: string | null,
+  generatorReason?: string | null,
 ) {
   for (const f of facilities) {
     if (!CLASSROOM_FACILITIES.includes(f as ClassroomFacilityKey)) {
@@ -171,6 +172,14 @@ export function assertFacilities(
     if (other.length < 2) {
       throw new BadRequestException(
         'Please describe the Other facility (at least 2 characters).',
+      );
+    }
+  }
+  if (facilities.includes('GENERATOR')) {
+    const reason = generatorReason?.trim() ?? '';
+    if (reason.length < 3) {
+      throw new BadRequestException(
+        'A generator reason is required (at least 3 characters).',
       );
     }
   }

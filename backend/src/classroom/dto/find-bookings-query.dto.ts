@@ -27,6 +27,15 @@ export class FindMyBookingsQueryDto {
   @IsOptional()
   @IsDateString()
   to?: string;
+
+  @IsOptional()
+  @IsString()
+  roomId?: string;
+
+  /** Optional; when set must match `userId` (My bookings are always own). */
+  @IsOptional()
+  @IsString()
+  bookerId?: string;
 }
 
 export class FindDepartmentBookingsQueryDto {
@@ -45,6 +54,14 @@ export class FindDepartmentBookingsQueryDto {
   @IsOptional()
   @IsDateString()
   to?: string;
+
+  @IsOptional()
+  @IsString()
+  roomId?: string;
+
+  @IsOptional()
+  @IsString()
+  bookerId?: string;
 }
 
 export class FindAllBookingsQueryDto {
@@ -66,6 +83,10 @@ export class FindAllBookingsQueryDto {
   @IsOptional()
   @IsString()
   roomId?: string;
+
+  @IsOptional()
+  @IsString()
+  bookerId?: string;
 
   @IsOptional()
   @IsDateString()

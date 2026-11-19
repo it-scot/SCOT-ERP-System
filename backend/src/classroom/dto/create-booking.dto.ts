@@ -70,6 +70,29 @@ export class CreateBookingDto {
   @MaxLength(200)
   facilitiesOther?: string;
 
+  @ValidateIf(
+    (dto: CreateBookingDto) =>
+      Array.isArray(dto.facilities) &&
+      dto.facilities.includes(ClassroomFacility.GENERATOR),
+  )
+  @IsString()
+  @MinLength(3)
+  @MaxLength(1000)
+  generatorReason?: string;
+
+  /** Staff member conducting the session. Defaults to booker when omitted and no inChargeOther. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  inChargeUserId?: string;
+
+  /** Free-text in-charge for non-staff (guest lecturer). Mutually exclusive with staff pick. */
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  inChargeOther?: string;
+
   @IsOptional()
   @IsEnum(ClassroomRecurrenceFreq)
   recurrenceFreq?: ClassroomRecurrenceFreq;

@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { LifeBuoy, Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -140,19 +139,16 @@ export function HelpdeskWorkspace() {
         />
       )}
 
-      <AnimatePresence>
-        {selectedLive && actorUserId && (
-          <TicketDrawer
-            key={selectedLive.id}
-            ticket={selectedLive}
-            actorUserId={actorUserId}
-            actorRole={actorRole}
-            forceFeedback={wantFeedback}
-            feedbackNonce={feedbackNonce}
-            onClose={closeTicket}
-          />
-        )}
-      </AnimatePresence>
+      {actorUserId && (
+        <TicketDrawer
+          ticket={selectedLive}
+          actorUserId={actorUserId}
+          actorRole={actorRole}
+          forceFeedback={wantFeedback}
+          feedbackNonce={feedbackNonce}
+          onClose={closeTicket}
+        />
+      )}
     </div>
   );
 }
