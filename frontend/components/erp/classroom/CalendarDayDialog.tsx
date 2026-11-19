@@ -226,7 +226,6 @@ export function CalendarDayDialog({
                       type="button"
                       onClick={() => {
                         onSelectBooking(b);
-                        onClose();
                       }}
                       className={cn(
                         "w-full rounded-2xl border border-slate-200/80 bg-white/90 p-3 text-left shadow-sm transition-all hover:shadow-md dark:border-border dark:bg-card/90",
@@ -373,7 +372,6 @@ export function CalendarDayDialog({
                                 type="button"
                                 onClick={() => {
                                   onSelectBooking(b);
-                                  onClose();
                                 }}
                                 className="w-full rounded-lg px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-card"
                               >

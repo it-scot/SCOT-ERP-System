@@ -92,7 +92,7 @@ export function BookingDrawer({
           <motion.button
             type="button"
             aria-label="Close drawer"
-            className="fixed inset-0 z-[70] bg-navy/30 backdrop-blur-[2px] dark:bg-black/50"
+            className="fixed inset-0 z-[85] bg-navy/30 backdrop-blur-[2px] dark:bg-black/50"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -105,7 +105,7 @@ export function BookingDrawer({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 320, damping: 34 }}
-            className="fixed inset-y-0 right-0 z-[75] flex w-full max-w-md flex-col border-l bg-card shadow-2xl"
+            className="fixed inset-y-0 right-0 z-[90] flex w-full max-w-md flex-col border-l bg-card shadow-2xl"
           >
             <div className="bg-gradient-to-br from-[#071b3c] to-[#224c94] px-5 py-5 text-white">
               <div className="flex items-start justify-between gap-3">
