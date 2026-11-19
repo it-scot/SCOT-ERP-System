@@ -416,3 +416,70 @@ export function fetchTimelineBookings(params: {
     departmentId: params.departmentId,
   });
 }
+
+export type ClassroomBookingLogAction = "CREATED" | "CANCELLED";
+
+export type ClassroomActivityLog = {
+  id: string;
+  action: ClassroomBookingLogAction;
+  performedById: string;
+  bookingId: string | null;
+  roomId: string | null;
+  roomName: string;
+  bookingDate: string;
+  startTime: string;
+  endTime: string;
+  purpose: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
+  createdAt: string;
+  performedBy: ClassroomPerson;
+  room: Pick<ClassroomRoom, "id" | "building" | "name"> | null;
+  department: { id: string; name: string; code: string | null } | null;
+};
+
+export type ClassroomActivityLogsResponse = {
+  items: ClassroomActivityLog[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+export type ClassroomActivityLogFilters = {
+  from?: string;
+  to?: string;
+  action?: ClassroomBookingLogAction | "";
+  roomId?: string;
+  departmentId?: string;
+  userId?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export function canViewClassroomActivityLog(view: DashboardView) {
+  return view === "DI";
+}
+
+export function fetchClassroomActivityLogs(params: {
+  actorUserId: string;
+  actorRole: DashboardView;
+  filters?: ClassroomActivityLogFilters;
+}) {
+  const f = params.filters ?? {};
+  return apiGet<ClassroomActivityLogsResponse>(
+    "/classroom/bookings/activity-logs",
+    {
+      actorUserId: params.actorUserId,
+      actorRole: params.actorRole,
+      from: f.from,
+      to: f.to,
+      action: f.action || undefined,
+      roomId: f.roomId || undefined,
+      departmentId: f.departmentId || undefined,
+      userId: f.userId || undefined,
+      page: f.page ? String(f.page) : undefined,
+      pageSize: f.pageSize ? String(f.pageSize) : undefined,
+    },
+  );
+}

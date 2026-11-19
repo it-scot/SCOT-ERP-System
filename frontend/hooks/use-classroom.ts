@@ -10,6 +10,7 @@ import {
   deleteRoom,
   fetchAllBookings,
   fetchCalendarBookings,
+  fetchClassroomActivityLogs,
   fetchDepartmentBookings,
   fetchMyBookings,
   fetchRooms,
@@ -18,6 +19,7 @@ import {
   updateRoom,
   type BookingFilters,
   type CancelBookingPayload,
+  type ClassroomActivityLogFilters,
   type ClassroomCalendarScope,
   type CreateBookingPayload,
   type CreateRoomPayload,
@@ -56,6 +58,10 @@ export const classroomKeys = {
     ["classroom", "weekend", actorUserId] as const,
   timeline: (actorUserId: string, date: string, departmentId?: string) =>
     ["classroom", "timeline", actorUserId, date, departmentId ?? ""] as const,
+  activityLogs: (
+    actorUserId: string,
+    filters: ClassroomActivityLogFilters,
+  ) => ["classroom", "activity-logs", actorUserId, filters] as const,
 };
 
 function toastErr(error: unknown, fallback: string) {
@@ -230,6 +236,24 @@ export function useDeleteRoom() {
       await invalidateClassroom(qc);
     },
     onError: (e) => toastErr(e, "Could not delete room"),
+  });
+}
+
+export function useClassroomActivityLogs(
+  actorUserId: string | null,
+  actorRole: DashboardView,
+  filters: ClassroomActivityLogFilters,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: classroomKeys.activityLogs(actorUserId ?? "", filters),
+    queryFn: () =>
+      fetchClassroomActivityLogs({
+        actorUserId: actorUserId!,
+        actorRole,
+        filters,
+      }),
+    enabled: Boolean(actorUserId) && actorRole === "DI" && enabled,
   });
 }
 

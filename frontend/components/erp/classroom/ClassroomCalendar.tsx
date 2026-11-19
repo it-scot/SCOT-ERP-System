@@ -39,6 +39,7 @@ export function ClassroomCalendar({
   onNext,
   onDayClick,
   loading,
+  showMyBookingsScope = true,
   showDepartmentFilter = true,
 }: {
   year: number;
@@ -51,6 +52,8 @@ export function ClassroomCalendar({
   onNext: () => void;
   onDayClick: (dateISO: string) => void;
   loading?: boolean;
+  /** Employee/HOD only — admins stay on campus-wide All bookings. */
+  showMyBookingsScope?: boolean;
   showDepartmentFilter?: boolean;
 }) {
   const totalDays = daysInMonth(year, month);
@@ -82,36 +85,43 @@ export function ClassroomCalendar({
 
   const scopes: { id: ClassroomCalendarScope; label: string }[] = [
     { id: "ALL", label: "All bookings" },
-    { id: "MINE", label: "My bookings" },
+    ...(showMyBookingsScope
+      ? [{ id: "MINE" as const, label: "My bookings" }]
+      : []),
     ...(showDepartmentFilter
       ? [{ id: "DEPARTMENT" as const, label: "Department" }]
       : []),
   ];
+  const showScopeToggle = scopes.length > 1;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white/80 p-1 dark:border-border dark:bg-card/80">
-          {scopes.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => onScopeChange(s.id)}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                scope === s.id
-                  ? "bg-[#071b3c] text-white dark:bg-[#224c94]"
-                  : "text-slate-600 hover:bg-muted dark:text-slate-300",
-              )}
-            >
-              {s.label}
-            </button>
-          ))}
+      {(showScopeToggle || loading) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {showScopeToggle && (
+            <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white/80 p-1 dark:border-border dark:bg-card/80">
+              {scopes.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onScopeChange(s.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                    scope === s.id
+                      ? "bg-[#071b3c] text-white dark:bg-[#224c94]"
+                      : "text-slate-600 hover:bg-muted dark:text-slate-300",
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {loading && (
+            <span className="text-xs text-slate-500">Updating…</span>
+          )}
         </div>
-        {loading && (
-          <span className="text-xs text-slate-500">Updating…</span>
-        )}
-      </div>
+      )}
 
       <div className="rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-border dark:bg-card/90">
         <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-border">

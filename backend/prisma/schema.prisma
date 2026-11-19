@@ -310,6 +310,11 @@ enum ClassroomRecurrenceFreq {
   WEEKLY
 }
 
+enum ClassroomBookingLogAction {
+  CREATED
+  CANCELLED
+}
+
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -327,6 +332,7 @@ model Department {
   interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
   interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
   classroomBookings      ClassroomBooking[]
+  classroomBookingLogs   ClassroomBookingLog[]
 
   @@map("departments")
 }
@@ -446,6 +452,7 @@ model User {
   classroomCancellations        ClassroomBooking[]   @relation("ClassroomCanceller")
   classroomFreezeOverrides      ClassroomFreezeOverride[] @relation("ClassroomFreezeActor")
   classroomRoomsCreated         ClassroomRoom[]      @relation("ClassroomRoomCreator")
+  classroomBookingLogs          ClassroomBookingLog[] @relation("ClassroomBookingLogActor")
 
   @@map("users")
 }
@@ -1175,6 +1182,7 @@ model ClassroomRoom {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   bookingRooms ClassroomBookingRoom[]
+  activityLogs ClassroomBookingLog[]
 
   @@unique([building, name])
   @@index([isActive, building])
@@ -1210,6 +1218,7 @@ model ClassroomBooking {
   rooms              ClassroomBookingRoom[]
   freezeOverrides    ClassroomFreezeOverride[]
   notifications      Notification[]
+  activityLogs       ClassroomBookingLog[]
 
   @@index([bookerId, status, date])
   @@index([departmentId, status, date])
@@ -1239,6 +1248,37 @@ model ClassroomBookingRoom {
   @@unique([bookingId, roomId])
   @@index([roomId, bookingId])
   @@map("classroom_booking_rooms")
+}
+
+/// Immutable activity history for classroom booking create/cancel (DI Activity Log).
+model ClassroomBookingLog {
+  id             String                    @id @default(cuid())
+  action         ClassroomBookingLogAction
+  performedBy    User                      @relation("ClassroomBookingLogActor", fields: [performedById], references: [id])
+  performedById  String
+  booking        ClassroomBooking?         @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  bookingId      String?
+  room           ClassroomRoom?            @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  roomId         String?
+  /// Snapshot so history survives room renames/deletes
+  roomName       String
+  bookingDate    DateTime                  @db.Date
+  startTime      String
+  endTime        String
+  purpose        String?                   @db.Text
+  /// Booking department snapshot (for DI filters)
+  department     Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  departmentId   String?
+  departmentName String?
+  createdAt      DateTime                  @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([roomId, createdAt])
+  @@index([departmentId, createdAt])
+  @@index([performedById, createdAt])
+  @@index([bookingId])
+  @@map("classroom_booking_logs")
 }
 
 /// Audit log when Admin/DI overrides the Friday weekend freeze.

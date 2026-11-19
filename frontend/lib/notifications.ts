@@ -222,7 +222,7 @@ export function classroomNotificationHref(
   classroomBookingId?: string | null,
 ) {
   if (type === "CLASSROOM_WEEKEND_SUMMARY") {
-    return "/classroom/weekend";
+    return "/classroom?tab=weekend";
   }
   if (classroomBookingId) {
     return `/classroom?tab=calendar&id=${classroomBookingId}`;

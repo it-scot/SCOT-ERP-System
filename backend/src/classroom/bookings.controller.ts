@@ -14,6 +14,7 @@ import { Role } from '@prisma/client';
 import { BookingsService } from './bookings.service';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { FindActivityLogsQueryDto } from './dto/find-activity-logs-query.dto';
 import {
   FindAllBookingsQueryDto,
   FindCalendarQueryDto,
@@ -70,6 +71,11 @@ export class BookingsController {
   @Get('timeline')
   findTimeline(@Query() query: FindTimelineQueryDto) {
     return this.bookings.findTimeline(query);
+  }
+
+  @Get('activity-logs')
+  findActivityLogs(@Query() query: FindActivityLogsQueryDto) {
+    return this.bookings.findActivityLogs(query);
   }
 
   @Get(':id')

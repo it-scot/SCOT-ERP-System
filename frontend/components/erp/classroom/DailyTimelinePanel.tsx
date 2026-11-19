@@ -80,8 +80,7 @@ export function DailyTimelinePanel({
             Daily timeline
           </h2>
           <p className="text-xs text-slate-500">
-            Room-by-room Gantt for 08:00–18:00
-            {actorRole === "HOD" ? " (your department)" : ""}. Department color
+            Room-by-room Gantt for 08:00–18:00 (campus-wide). Department color
             fades left → transparent.
           </p>
         </div>

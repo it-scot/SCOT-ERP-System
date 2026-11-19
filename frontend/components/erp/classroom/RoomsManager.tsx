@@ -43,6 +43,20 @@ export function RoomsManager({
 
   const rooms = useMemo(() => roomsQuery.data ?? [], [roomsQuery.data]);
 
+  const roomsByBuilding = useMemo(() => {
+    const map = new Map<string, ClassroomRoom[]>();
+    for (const room of rooms) {
+      const key = room.building.trim() || "Unassigned";
+      const list = map.get(key) ?? [];
+      list.push(room);
+      map.set(key, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [rooms]);
+
   const openCreate = () => {
     setEditing(null);
     setBuilding("");
@@ -241,65 +255,79 @@ export function RoomsManager({
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {rooms.map((room) => (
-          <article
-            key={room.id}
-            className={cn(
-              "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm transition-all hover:shadow-md dark:border-border dark:bg-card/90",
-              !room.isActive && "opacity-60",
-            )}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-sans font-bold text-slate-900 dark:text-slate-100">
-                  {room.name}
-                </h3>
-                <p className="text-xs text-slate-500">{room.building}</p>
-              </div>
-              <span
-                className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-                  room.isActive
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                    : "border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted",
-                )}
-              >
-                {room.isActive ? "Active" : "Inactive"}
+      <div className="space-y-6">
+        {roomsByBuilding.map(([buildingName, buildingRooms]) => (
+          <section key={buildingName} className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200/70 pb-2 dark:border-border">
+              <h3 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                {buildingName}
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                {buildingRooms.length} room
+                {buildingRooms.length === 1 ? "" : "s"}
               </span>
             </div>
-            <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
-              Capacity {room.capacity}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {room.facilities.map((f) => (
-                <span
-                  key={f}
-                  className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] text-slate-600 dark:bg-muted dark:text-slate-300"
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {buildingRooms.map((room) => (
+                <article
+                  key={room.id}
+                  className={cn(
+                    "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm transition-all hover:shadow-md dark:border-border dark:bg-card/90",
+                    !room.isActive && "opacity-60",
+                  )}
                 >
-                  {FACILITY_LABELS[f as ClassroomFacility] ?? f}
-                </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="font-sans font-bold text-slate-900 dark:text-slate-100">
+                        {room.name}
+                      </h4>
+                      <p className="text-xs text-slate-500">
+                        Capacity {room.capacity}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                        room.isActive
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                          : "border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted",
+                      )}
+                    >
+                      {room.isActive ? "Active" : "Inactive"}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {room.facilities.map((f) => (
+                      <span
+                        key={f}
+                        className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] text-slate-600 dark:bg-muted dark:text-slate-300"
+                      >
+                        {FACILITY_LABELS[f as ClassroomFacility] ?? f}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(room)}
+                      className="btn-outline flex h-8 flex-1 items-center justify-center gap-1 rounded-lg text-xs"
+                    >
+                      <Pencil className="size-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(room)}
+                      className="flex h-8 items-center justify-center gap-1 rounded-lg border border-rose-200 px-3 text-xs text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/30"
+                    >
+                      <Trash2 className="size-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                </article>
               ))}
             </div>
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={() => openEdit(room)}
-                className="btn-outline flex h-8 flex-1 items-center justify-center gap-1 rounded-lg text-xs"
-              >
-                <Pencil className="size-3.5" />
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={() => onDelete(room)}
-                className="flex h-8 items-center justify-center gap-1 rounded-lg border border-rose-200 px-3 text-xs text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/30"
-              >
-                <Trash2 className="size-3.5" />
-                Delete
-              </button>
-            </div>
-          </article>
+          </section>
         ))}
       </div>
     </div>

@@ -9,6 +9,7 @@ import { BookClassroomDialog } from "@/components/erp/classroom/BookClassroomDia
 import { BookingDrawer } from "@/components/erp/classroom/BookingDrawer";
 import { CalendarDayDialog } from "@/components/erp/classroom/CalendarDayDialog";
 import { ClassroomCalendar } from "@/components/erp/classroom/ClassroomCalendar";
+import { ClassroomActivityLogPanel } from "@/components/erp/classroom/ClassroomActivityLogPanel";
 import { DailyTimelinePanel } from "@/components/erp/classroom/DailyTimelinePanel";
 import { RoomsManager } from "@/components/erp/classroom/RoomsManager";
 import { WeekendBookingsPanel } from "@/components/erp/classroom/WeekendBookingsPanel";
@@ -24,6 +25,7 @@ import {
   canBookClassroom,
   canManageRooms,
   canViewAllBookings,
+  canViewClassroomActivityLog,
   formatBookingDate,
   formatRoomLabel,
   type BookClassroomPrefill,
@@ -40,7 +42,8 @@ type Tab =
   | "calendar"
   | "timeline"
   | "weekend"
-  | "rooms";
+  | "rooms"
+  | "activity";
 
 const filterSelect =
   "h-9 rounded-lg border border-slate-200/80 bg-white/90 px-3 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-200";
@@ -57,33 +60,39 @@ export function ClassroomWorkspace() {
   const viewAll = canViewAllBookings(view);
   const isHod = view === "HOD";
   const showWeekend = view === "DI" || view === "ADMIN_LOGISTICS";
-  const showTimeline =
-    view === "DI" || view === "ADMIN_LOGISTICS" || view === "HOD";
+  const showTimeline = true;
+  const showActivityLog = canViewClassroomActivityLog(view);
+  const showMyBookings = view === "EMPLOYEE" || view === "HOD";
 
   const tabParam = searchParams.get("tab");
   const selectedId = searchParams.get("id");
   const bookFromUrl = searchParams.get("book") === "1";
 
-  const defaultTab: Tab = manageRooms
-    ? "all"
-    : isHod
-      ? "department"
-      : "mine";
+  const defaultTab: Tab = isHod
+    ? "department"
+    : viewAll
+      ? "all"
+      : showMyBookings
+        ? "mine"
+        : "calendar";
 
   const activeTab: Tab = useMemo(() => {
     if (tabParam === "rooms" && manageRooms) return "rooms";
     if (tabParam === "weekend" && showWeekend) return "weekend";
     if (tabParam === "timeline" && showTimeline) return "timeline";
+    if (tabParam === "activity" && showActivityLog) return "activity";
     if (tabParam === "all" && viewAll) return "all";
     if (tabParam === "department" && isHod) return "department";
     if (tabParam === "calendar") return "calendar";
-    if (tabParam === "mine") return "mine";
+    if (tabParam === "mine" && showMyBookings) return "mine";
     if (
       tabParam === "rooms" ||
       tabParam === "all" ||
       tabParam === "department" ||
       tabParam === "weekend" ||
-      tabParam === "timeline"
+      tabParam === "timeline" ||
+      tabParam === "activity" ||
+      tabParam === "mine"
     ) {
       return defaultTab;
     }
@@ -96,6 +105,8 @@ export function ClassroomWorkspace() {
     defaultTab,
     showWeekend,
     showTimeline,
+    showActivityLog,
+    showMyBookings,
   ]);
 
   const [bookOpen, setBookOpen] = useState(false);
@@ -108,6 +119,11 @@ export function ClassroomWorkspace() {
   const [calYear, setCalYear] = useState(now.getFullYear());
   const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
   const [calScope, setCalScope] = useState<ClassroomCalendarScope>("ALL");
+
+  // Admins never use My bookings calendar scope.
+  useEffect(() => {
+    if (!showMyBookings && calScope === "MINE") setCalScope("ALL");
+  }, [showMyBookings, calScope]);
 
   const filters = useMemo(
     () => ({ status: status === "ALL" ? undefined : status }),
@@ -210,13 +226,14 @@ export function ClassroomWorkspace() {
   };
 
   const tabs: { id: Tab; label: string; show: boolean }[] = [
-    { id: "mine", label: "My bookings", show: true },
+    { id: "mine", label: "My bookings", show: showMyBookings },
     { id: "department", label: "Department", show: isHod },
     { id: "all", label: "All bookings", show: viewAll },
     { id: "calendar", label: "Calendar", show: true },
     { id: "timeline", label: "Daily timeline", show: showTimeline },
     { id: "weekend", label: "Weekend", show: showWeekend },
     { id: "rooms", label: "Rooms", show: manageRooms },
+    { id: "activity", label: "Activity Log", show: showActivityLog },
   ];
 
   if (!ready || !userId) {
@@ -300,6 +317,10 @@ export function ClassroomWorkspace() {
         />
       )}
 
+      {activeTab === "activity" && showActivityLog && (
+        <ClassroomActivityLogPanel actorUserId={userId} actorRole={view} />
+      )}
+
       {activeTab === "calendar" && (
         <ClassroomCalendar
           year={calYear}
@@ -308,7 +329,8 @@ export function ClassroomWorkspace() {
           actorUserId={userId}
           scope={calScope}
           onScopeChange={setCalScope}
-          showDepartmentFilter={hasDepartment}
+          showMyBookingsScope={showMyBookings}
+          showDepartmentFilter={showMyBookings && hasDepartment}
           loading={calendar.isFetching && !calendar.isLoading}
           onDayClick={setDayISO}
           onPrev={() => {

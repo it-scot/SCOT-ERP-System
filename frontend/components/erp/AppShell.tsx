@@ -96,11 +96,6 @@ function navFor(
     label: "Classroom",
     icon: GraduationCap,
   };
-  const weekendClassroom: NavItem = {
-    to: "/classroom/weekend",
-    label: "Weekend Classrooms",
-    icon: CalendarDays,
-  };
 
   if (view === "HR") {
     return insertAfterHelpdesk(
@@ -125,7 +120,6 @@ function navFor(
         manage,
         staffAttendance,
         settings,
-        weekendClassroom,
       ],
       classroom,
     );
@@ -140,7 +134,6 @@ function navFor(
         nonItAssets,
         reports,
         helpdesk,
-        weekendClassroom,
       ],
       classroom,
     );
@@ -300,10 +293,7 @@ function SidebarNav({
             (n.to === "/inventory" && path.startsWith("/inventory")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
             (n.to === "/tasks" && path.startsWith("/tasks")) ||
-            (n.to === "/classroom/weekend" && path.startsWith("/classroom/weekend")) ||
-            (n.to === "/classroom" &&
-              path.startsWith("/classroom") &&
-              !path.startsWith("/classroom/weekend"));
+            (n.to === "/classroom" && path.startsWith("/classroom"));
           return (
             <Link
               key={`${n.label}-${n.to}`}

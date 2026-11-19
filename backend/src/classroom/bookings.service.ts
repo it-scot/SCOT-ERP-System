@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ClassroomBookingLogAction,
   ClassroomBookingStatus,
   ClassroomRecurrenceFreq,
   NotificationType,
@@ -14,6 +15,7 @@ import {
 import { randomUUID } from 'crypto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { writeClassroomBookingLogs } from './classroom-activity-log';
 import {
   assertFacilities,
   assertTimeRange,
@@ -31,6 +33,7 @@ import {
 import { notifyClassroomStakeholders } from './classroom-notify';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { FindActivityLogsQueryDto } from './dto/find-activity-logs-query.dto';
 import {
   ClassroomCalendarScope,
   FindAllBookingsQueryDto,
@@ -242,6 +245,12 @@ export class BookingsService {
             },
           });
         }
+
+        await writeClassroomBookingLogs(tx, {
+          action: ClassroomBookingLogAction.CREATED,
+          performedById: dto.bookerId,
+          booking,
+        });
 
         rows.push(booking);
       }
@@ -471,15 +480,26 @@ export class BookingsService {
       }
     }
 
-    const updated = await this.prisma.classroomBooking.update({
-      where: { id },
-      data: {
-        status: ClassroomBookingStatus.CANCELLED,
-        cancelledAt: new Date(),
-        cancelledById: dto.actorUserId,
-        cancelReason: dto.reason?.trim() || (isOwn ? 'Cancelled by booker' : null),
-      },
-      include: BOOKING_INCLUDE,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.classroomBooking.update({
+        where: { id },
+        data: {
+          status: ClassroomBookingStatus.CANCELLED,
+          cancelledAt: new Date(),
+          cancelledById: dto.actorUserId,
+          cancelReason:
+            dto.reason?.trim() || (isOwn ? 'Cancelled by booker' : null),
+        },
+        include: BOOKING_INCLUDE,
+      });
+
+      await writeClassroomBookingLogs(tx, {
+        action: ClassroomBookingLogAction.CANCELLED,
+        performedById: dto.actorUserId,
+        booking: row,
+      });
+
+      return row;
     });
 
     try {
@@ -495,6 +515,73 @@ export class BookingsService {
     }
 
     return updated;
+  }
+
+  async findActivityLogs(query: FindActivityLogsQueryDto) {
+    if (query.actorRole !== Role.DI) {
+      throw new ForbiddenException(
+        'Only DI can view the classroom activity log.',
+      );
+    }
+
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const where: Prisma.ClassroomBookingLogWhereInput = {};
+
+    if (query.action) where.action = query.action;
+    if (query.roomId) where.roomId = query.roomId;
+    if (query.departmentId) where.departmentId = query.departmentId;
+    if (query.userId) where.performedById = query.userId;
+
+    if (query.from || query.to) {
+      where.createdAt = {};
+      if (query.from) {
+        where.createdAt.gte = parseDateOnly(query.from, 'from');
+      }
+      if (query.to) {
+        const end = parseDateOnly(query.to, 'to');
+        // Inclusive end-of-day in UTC date-only terms (+1 day exclusive)
+        where.createdAt.lt = addUtcDays(end, 1);
+      }
+    }
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.classroomBookingLog.findMany({
+        where,
+        include: {
+          performedBy: {
+            select: {
+              id: true,
+              fullName: true,
+              firstName: true,
+              lastName: true,
+              employeeId: true,
+              role: true,
+              departmentId: true,
+              department: { select: { id: true, name: true, code: true } },
+            },
+          },
+          room: {
+            select: { id: true, building: true, name: true },
+          },
+          department: {
+            select: { id: true, name: true, code: true },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.classroomBookingLog.count({ where }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
   }
 
   /** Sat/Sun of the "current" weekend (upcoming if Mon–Fri, this weekend if Sat/Sun). */
@@ -561,21 +648,9 @@ export class BookingsService {
       date,
     };
 
-    if (query.actorRole === Role.HOD) {
-      if (!actor.departmentId) {
-        throw new BadRequestException('HOD has no department.');
-      }
-      where.departmentId = actor.departmentId;
-    } else if (
-      query.actorRole !== Role.DI &&
-      query.actorRole !== Role.ADMIN_LOGISTICS &&
-      query.actorRole !== Role.HR &&
-      query.actorRole !== Role.COO
-    ) {
-      throw new ForbiddenException(
-        'Daily timeline is available to HOD, Admin & Logistics, and DI.',
-      );
-    } else if (query.departmentId) {
+    // Campus-wide room timeline is visible to all roles (view-only).
+    // Optional departmentId narrows which bookings appear on the Gantt.
+    if (query.departmentId) {
       where.departmentId = query.departmentId;
     }
 
