@@ -249,6 +249,11 @@ export function isStaffDashboard(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD";
 }
 
+/** Evaluation placeholder — HOD plus admin workspaces (HR, Admin & Logistics, DI). */
+export function canSeeEvaluation(view: DashboardView) {
+  return view === "HOD" || view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI";
+}
+
 export function isDashboardView(value: string | null): value is DashboardView {
   return DASHBOARD_VIEWS.includes(value as DashboardView);
 }

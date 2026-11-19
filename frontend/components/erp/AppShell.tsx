@@ -19,7 +19,9 @@ import {
   Clock,
   GraduationCap,
   LayoutDashboard,
+  Library,
   LifeBuoy,
+  LineChart,
   Menu,
   Moon,
   Package,
@@ -38,7 +40,12 @@ import { useTheme } from "@/components/erp/ThemeProvider";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
-import { isAdminDashboard, isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
+import {
+  canSeeEvaluation,
+  isAdminDashboard,
+  isStaffDashboard,
+  type DashboardView,
+} from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
 type NavItem = {
@@ -61,6 +68,13 @@ function insertAfterHelpdesk(items: NavItem[], classroom: NavItem): NavItem[] {
   const idx = items.findIndex((item) => item.to === "/helpdesk" && !item.external);
   if (idx === -1) return [...items, classroom];
   return [...items.slice(0, idx + 1), classroom, ...items.slice(idx + 1)];
+}
+
+function withComingSoon(items: NavItem[], view: DashboardView): NavItem[] {
+  const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
+  const library: NavItem = { to: "/library", label: "Library", icon: Library };
+  if (canSeeEvaluation(view)) return [...items, evaluation, library];
+  return [...items, library];
 }
 
 function navFor(
@@ -97,20 +111,19 @@ function navFor(
     icon: GraduationCap,
   };
 
+  let items: NavItem[];
   if (view === "HR") {
-    return insertAfterHelpdesk(
+    items = insertAfterHelpdesk(
       [overview, manage, leaveApprovals, policies, staffAttendance, settings, helpdesk],
       classroom,
     );
-  }
-  if (view === "COO") {
-    return insertAfterHelpdesk(
+  } else if (view === "COO") {
+    items = insertAfterHelpdesk(
       [overview, policyApprovals, procurement, staff, helpdesk],
       classroom,
     );
-  }
-  if (view === "DI") {
-    return insertAfterHelpdesk(
+  } else if (view === "DI") {
+    items = insertAfterHelpdesk(
       [
         overview,
         helpdesk,
@@ -123,10 +136,9 @@ function navFor(
       ],
       classroom,
     );
-  }
-  // Admin & Logistics: Staff Directory is view-only (no Settings nav)
-  if (view === "ADMIN_LOGISTICS") {
-    return insertAfterHelpdesk(
+  } else if (view === "ADMIN_LOGISTICS") {
+    // Staff Directory is view-only (no Settings nav)
+    items = insertAfterHelpdesk(
       [
         overview,
         staff,
@@ -137,15 +149,17 @@ function navFor(
       ],
       classroom,
     );
+  } else {
+    const staffNav: NavItem[] = [overview, profile, attendance, myLeaves];
+    if (view === "HOD") staffNav.push(teamTasks);
+    else staffNav.push(myTasks);
+    staffNav.push(myAssets, policies);
+    if (view === "HOD" && options?.isFinanceHod) staffNav.push(procurement);
+    if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
+    staffNav.push(staff, helpdesk);
+    items = insertAfterHelpdesk(staffNav, classroom);
   }
-  const staffNav: NavItem[] = [overview, profile, attendance, myLeaves];
-  if (view === "HOD") staffNav.push(teamTasks);
-  else staffNav.push(myTasks);
-  staffNav.push(myAssets, policies);
-  if (view === "HOD" && options?.isFinanceHod) staffNav.push(procurement);
-  if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
-  staffNav.push(staff, helpdesk);
-  return insertAfterHelpdesk(staffNav, classroom);
+  return withComingSoon(items, view);
 }
 
 function IdentityAvatar({
@@ -293,7 +307,9 @@ function SidebarNav({
             (n.to === "/inventory" && path.startsWith("/inventory")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
             (n.to === "/tasks" && path.startsWith("/tasks")) ||
-            (n.to === "/classroom" && path.startsWith("/classroom"));
+            (n.to === "/classroom" && path.startsWith("/classroom")) ||
+            (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
+            (n.to === "/library" && path.startsWith("/library"));
           return (
             <Link
               key={`${n.label}-${n.to}`}
@@ -408,6 +424,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path === "/leaves/approvals") {
       if (!isStaffDashboard(view) && view !== "HR") router.replace("/");
     } else if ((path === "/leaves" || path.startsWith("/leaves/")) && !isStaffDashboard(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/evaluation") && !canSeeEvaluation(view)) {
       router.replace("/");
     }
   }, [actor.user?.department?.name, path, ready, router, view]);
