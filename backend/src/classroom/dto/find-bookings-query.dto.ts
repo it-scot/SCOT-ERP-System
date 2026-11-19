@@ -170,3 +170,19 @@ export class FindTimelineQueryDto {
   @IsString()
   departmentId?: string;
 }
+
+/** Admin / DI / HR / COO classroom utilization report. */
+export class FindUtilizationQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  actorUserId!: string;
+
+  @IsEnum(Role)
+  actorRole!: Role;
+
+  @IsDateString()
+  from!: string;
+
+  @IsDateString()
+  to!: string;
+}

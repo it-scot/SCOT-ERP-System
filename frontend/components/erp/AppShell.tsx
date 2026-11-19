@@ -84,6 +84,11 @@ function navFor(
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
   const reports = { to: "/reports", label: "Reports", icon: BarChart3 };
+  const classroomReports: NavItem = {
+    to: "/reports/classroom",
+    label: "Classroom Reports",
+    icon: BarChart3,
+  };
   const itAssets = { to: "/assets", label: "IT Assets", icon: Boxes };
   const nonItAssets = { to: "/inventory", label: "Non-IT Assets", icon: Armchair };
   const myAssets = { to: "/my-assets", label: "My Assets", icon: Package };
@@ -106,7 +111,16 @@ function navFor(
   let items: NavItem[];
   if (view === "HR") {
     items = insertAfterHelpdesk(
-      [overview, manage, leaveApprovals, policies, staffAttendance, settings, helpdesk],
+      [
+        overview,
+        manage,
+        leaveApprovals,
+        policies,
+        staffAttendance,
+        classroomReports,
+        settings,
+        helpdesk,
+      ],
       classroom,
     );
   } else if (view === "COO") {
@@ -302,6 +316,10 @@ function SidebarNav({
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
             (n.to === "/tasks" && path.startsWith("/tasks")) ||
             (n.to === "/classroom" && path.startsWith("/classroom")) ||
+            (n.to === "/reports/classroom" &&
+              path.startsWith("/reports/classroom")) ||
+            (n.to === "/reports" &&
+              path === "/reports") ||
             (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
             (n.to === "/library" && path.startsWith("/library"));
           return (
@@ -378,7 +396,22 @@ export function AppShell({ children }: { children: ReactNode }) {
     if ((path === "/work-log" || path.startsWith("/assets")) && view !== "DI") {
       router.replace("/");
     }
-    if (path === "/reports" && view !== "DI" && view !== "ADMIN_LOGISTICS") {
+    if (path.startsWith("/reports/classroom")) {
+      if (
+        view !== "HR" &&
+        view !== "DI" &&
+        view !== "ADMIN_LOGISTICS" &&
+        view !== "COO"
+      ) {
+        router.replace("/");
+      } else if (view === "DI" || view === "ADMIN_LOGISTICS") {
+        router.replace("/reports");
+      }
+    } else if (
+      path === "/reports" &&
+      view !== "DI" &&
+      view !== "ADMIN_LOGISTICS"
+    ) {
       router.replace("/");
     }
     if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {

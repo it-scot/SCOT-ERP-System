@@ -21,6 +21,7 @@ import {
   FindDepartmentBookingsQueryDto,
   FindMyBookingsQueryDto,
   FindTimelineQueryDto,
+  FindUtilizationQueryDto,
   FindWeekendQueryDto,
 } from './dto/find-bookings-query.dto';
 
@@ -76,6 +77,11 @@ export class BookingsController {
   @Get('activity-logs')
   findActivityLogs(@Query() query: FindActivityLogsQueryDto) {
     return this.bookings.findActivityLogs(query);
+  }
+
+  @Get('utilization')
+  findUtilization(@Query() query: FindUtilizationQueryDto) {
+    return this.bookings.findUtilization(query);
   }
 
   @Get(':id')

@@ -11,6 +11,7 @@ import {
   fetchAllBookings,
   fetchCalendarBookings,
   fetchClassroomActivityLogs,
+  fetchClassroomUtilization,
   fetchDepartmentBookings,
   fetchMyBookings,
   fetchRooms,
@@ -62,6 +63,8 @@ export const classroomKeys = {
     actorUserId: string,
     filters: ClassroomActivityLogFilters,
   ) => ["classroom", "activity-logs", actorUserId, filters] as const,
+  utilization: (actorUserId: string, from: string, to: string) =>
+    ["classroom", "utilization", actorUserId, from, to] as const,
 };
 
 function toastErr(error: unknown, fallback: string) {
@@ -289,5 +292,26 @@ export function useCancelBooking() {
       await invalidateClassroom(qc);
     },
     onError: (e) => toastErr(e, "Could not cancel booking"),
+  });
+}
+
+export function useClassroomUtilization(
+  actorUserId: string | null,
+  actorRole: DashboardView | null,
+  from: string,
+  to: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: classroomKeys.utilization(actorUserId ?? "", from, to),
+    queryFn: () =>
+      fetchClassroomUtilization({
+        actorUserId: actorUserId!,
+        actorRole: actorRole!,
+        from,
+        to,
+      }),
+    enabled: Boolean(actorUserId && actorRole && from && to && enabled),
+    staleTime: 30_000,
   });
 }

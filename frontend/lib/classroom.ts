@@ -488,6 +488,76 @@ export function canViewClassroomActivityLog(view: DashboardView) {
   return view === "DI";
 }
 
+export function canViewClassroomUtilization(view: DashboardView) {
+  return (
+    view === "ADMIN_LOGISTICS" ||
+    view === "DI" ||
+    view === "HR" ||
+    view === "COO"
+  );
+}
+
+export type ClassroomUtilizationRoomRow = {
+  roomId: string;
+  building: string;
+  name: string;
+  capacity: number;
+  bookedHours: number;
+  availableHours: number;
+  utilizationPct: number;
+  bookingCount: number;
+};
+
+export type ClassroomUtilizationDepartmentRow = {
+  departmentId: string;
+  name: string;
+  code: string | null;
+  bookedHours: number;
+  bookingCount: number;
+  sharePct: number;
+};
+
+export type ClassroomUtilizationPeakHour = {
+  hour: number;
+  label: string;
+  bookedHours: number;
+};
+
+export type ClassroomUtilizationReport = {
+  from: string;
+  to: string;
+  dayCount: number;
+  hoursPerDay: number;
+  summary: {
+    roomCount: number;
+    bookingCount: number;
+    bookedHours: number;
+    availableHours: number;
+    utilizationPct: number;
+    peakHourLabel: string | null;
+  };
+  rooms: ClassroomUtilizationRoomRow[];
+  mostUsed: ClassroomUtilizationRoomRow[];
+  leastUsed: ClassroomUtilizationRoomRow[];
+  underUtilized: ClassroomUtilizationRoomRow[];
+  departments: ClassroomUtilizationDepartmentRow[];
+  peakHours: ClassroomUtilizationPeakHour[];
+};
+
+export function fetchClassroomUtilization(params: {
+  actorUserId: string;
+  actorRole: DashboardView;
+  from: string;
+  to: string;
+}) {
+  return apiGet<ClassroomUtilizationReport>("/classroom/bookings/utilization", {
+    actorUserId: params.actorUserId,
+    actorRole: params.actorRole,
+    from: params.from,
+    to: params.to,
+  });
+}
+
 export function fetchClassroomActivityLogs(params: {
   actorUserId: string;
   actorRole: DashboardView;

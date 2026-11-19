@@ -42,6 +42,7 @@ import {
   FindDepartmentBookingsQueryDto,
   FindMyBookingsQueryDto,
   FindTimelineQueryDto,
+  FindUtilizationQueryDto,
   FindWeekendQueryDto,
 } from './dto/find-bookings-query.dto';
 
@@ -736,6 +737,185 @@ export class BookingsService {
         ...(from ? { gte: parseDateOnly(from, 'from') } : {}),
         ...(to ? { lte: parseDateOnly(to, 'to') } : {}),
       },
+    };
+  }
+
+  /**
+   * Room utilization for Admin / DI / HR / COO.
+   * Available window per room-day: 08:00–18:00 (10h).
+   */
+  async findUtilization(query: FindUtilizationQueryDto) {
+    this.assertCanViewAll(query.actorRole);
+
+    const from = parseDateOnly(query.from, 'from');
+    const to = parseDateOnly(query.to, 'to');
+    if (to.getTime() < from.getTime()) {
+      throw new BadRequestException('`to` must be on or after `from`.');
+    }
+
+    const DAY_START = 8 * 60;
+    const DAY_END = 18 * 60;
+    const HOURS_PER_DAY = (DAY_END - DAY_START) / 60;
+    const dayCount =
+      Math.floor((to.getTime() - from.getTime()) / 86_400_000) + 1;
+
+    const [rooms, bookings] = await Promise.all([
+      this.prisma.classroomRoom.findMany({
+        where: { isActive: true },
+        orderBy: [{ building: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.classroomBooking.findMany({
+        where: {
+          status: ClassroomBookingStatus.CONFIRMED,
+          date: { gte: from, lte: to },
+        },
+        include: {
+          rooms: { select: { roomId: true } },
+          department: { select: { id: true, name: true, code: true } },
+        },
+      }),
+    ]);
+
+    const availableHoursPerRoom = dayCount * HOURS_PER_DAY;
+    const roomBooked = new Map<string, { hours: number; bookings: number }>();
+    for (const room of rooms) {
+      roomBooked.set(room.id, { hours: 0, bookings: 0 });
+    }
+
+    const deptBooked = new Map<
+      string,
+      { name: string; code: string | null; hours: number; bookings: number }
+    >();
+    const hourBooked = new Map<number, number>();
+    for (let h = 8; h < 18; h++) hourBooked.set(h, 0);
+
+    const clipHours = (startMin: number, endMin: number) => {
+      const start = Math.max(startMin, DAY_START);
+      const end = Math.min(endMin, DAY_END);
+      if (end <= start) return 0;
+      return (end - start) / 60;
+    };
+
+    for (const booking of bookings) {
+      const startMin = parseTimeToMinutes(booking.startTime);
+      const endMin = parseTimeToMinutes(booking.endTime);
+      const hours = clipHours(startMin, endMin);
+      if (hours <= 0) continue;
+
+      const roomLinks = booking.rooms.filter((r) => roomBooked.has(r.roomId));
+      for (const link of roomLinks) {
+        const row = roomBooked.get(link.roomId)!;
+        row.hours += hours;
+        row.bookings += 1;
+      }
+
+      const dept = deptBooked.get(booking.departmentId) ?? {
+        name: booking.department.name,
+        code: booking.department.code,
+        hours: 0,
+        bookings: 0,
+      };
+      dept.hours += hours * Math.max(1, roomLinks.length);
+      dept.bookings += 1;
+      deptBooked.set(booking.departmentId, dept);
+
+      // Peak-hour buckets: overlap minutes of this booking with each hour slot
+      for (let h = 8; h < 18; h++) {
+        const slotStart = h * 60;
+        const slotEnd = slotStart + 60;
+        const overlapStart = Math.max(startMin, slotStart, DAY_START);
+        const overlapEnd = Math.min(endMin, slotEnd, DAY_END);
+        if (overlapEnd > overlapStart) {
+          const slotHours =
+            ((overlapEnd - overlapStart) / 60) * Math.max(1, roomLinks.length);
+          hourBooked.set(h, (hourBooked.get(h) ?? 0) + slotHours);
+        }
+      }
+    }
+
+    const roomRows = rooms.map((room) => {
+      const stats = roomBooked.get(room.id) ?? { hours: 0, bookings: 0 };
+      const utilizationPct =
+        availableHoursPerRoom > 0
+          ? Math.round((stats.hours / availableHoursPerRoom) * 1000) / 10
+          : 0;
+      return {
+        roomId: room.id,
+        building: room.building,
+        name: room.name,
+        capacity: room.capacity,
+        bookedHours: Math.round(stats.hours * 10) / 10,
+        availableHours: availableHoursPerRoom,
+        utilizationPct,
+        bookingCount: stats.bookings,
+      };
+    });
+
+    const sortedByUtil = [...roomRows].sort(
+      (a, b) => b.utilizationPct - a.utilizationPct,
+    );
+    const mostUsed = sortedByUtil.slice(0, 5);
+    const leastUsed = [...sortedByUtil].reverse().slice(0, 5);
+    const underUtilized = roomRows
+      .filter((r) => r.utilizationPct < 20)
+      .sort((a, b) => a.utilizationPct - b.utilizationPct);
+
+    const totalBookedHours = roomRows.reduce((s, r) => s + r.bookedHours, 0);
+    const totalAvailableHours = rooms.length * availableHoursPerRoom;
+    const utilizationPct =
+      totalAvailableHours > 0
+        ? Math.round((totalBookedHours / totalAvailableHours) * 1000) / 10
+        : 0;
+
+    const totalDeptHours = [...deptBooked.values()].reduce(
+      (s, d) => s + d.hours,
+      0,
+    );
+    const departments = [...deptBooked.entries()]
+      .map(([departmentId, d]) => ({
+        departmentId,
+        name: d.name,
+        code: d.code,
+        bookedHours: Math.round(d.hours * 10) / 10,
+        bookingCount: d.bookings,
+        sharePct:
+          totalDeptHours > 0
+            ? Math.round((d.hours / totalDeptHours) * 1000) / 10
+            : 0,
+      }))
+      .sort((a, b) => b.bookedHours - a.bookedHours);
+
+    const peakHours = [...hourBooked.entries()]
+      .map(([hour, hours]) => ({
+        hour,
+        label: `${String(hour).padStart(2, '0')}:00`,
+        bookedHours: Math.round(hours * 10) / 10,
+      }))
+      .sort((a, b) => a.hour - b.hour);
+
+    const peakHour = [...peakHours].sort(
+      (a, b) => b.bookedHours - a.bookedHours,
+    )[0];
+
+    return {
+      from: formatDateOnly(from),
+      to: formatDateOnly(to),
+      dayCount,
+      hoursPerDay: HOURS_PER_DAY,
+      summary: {
+        roomCount: rooms.length,
+        bookingCount: bookings.length,
+        bookedHours: Math.round(totalBookedHours * 10) / 10,
+        availableHours: totalAvailableHours,
+        utilizationPct,
+        peakHourLabel: peakHour && peakHour.bookedHours > 0 ? peakHour.label : null,
+      },
+      rooms: roomRows,
+      mostUsed,
+      leastUsed,
+      underUtilized,
+      departments,
+      peakHours,
     };
   }
 }

@@ -5,14 +5,17 @@ import { useEffect, useState } from "react";
 import { AdminDepartmentReports } from "@/components/erp/admin/AdminDepartmentReports";
 import { PageHeader } from "@/components/erp/AppShell";
 import { AssetReportsPanel } from "@/components/erp/assets/AssetReportsPanel";
+import { ClassroomUtilizationReport } from "@/components/erp/classroom/ClassroomUtilizationReport";
 import { DiReportsWorkspace } from "@/components/erp/di/DiReportsWorkspace";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { cn } from "@/lib/utils";
 
+type ReportsTab = "department" | "assets" | "classroom";
+
 export function ReportsWorkspace() {
   const router = useRouter();
   const { view, ready } = useDashboardView();
-  const [tab, setTab] = useState<"department" | "assets">("department");
+  const [tab, setTab] = useState<ReportsTab>("department");
 
   useEffect(() => {
     if (!ready) return;
@@ -32,8 +35,8 @@ export function ReportsWorkspace() {
       >
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
           {isDi
-            ? "Department ticket/work-log analysis with filters and PDF, plus IT asset document reports."
-            : "Department asset/procurement analysis with filters and PDF, plus Non-IT asset document reports."}
+            ? "Department ticket/work-log analysis, IT asset reports, and classroom utilization."
+            : "Department asset/procurement analysis, Non-IT asset reports, and classroom utilization."}
         </p>
       </PageHeader>
 
@@ -42,6 +45,7 @@ export function ReportsWorkspace() {
           [
             { id: "department", label: "Department" },
             { id: "assets", label: assetLabel },
+            { id: "classroom", label: "Classroom" },
           ] as const
         ).map((item) => (
           <button
@@ -62,6 +66,8 @@ export function ReportsWorkspace() {
 
       {tab === "assets" ? (
         <AssetReportsPanel scope={isDi ? "IT" : "NON_IT"} />
+      ) : tab === "classroom" ? (
+        <ClassroomUtilizationReport actorRole={view} showHeader />
       ) : isDi ? (
         <DiReportsWorkspace embedded />
       ) : (
