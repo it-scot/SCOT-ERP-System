@@ -123,6 +123,7 @@ function navFor(
         workLog,
         reports,
         manage,
+        policies,
         staffAttendance,
         settings,
       ],
@@ -134,6 +135,7 @@ function navFor(
       [
         overview,
         staff,
+        policies,
         staffAttendance,
         nonItAssets,
         reports,

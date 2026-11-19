@@ -57,7 +57,14 @@ export function PoliciesWorkspace() {
 
   useEffect(() => {
     if (!ready) return;
-    if (view !== "HR" && view !== "COO" && view !== "EMPLOYEE" && view !== "HOD") {
+    if (
+      view !== "HR" &&
+      view !== "COO" &&
+      view !== "EMPLOYEE" &&
+      view !== "HOD" &&
+      view !== "ADMIN_LOGISTICS" &&
+      view !== "DI"
+    ) {
       router.replace("/");
     }
   }, [ready, router, view]);
