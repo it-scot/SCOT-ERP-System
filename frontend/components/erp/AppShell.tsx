@@ -7,10 +7,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Armchair,
   BarChart3,
-  BookOpen,
   Boxes,
   CalendarCheck,
-  CalendarDays,
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
@@ -54,12 +52,6 @@ type NavItem = {
   icon: LucideIcon;
   external?: boolean;
 };
-
-const extra: { label: string; icon: LucideIcon }[] = [
-  { label: "Academics", icon: BookOpen },
-  { label: "Leave Calendar", icon: CalendarDays },
-  { label: "Inventory", icon: Boxes },
-];
 
 const MOBILE_MENU_EASE = [0.32, 0.72, 0, 1] as const;
 const MOBILE_MENU_DURATION = 0.28;
@@ -239,7 +231,7 @@ function SidebarNav({
         </div>
         <div className={cn("min-w-0 flex-1 leading-tight whitespace-nowrap", labelClass)}>
           <div className="text-sm font-semibold text-sidebar-accent-foreground">SCOT Campus</div>
-          <div className="text-[11px] opacity-60">Enterprise ERP</div>
+          <div className="text-[11px] opacity-60">UMS</div>
         </div>
         {onToggleCollapse && (
           <button
@@ -328,20 +320,6 @@ function SidebarNav({
             </Link>
           );
         })}
-        <p className={cn("px-3 pt-6 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
-          Modules
-        </p>
-        <div className={cn("my-4 border-t border-sidebar-border", collapsed ? "hidden md:block" : "hidden")} />
-        {extra.map((n) => (
-          <button
-            key={n.label}
-            type="button"
-            className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm opacity-70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <n.icon className="size-[18px] shrink-0" />
-            <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
-          </button>
-        ))}
       </nav>
     </>
   );
