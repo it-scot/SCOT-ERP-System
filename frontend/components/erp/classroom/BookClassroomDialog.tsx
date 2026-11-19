@@ -74,17 +74,12 @@ export function BookClassroomDialog({
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const rooms = roomsQuery.data ?? [];
   const selectedRooms = useMemo(
@@ -143,13 +138,11 @@ export function BookClassroomDialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
         >
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-labelledby="book-classroom-title"
-            onClick={(e) => e.stopPropagation()}
             initial={{ scale: 0.96, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.97, y: 16, opacity: 0 }}

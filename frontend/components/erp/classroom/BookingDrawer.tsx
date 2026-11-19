@@ -9,7 +9,16 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useCancelBooking } from "@/hooks/use-classroom";
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
@@ -34,7 +43,12 @@ export function BookingDrawer({
 }) {
   const cancel = useCancelBooking();
   const [reason, setReason] = useState("");
-  const [confirming, setConfirming] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    setReason("");
+    setConfirmOpen(false);
+  }, [booking?.id]);
 
   const open = Boolean(booking);
   if (!booking) {
@@ -47,24 +61,27 @@ export function BookingDrawer({
   const canCancel =
     booking.status === "CONFIRMED" &&
     (isOwn || canCancelAny(actorRole) || isHodDept);
-  const needsReason = !isOwn;
+  const reasonOk = reason.trim().length >= 3;
 
   const onCancel = async () => {
-    if (needsReason && reason.trim().length < 3) return;
+    if (!reasonOk) {
+      toast.error("Please enter a cancellation reason (at least 3 characters).");
+      return;
+    }
     try {
       await cancel.mutateAsync({
         id: booking.id,
         payload: {
           actorUserId,
           actorRole,
-          reason: needsReason ? reason.trim() : reason.trim() || undefined,
+          reason: reason.trim(),
         },
       });
-      setConfirming(false);
+      setConfirmOpen(false);
       setReason("");
       onClose();
     } catch {
-      // Toast from mutation onError. Keep drawer open.
+      // Toast from mutation onError. Keep drawer/modal open.
     }
   };
 
@@ -125,6 +142,33 @@ export function BookingDrawer({
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {booking.status === "CANCELLED" && (
+                <section className="rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-950/40">
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                    Cancellation reason
+                  </h3>
+                  <p className="text-sm font-medium text-rose-900 dark:text-rose-100">
+                    {booking.cancelReason?.trim() || "No reason recorded"}
+                  </p>
+                  {(booking.cancelledBy || booking.cancelledAt) && (
+                    <p className="mt-2 text-[11px] text-rose-700/80 dark:text-rose-300/80">
+                      {booking.cancelledBy
+                        ? `Cancelled by ${booking.cancelledBy.fullName}`
+                        : "Cancelled"}
+                      {booking.cancelledAt
+                        ? ` · ${new Date(booking.cancelledAt).toLocaleString(undefined, {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : ""}
+                    </p>
+                  )}
+                </section>
+              )}
+
               <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">
                 <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Details
@@ -163,7 +207,7 @@ export function BookingDrawer({
 
               <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Reason
+                  Purpose
                 </h3>
                 <p className="text-sm text-slate-700 dark:text-slate-200">
                   {booking.reason}
@@ -188,68 +232,76 @@ export function BookingDrawer({
                     Freeze override: {booking.freezeOverrideReason}
                   </p>
                 )}
-                {booking.status === "CANCELLED" && booking.cancelReason && (
-                  <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-                    Cancelled
-                    {booking.cancelledBy
-                      ? ` by ${booking.cancelledBy.fullName}`
-                      : ""}
-                    : {booking.cancelReason}
-                  </p>
-                )}
               </section>
 
               {canCancel && (
                 <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">
-                  {!confirming ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirming(true)}
-                      className="btn-outline h-10 w-full rounded-lg text-sm text-rose-700 dark:text-rose-300"
-                    >
-                      Cancel booking
-                    </button>
-                  ) : (
-                    <div className="space-y-3">
-                      {needsReason && (
-                        <textarea
-                          value={reason}
-                          onChange={(e) => setReason(e.target.value)}
-                          rows={3}
-                          minLength={3}
-                          placeholder="Cancellation reason (required)"
-                          className="w-full rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card"
-                        />
-                      )}
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirming(false);
-                            setReason("");
-                          }}
-                          className="btn-ghost h-10 flex-1 rounded-lg text-sm"
-                        >
-                          Back
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            cancel.isPending ||
-                            (needsReason && reason.trim().length < 3)
-                          }
-                          onClick={onCancel}
-                          className="h-10 flex-1 rounded-lg bg-rose-600 px-3 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-60"
-                        >
-                          {cancel.isPending ? "Cancelling…" : "Confirm cancel"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setConfirmOpen(true)}
+                    className="btn-outline h-10 w-full rounded-lg text-sm text-rose-700 dark:text-rose-300"
+                  >
+                    Cancel booking
+                  </button>
                 </section>
               )}
             </div>
           </motion.aside>
+
+          <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Cancel this booking?</DialogTitle>
+                <DialogDescription>
+                  {formatBookingDate(booking.date)} · {booking.startTime}–
+                  {booking.endTime}. A cancellation reason is required.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-2">
+                <label
+                  htmlFor="cancel-reason"
+                  className="text-xs font-medium text-slate-600 dark:text-slate-300"
+                >
+                  Cancellation reason <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  id="cancel-reason"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={4}
+                  minLength={3}
+                  required
+                  placeholder="Explain why this booking is being cancelled…"
+                  className="w-full rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card dark:text-slate-100"
+                />
+                {!reasonOk && reason.length > 0 && (
+                  <p className="text-[11px] text-rose-600">
+                    Enter at least 3 characters.
+                  </p>
+                )}
+              </div>
+              <DialogFooter>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmOpen(false);
+                    setReason("");
+                  }}
+                  className="btn-ghost h-10 rounded-lg px-4 text-sm"
+                >
+                  Keep booking
+                </button>
+                <button
+                  type="button"
+                  disabled={cancel.isPending || !reasonOk}
+                  onClick={() => void onCancel()}
+                  className="h-10 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-60"
+                >
+                  {cancel.isPending ? "Cancelling…" : "Confirm cancel"}
+                </button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </>
       )}
     </AnimatePresence>

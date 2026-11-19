@@ -121,7 +121,8 @@ export type CreateBookingPayload = {
 export type CancelBookingPayload = {
   actorUserId: string;
   actorRole: DashboardView;
-  reason?: string;
+  /** Required for every cancellation. */
+  reason: string;
 };
 
 export type BookingFilters = {

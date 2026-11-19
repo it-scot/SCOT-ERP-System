@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
 import { Role } from '@prisma/client';
 
 export class CancelBookingDto {
@@ -9,10 +9,10 @@ export class CancelBookingDto {
   @IsEnum(Role)
   actorRole!: Role;
 
-  /** Required when cancelling someone else's booking (HOD / DI). */
-  @IsOptional()
+  /** Required for every cancellation (own or others). */
   @IsString()
+  @IsNotEmpty()
   @MinLength(3)
   @MaxLength(1000)
-  reason?: string;
+  reason!: string;
 }

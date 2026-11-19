@@ -471,13 +471,11 @@ export class BookingsService {
       throw new ForbiddenException('Not allowed to cancel this booking.');
     }
 
-    if (!isOwn) {
-      const reason = dto.reason?.trim();
-      if (!reason || reason.length < 3) {
-        throw new BadRequestException(
-          'A cancellation reason is required when cancelling another person\'s booking.',
-        );
-      }
+    const reason = dto.reason?.trim() ?? '';
+    if (reason.length < 3) {
+      throw new BadRequestException(
+        'A cancellation reason is required (at least 3 characters).',
+      );
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -487,8 +485,7 @@ export class BookingsService {
           status: ClassroomBookingStatus.CANCELLED,
           cancelledAt: new Date(),
           cancelledById: dto.actorUserId,
-          cancelReason:
-            dto.reason?.trim() || (isOwn ? 'Cancelled by booker' : null),
+          cancelReason: reason,
         },
         include: BOOKING_INCLUDE,
       });
