@@ -11,6 +11,8 @@ export const CLASSROOM_FACILITIES = [
   'GENERATOR',
   'EXTENSION_CORD',
   'MONITOR',
+  'PROJECTOR',
+  'LAPTOP',
   'OTHER',
 ] as const;
 

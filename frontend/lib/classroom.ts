@@ -5,6 +5,8 @@ export type ClassroomFacility =
   | "GENERATOR"
   | "EXTENSION_CORD"
   | "MONITOR"
+  | "PROJECTOR"
+  | "LAPTOP"
   | "OTHER";
 
 export type ClassroomBookingStatus = "CONFIRMED" | "CANCELLED";
@@ -14,6 +16,8 @@ export const FACILITY_LABELS: Record<ClassroomFacility, string> = {
   GENERATOR: "Generator",
   EXTENSION_CORD: "Extension Cord",
   MONITOR: "Monitor",
+  PROJECTOR: "Projector",
+  LAPTOP: "Laptop",
   OTHER: "Other",
 };
 
@@ -21,6 +25,8 @@ export const FACILITY_OPTIONS: ClassroomFacility[] = [
   "GENERATOR",
   "EXTENSION_CORD",
   "MONITOR",
+  "PROJECTOR",
+  "LAPTOP",
   "OTHER",
 ];
 

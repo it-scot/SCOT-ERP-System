@@ -296,6 +296,8 @@ enum ClassroomFacility {
   GENERATOR
   EXTENSION_CORD
   MONITOR
+  PROJECTOR
+  LAPTOP
   OTHER
 }
 
@@ -1175,7 +1177,7 @@ model ClassroomRoom {
   building    String
   name        String
   capacity    Int
-  /// Stored facility keys: GENERATOR, EXTENSION_CORD, MONITOR, OTHER
+  /// Stored facility keys: GENERATOR, EXTENSION_CORD, MONITOR, PROJECTOR, LAPTOP, OTHER
   facilities  String[] @default([])
   isActive    Boolean  @default(true)
   createdBy   User?    @relation("ClassroomRoomCreator", fields: [createdById], references: [id])
@@ -1202,7 +1204,7 @@ model ClassroomBooking {
   endTime            String
   seats              Int
   reason             String                  @db.Text
-  /// Requested facilities: GENERATOR, EXTENSION_CORD, MONITOR, OTHER
+  /// Requested facilities: GENERATOR, EXTENSION_CORD, MONITOR, PROJECTOR, LAPTOP, OTHER
   facilities         String[]                @default([])
   facilitiesOther    String?
   /// Required when GENERATOR is among requested facilities
