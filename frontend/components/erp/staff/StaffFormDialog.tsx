@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -31,7 +32,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useCreateDesignation, useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
@@ -40,6 +40,7 @@ import { useNextEmployeeId } from "@/hooks/use-users";
 import { isValidStaffId } from "@/lib/files";
 import type { DashboardView } from "@/lib/dashboard-view";
 import { isSystemAdminEmail, isSystemAdminRole } from "@/lib/system-admins";
+import { cn } from "@/lib/utils";
 import {
   GENDER_LABELS,
   MARITAL_LABELS,
@@ -63,6 +64,23 @@ import {
 /** Staff-assignable roles only (HR / DI / Admin are system admins). */
 const STAFF_FORM_ROLES: Role[] = ["CEO", "COO", "CFO", "CAO", "HOD", "EMPLOYEE"];
 
+const WIZARD_STEPS = [
+  { id: "basic", label: "Basic", emoji: "👤", optional: false },
+  { id: "personal", label: "Personal", emoji: "📋", optional: true },
+  { id: "spouse", label: "Spouse", emoji: "💍", optional: true },
+  { id: "children", label: "Children", emoji: "👶", optional: true },
+  { id: "roles", label: "Secondary Roles", emoji: "🏷️", optional: true },
+] as const;
+
+type WizardStepId = (typeof WIZARD_STEPS)[number]["id"];
+
+const STEP_INDEX: Record<WizardStepId, number> = {
+  basic: 0,
+  personal: 1,
+  spouse: 2,
+  children: 3,
+  roles: 4,
+};
 type ChildFormRow = {
   name: string;
   dateOfBirth: string;
@@ -186,12 +204,15 @@ export function StaffFormDialog({
       : limit.activeCount;
     return effectiveCount >= limit.maxCount;
   };
-  const [tab, setTab] = useState("basic");
+  const [step, setStep] = useState(0);
   const [confirmStaffIdOpen, setConfirmStaffIdOpen] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<StaffWritePayload | null>(null);
   const [addingDesignation, setAddingDesignation] = useState(false);
   const [newDesignation, setNewDesignation] = useState("");
   const appliedSuggestedId = useRef(false);
+  const currentStep = WIZARD_STEPS[step] ?? WIZARD_STEPS[0];
+  const isLastStep = step === WIZARD_STEPS.length - 1;
+  const progress = step / (WIZARD_STEPS.length - 1);
 
   const designationOptions = (() => {
     const names = designations.map((d) => d.name);
@@ -210,7 +231,7 @@ export function StaffFormDialog({
       setNewDesignation("");
       return;
     }
-    setTab("basic");
+    setStep(0);
     setAddingDesignation(false);
     setNewDesignation("");
     if (!editing) {
@@ -324,6 +345,79 @@ export function StaffFormDialog({
     Boolean(editing) &&
     form.employeeId.trim() !== (editing?.employeeId ?? "").trim();
 
+  const goToStep = (next: number) => {
+    setStep(Math.max(0, Math.min(WIZARD_STEPS.length - 1, next)));
+  };
+
+  /** Validates required Basic fields. Returns false and toasts on failure. */
+  const validateBasicStep = () => {
+    if (!form.title) {
+      toast.error("Title is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (!form.fullName.trim()) {
+      toast.error("Full name is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (!form.email.trim()) {
+      toast.error("Official email is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (isSystemAdminEmail(form.email)) {
+      toast.error("That email is a reserved administrator login and cannot be used for staff");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (isSystemAdminRole(form.role)) {
+      toast.error("Administrator roles cannot be assigned to staff");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (!form.gender) {
+      toast.error("Gender is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (!form.designation.trim()) {
+      toast.error("Designation is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (form.employeeId.trim() && !isValidStaffId(form.employeeId)) {
+      toast.error("Staff ID must be numbers only");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (editing && (!form.employeeId.trim() || !isValidStaffId(form.employeeId))) {
+      toast.error("Staff ID is required and must be numbers only");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (roleAtCapacity(form.role)) {
+      const limit = limitByRole.get(form.role);
+      toast.error(
+        limit && limit.maxCount !== null
+          ? `${ROLE_LABELS[form.role]} role limit reached (max ${limit.maxCount} active)`
+          : "This role has reached its limit",
+      );
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (step === STEP_INDEX.basic && !validateBasicStep()) return;
+    goToStep(step + 1);
+  };
+
+  const handleBack = () => {
+    goToStep(step - 1);
+  };
+
   const persist = async (payload: StaffWritePayload) => {
     try {
       if (editing) {
@@ -343,66 +437,12 @@ export function StaffFormDialog({
   };
 
   const submit = async () => {
-    if (!form.title) {
-      toast.error("Title is required");
-      setTab("basic");
-      return;
-    }
-    if (!form.fullName.trim()) {
-      toast.error("Full name is required");
-      setTab("basic");
-      return;
-    }
-    if (!form.email.trim()) {
-      toast.error("Official email is required");
-      setTab("basic");
-      return;
-    }
-    if (isSystemAdminEmail(form.email)) {
-      toast.error("That email is a reserved administrator login and cannot be used for staff");
-      setTab("basic");
-      return;
-    }
-    if (isSystemAdminRole(form.role)) {
-      toast.error("Administrator roles cannot be assigned to staff");
-      setTab("basic");
-      return;
-    }
-    if (!form.gender) {
-      toast.error("Gender is required");
-      setTab("basic");
-      return;
-    }
-    if (!form.designation.trim()) {
-      toast.error("Designation is required");
-      setTab("basic");
-      return;
-    }
-    if (form.employeeId.trim() && !isValidStaffId(form.employeeId)) {
-      toast.error("Staff ID must be numbers only");
-      setTab("basic");
-      return;
-    }
-    if (editing && (!form.employeeId.trim() || !isValidStaffId(form.employeeId))) {
-      toast.error("Staff ID is required and must be numbers only");
-      setTab("basic");
-      return;
-    }
-    if (roleAtCapacity(form.role)) {
-      const limit = limitByRole.get(form.role);
-      toast.error(
-        limit && limit.maxCount !== null
-          ? `${ROLE_LABELS[form.role]} role limit reached (max ${limit.maxCount} active)`
-          : "This role has reached its limit",
-      );
-      setTab("basic");
-      return;
-    }
+    if (!validateBasicStep()) return;
 
     for (const [index, child] of form.children.entries()) {
       if (!child.name.trim() && (child.dateOfBirth || child.gender)) {
         toast.error(`Child ${index + 1}: name is required when other fields are set`);
-        setTab("children");
+        goToStep(STEP_INDEX.children);
         return;
       }
     }
@@ -410,12 +450,12 @@ export function StaffFormDialog({
     for (const [index, row] of form.secondaryRoles.entries()) {
       if (!row.role.trim() && (row.effectiveDate || row.endDate)) {
         toast.error(`Secondary role ${index + 1}: role is required when dates are set`);
-        setTab("roles");
+        goToStep(STEP_INDEX.roles);
         return;
       }
       if (row.effectiveDate && row.endDate && row.endDate < row.effectiveDate) {
         toast.error(`Secondary role ${index + 1}: end date must be on or after effective date`);
-        setTab("roles");
+        goToStep(STEP_INDEX.roles);
         return;
       }
     }
@@ -454,7 +494,7 @@ export function StaffFormDialog({
       status: form.status,
       joinedAt: opt(form.joinedAt),
       dateOfBirth: opt(form.dateOfBirth),
-      gender: form.gender,
+      gender: form.gender as Gender,
       maritalStatus: form.maritalStatus || undefined,
       nic: opt(form.nic),
       address: opt(form.address),
@@ -515,33 +555,98 @@ export function StaffFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs
-          value={tab}
-          onValueChange={setTab}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
-        >
-          <div className="shrink-0 overflow-x-auto border-b border-slate-200/80 px-4 pt-3 dark:border-slate-700 custom-scrollbar">
-            <TabsList className="h-auto w-max min-w-full justify-start gap-1 bg-slate-100/80 p-1 dark:bg-slate-800/80">
-              <TabsTrigger value="basic" className="text-xs sm:text-sm">
-                Basic
-              </TabsTrigger>
-              <TabsTrigger value="personal" className="text-xs sm:text-sm">
-                Personal
-              </TabsTrigger>
-              <TabsTrigger value="spouse" className="text-xs sm:text-sm">
-                Spouse
-              </TabsTrigger>
-              <TabsTrigger value="children" className="text-xs sm:text-sm">
-                Children
-              </TabsTrigger>
-              <TabsTrigger value="roles" className="text-xs sm:text-sm">
-                Secondary Roles
-              </TabsTrigger>
-            </TabsList>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {/* Wizard progress */}
+          <div className="shrink-0 border-b border-slate-200/80 px-4 py-3 dark:border-slate-700 sm:px-6">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="font-sans text-xs font-medium text-slate-600 dark:text-slate-300">
+                Step {step + 1} of {WIZARD_STEPS.length}
+                <span className="ml-1.5 text-slate-400 dark:text-slate-500">
+                  · {currentStep.label}
+                  {currentStep.optional ? " (optional)" : ""}
+                </span>
+              </p>
+              {currentStep.optional && (
+                <p className="font-sans text-[11px] text-slate-400 dark:text-slate-500">
+                  You can skip this step
+                </p>
+              )}
+            </div>
+            <div className="relative px-1 pt-0.5">
+              <div className="pointer-events-none absolute left-[10%] right-[10%] top-4 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
+              <motion.div
+                className="pointer-events-none absolute left-[10%] top-4 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full bg-emerald-500 dark:bg-emerald-400"
+                initial={false}
+                animate={{ scaleX: progress }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+                style={{ width: "80%" }}
+              />
+              <ol className="relative z-10 grid grid-cols-5 gap-1">
+                {WIZARD_STEPS.map((wizardStep, index) => {
+                  const complete = index < step;
+                  const current = index === step;
+                  const future = index > step;
+                  return (
+                    <li key={wizardStep.id} className="flex flex-col items-center text-center">
+                      <button
+                        type="button"
+                        disabled={index > step}
+                        onClick={() => {
+                          if (index < step) goToStep(index);
+                        }}
+                        className={cn(
+                          "relative z-10 inline-flex rounded-full bg-slate-50 p-0.5 dark:bg-slate-900",
+                          index < step && "cursor-pointer",
+                          index > step && "cursor-not-allowed",
+                        )}
+                        aria-current={current ? "step" : undefined}
+                        aria-label={`${wizardStep.label}${wizardStep.optional ? " (optional)" : ""}`}
+                      >
+                        <motion.span
+                          initial={false}
+                          animate={{ scale: current ? 1.08 : 1 }}
+                          transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                          className={cn(
+                            "grid size-8 place-items-center rounded-full border-2 text-sm shadow-sm sm:size-9",
+                            complete &&
+                              "border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950",
+                            current &&
+                              "border-amber-400 bg-amber-50 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:ring-amber-900/50",
+                            future &&
+                              "border-slate-200 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500",
+                          )}
+                        >
+                          <span aria-hidden>{wizardStep.emoji}</span>
+                        </motion.span>
+                      </button>
+                      <span
+                        className={cn(
+                          "mt-1.5 hidden max-w-[4.5rem] font-sans text-[10px] font-medium leading-tight sm:block",
+                          complete && "text-emerald-700 dark:text-emerald-300",
+                          current && "text-amber-800 dark:text-amber-200",
+                          future && "text-slate-400 dark:text-slate-500",
+                        )}
+                      >
+                        {wizardStep.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 custom-scrollbar">
-            <TabsContent value="basic" className="mt-0 grid items-start gap-3 sm:grid-cols-2">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={currentStep.id}
+                initial={{ opacity: 0, x: 12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.2, ease: "easeOut" }}
+              >
+            {currentStep.id === "basic" && (
+            <div className="grid items-start gap-3 sm:grid-cols-2">
               <div className="contents">
                 <Field
                   label={
@@ -882,9 +987,11 @@ export function StaffFormDialog({
                   onChange={(event) => set("address", event.target.value)}
                 />
               </div>
-            </TabsContent>
+            </div>
+            )}
 
-            <TabsContent value="personal" className="mt-0 grid gap-3 sm:grid-cols-2">
+            {currentStep.id === "personal" && (
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Passport number">
                 <Input
                   value={form.passportNumber}
@@ -973,9 +1080,11 @@ export function StaffFormDialog({
                   onChange={(event) => set("bankBranch", event.target.value)}
                 />
               </Field>
-            </TabsContent>
+            </div>
+            )}
 
-            <TabsContent value="spouse" className="mt-0 grid gap-3 sm:grid-cols-2">
+            {currentStep.id === "spouse" && (
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name">
                 <Input
                   value={form.spouseName}
@@ -1030,9 +1139,11 @@ export function StaffFormDialog({
                   onChange={(event) => set("spouseWorkplaceAddress", event.target.value)}
                 />
               </div>
-            </TabsContent>
+            </div>
+            )}
 
-            <TabsContent value="children" className="mt-0 space-y-3">
+            {currentStep.id === "children" && (
+            <div className="space-y-3">
               <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
                 Up to 5 children. Leave a row blank to skip.
               </p>
@@ -1115,9 +1226,11 @@ export function StaffFormDialog({
                   Add child
                 </button>
               )}
-            </TabsContent>
+            </div>
+            )}
 
-            <TabsContent value="roles" className="mt-0 space-y-3">
+            {currentStep.id === "roles" && (
+            <div className="space-y-3">
               <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
                 Up to 3 secondary roles with optional effective dates.
               </p>
@@ -1194,11 +1307,14 @@ export function StaffFormDialog({
                   Add secondary role
                 </button>
               )}
-            </TabsContent>
+            </div>
+            )}
+              </motion.div>
+            </AnimatePresence>
           </div>
-        </Tabs>
+        </div>
 
-        <DialogFooter className="shrink-0 border-t border-slate-200/80 px-6 py-4 dark:border-slate-700">
+        <DialogFooter className="shrink-0 border-t border-slate-200/80 px-6 py-4 dark:border-slate-700 sm:justify-between">
           <button
             type="button"
             onClick={() => onOpenChange(false)}
@@ -1206,14 +1322,36 @@ export function StaffFormDialog({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void submit()}
-            className="btn-primary h-9 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? "Saving…" : editing ? "Save changes" : "Create staff"}
-          </button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+            <button
+              type="button"
+              disabled={step === 0}
+              onClick={handleBack}
+              className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium disabled:opacity-40 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            {isLastStep ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void submit()}
+                className="btn-primary h-9 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? "Saving…" : editing ? "Save changes" : "Create staff"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleNext}
+                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              >
+                Next
+                <ChevronRight className="size-4" />
+              </button>
+            )}
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
