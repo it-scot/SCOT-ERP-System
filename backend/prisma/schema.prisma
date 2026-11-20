@@ -175,6 +175,7 @@ enum NotificationType {
   ASSET_HANDOVER
   ASSET_RETURN
   ASSET_CLEARANCE
+  ASSET_WARRANTY_EXPIRING
   POLICY_UPLOADED
   POLICY_APPROVED
   POLICY_REJECTED
@@ -448,6 +449,7 @@ model User {
   interDeptAssignments          InterDeptAssignment[]
   assetDocumentsReceived        AssetDocument[]      @relation("AssetDocumentEmployee")
   assetDocumentsIssued          AssetDocument[]      @relation("AssetDocumentIssuer")
+  scotSealsApplied              ScotWarrantySeal[]   @relation("ScotSealApplier")
   policiesUploaded              PolicyDocument[]     @relation("PolicyUploader")
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
   classroomBookings             ClassroomBooking[]   @relation("ClassroomBooker")
@@ -805,6 +807,8 @@ model Notification {
   procurementRequestId String?
   assetDocument        AssetDocument?      @relation(fields: [assetDocumentId], references: [id], onDelete: SetNull)
   assetDocumentId      String?
+  asset                Asset?              @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  assetId              String?
   policyDocument       PolicyDocument?     @relation(fields: [policyDocumentId], references: [id], onDelete: SetNull)
   policyDocumentId     String?
   classroomBooking     ClassroomBooking?   @relation(fields: [classroomBookingId], references: [id], onDelete: SetNull)
@@ -876,18 +880,54 @@ model Asset {
   /// Current holding department (stock DI/Admin, assignee dept, or assigned department).
   currentDepartment    Department?     @relation("AssetCurrentDepartment", fields: [currentDepartmentId], references: [id], onDelete: SetNull)
   currentDepartmentId  String?
+  /// Manufacturer warranty
+  hasManufacturerWarranty Boolean      @default(false)
+  warrantyStartDate    DateTime?       @db.Date
+  warrantyEndDate      DateTime?       @db.Date
+  warrantyVendor       String?
+  warrantyNotes        String?         @db.Text
+  /// Set when the 30-day expiry notification was sent (for this warrantyEndDate).
+  warrantyExpiryNotifiedAt DateTime?
+  /// Purchase invoice details
+  invoiceNumber        String?
+  invoiceVendor        String?
+  invoicePhysicalLocation String?
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
   assignments          AssetAssignment[]
   repairs              RepairRecord[]
   movements            AssetMovement[]
+  scotSeals            ScotWarrantySeal[]
+  notifications        Notification[]
 
   @@index([category, status])
   @@index([managedBy, status])
   @@index([serialNumber])
   @@index([category, type])
   @@index([currentDepartmentId])
+  @@index([warrantyEndDate])
   @@map("assets")
+}
+
+/// SCOT campus warranty seal applied to an asset (history; only one isActive at a time).
+model ScotWarrantySeal {
+  id             String        @id @default(cuid())
+  asset          Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId        String
+  sealNumber     String        @unique
+  appliedDate    DateTime      @db.Date
+  validUntil     DateTime?     @db.Date
+  notes          String?       @db.Text
+  isActive       Boolean       @default(true)
+  appliedBy      User?         @relation("ScotSealApplier", fields: [appliedById], references: [id], onDelete: SetNull)
+  appliedById    String?
+  repairRecord   RepairRecord? @relation(fields: [repairRecordId], references: [id], onDelete: SetNull)
+  repairRecordId String?
+  createdAt      DateTime      @default(now())
+
+  @@index([assetId, isActive])
+  @@index([sealNumber])
+  @@map("scot_warranty_seals")
 }
 
 /// Persisted custom asset types (beyond the built-in IT / Non-IT lists).
@@ -950,6 +990,7 @@ model RepairRecord {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   temporaryLoans   AssetAssignment[]
+  scotSeals        ScotWarrantySeal[]
 
   @@index([assetId, status])
   @@index([status])

@@ -75,6 +75,25 @@ export function AssetFormDialog({
   const [specValues, setSpecValues] = useState<Record<string, string>>({});
   const [genericSpecs, setGenericSpecs] = useState("");
   const [notes, setNotes] = useState("");
+  const [hasManufacturerWarranty, setHasManufacturerWarranty] = useState(false);
+  const [warrantyStartDate, setWarrantyStartDate] = useState("");
+  const [warrantyEndDate, setWarrantyEndDate] = useState("");
+  const [warrantyVendor, setWarrantyVendor] = useState("");
+  const [warrantyNotes, setWarrantyNotes] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invoiceVendor, setInvoiceVendor] = useState("");
+  const [invoicePhysicalLocation, setInvoicePhysicalLocation] = useState("");
+
+  const resetWarrantyInvoice = () => {
+    setHasManufacturerWarranty(false);
+    setWarrantyStartDate("");
+    setWarrantyEndDate("");
+    setWarrantyVendor("");
+    setWarrantyNotes("");
+    setInvoiceNumber("");
+    setInvoiceVendor("");
+    setInvoicePhysicalLocation("");
+  };
 
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
@@ -103,6 +122,14 @@ export function AssetFormDialog({
       setSpecValues(nextValues);
       setGenericSpecs(specValue(specs, "details"));
       setNotes(asset.notes ?? "");
+      setHasManufacturerWarranty(Boolean(asset.hasManufacturerWarranty));
+      setWarrantyStartDate(asset.warrantyStartDate?.slice(0, 10) ?? "");
+      setWarrantyEndDate(asset.warrantyEndDate?.slice(0, 10) ?? "");
+      setWarrantyVendor(asset.warrantyVendor ?? "");
+      setWarrantyNotes(asset.warrantyNotes ?? "");
+      setInvoiceNumber(asset.invoiceNumber ?? "");
+      setInvoiceVendor(asset.invoiceVendor ?? "");
+      setInvoicePhysicalLocation(asset.invoicePhysicalLocation ?? "");
       return;
     }
 
@@ -123,6 +150,7 @@ export function AssetFormDialog({
     setSpecValues({});
     setGenericSpecs("");
     setNotes("");
+    resetWarrantyInvoice();
   }, [asset, open, typeOptions]);
 
   useEffect(() => {
@@ -195,6 +223,31 @@ export function AssetFormDialog({
       toast.error("Please add a purchase date");
       return;
     }
+    if (hasManufacturerWarranty) {
+      if (!warrantyStartDate || !warrantyEndDate) {
+        toast.error("Warranty start and end dates are required");
+        return;
+      }
+      if (warrantyEndDate < warrantyStartDate) {
+        toast.error("Warranty end date must be on or after the start date");
+        return;
+      }
+    }
+
+    const warrantyInvoice = {
+      hasManufacturerWarranty,
+      warrantyStartDate: hasManufacturerWarranty ? warrantyStartDate : null,
+      warrantyEndDate: hasManufacturerWarranty ? warrantyEndDate : null,
+      warrantyVendor: hasManufacturerWarranty
+        ? warrantyVendor.trim() || null
+        : null,
+      warrantyNotes: hasManufacturerWarranty
+        ? warrantyNotes.trim() || null
+        : null,
+      invoiceNumber: invoiceNumber.trim() || null,
+      invoiceVendor: invoiceVendor.trim() || null,
+      invoicePhysicalLocation: invoicePhysicalLocation.trim() || null,
+    };
 
     try {
       if (asset) {
@@ -209,6 +262,7 @@ export function AssetFormDialog({
           condition,
           purchaseDate,
           notes: notes.trim() || undefined,
+          ...warrantyInvoice,
           actorUserId,
           actorRole,
         });
@@ -225,6 +279,7 @@ export function AssetFormDialog({
           condition,
           purchaseDate,
           notes: notes.trim() || undefined,
+          ...warrantyInvoice,
           actorUserId,
           actorRole,
         });
@@ -421,6 +476,104 @@ export function AssetFormDialog({
                   />
                 </label>
               )}
+
+              <div className="sm:col-span-2 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-border dark:bg-muted/20">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Manufacturer warranty
+                    </p>
+                    <p className="font-sans text-[11px] text-slate-500">
+                      Optional vendor coverage for this asset.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 font-sans text-xs text-slate-700 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={hasManufacturerWarranty}
+                      onChange={(event) => setHasManufacturerWarranty(event.target.checked)}
+                      className="size-4 rounded border-input"
+                    />
+                    Has warranty
+                  </label>
+                </div>
+                {hasManufacturerWarranty && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">Start date</span>
+                      <DatePicker
+                        value={warrantyStartDate}
+                        onChange={setWarrantyStartDate}
+                        className={field}
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">End date</span>
+                      <DatePicker
+                        value={warrantyEndDate}
+                        onChange={setWarrantyEndDate}
+                        className={field}
+                      />
+                    </label>
+                    <label className="block space-y-1.5 sm:col-span-2">
+                      <span className="text-xs font-medium">Vendor</span>
+                      <input
+                        value={warrantyVendor}
+                        onChange={(event) => setWarrantyVendor(event.target.value)}
+                        placeholder="e.g. Dell ProSupport"
+                        className={field}
+                      />
+                    </label>
+                    <label className="block space-y-1.5 sm:col-span-2">
+                      <span className="text-xs font-medium">Warranty notes</span>
+                      <textarea
+                        rows={2}
+                        value={warrantyNotes}
+                        onChange={(event) => setWarrantyNotes(event.target.value)}
+                        className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-2 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-border dark:bg-muted/20">
+                <div>
+                  <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Invoice details
+                  </p>
+                  <p className="font-sans text-[11px] text-slate-500">
+                    Purchase invoice reference and where the paper copy is kept.
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium">Invoice number</span>
+                    <input
+                      value={invoiceNumber}
+                      onChange={(event) => setInvoiceNumber(event.target.value)}
+                      className={field}
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium">Invoice vendor</span>
+                    <input
+                      value={invoiceVendor}
+                      onChange={(event) => setInvoiceVendor(event.target.value)}
+                      className={field}
+                    />
+                  </label>
+                  <label className="block space-y-1.5 sm:col-span-2">
+                    <span className="text-xs font-medium">Physical location</span>
+                    <input
+                      value={invoicePhysicalLocation}
+                      onChange={(event) => setInvoicePhysicalLocation(event.target.value)}
+                      placeholder="e.g. Admin filing cabinet B2"
+                      className={field}
+                    />
+                  </label>
+                </div>
+              </div>
 
               <label className="block space-y-1.5 sm:col-span-2">
                 <span className="text-xs font-medium">Notes</span>

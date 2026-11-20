@@ -15,9 +15,11 @@ import { useSyncLeaveFromNotifications } from "@/hooks/use-leave";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
+  assetWarrantyNotificationHref,
   classroomNotificationHref,
   helpdeskTicketHref,
   interDeptNotificationHref,
+  isAssetWarrantyNotification,
   isClassroomNotification,
   isFeedbackNotification,
   isInterDeptNotification,
@@ -192,6 +194,11 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                           item.classroomBookingId,
                         ),
                       );
+                      return;
+                    }
+                    if (isAssetWarrantyNotification(item.type)) {
+                      setView("DI");
+                      router.push(assetWarrantyNotificationHref(item.assetId));
                       return;
                     }
                     if (!item.ticketId) return;

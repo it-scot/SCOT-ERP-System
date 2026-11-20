@@ -16,7 +16,9 @@ import { AssignAssetDialog } from "@/components/erp/assets/AssignAssetDialog";
 import { ProcurementFormDialog } from "@/components/erp/assets/ProcurementFormDialog";
 import { QuotationEditDialog } from "@/components/erp/assets/QuotationEditDialog";
 import { QuotationFormDialog } from "@/components/erp/assets/QuotationFormDialog";
+import { ApplyScotSealDialog, type ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 import { RepairFormDialog } from "@/components/erp/assets/RepairFormDialog";
+import { SealSearchDialog } from "@/components/erp/assets/SealSearchDialog";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import {
   useAssetAssignments,
@@ -100,6 +102,8 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   } | null>(null);
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
   const [documentUserId, setDocumentUserId] = useState<string | null>(null);
+  const [sealSearchOpen, setSealSearchOpen] = useState(false);
+  const [completeRepair, setCompleteRepair] = useState<RepairRecord | null>(null);
 
   const assets = assetsQuery.data ?? [];
   const requests = procurementQuery.data ?? [];
@@ -160,12 +164,39 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
 
   const handleRepairStatus = (repair: RepairRecord, status: RepairStatus) => {
     if (!actorUserId) return;
+    if (status === "COMPLETED") {
+      setCompleteRepair(repair);
+      return;
+    }
     updateRepair.mutate({
       id: repair.id,
       status,
       actorUserId,
       actorRole,
     });
+  };
+
+  const finalizeRepair = (seal?: ApplyScotSealValues) => {
+    if (!actorUserId || !completeRepair) return;
+    updateRepair.mutate(
+      {
+        id: completeRepair.id,
+        status: "COMPLETED",
+        actorUserId,
+        actorRole,
+        ...(seal
+          ? {
+              sealNumber: seal.sealNumber,
+              sealAppliedDate: seal.sealAppliedDate,
+              ...(seal.sealValidUntil ? { sealValidUntil: seal.sealValidUntil } : {}),
+              sealNotes: seal.sealNotes,
+            }
+          : {}),
+      },
+      {
+        onSuccess: () => setCompleteRepair(null),
+      },
+    );
   };
 
   return (
@@ -220,6 +251,7 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           actorUserId={actorUserId!}
           onOpen={openAsset}
           onAdd={() => setParams({ add: "1" })}
+          onSealSearch={() => setSealSearchOpen(true)}
         />
       )}
       {tab === "assignments" && (
@@ -348,6 +380,23 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           }}
         />
       )}
+
+      <SealSearchDialog
+        open={sealSearchOpen}
+        onClose={() => setSealSearchOpen(false)}
+        onOpenAsset={(assetId) => {
+          setSealSearchOpen(false);
+          openAsset(assetId);
+        }}
+      />
+      <ApplyScotSealDialog
+        open={Boolean(completeRepair)}
+        repair={completeRepair}
+        confirming={updateRepair.isPending}
+        onClose={() => setCompleteRepair(null)}
+        onSkip={() => finalizeRepair()}
+        onApply={(values) => finalizeRepair(values)}
+      />
 
       {actorUserId && (
         <>

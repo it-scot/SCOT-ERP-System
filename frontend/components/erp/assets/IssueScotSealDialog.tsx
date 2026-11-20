@@ -1,0 +1,162 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import type { ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
+import { DatePicker } from "@/components/ui/date-picker";
+import type { Asset } from "@/lib/assets";
+
+const field =
+  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+
+export function IssueScotSealDialog({
+  open,
+  asset,
+  confirming,
+  onIssue,
+  onClose,
+}: {
+  open: boolean;
+  asset: Asset | null;
+  confirming?: boolean;
+  onIssue: (values: ApplyScotSealValues) => void;
+  onClose: () => void;
+}) {
+  const [sealNumber, setSealNumber] = useState("");
+  const [appliedDate, setAppliedDate] = useState("");
+  const [validUntil, setValidUntil] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const today = new Date().toISOString().slice(0, 10);
+    setSealNumber("");
+    setAppliedDate(today);
+    setValidUntil("");
+    setNotes("");
+  }, [open, asset?.id]);
+
+  const submit = () => {
+    if (!sealNumber.trim()) {
+      toast.error("Enter a SCOT seal number");
+      return;
+    }
+    if (!appliedDate) {
+      toast.error("Applied date is required");
+      return;
+    }
+    if (validUntil && validUntil < appliedDate) {
+      toast.error("Valid-until must be on or after the applied date");
+      return;
+    }
+    onIssue({
+      sealNumber: sealNumber.trim(),
+      sealAppliedDate: appliedDate,
+      sealValidUntil: validUntil || undefined,
+      sealNotes: notes.trim() || undefined,
+    });
+  };
+
+  return (
+    <AnimatePresence>
+      {open && asset && (
+        <motion.div
+          className="fixed inset-0 z-[85] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+        >
+          <motion.div
+            role="dialog"
+            aria-labelledby="issue-seal-title"
+            initial={{ scale: 0.96, y: 12, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.96, opacity: 0 }}
+            className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-card shadow-2xl dark:border-border"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-border">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="size-4 text-steel dark:text-gold" />
+                  <h2
+                    id="issue-seal-title"
+                    className="font-sans text-base font-bold tracking-tight text-slate-900 dark:text-slate-100"
+                  >
+                    Issue SCOT warranty seal
+                  </h2>
+                </div>
+                <p className="mt-1 font-sans text-xs text-slate-500">
+                  Apply a new seal to {asset.assetCode}. Any previous active seal stays in history
+                  and becomes inactive.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="grid size-8 place-items-center rounded-md hover:bg-muted cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Seal number</span>
+                <input
+                  value={sealNumber}
+                  onChange={(event) => setSealNumber(event.target.value.toUpperCase())}
+                  placeholder="e.g. 001, 002, 003, etc."
+                  className={`${field} font-mono`}
+                />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">Applied date</span>
+                  <DatePicker value={appliedDate} onChange={setAppliedDate} className={field} />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">
+                    Valid until <span className="font-normal text-slate-400">(optional)</span>
+                  </span>
+                  <DatePicker value={validUntil} onChange={setValidUntil} className={field} />
+                </label>
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium">Notes</span>
+                <textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200/80 bg-muted/40 px-5 py-3 dark:border-border">
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={onClose}
+                className="btn-outline h-9 rounded-lg px-3 text-sm cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={submit}
+                className="btn-primary h-9 rounded-lg px-3 text-sm font-medium cursor-pointer disabled:opacity-60"
+              >
+                {confirming ? "Issuing…" : "Issue seal"}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

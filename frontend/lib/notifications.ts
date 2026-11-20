@@ -39,6 +39,7 @@ export type NotificationType =
   | "ASSET_HANDOVER"
   | "ASSET_RETURN"
   | "ASSET_CLEARANCE"
+  | "ASSET_WARRANTY_EXPIRING"
   | "POLICY_UPLOADED"
   | "POLICY_APPROVED"
   | "POLICY_REJECTED"
@@ -58,6 +59,7 @@ export type AppNotification = {
   interDeptRequestId: string | null;
   procurementRequestId: string | null;
   assetDocumentId: string | null;
+  assetId: string | null;
   policyDocumentId: string | null;
   classroomBookingId: string | null;
   isRead: boolean;
@@ -239,4 +241,14 @@ export function helpdeskTicketHref(
   if (options?.feedback) params.set("feedback", "1");
   if (options?.focus) params.set("focus", String(options.focus));
   return `/helpdesk?${params.toString()}`;
+}
+
+export function isAssetWarrantyNotification(type: NotificationType) {
+  return type === "ASSET_WARRANTY_EXPIRING";
+}
+
+/** Warranty expiry alerts go to DI; open the IT asset drawer. */
+export function assetWarrantyNotificationHref(assetId: string | null | undefined) {
+  if (!assetId) return "/assets";
+  return `/assets?asset=${assetId}`;
 }

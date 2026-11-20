@@ -16,6 +16,7 @@ const notificationSelect = {
   interDeptRequestId: true,
   procurementRequestId: true,
   assetDocumentId: true,
+  assetId: true,
   policyDocumentId: true,
   classroomBookingId: true,
   isRead: true,
@@ -53,6 +54,7 @@ export class NotificationsService {
       interDeptRequestId?: string | null;
       procurementRequestId?: string | null;
       assetDocumentId?: string | null;
+      assetId?: string | null;
       policyDocumentId?: string | null;
       classroomBookingId?: string | null;
     },
@@ -64,6 +66,7 @@ export class NotificationsService {
     const interDeptRequestId = data.interDeptRequestId?.trim() || null;
     const procurementRequestId = data.procurementRequestId?.trim() || null;
     const assetDocumentId = data.assetDocumentId?.trim() || null;
+    const assetId = data.assetId?.trim() || null;
     const policyDocumentId = data.policyDocumentId?.trim() || null;
     const classroomBookingId = data.classroomBookingId?.trim() || null;
 
@@ -117,6 +120,16 @@ export class NotificationsService {
       }
     }
 
+    if (assetId) {
+      const asset = await db.asset.findUnique({
+        where: { id: assetId },
+        select: { id: true },
+      });
+      if (!asset) {
+        return null;
+      }
+    }
+
     if (policyDocumentId) {
       const policy = await db.policyDocument.findUnique({
         where: { id: policyDocumentId },
@@ -149,6 +162,7 @@ export class NotificationsService {
         interDeptRequestId,
         procurementRequestId,
         assetDocumentId,
+        assetId,
         policyDocumentId,
         classroomBookingId,
       },

@@ -25,6 +25,7 @@ import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
 import { FindMovementsQueryDto } from './dto/find-movements-query.dto';
 import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
+import { IssueScotSealDto } from './dto/issue-scot-seal.dto';
 import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
 import { ReturnAssignmentDto } from './dto/return-assignment.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
@@ -102,6 +103,11 @@ export class AssetsController {
     return this.assets.movements(query);
   }
 
+  @Get('assets/seals/:sealNumber')
+  findBySeal(@Param('sealNumber') sealNumber: string) {
+    return this.assets.findBySealNumber(sealNumber);
+  }
+
   @Get('assets/:id')
   findOne(@Param('id') id: string) {
     return this.assets.findOne(id);
@@ -137,6 +143,12 @@ export class AssetsController {
   @HttpCode(HttpStatus.CREATED)
   createRepair(@Param('id') id: string, @Body() dto: CreateRepairDto) {
     return this.assets.createRepair(id, dto);
+  }
+
+  @Post('assets/:id/seals')
+  @HttpCode(HttpStatus.CREATED)
+  issueSeal(@Param('id') id: string, @Body() dto: IssueScotSealDto) {
+    return this.assets.issueScotSeal(id, dto);
   }
 
   @Get('asset-assignments')

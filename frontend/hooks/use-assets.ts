@@ -24,6 +24,7 @@ import {
   fetchProcurement,
   fetchProcurementComments,
   fetchRepairs,
+  issueScotSeal,
   returnAssignment,
   selectQuotation,
   updateAsset,
@@ -44,6 +45,7 @@ import {
   type CreateProcurementPayload,
   type ProcurementComment,
   type CreateRepairPayload,
+  type IssueScotSealPayload,
   type ProcurementStatus,
   type RepairStatus,
   type RepairType,
@@ -459,6 +461,23 @@ export function useUpdateRepair() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not update repair");
+    },
+  });
+}
+
+export function useIssueScotSeal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assetId,
+      ...payload
+    }: { assetId: string } & IssueScotSealPayload) => issueScotSeal(assetId, payload),
+    onSuccess: () => {
+      invalidateAssets(queryClient);
+      toast.success("SCOT warranty seal issued");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not issue SCOT seal");
     },
   });
 }

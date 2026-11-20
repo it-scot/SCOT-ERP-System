@@ -111,6 +111,20 @@ export type AssetDepartment = {
   code: string | null;
 };
 
+export type ScotWarrantySeal = {
+  id: string;
+  assetId: string;
+  sealNumber: string;
+  appliedDate: string;
+  validUntil: string | null;
+  notes: string | null;
+  isActive: boolean;
+  appliedById: string | null;
+  repairRecordId: string | null;
+  createdAt: string;
+  appliedBy: AssetStaff | null;
+};
+
 export type Asset = {
   id: string;
   assetCode: string;
@@ -129,12 +143,45 @@ export type Asset = {
   managedBy: AssetManagedBy;
   currentDepartmentId: string | null;
   currentDepartment: AssetDepartment | null;
+  hasManufacturerWarranty: boolean;
+  warrantyStartDate: string | null;
+  warrantyEndDate: string | null;
+  warrantyVendor: string | null;
+  warrantyNotes: string | null;
+  invoiceNumber: string | null;
+  invoiceVendor: string | null;
+  invoicePhysicalLocation: string | null;
   createdAt: string;
   updatedAt: string;
   assignments: AssetAssignment[];
   repairs?: RepairRecord[];
+  scotSeals?: ScotWarrantySeal[];
   _count: { assignments: number; repairs: number };
 };
+
+export type SealLookupResult = {
+  seal: ScotWarrantySeal;
+  asset: Asset;
+};
+
+export type ManufacturerWarrantyStatus = "NONE" | "ACTIVE" | "EXPIRED";
+
+export function manufacturerWarrantyStatus(asset: Pick<
+  Asset,
+  "hasManufacturerWarranty" | "warrantyEndDate"
+>): ManufacturerWarrantyStatus {
+  if (!asset.hasManufacturerWarranty || !asset.warrantyEndDate) return "NONE";
+  const end = asset.warrantyEndDate.slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  return end >= today ? "ACTIVE" : "EXPIRED";
+}
+
+export function warrantyDaysRemaining(endDate?: string | null) {
+  if (!endDate) return null;
+  const end = new Date(`${endDate.slice(0, 10)}T00:00:00.000Z`).getTime();
+  const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`).getTime();
+  return Math.round((end - today) / 86_400_000);
+}
 
 export type AssetMovement = {
   id: string;
@@ -221,6 +268,17 @@ export type AssetsFilters = {
   search?: string;
 };
 
+export type AssetWarrantyInvoiceFields = {
+  hasManufacturerWarranty?: boolean;
+  warrantyStartDate?: string | null;
+  warrantyEndDate?: string | null;
+  warrantyVendor?: string | null;
+  warrantyNotes?: string | null;
+  invoiceNumber?: string | null;
+  invoiceVendor?: string | null;
+  invoicePhysicalLocation?: string | null;
+};
+
 export type CreateAssetPayload = {
   assetCode: string;
   name: string;
@@ -235,7 +293,7 @@ export type CreateAssetPayload = {
   notes?: string;
   actorUserId: string;
   actorRole: Role;
-};
+} & AssetWarrantyInvoiceFields;
 
 export type UpdateAssetPayload = {
   assetCode?: string;
@@ -251,7 +309,7 @@ export type UpdateAssetPayload = {
   notes?: string;
   actorUserId: string;
   actorRole: Role;
-};
+} & AssetWarrantyInvoiceFields;
 
 export type AssignAssetPayload = {
   userId?: string;
@@ -283,6 +341,10 @@ export type UpdateRepairPayload = {
   status?: RepairStatus;
   partsReplaced?: unknown;
   notes?: string;
+  sealNumber?: string;
+  sealAppliedDate?: string;
+  sealValidUntil?: string;
+  sealNotes?: string;
   actorUserId: string;
   actorRole: Role;
 };
@@ -850,6 +912,23 @@ export function fetchNextAssetCode(category: AssetCategory, type: string) {
 
 export function fetchAsset(id: string) {
   return apiGet<Asset>(`/assets/${id}`);
+}
+
+export function fetchAssetBySeal(sealNumber: string) {
+  return apiGet<SealLookupResult>(`/assets/seals/${encodeURIComponent(sealNumber.trim())}`);
+}
+
+export type IssueScotSealPayload = {
+  sealNumber: string;
+  appliedDate: string;
+  validUntil?: string | null;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function issueScotSeal(assetId: string, payload: IssueScotSealPayload) {
+  return apiPost<Asset>(`/assets/${assetId}/seals`, payload);
 }
 
 export function createAsset(payload: CreateAssetPayload) {

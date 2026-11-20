@@ -5,10 +5,16 @@ import { AssetsController } from './assets.controller';
 import { AssetsService } from './assets.service';
 import { ProcurementController } from './procurement.controller';
 import { ProcurementService } from './procurement.service';
+import { WarrantyExpiryScheduler } from './warranty-expiry.scheduler';
 
 @Module({
   imports: [NotificationsModule],
   controllers: [AssetsController, ProcurementController],
-  providers: [AssetsService, AssetDocumentsService, ProcurementService],
+  providers: [
+    AssetsService,
+    AssetDocumentsService,
+    ProcurementService,
+    WarrantyExpiryScheduler,
+  ],
 })
 export class AssetsModule {}

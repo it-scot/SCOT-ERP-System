@@ -23,6 +23,7 @@ import {
   AssetConditionBadge,
   AssetStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
+import { AssetWarrantyPanels } from "@/components/erp/assets/AssetWarrantyPanels";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   DrawerDarkHeader,
@@ -136,6 +137,8 @@ export function MyAssetDrawer({
               </div>
             </DrawerSection>
           )}
+
+          <AssetWarrantyPanels asset={detail} showHistory baseDelay={0.09} />
 
           {detail.notes && (
             <DrawerSection title="Notes" icon={NotebookPen} delay={0.12}>

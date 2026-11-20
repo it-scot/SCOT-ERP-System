@@ -48,6 +48,26 @@ export class UpdateRepairDto {
   @MaxLength(4000)
   notes?: string;
 
+  /** When completing a repair, optionally apply a new SCOT warranty seal. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  sealNumber?: string;
+
+  @IsOptional()
+  @IsDateString()
+  sealAppliedDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  sealValidUntil?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  sealNotes?: string;
+
   @IsString()
   @IsNotEmpty()
   actorUserId!: string;

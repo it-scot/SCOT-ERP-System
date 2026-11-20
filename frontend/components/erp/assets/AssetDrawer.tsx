@@ -38,6 +38,8 @@ import {
   AssetConditionBadge,
   RepairStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
+import { AssetWarrantyPanels } from "@/components/erp/assets/AssetWarrantyPanels";
+import { IssueScotSealDialog } from "@/components/erp/assets/IssueScotSealDialog";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   DrawerDarkHeader,
@@ -55,6 +57,7 @@ import {
   useAssetAssignments,
   useAssetHistory,
   useDeleteAsset,
+  useIssueScotSeal,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -75,6 +78,7 @@ import {
   type RepairStatus,
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
+import type { ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 
 const MOVEMENT_META: Record<
   AssetMovementType,
@@ -142,8 +146,10 @@ export function AssetDrawer({
   const open = Boolean(asset);
   const actor = useDashboardActor();
   const deleteAsset = useDeleteAsset();
+  const issueSeal = useIssueScotSeal();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
+  const [issueSealOpen, setIssueSealOpen] = useState(false);
   const detailQuery = useAsset(display?.id ?? null);
   const historyQuery = useAssetHistory(display?.id ?? null);
   const assignmentsQuery = useAssetAssignments({ assetId: display?.id });
@@ -156,6 +162,7 @@ export function AssetDrawer({
   const specs = specEntries(detail.specifications);
   const TypeIcon = resolveAssetTypeIcon(detail.type);
   const canDelete = detail.status === "AVAILABLE" && Boolean(actor.user?.id);
+  const canIssueSeal = detail.status !== "RETIRED" && Boolean(actor.user?.id);
 
   const handleConfirmDelete = async () => {
     if (!actor.user?.id) return;
@@ -168,6 +175,24 @@ export function AssetDrawer({
     setDeleteOpen(false);
     setDeleteReason("");
     onClose();
+  };
+
+  const handleIssueSeal = async (values: ApplyScotSealValues) => {
+    if (!actor.user?.id) return;
+    try {
+      await issueSeal.mutateAsync({
+        assetId: detail.id,
+        sealNumber: values.sealNumber,
+        appliedDate: values.sealAppliedDate,
+        validUntil: values.sealValidUntil || null,
+        notes: values.sealNotes,
+        actorUserId: actor.user.id,
+        actorRole: assetScopeRole(detail.category),
+      });
+      setIssueSealOpen(false);
+    } catch {
+      // toast handled by mutation
+    }
   };
 
   return (
@@ -208,6 +233,14 @@ export function AssetDrawer({
               icon={Wrench}
               label="Record repair"
               onClick={onRepair}
+              variant="ghost"
+            />
+          )}
+          {canIssueSeal && (
+            <ActionButton
+              icon={ShieldCheck}
+              label="Issue SCOT Seal"
+              onClick={() => setIssueSealOpen(true)}
               variant="ghost"
             />
           )}
@@ -292,6 +325,8 @@ export function AssetDrawer({
               </div>
             </DrawerSection>
           )}
+
+          <AssetWarrantyPanels asset={detail} baseDelay={0.09} />
 
           {detail.status === "RETIRED" && detail.deletionReason && (
             <DrawerSection title="Deletion reason" icon={Trash2} delay={0.1}>
@@ -511,6 +546,16 @@ export function AssetDrawer({
           />
         </label>
       </ProcurementConfirmDialog>
+
+      <IssueScotSealDialog
+        open={issueSealOpen && open}
+        asset={detail}
+        confirming={issueSeal.isPending}
+        onClose={() => setIssueSealOpen(false)}
+        onIssue={(values) => {
+          void handleIssueSeal(values);
+        }}
+      />
     </TooltipProvider>
   );
 }

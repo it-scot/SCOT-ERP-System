@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsNotEmpty,
@@ -70,6 +71,43 @@ export class UpdateAssetDto {
   @IsString()
   @MaxLength(4000)
   notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  hasManufacturerWarranty?: boolean;
+
+  @IsOptional()
+  @IsDateString()
+  warrantyStartDate?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  warrantyEndDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  warrantyVendor?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  warrantyNotes?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  invoiceNumber?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  invoiceVendor?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  invoicePhysicalLocation?: string | null;
 
   @IsString()
   @IsNotEmpty()

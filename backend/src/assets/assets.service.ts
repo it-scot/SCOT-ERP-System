@@ -35,6 +35,7 @@ import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
 import { FindMovementsQueryDto } from './dto/find-movements-query.dto';
 import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
+import { IssueScotSealDto } from './dto/issue-scot-seal.dto';
 import { NextAssetCodeQueryDto } from './dto/next-asset-code-query.dto';
 import { ReturnAssignmentDto } from './dto/return-assignment.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
@@ -121,6 +122,20 @@ const repairSelect = {
   },
 } satisfies Prisma.RepairRecordSelect;
 
+const sealSelect = {
+  id: true,
+  assetId: true,
+  sealNumber: true,
+  appliedDate: true,
+  validUntil: true,
+  notes: true,
+  isActive: true,
+  appliedById: true,
+  repairRecordId: true,
+  createdAt: true,
+  appliedBy: { select: staffSelect },
+} satisfies Prisma.ScotWarrantySealSelect;
+
 const assetSelect = {
   id: true,
   assetCode: true,
@@ -139,6 +154,14 @@ const assetSelect = {
   managedBy: true,
   currentDepartmentId: true,
   currentDepartment: { select: departmentSelect },
+  hasManufacturerWarranty: true,
+  warrantyStartDate: true,
+  warrantyEndDate: true,
+  warrantyVendor: true,
+  warrantyNotes: true,
+  invoiceNumber: true,
+  invoiceVendor: true,
+  invoicePhysicalLocation: true,
   createdAt: true,
   updatedAt: true,
   assignments: {
@@ -146,6 +169,11 @@ const assetSelect = {
     orderBy: { assignedAt: 'desc' },
     take: 1,
     select: assignmentSelect,
+  },
+  scotSeals: {
+    orderBy: [{ isActive: 'desc' }, { appliedDate: 'desc' }, { createdAt: 'desc' }],
+    take: 50,
+    select: sealSelect,
   },
   _count: { select: { assignments: true, repairs: true } },
 } satisfies Prisma.AssetSelect;
@@ -445,6 +473,7 @@ export class AssetsService {
           notes: dto.notes?.trim() || null,
           managedBy: managedByFor(dto.category),
           currentDepartmentId: stockDepartmentId,
+          ...warrantyInvoiceCreateData(dto),
         },
         select: assetSelect,
       });
@@ -556,6 +585,7 @@ export class AssetsService {
             : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
           managedBy: managedByFor(nextCategory),
+          ...warrantyInvoiceUpdateData(dto, existing),
         },
         select: assetSelect,
       });
@@ -928,6 +958,15 @@ export class AssetsService {
     }
 
     const nextStatus = dto.status ?? repair.status;
+    const applyingSeal = Boolean(dto.sealNumber?.trim());
+    if (applyingSeal) {
+      if (nextStatus !== RepairStatus.COMPLETED) {
+        throw new BadRequestException(
+          'SCOT warranty seals can only be applied when marking a repair Completed',
+        );
+      }
+    }
+
     const startedAt = dto.startedAt
       ? new Date(dto.startedAt)
       : !repair.startedAt && nextStatus === RepairStatus.IN_PROGRESS
@@ -974,20 +1013,105 @@ export class AssetsService {
           repairId,
         );
       }
+
+      if (applyingSeal) {
+        await this.applyScotSeal(tx, {
+          assetId: repair.assetId,
+          sealNumber: dto.sealNumber!.trim(),
+          appliedDate: dto.sealAppliedDate?.trim()
+            ? dayStart(dto.sealAppliedDate.trim())
+            : dayStart(new Date().toISOString().slice(0, 10)),
+          validUntil: dto.sealValidUntil?.trim()
+            ? dayStart(dto.sealValidUntil.trim())
+            : null,
+          notes: dto.sealNotes?.trim() || null,
+          appliedById: dto.actorUserId,
+          repairRecordId: repairId,
+        });
+      }
     });
 
     await this.recordMovement({
       assetId: repair.assetId,
       type: AssetMovementType.REPAIR_UPDATED,
-      description: `Repair on ${repair.asset.assetCode} updated (${nextStatus})`,
+      description: applyingSeal
+        ? `Repair on ${repair.asset.assetCode} completed with SCOT seal ${dto.sealNumber!.trim()}`
+        : `Repair on ${repair.asset.assetCode} updated (${nextStatus})`,
       actorId: dto.actorUserId,
-      metadata: { repairId, from: repair.status, to: nextStatus },
+      metadata: {
+        repairId,
+        from: repair.status,
+        to: nextStatus,
+        sealNumber: applyingSeal ? dto.sealNumber!.trim() : null,
+      },
     });
 
     return this.prisma.repairRecord.findUniqueOrThrow({
       where: { id: repairId },
       select: repairSelect,
     });
+  }
+
+  async findBySealNumber(sealNumber: string) {
+    const trimmed = sealNumber.trim();
+    if (!trimmed) {
+      throw new BadRequestException('Seal number is required');
+    }
+    const seal = await this.prisma.scotWarrantySeal.findUnique({
+      where: { sealNumber: trimmed },
+      select: {
+        ...sealSelect,
+        asset: { select: assetSelect },
+      },
+    });
+    if (!seal) {
+      throw new NotFoundException('No asset found for that SCOT seal number');
+    }
+    const [synced] = await this.withConsistentAssignmentStatuses([seal.asset]);
+    return { seal, asset: synced };
+  }
+
+  /** Issue a SCOT warranty seal on an existing asset (no repair required). */
+  async issueScotSeal(assetId: string, dto: IssueScotSealDto) {
+    const asset = await this.requireAsset(assetId);
+    await this.requireActor(dto.actorUserId);
+    this.assertManager(dto.actorRole, asset.category);
+
+    if (asset.status === AssetStatus.RETIRED) {
+      throw new BadRequestException('Cannot issue a SCOT seal on a retired asset');
+    }
+
+    const sealNumber = dto.sealNumber.trim();
+    const appliedDate = dayStart(dto.appliedDate.trim());
+    const validUntil = dto.validUntil?.trim()
+      ? dayStart(dto.validUntil.trim())
+      : null;
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.applyScotSeal(tx, {
+        assetId: asset.id,
+        sealNumber,
+        appliedDate,
+        validUntil,
+        notes: dto.notes?.trim() || null,
+        appliedById: dto.actorUserId,
+        repairRecordId: null,
+      });
+    });
+
+    await this.recordMovement({
+      assetId: asset.id,
+      type: AssetMovementType.UPDATED,
+      description: `SCOT warranty seal ${sealNumber} issued on ${asset.assetCode}`,
+      actorId: dto.actorUserId,
+      metadata: {
+        sealNumber,
+        appliedDate: dto.appliedDate.trim(),
+        validUntil: dto.validUntil?.trim() || null,
+      },
+    });
+
+    return this.findOne(asset.id);
   }
 
   async findRepairs(query: FindRepairsQueryDto) {
@@ -1305,12 +1429,62 @@ export class AssetsService {
         category: true,
         status: true,
         managedBy: true,
+        hasManufacturerWarranty: true,
+        warrantyStartDate: true,
+        warrantyEndDate: true,
+        warrantyVendor: true,
+        warrantyNotes: true,
+        invoiceNumber: true,
+        invoiceVendor: true,
+        invoicePhysicalLocation: true,
       },
     });
     if (!asset) {
       throw new NotFoundException('Asset not found');
     }
     return asset;
+  }
+
+  private async applyScotSeal(
+    tx: Prisma.TransactionClient,
+    input: {
+      assetId: string;
+      sealNumber: string;
+      appliedDate: Date;
+      validUntil: Date | null;
+      notes: string | null;
+      appliedById: string;
+      repairRecordId?: string | null;
+    },
+  ) {
+    const duplicate = await tx.scotWarrantySeal.findUnique({
+      where: { sealNumber: input.sealNumber },
+      select: { id: true, assetId: true },
+    });
+    if (duplicate) {
+      throw new ConflictException('SCOT seal number already exists');
+    }
+    if (input.validUntil && input.validUntil < input.appliedDate) {
+      throw new BadRequestException('Seal valid-until must be on or after applied date');
+    }
+
+    await tx.scotWarrantySeal.updateMany({
+      where: { assetId: input.assetId, isActive: true },
+      data: { isActive: false },
+    });
+
+    await tx.scotWarrantySeal.create({
+      data: {
+        assetId: input.assetId,
+        sealNumber: input.sealNumber,
+        appliedDate: input.appliedDate,
+        validUntil: input.validUntil,
+        notes: input.notes,
+        isActive: true,
+        appliedById: input.appliedById,
+        repairRecordId: input.repairRecordId ?? null,
+      },
+    });
   }
 
   /** First-ever assign → Excellent; previously assigned → Good. */
@@ -1445,6 +1619,92 @@ function managedByFor(category: AssetCategory): AssetManagedBy {
   return category === AssetCategory.IT
     ? AssetManagedBy.DI
     : AssetManagedBy.ADMIN;
+}
+
+function warrantyInvoiceCreateData(dto: CreateAssetDto) {
+  const has = Boolean(dto.hasManufacturerWarranty);
+  return {
+    hasManufacturerWarranty: has,
+    warrantyStartDate:
+      has && dto.warrantyStartDate ? dayStart(dto.warrantyStartDate) : null,
+    warrantyEndDate:
+      has && dto.warrantyEndDate ? dayStart(dto.warrantyEndDate) : null,
+    warrantyVendor: has ? dto.warrantyVendor?.trim() || null : null,
+    warrantyNotes: has ? dto.warrantyNotes?.trim() || null : null,
+    invoiceNumber: dto.invoiceNumber?.trim() || null,
+    invoiceVendor: dto.invoiceVendor?.trim() || null,
+    invoicePhysicalLocation: dto.invoicePhysicalLocation?.trim() || null,
+  };
+}
+
+function warrantyInvoiceUpdateData(
+  dto: UpdateAssetDto,
+  existing: {
+    hasManufacturerWarranty: boolean;
+    warrantyEndDate: Date | null;
+  },
+) {
+  const data: Prisma.AssetUpdateInput = {};
+  const touchingWarranty =
+    dto.hasManufacturerWarranty !== undefined ||
+    dto.warrantyStartDate !== undefined ||
+    dto.warrantyEndDate !== undefined ||
+    dto.warrantyVendor !== undefined ||
+    dto.warrantyNotes !== undefined;
+
+  if (touchingWarranty) {
+    const has =
+      dto.hasManufacturerWarranty !== undefined
+        ? Boolean(dto.hasManufacturerWarranty)
+        : existing.hasManufacturerWarranty;
+
+    data.hasManufacturerWarranty = has;
+    if (!has) {
+      data.warrantyStartDate = null;
+      data.warrantyEndDate = null;
+      data.warrantyVendor = null;
+      data.warrantyNotes = null;
+      data.warrantyExpiryNotifiedAt = null;
+    } else {
+      if (dto.warrantyStartDate !== undefined) {
+        data.warrantyStartDate = dto.warrantyStartDate
+          ? dayStart(dto.warrantyStartDate)
+          : null;
+      }
+      if (dto.warrantyEndDate !== undefined) {
+        data.warrantyEndDate = dto.warrantyEndDate
+          ? dayStart(dto.warrantyEndDate)
+          : null;
+        const nextEnd = dto.warrantyEndDate
+          ? dayStart(dto.warrantyEndDate).toISOString().slice(0, 10)
+          : null;
+        const prevEnd = existing.warrantyEndDate
+          ? existing.warrantyEndDate.toISOString().slice(0, 10)
+          : null;
+        if (nextEnd !== prevEnd) {
+          data.warrantyExpiryNotifiedAt = null;
+        }
+      }
+      if (dto.warrantyVendor !== undefined) {
+        data.warrantyVendor = dto.warrantyVendor?.trim() || null;
+      }
+      if (dto.warrantyNotes !== undefined) {
+        data.warrantyNotes = dto.warrantyNotes?.trim() || null;
+      }
+    }
+  }
+
+  if (dto.invoiceNumber !== undefined) {
+    data.invoiceNumber = dto.invoiceNumber?.trim() || null;
+  }
+  if (dto.invoiceVendor !== undefined) {
+    data.invoiceVendor = dto.invoiceVendor?.trim() || null;
+  }
+  if (dto.invoicePhysicalLocation !== undefined) {
+    data.invoicePhysicalLocation = dto.invoicePhysicalLocation?.trim() || null;
+  }
+
+  return data;
 }
 
 function dayStart(value: string) {
