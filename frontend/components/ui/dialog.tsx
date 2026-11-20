@@ -38,10 +38,29 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       onPointerDownOutside={(event) => {
+        // Allow portaled Select / Popover / Combobox menus (z above dialog) to receive clicks.
+        const target = event.target as HTMLElement | null;
+        if (
+          target?.closest(
+            "[data-radix-select-content], [data-radix-popper-content-wrapper], [data-slot='popover-content'], [role='listbox']",
+          )
+        ) {
+          props.onPointerDownOutside?.(event);
+          return;
+        }
         event.preventDefault();
         props.onPointerDownOutside?.(event);
       }}
       onInteractOutside={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (
+          target?.closest(
+            "[data-radix-select-content], [data-radix-popper-content-wrapper], [data-slot='popover-content'], [role='listbox']",
+          )
+        ) {
+          props.onInteractOutside?.(event);
+          return;
+        }
         event.preventDefault();
         props.onInteractOutside?.(event);
       }}
