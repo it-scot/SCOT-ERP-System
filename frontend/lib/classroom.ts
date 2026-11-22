@@ -9,6 +9,8 @@ export type ClassroomFacility =
   | "LAPTOP"
   | "OTHER";
 
+export type ClassroomProgram = "HND" | "DMU" | "C_AND_G" | "OTHER";
+
 export type ClassroomBookingStatus = "CONFIRMED" | "CANCELLED";
 export type ClassroomRecurrenceFreq = "NONE" | "DAILY" | "WEEKLY";
 
@@ -27,6 +29,20 @@ export const FACILITY_OPTIONS: ClassroomFacility[] = [
   "MONITOR",
   "PROJECTOR",
   "LAPTOP",
+  "OTHER",
+];
+
+export const PROGRAM_LABELS: Record<ClassroomProgram, string> = {
+  HND: "HND",
+  DMU: "DMU",
+  C_AND_G: "C&G",
+  OTHER: "Other",
+};
+
+export const PROGRAM_OPTIONS: ClassroomProgram[] = [
+  "HND",
+  "DMU",
+  "C_AND_G",
   "OTHER",
 ];
 
@@ -62,6 +78,7 @@ export type ClassroomBooking = {
   endTime: string;
   seats: number;
   reason: string;
+  program: ClassroomProgram;
   facilities: string[];
   facilitiesOther: string | null;
   generatorReason: string | null;
@@ -120,6 +137,7 @@ export type CreateBookingPayload = {
   roomIds: string[];
   seats: number;
   reason: string;
+  program: ClassroomProgram;
   facilities?: ClassroomFacility[];
   facilitiesOther?: string;
   generatorReason?: string;
@@ -204,11 +222,30 @@ export function formatBookingDate(iso: string) {
   });
 }
 
-export function facilityLabels(facilities: string[], other?: string | null) {
+export function facilityLabels(
+  facilities: string[],
+  other?: string | null,
+  generatorReason?: string | null,
+) {
   return facilities.map((f) => {
-    if (f === "OTHER" && other) return `Other (${other})`;
+    if (f === "GENERATOR" && generatorReason?.trim()) {
+      return `Generator (${generatorReason.trim()})`;
+    }
+    if (f === "OTHER" && other?.trim()) {
+      return `Other (${other.trim()})`;
+    }
     return FACILITY_LABELS[f as ClassroomFacility] ?? f;
   });
+}
+
+/** Comma-separated facilities text for PDF/Excel reports. */
+export function formatFacilitiesReport(
+  facilities: string[],
+  other?: string | null,
+  generatorReason?: string | null,
+) {
+  const labels = facilityLabels(facilities, other, generatorReason);
+  return labels.length > 0 ? labels.join(", ") : "—";
 }
 
 export type ClassroomCalendarScope = "ALL" | "MINE" | "DEPARTMENT";

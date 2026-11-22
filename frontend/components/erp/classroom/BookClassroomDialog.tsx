@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   InChargeSelect,
@@ -18,8 +18,11 @@ import {
   FACILITY_LABELS,
   FACILITY_OPTIONS,
   formatRoomLabel,
+  PROGRAM_LABELS,
+  PROGRAM_OPTIONS,
   type BookClassroomPrefill,
   type ClassroomFacility,
+  type ClassroomProgram,
   type ClassroomRecurrenceFreq,
 } from "@/lib/classroom";
 import { cn } from "@/lib/utils";
@@ -27,6 +30,27 @@ import { cn } from "@/lib/utils";
 const field =
   "h-10 w-full rounded-lg border border-slate-200/80 bg-white/90 px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-200";
 const labelCls = "mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400";
+
+function RequiredMark() {
+  return <span className="text-rose-600"> *</span>;
+}
+
+function FieldLabel({
+  htmlFor,
+  required,
+  children,
+}: {
+  htmlFor?: string;
+  required?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label className={labelCls} htmlFor={htmlFor}>
+      {children}
+      {required ? <RequiredMark /> : null}
+    </label>
+  );
+}
 
 export function BookClassroomDialog({
   open,
@@ -53,8 +77,9 @@ export function BookClassroomDialog({
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("11:00");
   const [roomIds, setRoomIds] = useState<string[]>([]);
-  const [seats, setSeats] = useState(20);
+  const [seats, setSeats] = useState(1);
   const [reason, setReason] = useState("");
+  const [program, setProgram] = useState<ClassroomProgram | "">("");
   const [facilities, setFacilities] = useState<ClassroomFacility[]>([]);
   const [facilitiesOther, setFacilitiesOther] = useState("");
   const [generatorReason, setGeneratorReason] = useState("");
@@ -74,8 +99,9 @@ export function BookClassroomDialog({
     setStartTime(prefill?.startTime ?? "09:00");
     setEndTime(prefill?.endTime ?? "11:00");
     setRoomIds(prefill?.roomIds ?? []);
-    setSeats(20);
+    setSeats(1);
     setReason("");
+    setProgram("");
     setFacilities([]);
     setFacilitiesOther("");
     setGeneratorReason("");
@@ -119,7 +145,14 @@ export function BookClassroomDialog({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!roomIds.length) return;
+    if (!roomIds.length) {
+      toast.error("Please select at least one room.");
+      return;
+    }
+    if (!program) {
+      toast.error("Please select a program.");
+      return;
+    }
     if (facilities.includes("GENERATOR") && generatorReason.trim().length < 3) {
       toast.error("Please enter a generator reason (at least 3 characters).");
       return;
@@ -137,6 +170,7 @@ export function BookClassroomDialog({
         roomIds,
         seats,
         reason: reason.trim(),
+        program,
         facilities,
         facilitiesOther: facilities.includes("OTHER")
           ? facilitiesOther.trim()
@@ -210,9 +244,9 @@ export function BookClassroomDialog({
             >
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label className={labelCls} htmlFor="cb-date">
+                  <FieldLabel htmlFor="cb-date" required>
                     Date
-                  </label>
+                  </FieldLabel>
                   <DatePicker
                     id="cb-date"
                     min={minDate}
@@ -223,9 +257,9 @@ export function BookClassroomDialog({
                   />
                 </div>
                 <div>
-                  <label className={labelCls} htmlFor="cb-start">
+                  <FieldLabel htmlFor="cb-start" required>
                     Start
-                  </label>
+                  </FieldLabel>
                   <input
                     id="cb-start"
                     type="time"
@@ -236,9 +270,9 @@ export function BookClassroomDialog({
                   />
                 </div>
                 <div>
-                  <label className={labelCls} htmlFor="cb-end">
+                  <FieldLabel htmlFor="cb-end" required>
                     End
-                  </label>
+                  </FieldLabel>
                   <input
                     id="cb-end"
                     type="time"
@@ -251,7 +285,10 @@ export function BookClassroomDialog({
               </div>
 
               <div>
-                <p className={labelCls}>Rooms (multi-select)</p>
+                <p className={labelCls}>
+                  Rooms (multi-select)
+                  <RequiredMark />
+                </p>
                 <div className="grid max-h-40 gap-2 overflow-y-auto rounded-xl border border-slate-200/80 p-2 dark:border-border sm:grid-cols-2">
                   {roomsQuery.isLoading && (
                     <p className="col-span-full p-2 text-xs text-slate-500">
@@ -297,12 +334,33 @@ export function BookClassroomDialog({
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className={labelCls} htmlFor="cb-seats">
+                  <FieldLabel htmlFor="cb-program" required>
+                    Program
+                  </FieldLabel>
+                  <select
+                    id="cb-program"
+                    required
+                    value={program}
+                    onChange={(e) =>
+                      setProgram(e.target.value as ClassroomProgram | "")
+                    }
+                    className={field}
+                  >
+                    <option value="" disabled>
+                      Select program
+                    </option>
+                    {PROGRAM_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {PROGRAM_LABELS[p]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <FieldLabel htmlFor="cb-seats" required>
                     Seats needed
-                    {totalCapacity > 0
-                      ? ` (max ${totalCapacity})`
-                      : ""}
-                  </label>
+                    {totalCapacity > 0 ? ` (max ${totalCapacity})` : ""}
+                  </FieldLabel>
                   <input
                     id="cb-seats"
                     type="number"
@@ -314,20 +372,21 @@ export function BookClassroomDialog({
                     className={field}
                   />
                 </div>
-                <div>
-                  <label className={labelCls}>Department</label>
-                  <input
-                    disabled
-                    value={departmentName ?? "—"}
-                    className={cn(field, "opacity-70")}
-                  />
-                </div>
               </div>
 
               <div>
-                <label className={labelCls} htmlFor="cb-reason">
+                <label className={labelCls}>Department</label>
+                <input
+                  disabled
+                  value={departmentName ?? "—"}
+                  className={cn(field, "opacity-70")}
+                />
+              </div>
+
+              <div>
+                <FieldLabel htmlFor="cb-reason" required>
                   Reason
-                </label>
+                </FieldLabel>
                 <textarea
                   id="cb-reason"
                   required
@@ -341,7 +400,7 @@ export function BookClassroomDialog({
               </div>
 
               <div>
-                <label className={labelCls}>In charge / Lecturer</label>
+                <FieldLabel required>In charge / Lecturer</FieldLabel>
                 <p className="mb-1.5 text-[11px] text-slate-500">
                   Defaults to you. Pick another staff member or Other for a guest.
                 </p>
@@ -381,9 +440,9 @@ export function BookClassroomDialog({
                 </div>
                 {facilities.includes("GENERATOR") && (
                   <div className="mt-2">
-                    <label className={labelCls} htmlFor="cb-generator-reason">
-                      Generator reason <span className="text-rose-600">*</span>
-                    </label>
+                    <FieldLabel htmlFor="cb-generator-reason" required>
+                      Generator reason
+                    </FieldLabel>
                     <textarea
                       id="cb-generator-reason"
                       required
@@ -397,22 +456,26 @@ export function BookClassroomDialog({
                   </div>
                 )}
                 {facilities.includes("OTHER") && (
-                  <input
-                    className={cn(field, "mt-2")}
-                    placeholder="Describe other facility"
-                    required
-                    minLength={2}
-                    value={facilitiesOther}
-                    onChange={(e) => setFacilitiesOther(e.target.value)}
-                  />
+                  <div className="mt-2">
+                    <FieldLabel htmlFor="cb-facilities-other" required>
+                      Other facility
+                    </FieldLabel>
+                    <input
+                      id="cb-facilities-other"
+                      className={field}
+                      placeholder="Describe other facility"
+                      required
+                      minLength={2}
+                      value={facilitiesOther}
+                      onChange={(e) => setFacilitiesOther(e.target.value)}
+                    />
+                  </div>
                 )}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className={labelCls} htmlFor="cb-recur">
-                    Recurring
-                  </label>
+                  <FieldLabel htmlFor="cb-recur">Recurring</FieldLabel>
                   <select
                     id="cb-recur"
                     value={recurrenceFreq}
@@ -430,14 +493,15 @@ export function BookClassroomDialog({
                 </div>
                 {recurrenceFreq !== "NONE" && (
                   <div>
-                    <label className={labelCls} htmlFor="cb-count">
+                    <FieldLabel htmlFor="cb-count" required>
                       Occurrences (max 12)
-                    </label>
+                    </FieldLabel>
                     <input
                       id="cb-count"
                       type="number"
                       min={1}
                       max={12}
+                      required
                       value={recurrenceCount}
                       onChange={(e) =>
                         setRecurrenceCount(Number(e.target.value))
@@ -450,9 +514,9 @@ export function BookClassroomDialog({
 
               {canFreeze && (
                 <div>
-                  <label className={labelCls} htmlFor="cb-freeze">
+                  <FieldLabel htmlFor="cb-freeze">
                     Freeze override reason (if booking frozen Sat/Sun)
-                  </label>
+                  </FieldLabel>
                   <input
                     id="cb-freeze"
                     value={freezeOverrideReason}
@@ -473,7 +537,7 @@ export function BookClassroomDialog({
                 </button>
                 <button
                   type="submit"
-                  disabled={create.isPending || roomIds.length === 0}
+                  disabled={create.isPending || roomIds.length === 0 || !program}
                   className="btn-primary h-10 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
                 >
                   {create.isPending ? "Booking…" : "Confirm booking"}

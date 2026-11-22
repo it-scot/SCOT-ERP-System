@@ -1,5 +1,6 @@
 import {
   ClassroomBookingStatus,
+  ClassroomProgram,
   ClassroomRecurrenceFreq,
   EmploymentStatus,
   type PrismaClient,
@@ -667,6 +668,7 @@ export async function seedClassroomBookings(prisma: PrismaClient): Promise<void>
         endTime: sample.endTime,
         seats: Math.min(sample.seats, room.capacity),
         reason,
+        program: ClassroomProgram.HND,
         facilities: sample.facilities,
         generatorReason: sample.facilities.includes('GENERATOR')
           ? 'Seed: backup power for AV / exam equipment'

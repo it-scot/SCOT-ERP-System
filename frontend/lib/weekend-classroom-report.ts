@@ -7,26 +7,28 @@ import {
 } from "@/lib/pdf-letterhead";
 import {
   formatBookingDate,
+  formatFacilitiesReport,
+  formatInCharge,
   formatRoomLabel,
+  PROGRAM_LABELS,
+  type ClassroomProgram,
   type WeekendBookingsResponse,
 } from "@/lib/classroom";
 
 export type WeekendReportRow = {
   date: string;
-  day: "Saturday" | "Sunday";
   time: string;
   room: string;
   department: string;
-  bookedBy: string;
+  programme: string;
+  inCharge: string;
+  facilities: string;
   status: string;
 };
 
-function dayLabel(iso: string, saturday: string, sunday: string): "Saturday" | "Sunday" {
-  const key = iso.slice(0, 10);
-  if (key === saturday) return "Saturday";
-  if (key === sunday) return "Sunday";
-  const dow = new Date(`${key}T12:00:00Z`).getUTCDay();
-  return dow === 6 ? "Saturday" : "Sunday";
+function programLabel(program: ClassroomProgram | string | undefined) {
+  if (!program) return "—";
+  return PROGRAM_LABELS[program as ClassroomProgram] ?? program;
 }
 
 /** Flatten confirmed weekend bookings into report rows (one row per room on multi-room). */
@@ -44,19 +46,27 @@ export function buildWeekendReportRows(
 
   for (const booking of sorted) {
     const date = booking.date.slice(0, 10);
-    const day = dayLabel(date, data.saturday, data.sunday);
     const rooms =
       booking.rooms.length > 0
         ? booking.rooms.map((r) => formatRoomLabel(r.room))
         : ["—"];
+    const facilities = formatFacilitiesReport(
+      booking.facilities,
+      booking.facilitiesOther,
+      booking.generatorReason,
+    );
+    const inCharge = formatInCharge(booking);
+    const programme = programLabel(booking.program);
+
     for (const room of rooms) {
       rows.push({
         date,
-        day,
         time: `${booking.startTime}–${booking.endTime}`,
         room,
         department: booking.department.name,
-        bookedBy: booking.booker.fullName,
+        programme,
+        inCharge,
+        facilities,
         status: "Confirmed",
       });
     }
@@ -77,6 +87,17 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+const REPORT_HEADERS = [
+  "Date",
+  "Time",
+  "Room",
+  "Department",
+  "Programme",
+  "In charge / Lecturer",
+  "Facilities",
+  "Status",
+] as const;
 
 export async function downloadWeekendClassroomPdf(input: {
   data: WeekendBookingsResponse;
@@ -121,32 +142,44 @@ export async function downloadWeekendClassroomPdf(input: {
 
   autoTable(doc, {
     startY: contentY + 10,
-    head: [["Date", "Day", "Time", "Room", "Department", "Booked by", "Status"]],
+    head: [REPORT_HEADERS as unknown as string[]],
     body:
       rows.length > 0
         ? rows.map((row) => [
             row.date,
-            row.day,
             row.time,
             row.room,
             row.department,
-            row.bookedBy,
+            row.programme,
+            row.inCharge,
+            row.facilities,
             row.status,
           ])
-        : [["No confirmed bookings", "—", "—", "—", "—", "—", "—"]],
+        : [["No confirmed bookings", "—", "—", "—", "—", "—", "—", "—"]],
     styles: {
       font: "helvetica",
-      fontSize: 8.5,
-      cellPadding: 2.4,
+      fontSize: 7.5,
+      cellPadding: 2.2,
       textColor: PDF_TEXT,
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
+      overflow: "linebreak",
     },
     headStyles: {
       fillColor: PDF_NAVY,
       textColor: [255, 255, 255],
       fontStyle: "bold",
-      fontSize: 8.5,
+      fontSize: 7.5,
+    },
+    columnStyles: {
+      0: { cellWidth: 22 },
+      1: { cellWidth: 22 },
+      2: { cellWidth: 36 },
+      3: { cellWidth: 32 },
+      4: { cellWidth: 20 },
+      5: { cellWidth: 36 },
+      6: { cellWidth: 50 },
+      7: { cellWidth: 20 },
     },
     alternateRowStyles: { fillColor: [240, 243, 255] },
     margin: { left: 14, right: 14 },
@@ -177,11 +210,12 @@ export async function downloadWeekendClassroomExcel(input: {
 
   sheet.columns = [
     { header: "Date", key: "date", width: 14 },
-    { header: "Day", key: "day", width: 12 },
     { header: "Time", key: "time", width: 14 },
     { header: "Room", key: "room", width: 28 },
     { header: "Department", key: "department", width: 22 },
-    { header: "Booked by", key: "bookedBy", width: 24 },
+    { header: "Programme", key: "programme", width: 12 },
+    { header: "In charge / Lecturer", key: "inCharge", width: 26 },
+    { header: "Facilities", key: "facilities", width: 40 },
     { header: "Status", key: "status", width: 12 },
   ];
 
@@ -197,11 +231,12 @@ export async function downloadWeekendClassroomExcel(input: {
   if (rows.length === 0) {
     sheet.addRow({
       date: "No confirmed bookings",
-      day: "—",
       time: "—",
       room: "—",
       department: "—",
-      bookedBy: "—",
+      programme: "—",
+      inCharge: "—",
+      facilities: "—",
       status: "—",
     });
   } else {
@@ -210,7 +245,7 @@ export async function downloadWeekendClassroomExcel(input: {
 
   sheet.eachRow((row, index) => {
     if (index === 1) return;
-    row.alignment = { vertical: "middle" };
+    row.alignment = { vertical: "middle", wrapText: true };
     if (index % 2 === 0) {
       row.fill = {
         type: "pattern",

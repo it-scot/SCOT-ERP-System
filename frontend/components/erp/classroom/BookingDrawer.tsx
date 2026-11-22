@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Clock3,
   DoorOpen,
+  GraduationCap,
   Users,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import {
   formatBookingDate,
   formatInCharge,
   formatRoomLabel,
+  PROGRAM_LABELS,
   type ClassroomBooking,
 } from "@/lib/classroom";
 import { cn } from "@/lib/utils";
@@ -182,6 +184,13 @@ export function BookingDrawer({
                 value={display.department.name}
               />
               <Meta
+                icon={GraduationCap}
+                label="Program"
+                value={
+                  PROGRAM_LABELS[display.program] ?? display.program ?? "—"
+                }
+              />
+              <Meta
                 icon={CalendarDays}
                 label="Date"
                 value={formatBookingDate(display.date)}
@@ -214,6 +223,7 @@ export function BookingDrawer({
                 {facilityLabels(
                   display.facilities,
                   display.facilitiesOther,
+                  display.generatorReason,
                 ).map((label) => (
                   <span
                     key={label}
@@ -223,11 +233,6 @@ export function BookingDrawer({
                   </span>
                 ))}
               </div>
-            )}
-            {display.generatorReason && (
-              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                Generator reason: {display.generatorReason}
-              </p>
             )}
             {display.freezeOverrideReason && (
               <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">

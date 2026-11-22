@@ -302,6 +302,14 @@ enum ClassroomFacility {
   OTHER
 }
 
+/// Academic programme for the classroom booking.
+enum ClassroomProgram {
+  HND
+  DMU
+  C_AND_G
+  OTHER
+}
+
 enum ClassroomBookingStatus {
   CONFIRMED
   CANCELLED
@@ -1245,6 +1253,8 @@ model ClassroomBooking {
   endTime            String
   seats              Int
   reason             String                  @db.Text
+  /// Academic programme (HND / DMU / C&G / Other). Default for legacy rows only; create DTO requires explicit value.
+  program            ClassroomProgram        @default(OTHER)
   /// Requested facilities: GENERATOR, EXTENSION_CORD, MONITOR, PROJECTOR, LAPTOP, OTHER
   facilities         String[]                @default([])
   facilitiesOther    String?

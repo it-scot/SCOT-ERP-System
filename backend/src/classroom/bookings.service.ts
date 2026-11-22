@@ -256,6 +256,7 @@ export class BookingsService {
             endTime: dto.endTime,
             seats: dto.seats,
             reason: dto.reason.trim(),
+            program: dto.program,
             facilities,
             facilitiesOther: facilities.includes('OTHER')
               ? dto.facilitiesOther!.trim()

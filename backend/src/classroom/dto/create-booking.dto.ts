@@ -17,7 +17,12 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import { ClassroomFacility, ClassroomRecurrenceFreq, Role } from '@prisma/client';
+import {
+  ClassroomFacility,
+  ClassroomProgram,
+  ClassroomRecurrenceFreq,
+  Role,
+} from '@prisma/client';
 import { TIME_RE } from '../classroom-rules';
 
 export class CreateBookingDto {
@@ -54,6 +59,9 @@ export class CreateBookingDto {
   @MinLength(3)
   @MaxLength(2000)
   reason!: string;
+
+  @IsEnum(ClassroomProgram)
+  program!: ClassroomProgram;
 
   @IsOptional()
   @IsArray()
