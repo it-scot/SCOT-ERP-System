@@ -1,13 +1,25 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
+import { AdminProcurementPanel } from "@/components/erp/assets/AdminProcurementPanel";
+import { AssetProcurementPanel } from "@/components/erp/assets/AssetProcurementPanel";
 import { CooProcurementPanel } from "@/components/erp/assets/CooProcurementPanel";
 import { FinanceProcurementPanel } from "@/components/erp/assets/FinanceProcurementPanel";
+import { ProcurementFormDialog } from "@/components/erp/assets/ProcurementFormDialog";
+import { QuotationEditDialog } from "@/components/erp/assets/QuotationEditDialog";
+import { QuotationFormDialog } from "@/components/erp/assets/QuotationFormDialog";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
-import { useProcurement, useUpdateProcurement } from "@/hooks/use-assets";
+import {
+  useDeleteQuotation,
+  useProcurement,
+  useSelectQuotation,
+  useUpdateProcurement,
+  useVerifyProcurement,
+} from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import type { ProcurementRequest, Quotation } from "@/lib/assets";
 
 export function ProcurementWorkspace({
   embedded = false,
@@ -19,17 +31,61 @@ export function ProcurementWorkspace({
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const actorUserId = actor.user?.id ?? null;
+
   const procurementQuery = useProcurement();
   const updateProcurement = useUpdateProcurement();
+  const selectQuote = useSelectQuotation();
+  const verify = useVerifyProcurement();
+  const removeQuotation = useDeleteQuotation();
+
   const focusRequestId = searchParams.get("request");
+  const procOpen = searchParams.get("new") === "1";
+  const quoteId = searchParams.get("quote");
+  const [editingQuote, setEditingQuote] = useState<{
+    request: ProcurementRequest;
+    quotation: Quotation;
+  } | null>(null);
 
   const isCoo = view === "COO";
+  const isDi = view === "DI";
+  const isAdmin = view === "ADMIN_LOGISTICS";
   const isFinanceHod =
     view === "HOD" &&
     (actor.user?.department?.name ?? "").toLowerCase() === "finance";
 
+  const requests = procurementQuery.data ?? [];
+  const quoting = useMemo(
+    () => requests.find((request) => request.id === quoteId) ?? null,
+    [quoteId, requests],
+  );
+
+  const busyId =
+    verify.isPending
+      ? verify.variables?.requestId
+      : updateProcurement.isPending
+        ? updateProcurement.variables?.requestId
+        : removeQuotation.isPending
+          ? removeQuotation.variables?.requestId
+          : null;
+
+  const setParams = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    if (embedded) next.set("tab", "procurement");
+    const base = embedded ? "/approvals" : "/procurement";
+    const qs = next.toString();
+    router.push(qs ? `${base}?${qs}` : base);
+  };
+
   useEffect(() => {
-    if (!ready || embedded) return;
+    if (!ready) return;
+    if (embedded) {
+      if (!isCoo && !isAdmin) router.replace("/");
+      return;
+    }
     // COO uses the Approvals hub instead of the standalone Procurement page.
     if (isCoo) {
       const params = new URLSearchParams(searchParams.toString());
@@ -37,64 +93,190 @@ export function ProcurementWorkspace({
       router.replace(`/approvals?${params.toString()}`);
       return;
     }
-    if (!isFinanceHod) router.replace("/");
-  }, [embedded, isCoo, isFinanceHod, ready, router, searchParams]);
+    // Admin uses Approvals → Procurement.
+    if (isAdmin) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", "procurement");
+      router.replace(`/approvals?${params.toString()}`);
+      return;
+    }
+    if (!isDi && !isFinanceHod) router.replace("/");
+  }, [embedded, isAdmin, isCoo, isDi, isFinanceHod, ready, router, searchParams]);
 
   if (!ready || !actorUserId) return null;
-  if (!embedded && isCoo) return null;
-  if (!embedded && !isFinanceHod) return null;
-  if (embedded && !isCoo) return null;
+  if (embedded && !isCoo && !isAdmin) return null;
+  if (!embedded && (isCoo || isAdmin)) return null;
+  if (!embedded && !isDi && !isFinanceHod) return null;
 
-  const requests = procurementQuery.data ?? [];
-  const busyId = updateProcurement.isPending
-    ? updateProcurement.variables?.requestId
-    : null;
+  let panel: ReactNode = null;
 
-  const panel = isCoo ? (
-    <CooProcurementPanel
-      requests={requests}
-      loading={procurementQuery.isLoading}
-      error={procurementQuery.isError}
-      actorUserId={actorUserId}
-      actorRole="COO"
-      busyId={busyId}
-      highlightedRequestId={focusRequestId}
-      onApprove={async (requestId) => {
-        await updateProcurement.mutateAsync({
-          requestId,
-          status: "APPROVED_BY_COO",
-          actorUserId,
-          actorRole: "COO",
-        });
-      }}
-      onReject={async (requestId, reason) => {
-        await updateProcurement.mutateAsync({
-          requestId,
-          status: "QUOTATIONS_ADDED",
-          rejectionReason: reason,
-          actorUserId,
-          actorRole: "COO",
-        });
-      }}
-    />
-  ) : (
-    <FinanceProcurementPanel
-      requests={requests}
-      loading={procurementQuery.isLoading}
-      error={procurementQuery.isError}
-      highlightedRequestId={focusRequestId}
-    />
-  );
+  if (isCoo) {
+    panel = (
+      <CooProcurementPanel
+        requests={requests}
+        loading={procurementQuery.isLoading}
+        error={procurementQuery.isError}
+        actorUserId={actorUserId}
+        actorRole="COO"
+        busyId={busyId}
+        highlightedRequestId={focusRequestId}
+        onApprove={async (requestId) => {
+          await updateProcurement.mutateAsync({
+            requestId,
+            status: "APPROVED_BY_COO",
+            actorUserId,
+            actorRole: "COO",
+          });
+        }}
+        onReject={async (requestId, reason) => {
+          await updateProcurement.mutateAsync({
+            requestId,
+            status: "QUOTATIONS_ADDED",
+            rejectionReason: reason,
+            actorUserId,
+            actorRole: "COO",
+          });
+        }}
+      />
+    );
+  } else if (isDi) {
+    panel = (
+      <>
+        <AssetProcurementPanel
+          requests={requests}
+          loading={procurementQuery.isLoading}
+          error={procurementQuery.isError}
+          actorUserId={actorUserId}
+          actorRole="DI"
+          busyId={busyId}
+          highlightedRequestId={focusRequestId}
+          onCreate={() => setParams({ new: "1" })}
+          onSelect={(requestId, quotationId) =>
+            selectQuote.mutate({
+              requestId,
+              quotationId,
+              actorUserId,
+              actorRole: "DI",
+            })
+          }
+          onVerify={async (requestId) => {
+            await verify.mutateAsync({
+              requestId,
+              actorUserId,
+              actorRole: "DI",
+            });
+          }}
+          onReject={async (requestId, reason) => {
+            await updateProcurement.mutateAsync({
+              requestId,
+              status: "REJECTED",
+              rejectionReason: reason,
+              actorUserId,
+              actorRole: "DI",
+            });
+          }}
+        />
+        <ProcurementFormDialog
+          open={procOpen}
+          actorUserId={actorUserId}
+          onClose={() => setParams({ new: null })}
+        />
+      </>
+    );
+  } else if (isAdmin) {
+    panel = (
+      <>
+        <AdminProcurementPanel
+          requests={requests}
+          loading={procurementQuery.isLoading}
+          error={procurementQuery.isError}
+          busyId={busyId}
+          actorUserId={actorUserId}
+          actorRole="ADMIN_LOGISTICS"
+          highlightedRequestId={focusRequestId}
+          onAddQuote={(requestId) => setParams({ quote: requestId })}
+          onEditQuote={(request, quotation) => setEditingQuote({ request, quotation })}
+          onDeleteQuote={(requestId, quotationId) =>
+            removeQuotation.mutate({
+              requestId,
+              quotationId,
+              actorUserId,
+              actorRole: "ADMIN_LOGISTICS",
+            })
+          }
+          onSelect={(requestId, quotationId) =>
+            selectQuote.mutate({
+              requestId,
+              quotationId,
+              actorUserId,
+              actorRole: "ADMIN_LOGISTICS",
+            })
+          }
+          onSendToDi={async (requestId) => {
+            await updateProcurement.mutateAsync({
+              requestId,
+              status: "SENT_TO_DI",
+              actorUserId,
+              actorRole: "ADMIN_LOGISTICS",
+            });
+          }}
+          onPurchase={async (requestId) => {
+            await updateProcurement.mutateAsync({
+              requestId,
+              status: "PURCHASED",
+              actorUserId,
+              actorRole: "ADMIN_LOGISTICS",
+            });
+          }}
+          onHandOver={async (requestId) => {
+            await updateProcurement.mutateAsync({
+              requestId,
+              status: "HANDED_OVER",
+              actorUserId,
+              actorRole: "ADMIN_LOGISTICS",
+            });
+          }}
+        />
+        <QuotationFormDialog
+          open={Boolean(quoting)}
+          actorUserId={actorUserId}
+          request={quoting}
+          onClose={() => setParams({ quote: null })}
+        />
+        <QuotationEditDialog
+          open={Boolean(editingQuote)}
+          actorUserId={actorUserId}
+          request={editingQuote?.request ?? null}
+          quotation={editingQuote?.quotation ?? null}
+          onClose={() => setEditingQuote(null)}
+        />
+      </>
+    );
+  } else {
+    panel = (
+      <FinanceProcurementPanel
+        requests={requests}
+        loading={procurementQuery.isLoading}
+        error={procurementQuery.isError}
+        highlightedRequestId={focusRequestId}
+      />
+    );
+  }
 
   if (embedded) {
     return <div className="space-y-5">{panel}</div>;
   }
 
+  const eyebrow = isDi ? "Digital Infrastructure" : "Finance";
+  const blurb = isDi
+    ? "Create and verify purchase requests. Admin & Logistics adds quotations before COO approval."
+    : "View-only campus procurement and approval history.";
+
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow="Finance" title="Procurement">
+      <PageHeader eyebrow={eyebrow} title="Procurement">
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          View-only campus procurement and approval history.
+          {blurb}
         </p>
       </PageHeader>
       {panel}

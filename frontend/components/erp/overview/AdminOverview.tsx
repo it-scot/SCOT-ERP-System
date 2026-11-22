@@ -210,6 +210,7 @@ export function AdminOverview() {
         <OverviewQuickLinks
           links={[
             { href: "/inventory", label: "Non-IT Assets", primary: true },
+            { href: "/approvals?tab=procurement", label: "Procurement" },
             { href: "/reports", label: "Reports" },
             { href: "/helpdesk", label: "Helpdesk" },
             { href: "/staff", label: "Staff directory" },

@@ -3,19 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
-import { AdminProcurementPanel } from "@/components/erp/assets/AdminProcurementPanel";
 import { AssetAssignmentsPanel } from "@/components/erp/assets/AssetAssignmentsPanel";
 import { AssetDrawer } from "@/components/erp/assets/AssetDrawer";
 import { AssetFormDialog } from "@/components/erp/assets/AssetFormDialog";
-import { AssetProcurementPanel } from "@/components/erp/assets/AssetProcurementPanel";
 import { AssetRegister } from "@/components/erp/assets/AssetRegister";
 import { AssetRepairsPanel } from "@/components/erp/assets/AssetRepairsPanel";
 import { AssetsOverview } from "@/components/erp/assets/AssetsOverview";
 import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
 import { AssignAssetDialog } from "@/components/erp/assets/AssignAssetDialog";
-import { ProcurementFormDialog } from "@/components/erp/assets/ProcurementFormDialog";
-import { QuotationEditDialog } from "@/components/erp/assets/QuotationEditDialog";
-import { QuotationFormDialog } from "@/components/erp/assets/QuotationFormDialog";
 import { ApplyScotSealDialog, type ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 import { RepairFormDialog } from "@/components/erp/assets/RepairFormDialog";
 import { SealSearchDialog } from "@/components/erp/assets/SealSearchDialog";
@@ -25,12 +20,7 @@ import {
   useAssetMovements,
   useAssetRepairs,
   useAssets,
-  useDeleteQuotation,
-  useProcurement,
-  useSelectQuotation,
-  useUpdateProcurement,
   useUpdateRepair,
-  useVerifyProcurement,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -40,8 +30,6 @@ import {
   type Asset,
   type AssetCategory,
   type AssetDocumentType,
-  type ProcurementRequest,
-  type Quotation,
   type RepairRecord,
   type RepairStatus,
 } from "@/lib/assets";
@@ -53,7 +41,6 @@ const TABS = [
   { id: "register", label: "Assets" },
   { id: "assignments", label: "Assign / Return" },
   { id: "repairs", label: "Repairs" },
-  { id: "procurement", label: "Procurement" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -73,15 +60,13 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const basePath = assetScopePath(scope);
   const isAdmin = scope === "NON_IT";
 
-  const tab = isTab(searchParams.get("tab")) ? searchParams.get("tab")! : "overview";
+  const rawTab = searchParams.get("tab");
+  const tab = isTab(rawTab) ? rawTab : "overview";
   const selectedId = searchParams.get("asset");
   const addOpen = searchParams.get("add") === "1";
   const assignOpen = searchParams.get("assign") === "1";
   const repairOpen = searchParams.get("repair") === "1";
-  const procOpen = searchParams.get("new") === "1";
   const editId = searchParams.get("edit");
-  const quoteId = searchParams.get("quote");
-  const focusRequestId = searchParams.get("request");
   const loanTemporary = searchParams.get("temp") === "1";
   const loanRepairId = searchParams.get("repairId");
   const loanUserId = searchParams.get("user");
@@ -90,23 +75,13 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const assignmentsQuery = useAssetAssignments({ activeOnly: true });
   const repairsQuery = useAssetRepairs();
   const movementsQuery = useAssetMovements();
-  const procurementQuery = useProcurement();
   const updateRepair = useUpdateRepair();
-  const selectQuote = useSelectQuotation();
-  const verify = useVerifyProcurement();
-  const updateProcurement = useUpdateProcurement();
-  const removeQuotation = useDeleteQuotation();
-  const [editingQuote, setEditingQuote] = useState<{
-    request: ProcurementRequest;
-    quotation: Quotation;
-  } | null>(null);
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
   const [documentUserId, setDocumentUserId] = useState<string | null>(null);
   const [sealSearchOpen, setSealSearchOpen] = useState(false);
   const [completeRepair, setCompleteRepair] = useState<RepairRecord | null>(null);
 
   const assets = assetsQuery.data ?? [];
-  const requests = procurementQuery.data ?? [];
   const selected = useMemo(
     () => assets.find((asset) => asset.id === selectedId) ?? null,
     [assets, selectedId],
@@ -115,26 +90,35 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
     () => assets.find((asset) => asset.id === editId) ?? null,
     [assets, editId],
   );
-  const quoting = useMemo(
-    () => requests.find((request) => request.id === quoteId) ?? null,
-    [quoteId, requests],
-  );
-
-  const procurementBusyId =
-    verify.isPending
-      ? verify.variables?.requestId
-      : updateProcurement.isPending
-        ? updateProcurement.variables?.requestId
-        : removeQuotation.isPending
-          ? removeQuotation.variables?.requestId
-          : null;
 
   useEffect(() => {
     if (!ready) return;
-    if (view !== allowedView) router.replace("/");
-  }, [allowedView, ready, router, view]);
+    if (view !== allowedView) {
+      router.replace("/");
+      return;
+    }
+    // Legacy deep links: procurement left the Assets workspace.
+    if (rawTab === "procurement") {
+      const request = searchParams.get("request");
+      const quote = searchParams.get("quote");
+      const createNew = searchParams.get("new");
+      if (isAdmin) {
+        const params = new URLSearchParams({ tab: "procurement" });
+        if (request) params.set("request", request);
+        if (quote) params.set("quote", quote);
+        router.replace(`/approvals?${params.toString()}`);
+      } else {
+        const params = new URLSearchParams();
+        if (request) params.set("request", request);
+        if (createNew) params.set("new", createNew);
+        const qs = params.toString();
+        router.replace(qs ? `/procurement?${qs}` : "/procurement");
+      }
+    }
+  }, [allowedView, isAdmin, rawTab, ready, router, searchParams, view]);
 
   if (!ready || view !== allowedView) return null;
+  if (rawTab === "procurement") return null;
 
   const setParams = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -291,95 +275,6 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           onLoanReplacement={handleLoanReplacement}
         />
       )}
-      {tab === "procurement" && actorUserId && !isAdmin && (
-        <AssetProcurementPanel
-          requests={requests}
-          loading={procurementQuery.isLoading}
-          error={procurementQuery.isError}
-          actorUserId={actorUserId}
-          actorRole={actorRole}
-          busyId={procurementBusyId}
-          highlightedRequestId={focusRequestId}
-          onCreate={() => setParams({ new: "1" })}
-          onSelect={(requestId, quotationId) =>
-            selectQuote.mutate({
-              requestId,
-              quotationId,
-              actorUserId,
-              actorRole,
-            })
-          }
-          onVerify={async (requestId) => {
-            await verify.mutateAsync({
-              requestId,
-              actorUserId,
-              actorRole,
-            });
-          }}
-          onReject={async (requestId, reason) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "REJECTED",
-              rejectionReason: reason,
-              actorUserId,
-              actorRole,
-            });
-          }}
-        />
-      )}
-      {tab === "procurement" && actorUserId && isAdmin && (
-        <AdminProcurementPanel
-          requests={requests}
-          loading={procurementQuery.isLoading}
-          error={procurementQuery.isError}
-          busyId={procurementBusyId}
-          actorUserId={actorUserId}
-          actorRole={actorRole}
-          highlightedRequestId={focusRequestId}
-          onAddQuote={(requestId) => setParams({ quote: requestId })}
-          onEditQuote={(request, quotation) => setEditingQuote({ request, quotation })}
-          onDeleteQuote={(requestId, quotationId) =>
-            removeQuotation.mutate({
-              requestId,
-              quotationId,
-              actorUserId,
-              actorRole,
-            })
-          }
-          onSelect={(requestId, quotationId) =>
-            selectQuote.mutate({
-              requestId,
-              quotationId,
-              actorUserId,
-              actorRole,
-            })
-          }
-          onSendToDi={async (requestId) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "SENT_TO_DI",
-              actorUserId,
-              actorRole,
-            });
-          }}
-          onPurchase={async (requestId) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "PURCHASED",
-              actorUserId,
-              actorRole,
-            });
-          }}
-          onHandOver={async (requestId) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "HANDED_OVER",
-              actorUserId,
-              actorRole,
-            });
-          }}
-        />
-      )}
 
       <SealSearchDialog
         open={sealSearchOpen}
@@ -440,30 +335,6 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
             scope={scope}
             onClose={() => setParams({ repair: null })}
           />
-          {!isAdmin && (
-            <ProcurementFormDialog
-              open={procOpen}
-              actorUserId={actorUserId}
-              onClose={() => setParams({ new: null })}
-            />
-          )}
-          {isAdmin && (
-            <>
-              <QuotationFormDialog
-                open={Boolean(quoting)}
-                actorUserId={actorUserId}
-                request={quoting}
-                onClose={() => setParams({ quote: null })}
-              />
-              <QuotationEditDialog
-                open={Boolean(editingQuote)}
-                actorUserId={actorUserId}
-                request={editingQuote?.request ?? null}
-                quotation={editingQuote?.quotation ?? null}
-                onClose={() => setEditingQuote(null)}
-              />
-            </>
-          )}
         </>
       )}
 

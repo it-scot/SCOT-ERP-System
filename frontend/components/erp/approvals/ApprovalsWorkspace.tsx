@@ -20,21 +20,28 @@ export function ApprovalsWorkspace() {
   const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
   const tab = readTab(searchParams.get("tab"));
+  const isCoo = view === "COO";
+  const isAdmin = view === "ADMIN_LOGISTICS";
+  const allowed = isCoo || isAdmin;
 
   useEffect(() => {
     if (!ready) return;
-    if (view !== "COO") router.replace("/");
-  }, [ready, router, view]);
+    if (!allowed) router.replace("/");
+  }, [allowed, ready, router]);
 
   const setTab = (next: ApprovalsTab) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", next);
     if (next === "policy") params.delete("request");
-    if (next === "procurement") params.delete("id");
+    if (next === "procurement") {
+      params.delete("id");
+      params.delete("quote");
+      params.delete("new");
+    }
     router.push(`/approvals?${params.toString()}`);
   };
 
-  if (!ready || view !== "COO") {
+  if (!ready || !allowed) {
     return (
       <div className="mx-auto max-w-7xl space-y-3">
         <div className="h-10 w-48 animate-pulse rounded-xl bg-muted" />
@@ -45,9 +52,14 @@ export function ApprovalsWorkspace() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <PageHeader eyebrow="COO" title="Approvals">
+      <PageHeader
+        eyebrow={isCoo ? "COO" : "Admin & Logistics"}
+        title="Approvals"
+      >
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          Review campus policy documents and DI-verified procurement in one place.
+          {isCoo
+            ? "Review campus policy documents and DI-verified procurement in one place."
+            : "Manage campus policy documents and DI procurement quotations, purchase, and handover."}
         </p>
       </PageHeader>
 

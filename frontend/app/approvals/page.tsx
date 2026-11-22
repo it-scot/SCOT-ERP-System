@@ -4,7 +4,7 @@ import { ApprovalsWorkspace } from "@/components/erp/approvals/ApprovalsWorkspac
 
 export const metadata: Metadata = {
   title: "Approvals",
-  description: "COO policy and procurement approvals.",
+  description: "Policy and procurement approvals for COO and Admin & Logistics.",
 };
 
 export default function ApprovalsPage() {

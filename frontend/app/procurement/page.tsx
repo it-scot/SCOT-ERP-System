@@ -4,7 +4,7 @@ import { ProcurementWorkspace } from "@/components/erp/assets/ProcurementWorkspa
 
 export const metadata: Metadata = {
   title: "Procurement",
-  description: "COO approval and Finance view of campus procurement requests.",
+  description: "DI purchase requests, Finance view, and redirects into Approvals for COO / Admin.",
 };
 
 export default function ProcurementPage() {

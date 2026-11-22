@@ -178,19 +178,19 @@ export function procurementRequestHref(
   role: string | null | undefined,
   requestId: string | null | undefined,
 ) {
-  if (role === "COO") {
+  if (role === "COO" || role === "ADMIN_LOGISTICS") {
     const base = "/approvals?tab=procurement";
     if (!requestId) return base;
     return `${base}&request=${requestId}`;
   }
-  if (role === "HOD") {
+  if (role === "DI" || role === "HOD") {
     const base = "/procurement";
     if (!requestId) return base;
     return `${base}?request=${requestId}`;
   }
-  const base = role === "ADMIN_LOGISTICS" ? "/inventory" : "/assets";
-  if (!requestId) return `${base}?tab=procurement`;
-  return `${base}?tab=procurement&request=${requestId}`;
+  const base = "/procurement";
+  if (!requestId) return base;
+  return `${base}?request=${requestId}`;
 }
 
 export function leaveRequestHref(leaveRequestId: string | null | undefined) {

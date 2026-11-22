@@ -147,6 +147,7 @@ function navFor(
         overview,
         helpdesk,
         itAssets,
+        procurement,
         workLog,
         reports,
         manage,
@@ -163,6 +164,7 @@ function navFor(
         overview,
         staff,
         policies,
+        approvals,
         staffAttendance,
         nonItAssets,
         reports,
@@ -326,6 +328,8 @@ function SidebarNav({
             path === n.to ||
             (n.to === "/assets" && path.startsWith("/assets")) ||
             (n.to === "/inventory" && path.startsWith("/inventory")) ||
+            (n.to === "/procurement" && path.startsWith("/procurement")) ||
+            (n.to === "/approvals" && path.startsWith("/approvals")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
             (n.to === "/tasks" && path.startsWith("/tasks")) ||
             (n.to === "/classroom" && path.startsWith("/classroom")) ||
@@ -431,14 +435,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path.startsWith("/approvals")) {
-      if (view !== "COO") router.replace("/");
+      if (view !== "COO" && view !== "ADMIN_LOGISTICS") router.replace("/");
     }
     if (path.startsWith("/procurement")) {
       const financeHod =
         view === "HOD" &&
         (actor.user?.department?.name ?? "").toLowerCase() === "finance";
-      // COO is allowed briefly so ProcurementWorkspace can redirect to /approvals.
-      if (view !== "COO" && !financeHod) {
+      // COO / Admin are allowed briefly so ProcurementWorkspace can redirect to /approvals.
+      if (view !== "DI" && view !== "COO" && view !== "ADMIN_LOGISTICS" && !financeHod) {
         router.replace("/");
       }
     }

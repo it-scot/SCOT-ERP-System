@@ -226,6 +226,7 @@ export function DiOverview() {
             { href: "/work-log", label: "Work log" },
             { href: "/reports", label: "Department reports" },
             { href: "/assets", label: "IT Assets" },
+            { href: "/procurement", label: "Procurement" },
           ]}
         />
 
