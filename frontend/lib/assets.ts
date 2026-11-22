@@ -698,74 +698,105 @@ export function isNonItProcurement(request: { category?: AssetCategory | null })
   return request.category === "NON_IT";
 }
 
+/**
+ * Timeline phase for a procurement status.
+ * - `completedThrough`: last step index that is green (inclusive). `-1` = none yet.
+ * - `inProgress`: amber waiting/working step, or `null` when the reached step is done
+ *   and remaining steps are still future (gray).
+ *
+ * Milestone statuses (Verified, COO Approved, Purchased, Handed over) paint their
+ * own step green — not amber.
+ */
+export function procurementTimelinePhase(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+): { completedThrough: number; inProgress: number | null } {
+  if (category === "NON_IT") {
+    // Draft → Quotations → Sent to COO → Approved → Purchased
+    // Once a status is reached, that step is green; amber = next wait/action.
+    switch (status) {
+      case "PENDING":
+        return { completedThrough: -1, inProgress: 0 };
+      case "QUOTATIONS_ADDED":
+      case "REJECTED":
+        // Quotations done → wait to send to COO.
+        return { completedThrough: 1, inProgress: 2 };
+      case "PENDING_COO":
+        // Sent to COO done → wait for COO decision.
+        return { completedThrough: 2, inProgress: 3 };
+      case "APPROVED_BY_COO":
+        // Approved done → wait for purchase.
+        return { completedThrough: 3, inProgress: 4 };
+      case "PURCHASED":
+      case "HANDED_OVER":
+        return { completedThrough: 4, inProgress: null };
+      default:
+        return { completedThrough: -1, inProgress: 0 };
+    }
+  }
+
+  // Pending → Quotations → Sent to DI → Verified → COO Approved → Purchased → Handed over
+  // Once a status is reached, that step is green; amber = next wait/action.
+  switch (status) {
+    case "PENDING":
+      return { completedThrough: -1, inProgress: 0 };
+    case "QUOTATIONS_ADDED":
+      // Quotations done → wait to send to DI.
+      return { completedThrough: 1, inProgress: 2 };
+    case "SENT_TO_DI":
+      // Sent to DI done → wait for DI verify.
+      return { completedThrough: 2, inProgress: 3 };
+    case "REJECTED":
+      // DI rejected after send — keep reject highlight on Sent to DI.
+      return { completedThrough: 1, inProgress: 2 };
+    case "VERIFIED_BY_DI":
+    case "PENDING_COO":
+      // Verified done → wait for COO.
+      return { completedThrough: 3, inProgress: 4 };
+    case "APPROVED_BY_COO":
+      // COO Approved done → wait for purchase.
+      return { completedThrough: 4, inProgress: 5 };
+    case "PURCHASED":
+      // Purchased done; Handed over stays gray until completed.
+      return { completedThrough: 5, inProgress: null };
+    case "HANDED_OVER":
+      return { completedThrough: 6, inProgress: null };
+    default:
+      return { completedThrough: -1, inProgress: 0 };
+  }
+}
+
+/** Highest highlighted step index (completed or in-progress) — used by progress fill. */
 export function procurementTimelineIndex(
   status: ProcurementStatus,
   category: AssetCategory = "IT",
 ) {
-  if (category === "NON_IT") {
-    if (status === "REJECTED") return 2;
-    switch (status) {
-      case "PENDING":
-        return 0;
-      case "QUOTATIONS_ADDED":
-        return 1;
-      case "PENDING_COO":
-        return 2;
-      case "APPROVED_BY_COO":
-        return 3;
-      case "PURCHASED":
-      case "HANDED_OVER":
-        return 4;
-      default:
-        return 0;
-    }
-  }
-  if (status === "REJECTED") return 2;
-  switch (status) {
-    case "PENDING":
-      return 0;
-    case "QUOTATIONS_ADDED":
-      return 1;
-    case "SENT_TO_DI":
-      return 2;
-    case "VERIFIED_BY_DI":
-      return 3;
-    case "PENDING_COO":
-      return 4;
-    case "APPROVED_BY_COO":
-    case "PURCHASED":
-      return 5;
-    case "HANDED_OVER":
-      return 6;
-    default:
-      return 0;
-  }
+  const { completedThrough, inProgress } = procurementTimelinePhase(status, category);
+  if (inProgress != null) return inProgress;
+  return Math.max(completedThrough, 0);
 }
 
-/**
- * 0–1 fill for the connector line.
- * Purchased / Handed over fill through their completed step (Non-IT Purchased
- * and IT Handed over fill the full track).
- */
+/** 0–1 fill for the connector line through the furthest green/amber step. */
 export function procurementTimelineProgress(
   status: ProcurementStatus,
   category: AssetCategory = "IT",
 ) {
   const steps = procurementTimelineSteps(category);
   const last = steps.length - 1;
+  if (last <= 0) return 0;
+
+  const { completedThrough, inProgress } = procurementTimelinePhase(status, category);
+
   if (status === "REJECTED") {
     return 2 / last;
   }
-  if (category === "NON_IT") {
-    if (status === "PURCHASED" || status === "HANDED_OVER") return 1;
-    return procurementTimelineIndex(status, category) / last;
-  }
-  // IT: Handed over fills fully; Purchased fills through the Purchased step.
-  if (status === "HANDED_OVER") return 1;
-  if (status === "PURCHASED") {
-    return procurementTimelineIndex(status, category) / last;
-  }
-  return procurementTimelineIndex(status, category) / last;
+
+  // Full track when the last step is completed.
+  if (completedThrough >= last) return 1;
+
+  const tip = inProgress != null ? inProgress : completedThrough;
+  if (tip < 0) return 0;
+  return tip / last;
 }
 
 export function currentAssignee(asset: Asset) {

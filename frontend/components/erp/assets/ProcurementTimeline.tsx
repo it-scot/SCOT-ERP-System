@@ -6,7 +6,7 @@ import { useState } from "react";
 import {
   formatAssetDateTime,
   formatMoney,
-  procurementTimelineIndex,
+  procurementTimelinePhase,
   procurementTimelineProgress,
   procurementTimelineSteps,
   type ProcurementRequest,
@@ -241,18 +241,11 @@ export function ProcurementTimeline({
 }) {
   const category = request?.category ?? "IT";
   const steps = procurementTimelineSteps(category);
-  const activeIndex = procurementTimelineIndex(status, category);
+  const { completedThrough, inProgress } = procurementTimelinePhase(status, category);
   const rejected = status === "REJECTED";
-  /** Flow fully done — every step (including the last) is green. */
-  const flowComplete =
-    category === "NON_IT" ? status === "PURCHASED" : status === "HANDED_OVER";
-  /**
-   * Purchased / Handed over mean that step is done — show green, not amber.
-   * (IT Purchased still leaves Handed over as a future gray step.)
-   */
-  const activeStepComplete = status === "PURCHASED" || status === "HANDED_OVER";
   const progress = procurementTimelineProgress(status, category);
   const lastIndex = steps.length - 1;
+  /** Reject highlight sits on Sent to DI (IT) / Sent to COO (Non-IT). */
   const rejectStepIndex = 2;
   const [expanded, setExpanded] = useState<string | null>(null);
   const colClass =
@@ -266,16 +259,10 @@ export function ProcurementTimeline({
   };
 
   const stepState = (index: number) => {
-    const complete =
-      !rejected &&
-      (flowComplete ||
-        index < activeIndex ||
-        (activeStepComplete && index === activeIndex));
-    const current =
-      !rejected &&
-      !flowComplete &&
-      !activeStepComplete &&
-      index === activeIndex;
+    // Green = every step up to and including the last completed milestone.
+    const complete = !rejected && index <= completedThrough;
+    // Amber = only the waiting / in-progress step (never a completed milestone).
+    const current = !rejected && inProgress != null && index === inProgress;
     const rejectedHere = rejected && index === rejectStepIndex;
     const future = !complete && !current && !rejectedHere;
     return { complete, current, rejectedHere, future };
