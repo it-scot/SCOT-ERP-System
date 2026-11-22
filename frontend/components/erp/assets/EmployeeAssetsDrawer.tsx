@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { useRef } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
-import { ChevronRight, Package, RotateCcw } from "lucide-react";
+import { ChevronRight, FileCheck2, FileText, Package, RotateCcw } from "lucide-react";
 import { resolveAssetTypeIcon } from "@/components/erp/assets/asset-type-icon";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
@@ -37,6 +37,8 @@ export function EmployeeAssetsDrawer({
   onClose,
   onOpenAsset,
   onRecordReturn,
+  onHandover,
+  onClearance,
 }: {
   employee: EmployeeAssignmentRow | null;
   assets: Asset[];
@@ -44,6 +46,8 @@ export function EmployeeAssetsDrawer({
   onClose: () => void;
   onOpenAsset: (assetId: string) => void;
   onRecordReturn: () => void;
+  onHandover: () => void;
+  onClearance: () => void;
 }) {
   const cached = useRef<EmployeeAssignmentRow | null>(employee);
   if (employee) cached.current = employee;
@@ -86,15 +90,34 @@ export function EmployeeAssetsDrawer({
         />
 
         <div className="border-b border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-border dark:bg-muted/30 sm:px-5">
-          <button
-            type="button"
-            disabled={count === 0}
-            onClick={onRecordReturn}
-            className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-          >
-            <RotateCcw className="size-3.5" />
-            Record return
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={count === 0}
+              onClick={onRecordReturn}
+              className="btn-outline inline-flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCcw className="size-3.5" />
+              Record return
+            </button>
+            <button
+              type="button"
+              onClick={onHandover}
+              className="btn-outline inline-flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <FileText className="size-3.5" />
+              Handover
+            </button>
+            <button
+              type="button"
+              disabled={count === 0}
+              onClick={onClearance}
+              className="btn-outline inline-flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              <FileCheck2 className="size-3.5" />
+              Clearance
+            </button>
+          </div>
         </div>
 
         <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">

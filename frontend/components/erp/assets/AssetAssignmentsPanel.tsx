@@ -12,8 +12,6 @@ import {
   ClipboardList,
   Cpu,
   Eye,
-  FileCheck2,
-  FileText,
   Keyboard,
   Laptop,
   Monitor,
@@ -92,9 +90,9 @@ export function AssetAssignmentsPanel({
   scope: AssetCategory;
   onOpen: (assetId: string) => void;
   onAssign: () => void;
-  onHandover: () => void;
+  onHandover: (userId: string) => void;
   onReturnEmployee: (userId: string) => void;
-  onClearance: () => void;
+  onClearance: (userId: string) => void;
 }) {
   const noun = scope === "IT" ? "IT" : "Non-IT";
   const usersQuery = useUsers();
@@ -271,8 +269,6 @@ export function AssetAssignmentsPanel({
             ))}
         </select>
         <div className="ml-auto flex flex-wrap items-center gap-2 sm:ml-0">
-          <ToolbarButton icon={FileText} label="Handover" onClick={onHandover} />
-          <ToolbarButton icon={FileCheck2} label="Clearance" onClick={onClearance} />
           <ToolbarButton icon={Plus} label="Assign asset" onClick={onAssign} primary />
         </div>
       </div>
@@ -285,7 +281,7 @@ export function AssetAssignmentsPanel({
           </h3>
           <p className="mt-0.5 font-sans text-xs text-slate-500">
             {filteredEmployees.length} employee{filteredEmployees.length === 1 ? "" : "s"} ·{" "}
-            {PAGE_SIZE} per page · open a row to record returns
+            {PAGE_SIZE} per page · open a row to Record Returns / Handover / Clearance.
           </p>
         </div>
 
@@ -569,6 +565,16 @@ export function AssetAssignmentsPanel({
         onRecordReturn={() => {
           if (!selectedEmployee) return;
           onReturnEmployee(selectedEmployee.userId);
+          setSelectedUserId(null);
+        }}
+        onHandover={() => {
+          if (!selectedEmployee) return;
+          onHandover(selectedEmployee.userId);
+          setSelectedUserId(null);
+        }}
+        onClearance={() => {
+          if (!selectedEmployee) return;
+          onClearance(selectedEmployee.userId);
           setSelectedUserId(null);
         }}
       />

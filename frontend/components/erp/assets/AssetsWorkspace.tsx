@@ -263,16 +263,16 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           scope={scope}
           onOpen={openAsset}
           onAssign={() => setParams({ assign: "1" })}
-          onHandover={() => {
-            setDocumentUserId(null);
+          onHandover={(userId) => {
+            setDocumentUserId(userId);
             setDocumentKind("HANDOVER");
           }}
           onReturnEmployee={(userId) => {
             setDocumentUserId(userId);
             setDocumentKind("RETURN");
           }}
-          onClearance={() => {
-            setDocumentUserId(null);
+          onClearance={(userId) => {
+            setDocumentUserId(userId);
             setDocumentKind("CLEARANCE");
           }}
         />
