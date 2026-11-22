@@ -13,7 +13,7 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useAssets } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { currentAssignee, formatAssetDate, type Asset } from "@/lib/assets";
-import { isStaffDashboard } from "@/lib/dashboard-view";
+import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
 type CategoryFilter = "ALL" | "IT" | "NON_IT";
@@ -59,10 +59,10 @@ export function MyAssetsWorkspace() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!isStaffDashboard(view)) router.replace("/");
+    if (!canAccessEmployeeSelfService(view)) router.replace("/");
   }, [ready, router, view]);
 
-  if (!ready || !isStaffDashboard(view)) return null;
+  if (!ready || !canAccessEmployeeSelfService(view)) return null;
 
   const openAsset = (asset: Asset) => {
     const next = new URLSearchParams(searchParams.toString());

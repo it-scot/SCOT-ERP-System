@@ -178,7 +178,12 @@ export function procurementRequestHref(
   role: string | null | undefined,
   requestId: string | null | undefined,
 ) {
-  if (role === "COO" || role === "HOD") {
+  if (role === "COO") {
+    const base = "/approvals?tab=procurement";
+    if (!requestId) return base;
+    return `${base}&request=${requestId}`;
+  }
+  if (role === "HOD") {
     const base = "/procurement";
     if (!requestId) return base;
     return `${base}?request=${requestId}`;
@@ -206,7 +211,14 @@ export function isPolicyNotification(type: NotificationType) {
   );
 }
 
-export function policyNotificationHref(policyDocumentId: string | null | undefined) {
+export function policyNotificationHref(
+  policyDocumentId: string | null | undefined,
+  role?: string | null,
+) {
+  if (role === "COO") {
+    if (!policyDocumentId) return "/approvals?tab=policy";
+    return `/approvals?tab=policy&id=${policyDocumentId}`;
+  }
   if (!policyDocumentId) return "/policies";
   return `/policies?id=${policyDocumentId}`;
 }

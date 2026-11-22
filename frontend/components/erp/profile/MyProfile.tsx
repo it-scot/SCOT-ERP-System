@@ -28,8 +28,9 @@ export function MyProfile() {
   const router = useRouter();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
-  const isEmployeeDashboard = view === "EMPLOYEE";
-  const user = isEmployeeDashboard ? actor.detail : undefined;
+  // Employee self-service profile; COO is also an employee. HOD keeps prior behavior (no Profile page).
+  const canViewProfile = view === "EMPLOYEE" || view === "COO";
+  const user = canViewProfile ? actor.detail : undefined;
   const meQuery = actor.query;
   const updateProfile = useUpdateProfile(user?.id ?? null);
   const lettersQuery = useLetters(user?.id ?? null);
@@ -37,12 +38,12 @@ export function MyProfile() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!isEmployeeDashboard) {
+    if (!canViewProfile) {
       router.replace("/");
     }
-  }, [isEmployeeDashboard, ready, router]);
+  }, [canViewProfile, ready, router]);
 
-  if (!ready || !isEmployeeDashboard) {
+  if (!ready || !canViewProfile) {
     return <ProfileSkeleton />;
   }
 

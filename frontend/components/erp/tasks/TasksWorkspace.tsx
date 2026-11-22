@@ -18,7 +18,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
-import { isStaffDashboard } from "@/lib/dashboard-view";
+import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import { downloadTaskSummaryPdf } from "@/lib/task-report-pdf";
 import {
   groupTeamTasks,
@@ -119,7 +119,7 @@ export function TasksWorkspace() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!isStaffDashboard(view)) router.replace("/");
+    if (!canAccessEmployeeSelfService(view)) router.replace("/");
   }, [ready, router, view]);
 
   useEffect(() => {
@@ -195,7 +195,7 @@ export function TasksWorkspace() {
     }
   };
 
-  if (!ready || !isStaffDashboard(view)) return <TasksSkeleton />;
+  if (!ready || !canAccessEmployeeSelfService(view)) return <TasksSkeleton />;
 
   const years = [DEFAULT_YEAR - 1, DEFAULT_YEAR, DEFAULT_YEAR + 1];
 

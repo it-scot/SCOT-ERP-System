@@ -177,7 +177,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       const role = actor.user?.role ?? null;
                       if (role === "COO") setView("COO");
                       if (role === "HR") setView("HR");
-                      router.push(policyNotificationHref(item.policyDocumentId));
+                      router.push(policyNotificationHref(item.policyDocumentId, role));
                       return;
                     }
                     if (

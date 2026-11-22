@@ -39,6 +39,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import {
+  canAccessEmployeeSelfService,
   canSeeEvaluation,
   isAdminDashboard,
   isStaffDashboard,
@@ -96,10 +97,10 @@ function navFor(
   const teamTasks = { to: "/tasks", label: "Team Tasks", icon: ListTodo };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
   const policies = { to: "/policies", label: "Policies", icon: FileStack };
-  const policyApprovals = {
-    to: "/policies",
-    label: "Policy Approvals",
-    icon: FileStack,
+  const approvals = {
+    to: "/approvals",
+    label: "Approvals",
+    icon: ClipboardCheck,
   };
   const procurement = { to: "/procurement", label: "Procurement", icon: ShoppingCart };
   const classroom: NavItem = {
@@ -124,8 +125,20 @@ function navFor(
       classroom,
     );
   } else if (view === "COO") {
+    // COO-specific tools first, then the same personal modules as Employee.
     items = insertAfterHelpdesk(
-      [overview, policyApprovals, procurement, staff, helpdesk],
+      [
+        overview,
+        approvals,
+        policies,
+        staff,
+        profile,
+        attendance,
+        myLeaves,
+        myTasks,
+        myAssets,
+        helpdesk,
+      ],
       classroom,
     );
   } else if (view === "DI") {
@@ -387,7 +400,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
-    if (path === "/profile" && !isStaffDashboard(view)) {
+    if (path === "/profile" && view !== "EMPLOYEE" && view !== "COO") {
       router.replace("/");
     }
     if (path === "/settings" && !isAdminDashboard(view)) {
@@ -417,10 +430,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {
       router.replace("/");
     }
+    if (path.startsWith("/approvals")) {
+      if (view !== "COO") router.replace("/");
+    }
     if (path.startsWith("/procurement")) {
       const financeHod =
         view === "HOD" &&
         (actor.user?.department?.name ?? "").toLowerCase() === "finance";
+      // COO is allowed briefly so ProcurementWorkspace can redirect to /approvals.
       if (view !== "COO" && !financeHod) {
         router.replace("/");
       }
@@ -428,15 +445,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (path === "/admin" || path.startsWith("/admin/")) {
       router.replace("/");
     }
-    if (path.startsWith("/my-assets") && !isStaffDashboard(view)) {
+    if (path.startsWith("/my-assets") && !canAccessEmployeeSelfService(view)) {
       router.replace("/");
     }
-    if (path.startsWith("/tasks") && !isStaffDashboard(view)) {
+    if (path.startsWith("/tasks") && !canAccessEmployeeSelfService(view)) {
       router.replace("/");
     }
     if (path === "/leaves/approvals") {
       if (!isStaffDashboard(view) && view !== "HR") router.replace("/");
-    } else if ((path === "/leaves" || path.startsWith("/leaves/")) && !isStaffDashboard(view)) {
+    } else if (
+      (path === "/leaves" || path.startsWith("/leaves/")) &&
+      !canAccessEmployeeSelfService(view)
+    ) {
       router.replace("/");
     }
     if (path.startsWith("/evaluation") && !canSeeEvaluation(view)) {

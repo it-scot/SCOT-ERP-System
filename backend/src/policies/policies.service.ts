@@ -120,7 +120,7 @@ export class PoliciesService {
 
   async findAll(query: FindPoliciesQueryDto) {
     await this.assertActor(query.actorUserId, query.actorRole);
-    const canSeeAll = this.canManagePolicies(query.actorRole);
+    const canSeeAll = this.canSeeAllPolicyStatuses(query.actorRole);
 
     const where: Prisma.PolicyDocumentWhereInput = {};
     if (!canSeeAll) {
@@ -167,7 +167,7 @@ export class PoliciesService {
     });
     if (!type) throw new NotFoundException('Policy type not found');
 
-    const canSeeAll = this.canManagePolicies(actorRole);
+    const canSeeAll = this.canSeeAllPolicyStatuses(actorRole);
     const versions = await this.prisma.policyDocument.findMany({
       where: {
         typeId,
@@ -365,12 +365,18 @@ export class PoliciesService {
     }
   }
 
-  private canManagePolicies(role: Role) {
-    return role === Role.HR || role === Role.COO;
+  /** HR / COO / DI / Admin see pending + approved + rejected; staff see approved only. */
+  private canSeeAllPolicyStatuses(role: Role) {
+    return (
+      role === Role.HR ||
+      role === Role.COO ||
+      role === Role.DI ||
+      role === Role.ADMIN_LOGISTICS
+    );
   }
 
   private assertCanView(status: PolicyStatus, role: Role) {
-    if (this.canManagePolicies(role)) return;
+    if (this.canSeeAllPolicyStatuses(role)) return;
     if (status !== PolicyStatus.APPROVED) {
       throw new ForbiddenException('Only approved policies are visible');
     }

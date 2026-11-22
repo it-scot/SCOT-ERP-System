@@ -249,6 +249,11 @@ export function isStaffDashboard(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD";
 }
 
+/** Personal employee modules (profile, attendance, leaves, tasks, my assets) — staff + COO. */
+export function canAccessEmployeeSelfService(view: DashboardView) {
+  return view === "EMPLOYEE" || view === "HOD" || view === "COO";
+}
+
 /** Evaluation placeholder — HOD plus admin workspaces (HR, Admin & Logistics, DI). */
 export function canSeeEvaluation(view: DashboardView) {
   return view === "HOD" || view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI";

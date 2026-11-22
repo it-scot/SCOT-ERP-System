@@ -129,7 +129,9 @@ export function Dashboard() {
   const assignedAssets = (myAssets.data ?? []).slice(0, 4);
   const recentTickets = (ticketsQuery.data ?? []).slice(0, 4);
   const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
-  const myTasks = useMyTasks(view === "EMPLOYEE" ? user?.id ?? null : null);
+  const myTasks = useMyTasks(
+    view === "EMPLOYEE" || view === "COO" ? (user?.id ?? null) : null,
+  );
   const teamTasks = useTeamTasks(view === "HOD" ? user?.id ?? null : null);
   const taskSummary = useTaskSummary(view === "HOD" ? user?.id ?? null : null);
   const previewTasks = ((view === "HOD" ? teamTasks.data : myTasks.data) ?? []).slice(0, 4);
@@ -160,9 +162,27 @@ export function Dashboard() {
             href: "/tasks",
           },
         ]),
+    ...(view === "COO"
+      ? [
+          {
+            label: "Approvals",
+            icon: ClipboardCheck,
+            desc: "Policy and procurement approvals",
+            href: "/approvals",
+          },
+        ]
+      : []),
     { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
     { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: "/my-assets" },
-    { label: "Policies", icon: FileStack, desc: "View and download approved policies", href: "/policies" },
+    {
+      label: "Policies",
+      icon: FileStack,
+      desc:
+        view === "COO" || view === "DI" || view === "ADMIN_LOGISTICS"
+          ? "Browse campus policies by status"
+          : "View and download approved policies",
+      href: "/policies",
+    },
     { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
   ];
 

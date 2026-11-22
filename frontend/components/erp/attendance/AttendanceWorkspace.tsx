@@ -23,7 +23,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useLeaveBalances } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
 import { MONTH_LABELS } from "@/lib/attendance";
-import { isAdminDashboard } from "@/lib/dashboard-view";
+import { canAccessEmployeeSelfService, isAdminDashboard } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
 const now = new Date();
@@ -32,12 +32,12 @@ export function AttendanceWorkspace() {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const isAdmin = isAdminDashboard(view);
-  const isEmployee = view === "EMPLOYEE";
+  const isPersonal = canAccessEmployeeSelfService(view) && !isAdmin;
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [tab, setTab] = useState<"attendance" | "leave">("attendance");
 
-  const userId = isEmployee ? (actor.user?.id ?? null) : null;
+  const userId = isPersonal ? (actor.user?.id ?? null) : null;
   const joinedYear = actor.detail?.joinedAt
     ? new Date(actor.detail.joinedAt).getFullYear()
     : year - 1;
@@ -59,13 +59,13 @@ export function AttendanceWorkspace() {
 
   if (!ready) return <AttendanceSkeleton />;
 
-  const title = isEmployee ? "My Attendance" : "Staff Attendance";
-  const eyebrow = isEmployee ? "Employee" : "People";
+  const title = isPersonal ? "My Attendance" : "Staff Attendance";
+  const eyebrow = isPersonal ? actor.workspace.eyebrow : "People";
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <PageHeader eyebrow={eyebrow} title={title}>
-        {isEmployee && (
+        {isPersonal && (
           <div className="flex flex-wrap items-center gap-2">
             <LeavePolicyDownloadButton
               pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}

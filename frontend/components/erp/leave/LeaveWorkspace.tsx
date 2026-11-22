@@ -15,7 +15,7 @@ import {
   useMyLeaveRequests,
   useSyncLeaveBalancesOnStatusChange,
 } from "@/hooks/use-leave";
-import { isStaffDashboard } from "@/lib/dashboard-view";
+import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import type { LeaveRequest } from "@/lib/leave";
 
 export function LeaveWorkspace() {
@@ -41,7 +41,7 @@ export function LeaveWorkspace() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!isStaffDashboard(view)) router.replace("/");
+    if (!canAccessEmployeeSelfService(view)) router.replace("/");
   }, [ready, router, view]);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function LeaveWorkspace() {
     if (applyFromUrl) router.replace("/leaves");
   };
 
-  if (!ready || !isStaffDashboard(view)) return <LeaveSkeleton />;
+  if (!ready || !canAccessEmployeeSelfService(view)) return <LeaveSkeleton />;
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">

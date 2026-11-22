@@ -71,7 +71,7 @@ export function ClassroomWorkspace() {
   const showWeekend = view === "DI" || view === "ADMIN_LOGISTICS";
   const showTimeline = true;
   const showActivityLog = canViewClassroomActivityLog(view);
-  const showMyBookings = view === "EMPLOYEE" || view === "HOD";
+  const showMyBookings = view === "EMPLOYEE" || view === "HOD" || view === "COO";
 
   const tabParam = searchParams.get("tab");
   const selectedId = searchParams.get("id");
