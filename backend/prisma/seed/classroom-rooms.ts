@@ -85,6 +85,12 @@ export const CLASSROOM_ROOMS: RoomSeed[] = [
   },
   {
     building: 'Building 02',
+    name: 'Classroom 102',
+    capacity: 40,
+    facilities: ['EXTENSION_CORD', 'MONITOR'],
+  },
+  {
+    building: 'Building 02',
     name: 'Classroom 201',
     capacity: 40,
     facilities: ['EXTENSION_CORD', 'MONITOR'],
