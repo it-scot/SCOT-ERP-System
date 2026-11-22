@@ -168,7 +168,8 @@ export function AssetDocumentDialog({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedIds(selectable.map((row) => row.key));
+    // Start with nothing selected — user must pick assets for Handover / Return / Clearance.
+    setSelectedIds([]);
     setDraft(null);
     setPdfReady(false);
     setConditions((current) => {
