@@ -6,9 +6,9 @@ import { useState } from "react";
 import {
   formatAssetDateTime,
   formatMoney,
-  PROCUREMENT_TIMELINE_STEPS,
   procurementTimelineIndex,
   procurementTimelineProgress,
+  procurementTimelineSteps,
   type ProcurementRequest,
   type ProcurementStatus,
 } from "@/lib/assets";
@@ -61,6 +61,7 @@ function StageDetails({
   request: ProcurementRequest;
 }) {
   const selected = request.quotations.find((quote) => quote.isSelected);
+  const isNonIt = request.category === "NON_IT";
 
   if (stepKey === "PENDING") {
     return (
@@ -79,7 +80,11 @@ function StageDetails({
     );
   }
 
-  if (stepKey === "QUOTATIONS_ADDED" || stepKey === "SENT_TO_DI") {
+  if (
+    stepKey === "QUOTATIONS_ADDED" ||
+    stepKey === "SENT_TO_DI" ||
+    stepKey === "PENDING_COO"
+  ) {
     if (request.quotations.length === 0) {
       return (
         <p className="font-sans text-xs text-slate-500">No quotations on this request yet.</p>
@@ -122,6 +127,12 @@ function StageDetails({
         ))}
         {stepKey === "SENT_TO_DI" && request.sentToDiAt && (
           <p className="text-slate-500">Sent {formatAssetDateTime(request.sentToDiAt)}</p>
+        )}
+        {stepKey === "PENDING_COO" && isNonIt && request.verifiedAt && (
+          <p className="text-slate-500">
+            Sent to COO {formatAssetDateTime(request.verifiedAt)}
+            {request.verifiedBy ? ` by ${request.verifiedBy.fullName}` : ""}
+          </p>
         )}
       </div>
     );
@@ -192,6 +203,7 @@ function StageDetails({
     return (
       <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
         {request.purchasedAt && <p>Purchased {formatAssetDateTime(request.purchasedAt)}</p>}
+        {isNonIt && <p>In Admin stock (no handover).</p>}
         {selected && (
           <p>
             Supplier {selected.supplierName} · {formatMoney(selected.amount)}
@@ -227,12 +239,26 @@ export function ProcurementTimeline({
   /** When provided, steps are expandable with stage history. */
   request?: ProcurementRequest;
 }) {
-  const activeIndex = procurementTimelineIndex(status);
+  const category = request?.category ?? "IT";
+  const steps = procurementTimelineSteps(category);
+  const activeIndex = procurementTimelineIndex(status, category);
   const rejected = status === "REJECTED";
-  const finished = status === "HANDED_OVER";
-  const progress = procurementTimelineProgress(status);
-  const lastIndex = PROCUREMENT_TIMELINE_STEPS.length - 1;
+  /** Flow fully done — every step (including the last) is green. */
+  const flowComplete =
+    category === "NON_IT" ? status === "PURCHASED" : status === "HANDED_OVER";
+  /**
+   * Purchased / Handed over mean that step is done — show green, not amber.
+   * (IT Purchased still leaves Handed over as a future gray step.)
+   */
+  const activeStepComplete = status === "PURCHASED" || status === "HANDED_OVER";
+  const progress = procurementTimelineProgress(status, category);
+  const lastIndex = steps.length - 1;
+  const rejectStepIndex = 2;
   const [expanded, setExpanded] = useState<string | null>(null);
+  const colClass =
+    category === "NON_IT" ? "grid-cols-5" : "grid-cols-7";
+  const trackInset = category === "NON_IT" ? "10%" : "7.14%";
+  const trackWidth = category === "NON_IT" ? "80%" : "85.72%";
 
   const toggle = (key: string) => {
     if (!request) return;
@@ -240,9 +266,17 @@ export function ProcurementTimeline({
   };
 
   const stepState = (index: number) => {
-    const complete = !rejected && (finished || index < activeIndex);
-    const current = !rejected && !finished && index === activeIndex;
-    const rejectedHere = rejected && index === 2;
+    const complete =
+      !rejected &&
+      (flowComplete ||
+        index < activeIndex ||
+        (activeStepComplete && index === activeIndex));
+    const current =
+      !rejected &&
+      !flowComplete &&
+      !activeStepComplete &&
+      index === activeIndex;
+    const rejectedHere = rejected && index === rejectStepIndex;
     const future = !complete && !current && !rejectedHere;
     return { complete, current, rejectedHere, future };
   };
@@ -260,19 +294,22 @@ export function ProcurementTimeline({
 
       <div className="hidden sm:block">
         <div className="relative px-1 pt-1">
-          <div className="pointer-events-none absolute left-[7.14%] right-[7.14%] top-5 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
+          <div
+            className="pointer-events-none absolute top-5 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700"
+            style={{ left: trackInset, right: trackInset }}
+          />
           <motion.div
             className={cn(
-              "pointer-events-none absolute left-[7.14%] top-5 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full",
+              "pointer-events-none absolute top-5 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full",
               rejected ? "bg-rose-400 dark:bg-rose-500" : "bg-emerald-500 dark:bg-emerald-400",
             )}
             initial={{ scaleX: 0 }}
             animate={{ scaleX: progress }}
             transition={{ duration: 0.55, ease: "easeOut" }}
-            style={{ width: "85.72%" }}
+            style={{ left: trackInset, width: trackWidth }}
           />
-          <ol className="relative z-10 grid grid-cols-7 gap-0.5">
-            {PROCUREMENT_TIMELINE_STEPS.map((step, index) => {
+          <ol className={cn("relative z-10 grid gap-0.5", colClass)}>
+            {steps.map((step, index) => {
               const { complete, current, rejectedHere, future } = stepState(index);
               const isOpen = expanded === step.key;
 
@@ -329,7 +366,7 @@ export function ProcurementTimeline({
             transition={{ duration: 0.55, ease: "easeOut" }}
             style={{ height: `calc(100% - 1.5rem)` }}
           />
-          {PROCUREMENT_TIMELINE_STEPS.map((step, index) => {
+          {steps.map((step, index) => {
             const { complete, current, rejectedHere, future } = stepState(index);
             const isLast = index === lastIndex;
             const isOpen = expanded === step.key;
@@ -389,8 +426,7 @@ export function ProcurementTimeline({
           >
             <div className="mt-4 rounded-lg border border-slate-200 bg-white/90 p-3 dark:border-border dark:bg-card/80">
               <p className="mb-2 font-sans text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                {PROCUREMENT_TIMELINE_STEPS.find((step) => step.key === expanded)?.label ??
-                  "Details"}
+                {steps.find((step) => step.key === expanded)?.label ?? "Details"}
               </p>
               <StageDetails stepKey={expanded} request={request} />
             </div>

@@ -252,7 +252,7 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       emergencyContactName: 'ME Desk',
       emergencyContactRelationship: 'Office',
       emergencyContactPhone: '+94 11 234 0606',
-      emergencyContactaddress: 'Mechanical Engineering Department, SCOT Campus',
+      emergencyContactAddress: 'Mechanical Engineering Department, SCOT Campus',
       role: Role.EMPLOYEE,
       staffType: StaffType.ACADEMIC,
       status: EmploymentStatus.ACTIVE,

@@ -178,16 +178,12 @@ export function procurementRequestHref(
   role: string | null | undefined,
   requestId: string | null | undefined,
 ) {
-  if (role === "COO" || role === "ADMIN_LOGISTICS") {
+  if (role === "COO" || role === "ADMIN_LOGISTICS" || role === "DI") {
     const base = "/approvals?tab=procurement";
     if (!requestId) return base;
     return `${base}&request=${requestId}`;
   }
-  if (role === "DI" || role === "HOD") {
-    const base = "/procurement";
-    if (!requestId) return base;
-    return `${base}?request=${requestId}`;
-  }
+  // Finance HOD (and any other viewer) uses the standalone procurement page.
   const base = "/procurement";
   if (!requestId) return base;
   return `${base}?request=${requestId}`;

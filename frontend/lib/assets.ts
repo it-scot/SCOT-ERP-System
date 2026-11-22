@@ -235,6 +235,8 @@ export type ProcurementRequest = {
   id: string;
   requestedById: string;
   linkedTicketId: string | null;
+  /** IT = DI-led; NON_IT = Admin-led (no DI / handover). Defaults IT for legacy rows. */
+  category: AssetCategory;
   title: string;
   description: string;
   specifications: string;
@@ -355,6 +357,7 @@ export type CreateProcurementPayload = {
   specifications: string;
   quantity: number;
   linkedTicketId?: string;
+  category?: AssetCategory;
   requestedById: string;
   actorUserId: string;
   actorRole: Role;
@@ -626,6 +629,28 @@ export const PROCUREMENT_STATUS_LABELS: Record<ProcurementStatus, string> = {
   REJECTED: "Rejected",
 };
 
+/** Non-IT display labels mapped onto the shared enum. */
+export const PROCUREMENT_STATUS_LABELS_NON_IT: Record<ProcurementStatus, string> = {
+  PENDING: "Draft",
+  QUOTATIONS_ADDED: "Quotations added",
+  SENT_TO_DI: "Sent to DI",
+  VERIFIED_BY_DI: "Verified",
+  PENDING_COO: "Sent to COO",
+  APPROVED_BY_COO: "Approved",
+  PURCHASED: "Purchased",
+  HANDED_OVER: "Purchased",
+  REJECTED: "Rejected",
+};
+
+export function procurementStatusLabel(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  return category === "NON_IT"
+    ? PROCUREMENT_STATUS_LABELS_NON_IT[status]
+    : PROCUREMENT_STATUS_LABELS[status];
+}
+
 export const PROCUREMENT_TIMELINE_STEPS: Array<{
   key: string;
   label: string;
@@ -640,11 +665,61 @@ export const PROCUREMENT_TIMELINE_STEPS: Array<{
   { key: "HANDED_OVER", label: "Handed over", emoji: "📦" },
 ];
 
-export function isProcurementEditable(status: ProcurementStatus) {
+/** Non-IT: Draft → Quotes → Sent to COO → Approved → Purchased */
+export const PROCUREMENT_TIMELINE_STEPS_NON_IT: Array<{
+  key: string;
+  label: string;
+  emoji: string;
+}> = [
+  { key: "PENDING", label: "Draft", emoji: "📝" },
+  { key: "QUOTATIONS_ADDED", label: "Quotations", emoji: "📄" },
+  { key: "PENDING_COO", label: "Sent to COO", emoji: "📤" },
+  { key: "APPROVED_BY_COO", label: "Approved", emoji: "🏛️" },
+  { key: "PURCHASED", label: "Purchased", emoji: "🛒" },
+];
+
+export function procurementTimelineSteps(category: AssetCategory = "IT") {
+  return category === "NON_IT"
+    ? PROCUREMENT_TIMELINE_STEPS_NON_IT
+    : PROCUREMENT_TIMELINE_STEPS;
+}
+
+export function isProcurementEditable(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  if (category === "NON_IT") {
+    return status === "PENDING" || status === "QUOTATIONS_ADDED";
+  }
   return status === "PENDING" || status === "QUOTATIONS_ADDED" || status === "REJECTED";
 }
 
-export function procurementTimelineIndex(status: ProcurementStatus) {
+export function isNonItProcurement(request: { category?: AssetCategory | null }) {
+  return request.category === "NON_IT";
+}
+
+export function procurementTimelineIndex(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  if (category === "NON_IT") {
+    if (status === "REJECTED") return 2;
+    switch (status) {
+      case "PENDING":
+        return 0;
+      case "QUOTATIONS_ADDED":
+        return 1;
+      case "PENDING_COO":
+        return 2;
+      case "APPROVED_BY_COO":
+        return 3;
+      case "PURCHASED":
+      case "HANDED_OVER":
+        return 4;
+      default:
+        return 0;
+    }
+  }
   if (status === "REJECTED") return 2;
   switch (status) {
     case "PENDING":
@@ -667,13 +742,30 @@ export function procurementTimelineIndex(status: ProcurementStatus) {
   }
 }
 
-/** 0–1 fill for the connector line. Handed over fills fully. */
-export function procurementTimelineProgress(status: ProcurementStatus) {
+/**
+ * 0–1 fill for the connector line.
+ * Purchased / Handed over fill through their completed step (Non-IT Purchased
+ * and IT Handed over fill the full track).
+ */
+export function procurementTimelineProgress(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  const steps = procurementTimelineSteps(category);
+  const last = steps.length - 1;
   if (status === "REJECTED") {
-    return 2 / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+    return 2 / last;
   }
-  const index = procurementTimelineIndex(status);
-  return index / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+  if (category === "NON_IT") {
+    if (status === "PURCHASED" || status === "HANDED_OVER") return 1;
+    return procurementTimelineIndex(status, category) / last;
+  }
+  // IT: Handed over fills fully; Purchased fills through the Purchased step.
+  if (status === "HANDED_OVER") return 1;
+  if (status === "PURCHASED") {
+    return procurementTimelineIndex(status, category) / last;
+  }
+  return procurementTimelineIndex(status, category) / last;
 }
 
 export function currentAssignee(asset: Asset) {
@@ -1087,11 +1179,13 @@ export function fetchAssetMovements(filters?: { assetId?: string; userId?: strin
 
 export function fetchProcurement(filters?: {
   status?: ProcurementStatus;
+  category?: AssetCategory;
   requestedById?: string;
   linkedTicketId?: string;
 }) {
   return apiGet<ProcurementRequest[]>("/procurement", {
     status: filters?.status,
+    category: filters?.category,
     requestedById: filters?.requestedById,
     linkedTicketId: filters?.linkedTicketId,
   });

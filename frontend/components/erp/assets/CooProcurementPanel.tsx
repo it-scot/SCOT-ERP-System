@@ -8,8 +8,11 @@ import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActiv
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
-import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
-import { formatMoney, type ProcurementRequest } from "@/lib/assets";
+import {
+  ProcurementCategoryBadge,
+  ProcurementStatusBadge,
+} from "@/components/erp/assets/AssetStatusBadge";
+import { formatMoney, isNonItProcurement, type ProcurementRequest } from "@/lib/assets";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -89,8 +92,8 @@ export function CooProcurementPanel({
   return (
     <div className="space-y-4">
       <p className="font-sans text-xs text-slate-500">
-        Approve or reject DI-verified quotations. Finance HOD is notified on approval; Admin proceeds
-        to purchase.
+        Approve or reject IT (DI-verified) and Non-IT (Admin-selected) quotations. CFO / Finance are
+        notified on approval; Admin proceeds to purchase.
       </p>
 
       {requests.length === 0 ? (
@@ -120,15 +123,22 @@ export function CooProcurementPanel({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {request.title}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {request.title}
+                      </h3>
+                      <ProcurementCategoryBadge category={request.category ?? "IT"} />
+                    </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
                       Qty {request.quantity} · {request.requestedBy.fullName}
                       {request.linkedTicket ? ` · ${request.linkedTicket.ticketNo}` : ""}
+                      {isNonItProcurement(request) ? " · Admin-led Non-IT" : ""}
                     </p>
                   </div>
-                  <ProcurementStatusBadge status={request.status} />
+                  <ProcurementStatusBadge
+                    status={request.status}
+                    category={request.category ?? "IT"}
+                  />
                 </div>
                 <p className="mt-2 font-sans text-sm text-slate-600 dark:text-slate-300">
                   {request.description}
@@ -224,7 +234,7 @@ export function CooProcurementPanel({
       <ProcurementConfirmDialog
         open={confirm?.kind === "approve"}
         title="Approve procurement?"
-        description="Admin can proceed to purchase. Finance HOD will be notified."
+        description="Admin can proceed to purchase. CFO and Finance will be notified."
         confirmLabel="Approve"
         confirming={working}
         onConfirm={() => void runConfirm()}

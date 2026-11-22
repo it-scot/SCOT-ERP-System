@@ -29,8 +29,9 @@ export async function seedAssets(
   prisma: PrismaClient,
   userIdByEmail: Record<string, string>,
 ) {
-  const diId = userIdByEmail['di@scot.lk'];
+  const diId = userIdByEmail['it@scot.lk'] ?? userIdByEmail['di@scot.lk'];
   const adminId = userIdByEmail['admin@scot.lk'];
+  const cooId = userIdByEmail['coo@scot.lk'];
   const kasunId = userIdByEmail['kasun.rathnayake@scot.lk'];
   const nimalId = userIdByEmail['hod.test@scot.lk'];
   const isuruId = userIdByEmail['isuru.bandara@scot.lk'];
@@ -433,77 +434,217 @@ export async function seedAssets(
   }
 
   let procurementCount = 0;
-  const existingLaptops = await prisma.procurementRequest.findFirst({
-    where: { title: 'Dell Latitude laptops for ME staff' },
-    select: { id: true },
+
+  const ensureProcurement = async (input: {
+    title: string;
+    data: Parameters<typeof prisma.procurementRequest.create>[0]['data'];
+  }) => {
+    const existing = await prisma.procurementRequest.findFirst({
+      where: { title: input.title },
+      select: { id: true },
+    });
+    if (existing) return;
+    await prisma.procurementRequest.create({ data: input.data });
+    procurementCount += 1;
+  };
+
+  await ensureProcurement({
+    title: 'Dell Latitude laptops for ME staff',
+    data: {
+      requestedById: diId,
+      category: AssetCategory.IT,
+      title: 'Dell Latitude laptops for ME staff',
+      description:
+        'Replace ageing workshop laptops used by Mechanical Engineering lecturers.',
+      specifications:
+        'Intel Core i7, 16GB RAM, 512GB SSD, 15.6" FHD, 3-year onsite warranty.',
+      quantity: 5,
+      status: ProcurementStatus.SENT_TO_DI,
+      sentToDiAt: new Date('2026-10-20T10:00:00'),
+      quotations: {
+        create: [
+          {
+            supplierName: 'Singer Business',
+            amount: 1_425_000,
+            notes: 'Dell Latitude 5540 bundle, 14-day delivery.',
+            isSelected: true,
+          },
+          {
+            supplierName: 'Metropolitan Computers',
+            amount: 1_390_000,
+            notes: 'Same spec, 21-day delivery, no onsite warranty year 3.',
+            isSelected: false,
+          },
+        ],
+      },
+    },
   });
-  if (!existingLaptops) {
-    await prisma.procurementRequest.create({
+
+  if (printerTicket?.id) {
+    await ensureProcurement({
+      title: 'HP LaserJet toner and maintenance kit',
       data: {
         requestedById: diId,
-        title: 'Dell Latitude laptops for ME staff',
+        category: AssetCategory.IT,
+        linkedTicketId: printerTicket.id,
+        title: 'HP LaserJet toner and maintenance kit',
         description:
-          'Replace ageing workshop laptops used by Mechanical Engineering lecturers.',
-        specifications:
-          'Intel Core i7, 16GB RAM, 512GB SSD, 15.6" FHD, 3-year onsite warranty.',
-        quantity: 5,
-        status: ProcurementStatus.SENT_TO_DI,
-        sentToDiAt: new Date('2026-10-20T10:00:00'),
+          'Stock toner and a maintenance kit after repeated FIN-P2 fade reports.',
+        specifications: 'HP 59A toner x4, M404 maintenance kit x1.',
+        quantity: 1,
+        status: ProcurementStatus.PENDING_COO,
+        verifiedById: diId,
+        verifiedAt: new Date('2026-10-21T11:00:00'),
+        sentToDiAt: new Date('2026-10-20T14:00:00'),
         quotations: {
           create: [
             {
-              supplierName: 'Singer Business',
-              amount: 1_425_000,
-              notes: 'Dell Latitude 5540 bundle, 14-day delivery.',
+              supplierName: 'OfficeWorld',
+              amount: 86_500,
               isSelected: true,
-            },
-            {
-              supplierName: 'Metropolitan Computers',
-              amount: 1_390_000,
-              notes: 'Same spec, 21-day delivery, no onsite warranty year 3.',
-              isSelected: false,
+              notes: 'Genuine HP consumables, 3-day delivery.',
             },
           ],
         },
       },
     });
-    procurementCount += 1;
   }
 
-  if (printerTicket?.id) {
-    const toner = await prisma.procurementRequest.findFirst({
-      where: { title: 'HP LaserJet toner and maintenance kit' },
-      select: { id: true },
-    });
-    if (!toner) {
-      await prisma.procurementRequest.create({
-        data: {
-          requestedById: diId,
-          linkedTicketId: printerTicket.id,
-          title: 'HP LaserJet toner and maintenance kit',
-          description:
-            'Stock toner and a maintenance kit after repeated FIN-P2 fade reports.',
-          specifications: 'HP 59A toner x4, M404 maintenance kit x1.',
-          quantity: 1,
-          status: ProcurementStatus.PENDING_COO,
-          verifiedById: diId,
-          verifiedAt: new Date('2026-10-21T11:00:00'),
-          sentToDiAt: new Date('2026-10-20T14:00:00'),
-          quotations: {
-            create: [
-              {
-                supplierName: 'OfficeWorld',
-                amount: 86_500,
-                isSelected: true,
-                notes: 'Genuine HP consumables, 3-day delivery.',
-              },
-            ],
+  // --- Non-IT (Admin-led) sample requests across the flow ---
+  await ensureProcurement({
+    title: 'Ergonomic chairs for Staff Lounge',
+    data: {
+      requestedById: adminId,
+      category: AssetCategory.NON_IT,
+      title: 'Ergonomic chairs for Staff Lounge',
+      description:
+        'Replace worn lounge seating used by academic and admin staff between lectures.',
+      specifications: 'Mesh back, adjustable lumbar, black, max load 120kg, 5-year frame warranty.',
+      quantity: 12,
+      status: ProcurementStatus.PENDING,
+    },
+  });
+
+  await ensureProcurement({
+    title: 'Whiteboard and flipchart stands (Block B)',
+    data: {
+      requestedById: adminId,
+      category: AssetCategory.NON_IT,
+      title: 'Whiteboard and flipchart stands (Block B)',
+      description: 'Teaching aids for Block B classrooms after expansion.',
+      specifications: 'Magnetic whiteboard 120×90cm ×6, mobile flipchart easels ×4.',
+      quantity: 10,
+      status: ProcurementStatus.QUOTATIONS_ADDED,
+      quotations: {
+        create: [
+          {
+            supplierName: 'OfficeWorld',
+            amount: 185_000,
+            notes: 'Includes delivery to Block B stores.',
+            isSelected: false,
           },
-        },
-      });
-      procurementCount += 1;
-    }
-  }
+          {
+            supplierName: 'Abans Commercial',
+            amount: 172_500,
+            notes: '7-day lead time; installation not included.',
+            isSelected: true,
+          },
+        ],
+      },
+    },
+  });
+
+  await ensureProcurement({
+    title: 'Industrial vacuum cleaners for Housekeeping',
+    data: {
+      requestedById: adminId,
+      category: AssetCategory.NON_IT,
+      title: 'Industrial vacuum cleaners for Housekeeping',
+      description: 'Replace two failed units used on lecture-hall carpet areas.',
+      specifications: 'Commercial wet/dry 30L, HEPA filter, 2-year warranty.',
+      quantity: 2,
+      status: ProcurementStatus.PENDING_COO,
+      verifiedById: adminId,
+      verifiedAt: new Date('2026-11-18T09:30:00'),
+      quotations: {
+        create: [
+          {
+            supplierName: 'Damro Facilities',
+            amount: 148_000,
+            notes: 'Includes spare filter pack.',
+            isSelected: true,
+          },
+          {
+            supplierName: 'Singer Business',
+            amount: 156_500,
+            notes: 'Faster delivery (3 days).',
+            isSelected: false,
+          },
+        ],
+      },
+    },
+  });
+
+  await ensureProcurement({
+    title: 'Visitor sofas for Main Reception',
+    data: {
+      requestedById: adminId,
+      category: AssetCategory.NON_IT,
+      title: 'Visitor sofas for Main Reception',
+      description: 'Refresh reception seating ahead of Open Day.',
+      specifications: '3-seater fabric sofa ×2, matching armchair ×2, stain-resistant charcoal.',
+      quantity: 4,
+      status: ProcurementStatus.APPROVED_BY_COO,
+      verifiedById: adminId,
+      verifiedAt: new Date('2026-11-10T14:00:00'),
+      cooApprovedById: cooId ?? undefined,
+      cooApprovedAt: cooId ? new Date('2026-11-12T11:15:00') : undefined,
+      quotations: {
+        create: [
+          {
+            supplierName: 'Softlogic Homes',
+            amount: 420_000,
+            notes: 'Includes delivery and placement.',
+            isSelected: true,
+          },
+          {
+            supplierName: 'Abans Commercial',
+            amount: 398_000,
+            notes: 'Self-collection from Wattala warehouse.',
+            isSelected: false,
+          },
+        ],
+      },
+    },
+  });
+
+  await ensureProcurement({
+    title: 'Steel filing cabinets for Admin store',
+    data: {
+      requestedById: adminId,
+      category: AssetCategory.NON_IT,
+      title: 'Steel filing cabinets for Admin store',
+      description: 'Extra secure storage for archived student files.',
+      specifications: '4-drawer lockable steel cabinet, powder-coated grey.',
+      quantity: 6,
+      status: ProcurementStatus.PURCHASED,
+      verifiedById: adminId,
+      verifiedAt: new Date('2026-10-28T10:00:00'),
+      cooApprovedById: cooId ?? undefined,
+      cooApprovedAt: cooId ? new Date('2026-10-30T16:00:00') : undefined,
+      purchasedAt: new Date('2026-11-05T13:20:00'),
+      quotations: {
+        create: [
+          {
+            supplierName: 'OfficeWorld',
+            amount: 216_000,
+            notes: 'In stock; delivered to Admin stock room.',
+            isSelected: true,
+          },
+        ],
+      },
+    },
+  });
 
   return {
     assets: assetCount,

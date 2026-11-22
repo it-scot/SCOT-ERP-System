@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { SearchableTicketSelect } from "@/components/erp/assets/SearchableTicketSelect";
 import { useCreateProcurement } from "@/hooks/use-assets";
 import { useTickets } from "@/hooks/use-tickets";
+import type { AssetCategory } from "@/lib/assets";
+import type { Role } from "@/lib/users";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -14,12 +16,17 @@ const field =
 export function ProcurementFormDialog({
   open,
   actorUserId,
+  actorRole = "DI",
+  category = "IT",
   onClose,
 }: {
   open: boolean;
   actorUserId: string;
+  actorRole?: Role;
+  category?: AssetCategory;
   onClose: () => void;
 }) {
+  const isNonIt = category === "NON_IT";
   const createRequest = useCreateProcurement();
   const ticketsQuery = useTickets({
     actorUserId,
@@ -57,10 +64,11 @@ export function ProcurementFormDialog({
         description: description.trim(),
         specifications: specifications.trim(),
         quantity: qty,
-        linkedTicketId: linkedTicketId || undefined,
+        linkedTicketId: isNonIt ? undefined : linkedTicketId || undefined,
+        category,
         requestedById: actorUserId,
         actorUserId,
-        actorRole: "DI",
+        actorRole,
       });
       onClose();
     } catch {
@@ -93,10 +101,12 @@ export function ProcurementFormDialog({
                   id="procurement-form-title"
                   className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 >
-                  New procurement request
+                  {isNonIt ? "New Non-IT procurement" : "New procurement request"}
                 </h2>
                 <p className="font-sans text-xs text-slate-500">
-                  Admin & Logistics adds quotations, then sends them back for your verification.
+                  {isNonIt
+                    ? "Admin-led flow: add quotations, select one, send to COO, then purchase into Admin stock."
+                    : "Admin & Logistics adds quotations, then sends them back for your verification."}
                 </p>
               </div>
               <button
@@ -114,7 +124,11 @@ export function ProcurementFormDialog({
                 <input
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Replacement laptops for ME"
+                  placeholder={
+                    isNonIt
+                      ? "Office chairs for Staff Lounge"
+                      : "Replacement laptops for ME"
+                  }
                   className={field}
                 />
               </label>
@@ -143,22 +157,28 @@ export function ProcurementFormDialog({
                   rows={3}
                   value={specifications}
                   onChange={(event) => setSpecifications(event.target.value)}
-                  placeholder="i7, 16GB RAM, 512GB SSD…"
+                  placeholder={
+                    isNonIt
+                      ? "Ergonomic, black, max load 120kg…"
+                      : "i7, 16GB RAM, 512GB SSD…"
+                  }
                   className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
-              <div className="space-y-1.5">
-                <span className="text-xs font-medium">Linked ticket (optional)</span>
-                <SearchableTicketSelect
-                  tickets={ticketsQuery.data ?? []}
-                  value={linkedTicketId}
-                  onChange={setLinkedTicketId}
-                  loading={ticketsQuery.isLoading}
-                />
-                <p className="text-[11px] text-slate-500">
-                  Only Open, In Progress, and Reopened tickets are listed. Type to search.
-                </p>
-              </div>
+              {!isNonIt && (
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium">Linked ticket (optional)</span>
+                  <SearchableTicketSelect
+                    tickets={ticketsQuery.data ?? []}
+                    value={linkedTicketId}
+                    onChange={setLinkedTicketId}
+                    loading={ticketsQuery.isLoading}
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Only Open, In Progress, and Reopened tickets are listed. Type to search.
+                  </p>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
               <button

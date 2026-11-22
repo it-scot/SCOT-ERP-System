@@ -32,7 +32,6 @@ export function ProcurementWorkspace({
   const actor = useDashboardActor();
   const actorUserId = actor.user?.id ?? null;
 
-  const procurementQuery = useProcurement();
   const updateProcurement = useUpdateProcurement();
   const selectQuote = useSelectQuotation();
   const verify = useVerifyProcurement();
@@ -53,6 +52,8 @@ export function ProcurementWorkspace({
     view === "HOD" &&
     (actor.user?.department?.name ?? "").toLowerCase() === "finance";
 
+  // DI page is IT-only; Admin / COO / Finance see both categories.
+  const procurementQuery = useProcurement(isDi ? { category: "IT" } : undefined);
   const requests = procurementQuery.data ?? [];
   const quoting = useMemo(
     () => requests.find((request) => request.id === quoteId) ?? null,
@@ -83,30 +84,23 @@ export function ProcurementWorkspace({
   useEffect(() => {
     if (!ready) return;
     if (embedded) {
-      if (!isCoo && !isAdmin) router.replace("/");
+      if (!isCoo && !isAdmin && !isDi) router.replace("/");
       return;
     }
-    // COO uses the Approvals hub instead of the standalone Procurement page.
-    if (isCoo) {
+    // DI / COO / Admin use the Approvals hub instead of the standalone page.
+    if (isCoo || isAdmin || isDi) {
       const params = new URLSearchParams(searchParams.toString());
       params.set("tab", "procurement");
       router.replace(`/approvals?${params.toString()}`);
       return;
     }
-    // Admin uses Approvals → Procurement.
-    if (isAdmin) {
-      const params = new URLSearchParams(searchParams.toString());
-      params.set("tab", "procurement");
-      router.replace(`/approvals?${params.toString()}`);
-      return;
-    }
-    if (!isDi && !isFinanceHod) router.replace("/");
+    if (!isFinanceHod) router.replace("/");
   }, [embedded, isAdmin, isCoo, isDi, isFinanceHod, ready, router, searchParams]);
 
   if (!ready || !actorUserId) return null;
-  if (embedded && !isCoo && !isAdmin) return null;
-  if (!embedded && (isCoo || isAdmin)) return null;
-  if (!embedded && !isDi && !isFinanceHod) return null;
+  if (embedded && !isCoo && !isAdmin && !isDi) return null;
+  if (!embedded && (isCoo || isAdmin || isDi)) return null;
+  if (!embedded && !isFinanceHod) return null;
 
   let panel: ReactNode = null;
 
@@ -179,6 +173,8 @@ export function ProcurementWorkspace({
         <ProcurementFormDialog
           open={procOpen}
           actorUserId={actorUserId}
+          actorRole="DI"
+          category="IT"
           onClose={() => setParams({ new: null })}
         />
       </>
@@ -194,6 +190,7 @@ export function ProcurementWorkspace({
           actorUserId={actorUserId}
           actorRole="ADMIN_LOGISTICS"
           highlightedRequestId={focusRequestId}
+          onCreateNonIt={() => setParams({ new: "1" })}
           onAddQuote={(requestId) => setParams({ quote: requestId })}
           onEditQuote={(request, quotation) => setEditingQuote({ request, quotation })}
           onDeleteQuote={(requestId, quotationId) =>
@@ -220,6 +217,14 @@ export function ProcurementWorkspace({
               actorRole: "ADMIN_LOGISTICS",
             });
           }}
+          onSendToCoo={async (requestId) => {
+            await updateProcurement.mutateAsync({
+              requestId,
+              status: "PENDING_COO",
+              actorUserId,
+              actorRole: "ADMIN_LOGISTICS",
+            });
+          }}
           onPurchase={async (requestId) => {
             await updateProcurement.mutateAsync({
               requestId,
@@ -236,6 +241,13 @@ export function ProcurementWorkspace({
               actorRole: "ADMIN_LOGISTICS",
             });
           }}
+        />
+        <ProcurementFormDialog
+          open={procOpen}
+          actorUserId={actorUserId}
+          actorRole="ADMIN_LOGISTICS"
+          category="NON_IT"
+          onClose={() => setParams({ new: null })}
         />
         <QuotationFormDialog
           open={Boolean(quoting)}
@@ -267,16 +279,11 @@ export function ProcurementWorkspace({
     return <div className="space-y-5">{panel}</div>;
   }
 
-  const eyebrow = isDi ? "Digital Infrastructure" : "Finance";
-  const blurb = isDi
-    ? "Create and verify purchase requests. Admin & Logistics adds quotations before COO approval."
-    : "View-only campus procurement and approval history.";
-
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow={eyebrow} title="Procurement">
+      <PageHeader eyebrow="Finance" title="Procurement">
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          {blurb}
+          View-only campus procurement and approval history.
         </p>
       </PageHeader>
       {panel}

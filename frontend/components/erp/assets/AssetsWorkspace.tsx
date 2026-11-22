@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
@@ -97,25 +98,18 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
       router.replace("/");
       return;
     }
-    // Legacy deep links: procurement left the Assets workspace.
+    // Legacy deep links: procurement left the Assets workspace → Approvals.
     if (rawTab === "procurement") {
       const request = searchParams.get("request");
       const quote = searchParams.get("quote");
       const createNew = searchParams.get("new");
-      if (isAdmin) {
-        const params = new URLSearchParams({ tab: "procurement" });
-        if (request) params.set("request", request);
-        if (quote) params.set("quote", quote);
-        router.replace(`/approvals?${params.toString()}`);
-      } else {
-        const params = new URLSearchParams();
-        if (request) params.set("request", request);
-        if (createNew) params.set("new", createNew);
-        const qs = params.toString();
-        router.replace(qs ? `/procurement?${qs}` : "/procurement");
-      }
+      const params = new URLSearchParams({ tab: "procurement" });
+      if (request) params.set("request", request);
+      if (quote) params.set("quote", quote);
+      if (createNew) params.set("new", createNew);
+      router.replace(`/approvals?${params.toString()}`);
     }
-  }, [allowedView, isAdmin, rawTab, ready, router, searchParams, view]);
+  }, [allowedView, rawTab, ready, router, searchParams, view]);
 
   if (!ready || view !== allowedView) return null;
   if (rawTab === "procurement") return null;
@@ -183,17 +177,31 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
     );
   };
 
+  const openNewProcurement = () => {
+    router.push("/approvals?tab=procurement&new=1");
+  };
+
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader
         eyebrow={isAdmin ? "Admin & Logistics" : "Digital Infrastructure"}
         title={isAdmin ? "Non-IT Assets" : "IT Assets"}
       >
-        <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          {isAdmin
-            ? "Campus furniture and facilities only. IT hardware stays on the DI Dashboard."
-            : "Campus IT hardware only. Furniture and facilities stay on Admin & Logistics."}
-        </p>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
+            {isAdmin
+              ? "Campus furniture and facilities only. IT hardware stays on the DI Dashboard."
+              : "Campus IT hardware only. Furniture and facilities stay on Admin & Logistics."}
+          </p>
+          <button
+            type="button"
+            onClick={openNewProcurement}
+            className="btn-primary inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+            New Procurement Request
+          </button>
+        </div>
       </PageHeader>
 
       <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-muted p-1">

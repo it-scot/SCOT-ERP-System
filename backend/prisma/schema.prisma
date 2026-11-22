@@ -1011,6 +1011,8 @@ model ProcurementRequest {
   requestedById    String
   linkedTicket     Ticket?           @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
   linkedTicketId   String?
+  /// IT = DI-led flow; NON_IT = Admin-led flow (no DI / no handover).
+  category         AssetCategory     @default(IT)
   title            String
   description      String            @db.Text
   specifications   String            @db.Text
@@ -1034,6 +1036,7 @@ model ProcurementRequest {
   notifications    Notification[]
 
   @@index([status])
+  @@index([category, status])
   @@index([requestedById])
   @@map("procurement_requests")
 }

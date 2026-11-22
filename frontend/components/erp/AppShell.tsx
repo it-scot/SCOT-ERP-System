@@ -147,7 +147,7 @@ function navFor(
         overview,
         helpdesk,
         itAssets,
-        procurement,
+        approvals,
         workLog,
         reports,
         manage,
@@ -435,13 +435,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path.startsWith("/approvals")) {
-      if (view !== "COO" && view !== "ADMIN_LOGISTICS") router.replace("/");
+      if (view !== "COO" && view !== "ADMIN_LOGISTICS" && view !== "DI") {
+        router.replace("/");
+      }
     }
     if (path.startsWith("/procurement")) {
       const financeHod =
         view === "HOD" &&
         (actor.user?.department?.name ?? "").toLowerCase() === "finance";
-      // COO / Admin are allowed briefly so ProcurementWorkspace can redirect to /approvals.
+      // DI / COO / Admin are allowed briefly so ProcurementWorkspace can redirect to /approvals.
       if (view !== "DI" && view !== "COO" && view !== "ADMIN_LOGISTICS" && !financeHod) {
         router.replace("/");
       }

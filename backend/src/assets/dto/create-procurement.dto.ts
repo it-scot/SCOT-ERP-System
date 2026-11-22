@@ -9,7 +9,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { Role } from '@prisma/client';
+import { AssetCategory, Role } from '@prisma/client';
 
 export class CreateProcurementDto {
   @IsString()
@@ -36,6 +36,11 @@ export class CreateProcurementDto {
   @IsOptional()
   @IsString()
   linkedTicketId?: string;
+
+  /** IT (DI) or NON_IT (Admin). Defaults from actor role when omitted. */
+  @IsOptional()
+  @IsEnum(AssetCategory)
+  category?: AssetCategory;
 
   @IsString()
   @IsNotEmpty()
