@@ -549,7 +549,7 @@ export class AssetDocumentsService {
             name:
               category === AssetCategory.IT
                 ? 'Digital Infrastructure'
-                : 'Admin & Logistic',
+                : 'Admin & Logistics',
           },
         ],
       },

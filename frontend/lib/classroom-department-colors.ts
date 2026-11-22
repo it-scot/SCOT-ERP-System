@@ -15,41 +15,44 @@ export type DepartmentTimelineTone = {
 };
 
 const BY_CODE: Record<string, DepartmentTimelineTone> = {
-  EEE: { label: "EEE", rgb: "14 165 233" }, // sky-500
-  ME: { label: "ME", rgb: "99 102 241" }, // indigo-500
-  BUS: { label: "Business", rgb: "16 185 129" }, // emerald-500
-  FIN: { label: "Finance", rgb: "245 158 11" }, // amber-500
-  MKT: { label: "Marketing", rgb: "244 63 94" }, // rose-500
-  DI: { label: "DI", rgb: "139 92 246" }, // violet-500
   "ADM-LOG": { label: "Admin & Logistics", rgb: "100 116 139" }, // slate-500
-  HR: { label: "HR", rgb: "217 70 239" }, // fuchsia-500
-  SOE: { label: "School of Engineering", rgb: "6 182 212" }, // cyan-500
-  ADM: { label: "Admission", rgb: "20 184 166" }, // teal-500
-  REG: { label: "Registrar", rgb: "249 115 22" }, // orange-500
+  BUS: { label: "Business Management", rgb: "16 185 129" }, // emerald-500
+  CIV: { label: "C&C", rgb: "120 113 108" }, // stone-500
   COO: { label: "COO Office", rgb: "244 183 0" }, // brand gold
-  RND: { label: "R&D", rgb: "132 204 22" }, // lime-500
-  LIB: { label: "Library", rgb: "59 130 246" }, // blue-500
-  CIV: { label: "Civil", rgb: "120 113 108" }, // stone-500
+  CSUIT: { label: "C-Suit", rgb: "71 85 105" }, // slate-600
+  DI: { label: "Digital Infrastructure", rgb: "139 92 246" }, // violet-500
+  EEE: { label: "EEE", rgb: "14 165 233" }, // sky-500
+  FIN: { label: "Finance", rgb: "245 158 11" }, // amber-500
+  HR: { label: "HR", rgb: "217 70 239" }, // fuchsia-500
+  MKT: { label: "Marketing", rgb: "244 63 94" }, // rose-500
+  ME: { label: "Mechanical Engineering", rgb: "99 102 241" }, // indigo-500
+  REG: { label: "Registrar", rgb: "249 115 22" }, // orange-500
+  RND: { label: "Research & Development", rgb: "132 204 22" }, // lime-500
+  SOE: { label: "School of Engineering", rgb: "6 182 212" }, // cyan-500
+  ADM: { label: "Student Admission", rgb: "20 184 166" }, // teal-500
 };
 
 const BY_NAME: Record<string, string> = {
-  eee: "EEE",
-  me: "ME",
-  "mechanical engineering": "ME",
-  business: "BUS",
-  finance: "FIN",
-  marketing: "MKT",
-  "digital infrastructure": "DI",
   "admin & logistic": "ADM-LOG",
   "admin & logistics": "ADM-LOG",
+  business: "BUS",
+  "business management": "BUS",
+  "c&c": "CIV",
+  "civil & construction": "CIV",
+  "coo office": "COO",
+  "industry relations, affiliations & student support (coo office)": "COO",
+  "c-suit": "CSUIT",
+  "digital infrastructure": "DI",
+  eee: "EEE",
+  finance: "FIN",
   hr: "HR",
+  marketing: "MKT",
+  me: "ME",
+  "mechanical engineering": "ME",
+  registrar: "REG",
+  "research & development": "RND",
   "school of engineering": "SOE",
   "student admission": "ADM",
-  registrar: "REG",
-  "industry relations, affiliations & student support (coo office)": "COO",
-  "research & development": "RND",
-  library: "LIB",
-  "civil & construction": "CIV",
 };
 
 const DEFAULT_TONE: DepartmentTimelineTone = {
@@ -93,16 +96,21 @@ export function departmentTileStyle(
   };
 }
 
-/** Stable legend order for known campus departments. */
+/** Stable legend order for known campus departments (alphabetical). */
 export const DEPARTMENT_TIMELINE_LEGEND: DepartmentTimelineTone[] = [
-  BY_CODE.EEE!,
-  BY_CODE.ME!,
-  BY_CODE.BUS!,
-  BY_CODE.FIN!,
-  BY_CODE.MKT!,
-  BY_CODE.DI!,
-  BY_CODE.COO!,
-  BY_CODE.LIB!,
   BY_CODE["ADM-LOG"]!,
+  BY_CODE.BUS!,
+  BY_CODE.CIV!,
+  BY_CODE.COO!,
+  BY_CODE.CSUIT!,
+  BY_CODE.DI!,
+  BY_CODE.EEE!,
+  BY_CODE.FIN!,
   BY_CODE.HR!,
+  BY_CODE.MKT!,
+  BY_CODE.ME!,
+  BY_CODE.REG!,
+  BY_CODE.RND!,
+  BY_CODE.SOE!,
+  BY_CODE.ADM!,
 ];

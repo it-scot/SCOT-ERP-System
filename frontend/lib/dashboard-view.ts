@@ -100,11 +100,11 @@ export type EmployeeSwitcherProfile = {
 export const EMPLOYEE_SWITCHER_PROFILES: EmployeeSwitcherProfile[] = [
   {
     key: "me",
-    label: "Employee · ME",
+    label: "Employee · Mechanical Engineering",
     shortLabel: "Employee ME",
     email: "employee.me@scot.lk",
     employeeId: "406",
-    department: "ME",
+    department: "Mechanical Engineering",
   },
   {
     key: "me-kasun",
@@ -112,7 +112,7 @@ export const EMPLOYEE_SWITCHER_PROFILES: EmployeeSwitcherProfile[] = [
     shortLabel: "Employee Kasun",
     email: "kasun.rathnayake@scot.lk",
     employeeId: "167",
-    department: "ME",
+    department: "Mechanical Engineering",
   },
   {
     key: "marketing",
@@ -153,11 +153,11 @@ export type HodSwitcherProfile = {
 export const HOD_SWITCHER_PROFILES: HodSwitcherProfile[] = [
   {
     key: "me",
-    label: "HOD · ME",
+    label: "HOD · Mechanical Engineering",
     shortLabel: "HOD ME",
     email: "hod.test@scot.lk",
     employeeId: "41",
-    department: "ME",
+    department: "Mechanical Engineering",
   },
   {
     key: "marketing",

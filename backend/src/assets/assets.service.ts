@@ -1571,7 +1571,7 @@ export class AssetsService {
     return user as { id: string; departmentId: string; fullName: string };
   }
 
-  /** Stock holding department: Digital Infrastructure for IT, Admin & Logistic for Non-IT. */
+  /** Stock holding department: Digital Infrastructure for IT, Admin & Logistics for Non-IT. */
   private async stockDepartmentId(category: AssetCategory) {
     const code = category === AssetCategory.IT ? 'DI' : 'ADM-LOG';
     const department = await this.prisma.department.findFirst({
@@ -1582,7 +1582,7 @@ export class AssetsService {
             name:
               category === AssetCategory.IT
                 ? 'Digital Infrastructure'
-                : 'Admin & Logistic',
+                : 'Admin & Logistics',
           },
         ],
       },

@@ -188,7 +188,7 @@ export async function seedAssets(
     select: { id: true },
   });
   const adminDept = await prisma.department.findFirst({
-    where: { OR: [{ code: 'ADM-LOG' }, { name: 'Admin & Logistic' }] },
+    where: { OR: [{ code: 'ADM-LOG' }, { name: 'Admin & Logistics' }] },
     select: { id: true },
   });
 
