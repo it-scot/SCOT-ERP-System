@@ -170,6 +170,37 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 
 ---
 
+## ⚡ Performance & Optimization Rules
+
+### 1. Minimize API Calls
+- Never make unnecessary API calls
+- Batch related requests where possible
+- Use TanStack Query v5 with proper `staleTime` and `gcTime` (formerly `cacheTime`)
+- Prefer a single endpoint that returns related data over multiple sequential calls
+- Avoid refetching data that is already available in cache
+
+### 2. Data Fetching
+- Fetch only the fields needed (select specific columns in Prisma)
+- Use pagination for lists (never load all records at once)
+- Implement proper loading states — do not block the UI
+
+### 3. Component Optimization
+- Memoize expensive computations
+- Avoid re-renders on unrelated state changes
+- Lazy load heavy components / pages
+
+### 4. Database
+- Use indexes on frequently filtered columns
+- Avoid N+1 queries (use `include` / `select` carefully)
+- Soft deletes preferred over hard deletes for audit
+
+### 5. General
+- Always consider performance when adding new features
+- Prefer optimistic updates for better UX where safe
+- Keep payload sizes small
+
+---
+
 ## 📝 MANDATORY CHANGELOG RULE
 
 You MUST maintain `CHANGELOG_STATE.md` at the **project root**.
