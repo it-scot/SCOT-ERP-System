@@ -5,12 +5,11 @@ import { useEffect, useState } from "react";
 import { AdminDepartmentReports } from "@/components/erp/admin/AdminDepartmentReports";
 import { PageHeader } from "@/components/erp/AppShell";
 import { AssetReportsPanel } from "@/components/erp/assets/AssetReportsPanel";
-import { ClassroomUtilizationReport } from "@/components/erp/classroom/ClassroomUtilizationReport";
 import { DiReportsWorkspace } from "@/components/erp/di/DiReportsWorkspace";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { cn } from "@/lib/utils";
 
-type ReportsTab = "department" | "assets" | "classroom";
+type ReportsTab = "department" | "assets";
 
 export function ReportsWorkspace() {
   const router = useRouter();
@@ -35,8 +34,8 @@ export function ReportsWorkspace() {
       >
         <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
           {isDi
-            ? "Department ticket/work-log analysis, IT asset reports, and classroom utilization."
-            : "Department asset/procurement analysis, Non-IT asset reports, and classroom utilization."}
+            ? "Department ticket and work-log analysis, plus IT asset reports."
+            : "Department asset and procurement analysis, plus Non-IT asset reports."}
         </p>
       </PageHeader>
 
@@ -45,7 +44,6 @@ export function ReportsWorkspace() {
           [
             { id: "department", label: "Department" },
             { id: "assets", label: assetLabel },
-            { id: "classroom", label: "Classroom" },
           ] as const
         ).map((item) => (
           <button
@@ -66,8 +64,6 @@ export function ReportsWorkspace() {
 
       {tab === "assets" ? (
         <AssetReportsPanel scope={isDi ? "IT" : "NON_IT"} />
-      ) : tab === "classroom" ? (
-        <ClassroomUtilizationReport actorRole={view} showHeader />
       ) : isDi ? (
         <DiReportsWorkspace embedded />
       ) : (

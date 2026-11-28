@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 /**
  * Daily Asia/Colombo check: notify DI 30 days before manufacturer warranty expiry.
- * Uses a simple interval (same pattern as classroom weekend scheduler).
+ * Uses a simple interval so the check runs once per Asia/Colombo day.
  */
 @Injectable()
 export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {

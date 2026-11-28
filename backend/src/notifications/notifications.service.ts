@@ -18,7 +18,6 @@ const notificationSelect = {
   assetDocumentId: true,
   assetId: true,
   policyDocumentId: true,
-  classroomBookingId: true,
   isRead: true,
   createdAt: true,
   ticket: {
@@ -67,7 +66,6 @@ export class NotificationsService {
     const procurementRequestId = data.procurementRequestId?.trim() || null;
     const assetDocumentId = data.assetDocumentId?.trim() || null;
     const assetId = data.assetId?.trim() || null;
-    const policyDocumentId = data.policyDocumentId?.trim() || null;
     const classroomBookingId = data.classroomBookingId?.trim() || null;
 
     if (ticketId) {
@@ -140,16 +138,6 @@ export class NotificationsService {
       }
     }
 
-    if (classroomBookingId) {
-      const booking = await db.classroomBooking.findUnique({
-        where: { id: classroomBookingId },
-        select: { id: true },
-      });
-      if (!booking) {
-        return null;
-      }
-    }
-
     return db.notification.create({
       data: {
         userId: data.userId,
@@ -163,7 +151,6 @@ export class NotificationsService {
         procurementRequestId,
         assetDocumentId,
         assetId,
-        policyDocumentId,
         classroomBookingId,
       },
       select: notificationSelect,

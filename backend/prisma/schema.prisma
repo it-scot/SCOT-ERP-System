@@ -179,9 +179,6 @@ enum NotificationType {
   POLICY_UPLOADED
   POLICY_APPROVED
   POLICY_REJECTED
-  CLASSROOM_BOOKED
-  CLASSROOM_CANCELLED
-  CLASSROOM_WEEKEND_SUMMARY
 }
 
 enum AssetDocumentType {
@@ -293,39 +290,6 @@ enum InterDeptAssignmentStatus {
   COMPLETED
 }
 
-enum ClassroomFacility {
-  GENERATOR
-  EXTENSION_CORD
-  MONITOR
-  PROJECTOR
-  LAPTOP
-  OTHER
-}
-
-/// Academic programme for the classroom booking.
-enum ClassroomProgram {
-  HND
-  DMU
-  C_AND_G
-  OTHER
-}
-
-enum ClassroomBookingStatus {
-  CONFIRMED
-  CANCELLED
-}
-
-enum ClassroomRecurrenceFreq {
-  NONE
-  DAILY
-  WEEKLY
-}
-
-enum ClassroomBookingLogAction {
-  CREATED
-  CANCELLED
-}
-
 model Department {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -342,8 +306,6 @@ model Department {
   assetsCurrentlyAt      Asset[]                 @relation("AssetCurrentDepartment")
   interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
   interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
-  classroomBookings      ClassroomBooking[]
-  classroomBookingLogs   ClassroomBookingLog[]
 
   @@map("departments")
 }
@@ -460,12 +422,6 @@ model User {
   scotSealsApplied              ScotWarrantySeal[]   @relation("ScotSealApplier")
   policiesUploaded              PolicyDocument[]     @relation("PolicyUploader")
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
-  classroomBookings             ClassroomBooking[]   @relation("ClassroomBooker")
-  classroomCancellations        ClassroomBooking[]   @relation("ClassroomCanceller")
-  classroomInChargeBookings     ClassroomBooking[]   @relation("ClassroomInCharge")
-  classroomFreezeOverrides      ClassroomFreezeOverride[] @relation("ClassroomFreezeActor")
-  classroomRoomsCreated         ClassroomRoom[]      @relation("ClassroomRoomCreator")
-  classroomBookingLogs          ClassroomBookingLog[] @relation("ClassroomBookingLogActor")
 
   @@map("users")
 }
@@ -819,8 +775,6 @@ model Notification {
   assetId              String?
   policyDocument       PolicyDocument?     @relation(fields: [policyDocumentId], references: [id], onDelete: SetNull)
   policyDocumentId     String?
-  classroomBooking     ClassroomBooking?   @relation(fields: [classroomBookingId], references: [id], onDelete: SetNull)
-  classroomBookingId   String?
   isRead               Boolean             @default(false)
   createdAt            DateTime            @default(now())
 
@@ -1223,141 +1177,29 @@ model InterDeptAssignment {
   @@map("inter_dept_assignments")
 }
 
-/// Campus classroom / meeting room master data.
-model ClassroomRoom {
-  id          String   @id @default(cuid())
-  building    String
-  name        String
-  capacity    Int
-  /// Stored facility keys: GENERATOR, EXTENSION_CORD, MONITOR, PROJECTOR, LAPTOP, OTHER
-  facilities  String[] @default([])
-  isActive    Boolean  @default(true)
-  createdBy   User?    @relation("ClassroomRoomCreator", fields: [createdById], references: [id])
-  createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  bookingRooms ClassroomBookingRoom[]
-  activityLogs ClassroomBookingLog[]
+/// Placeholder campus room. Fields are added when Bookings is implemented.
+model Classroom {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@unique([building, name])
-  @@index([isActive, building])
-  @@map("classroom_rooms")
+  @@map("classrooms")
 }
 
-/// Instant-confirm classroom booking (Phase 1 — no approval workflow).
-model ClassroomBooking {
-  id                 String                  @id @default(cuid())
-  booker             User                    @relation("ClassroomBooker", fields: [bookerId], references: [id])
-  bookerId           String
-  department         Department              @relation(fields: [departmentId], references: [id])
-  departmentId       String
-  date               DateTime                @db.Date
-  startTime          String
-  endTime            String
-  seats              Int
-  reason             String                  @db.Text
-  /// Academic programme (HND / DMU / C&G / Other). Default for legacy rows only; create DTO requires explicit value.
-  program            ClassroomProgram        @default(OTHER)
-  /// Requested facilities: GENERATOR, EXTENSION_CORD, MONITOR, PROJECTOR, LAPTOP, OTHER
-  facilities         String[]                @default([])
-  facilitiesOther    String?
-  /// Required when GENERATOR is among requested facilities
-  generatorReason    String?
-  /// Staff member conducting the session (defaults to booker when set)
-  inChargeUser       User?                   @relation("ClassroomInCharge", fields: [inChargeUserId], references: [id])
-  inChargeUserId     String?
-  /// Free-text in-charge when not a staff member (guest lecturer, etc.)
-  inChargeOther      String?
-  status             ClassroomBookingStatus  @default(CONFIRMED)
-  recurrenceFreq     ClassroomRecurrenceFreq @default(NONE)
-  recurrenceGroupId  String?
-  recurrenceIndex    Int                     @default(0)
-  cancelledAt        DateTime?
-  cancelledBy        User?                   @relation("ClassroomCanceller", fields: [cancelledById], references: [id])
-  cancelledById      String?
-  cancelReason       String?
-  freezeOverrideReason String?
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
-  rooms              ClassroomBookingRoom[]
-  freezeOverrides    ClassroomFreezeOverride[]
-  notifications      Notification[]
-  activityLogs       ClassroomBookingLog[]
+/// Placeholder facility category (projector, lab kit, and similar).
+model FacilityType {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@index([bookerId, status, date])
-  @@index([departmentId, status, date])
-  @@index([date, status])
-  @@index([recurrenceGroupId])
-  @@map("classroom_bookings")
+  @@map("facility_types")
 }
 
-/// Dedupes Friday 14:30 weekend summary notifications (one row per Saturday).
-model ClassroomWeekendSummaryLog {
-  id            String   @id @default(cuid())
-  saturdayDate  DateTime @unique @db.Date
-  sundayDate    DateTime @db.Date
-  bookingCount  Int
-  sentAt        DateTime @default(now())
+/// Placeholder reservation. No relations or booking rules yet.
+model Booking {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@map("classroom_weekend_summary_logs")
-}
-
-model ClassroomBookingRoom {
-  id        String           @id @default(cuid())
-  booking   ClassroomBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  bookingId String
-  room      ClassroomRoom    @relation(fields: [roomId], references: [id])
-  roomId    String
-
-  @@unique([bookingId, roomId])
-  @@index([roomId, bookingId])
-  @@map("classroom_booking_rooms")
-}
-
-/// Immutable activity history for classroom booking create/cancel (DI Activity Log).
-model ClassroomBookingLog {
-  id             String                    @id @default(cuid())
-  action         ClassroomBookingLogAction
-  performedBy    User                      @relation("ClassroomBookingLogActor", fields: [performedById], references: [id])
-  performedById  String
-  booking        ClassroomBooking?         @relation(fields: [bookingId], references: [id], onDelete: SetNull)
-  bookingId      String?
-  room           ClassroomRoom?            @relation(fields: [roomId], references: [id], onDelete: SetNull)
-  roomId         String?
-  /// Snapshot so history survives room renames/deletes
-  roomName       String
-  bookingDate    DateTime                  @db.Date
-  startTime      String
-  endTime        String
-  purpose        String?                   @db.Text
-  /// Booking department snapshot (for DI filters)
-  department     Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  departmentId   String?
-  departmentName String?
-  createdAt      DateTime                  @default(now())
-
-  @@index([createdAt])
-  @@index([action, createdAt])
-  @@index([roomId, createdAt])
-  @@index([departmentId, createdAt])
-  @@index([performedById, createdAt])
-  @@index([bookingId])
-  @@map("classroom_booking_logs")
-}
-
-/// Audit log when Admin/DI overrides the Friday weekend freeze.
-model ClassroomFreezeOverride {
-  id        String            @id @default(cuid())
-  booking   ClassroomBooking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
-  bookingId String?
-  actor     User              @relation("ClassroomFreezeActor", fields: [actorId], references: [id])
-  actorId   String
-  reason    String            @db.Text
-  /// YYYY-MM-DD of the Saturday or Sunday that was unblocked
-  targetDate DateTime         @db.Date
-  createdAt DateTime          @default(now())
-
-  @@index([targetDate])
-  @@index([actorId, createdAt])
-  @@map("classroom_freeze_overrides")
+  @@map("bookings")
 }

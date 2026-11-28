@@ -9,13 +9,13 @@ import {
   BarChart3,
   Boxes,
   CalendarCheck,
+  CalendarRange,
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
   FileStack,
   ListTodo,
   Clock,
-  GraduationCap,
   LayoutDashboard,
   Library,
   LifeBuoy,
@@ -57,10 +57,10 @@ type NavItem = {
 const MOBILE_MENU_EASE = [0.32, 0.72, 0, 1] as const;
 const MOBILE_MENU_DURATION = 0.28;
 
-function insertAfterHelpdesk(items: NavItem[], classroom: NavItem): NavItem[] {
+function insertAfterHelpdesk(items: NavItem[], extra: NavItem): NavItem[] {
   const idx = items.findIndex((item) => item.to === "/helpdesk" && !item.external);
-  if (idx === -1) return [...items, classroom];
-  return [...items.slice(0, idx + 1), classroom, ...items.slice(idx + 1)];
+  if (idx === -1) return [...items, extra];
+  return [...items.slice(0, idx + 1), extra, ...items.slice(idx + 1)];
 }
 
 function withComingSoon(items: NavItem[], view: DashboardView): NavItem[] {
@@ -85,11 +85,6 @@ function navFor(
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
   const reports = { to: "/reports", label: "Reports", icon: BarChart3 };
-  const classroomReports: NavItem = {
-    to: "/reports/classroom",
-    label: "Classroom Reports",
-    icon: BarChart3,
-  };
   const itAssets = { to: "/assets", label: "IT Assets", icon: Boxes };
   const nonItAssets = { to: "/inventory", label: "Non-IT Assets", icon: Armchair };
   const myAssets = { to: "/my-assets", label: "My Assets", icon: Package };
@@ -103,60 +98,50 @@ function navFor(
     icon: ClipboardCheck,
   };
   const procurement = { to: "/procurement", label: "Procurement", icon: ShoppingCart };
-  const classroom: NavItem = {
-    to: "/classroom",
-    label: "Classroom",
-    icon: GraduationCap,
+  const bookings: NavItem = {
+    to: "/bookings",
+    label: "Bookings",
+    icon: CalendarRange,
   };
 
   let items: NavItem[];
   if (view === "HR") {
-    items = insertAfterHelpdesk(
-      [
-        overview,
-        manage,
-        leaveApprovals,
-        policies,
-        staffAttendance,
-        classroomReports,
-        settings,
-        helpdesk,
-      ],
-      classroom,
-    );
+    items = [
+      overview,
+      manage,
+      leaveApprovals,
+      policies,
+      staffAttendance,
+      settings,
+      helpdesk,
+    ];
   } else if (view === "COO") {
     // COO-specific tools first, then the same personal modules as Employee.
-    items = insertAfterHelpdesk(
-      [
-        overview,
-        approvals,
-        policies,
-        staff,
-        profile,
-        attendance,
-        myLeaves,
-        myTasks,
-        myAssets,
-        helpdesk,
-      ],
-      classroom,
-    );
+    items = [
+      overview,
+      approvals,
+      policies,
+      staff,
+      profile,
+      attendance,
+      myLeaves,
+      myTasks,
+      myAssets,
+      helpdesk,
+    ];
   } else if (view === "DI") {
-    items = insertAfterHelpdesk(
-      [
-        overview,
-        helpdesk,
-        itAssets,
-        approvals,
-        workLog,
-        reports,
-        manage,
-        policies,
-        staffAttendance,
-        settings,
-      ],
-      classroom,
-    );
+    items = [
+      overview,
+      helpdesk,
+      itAssets,
+      approvals,
+      workLog,
+      reports,
+      manage,
+      policies,
+      staffAttendance,
+      settings,
+    ];
   } else if (view === "ADMIN_LOGISTICS") {
     // Staff Directory is view-only (no Settings nav)
     items = insertAfterHelpdesk(
@@ -170,7 +155,7 @@ function navFor(
         reports,
         helpdesk,
       ],
-      classroom,
+      bookings,
     );
   } else {
     const staffNav: NavItem[] = [overview, profile, attendance, myLeaves];
@@ -180,7 +165,7 @@ function navFor(
     if (view === "HOD" && options?.isFinanceHod) staffNav.push(procurement);
     if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
     staffNav.push(staff, helpdesk);
-    items = insertAfterHelpdesk(staffNav, classroom);
+    items = view === "EMPLOYEE" ? insertAfterHelpdesk(staffNav, bookings) : staffNav;
   }
   return withComingSoon(items, view);
 }
@@ -332,9 +317,7 @@ function SidebarNav({
             (n.to === "/approvals" && path.startsWith("/approvals")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
             (n.to === "/tasks" && path.startsWith("/tasks")) ||
-            (n.to === "/classroom" && path.startsWith("/classroom")) ||
-            (n.to === "/reports/classroom" &&
-              path.startsWith("/reports/classroom")) ||
+            (n.to === "/bookings" && path.startsWith("/bookings")) ||
             (n.to === "/reports" &&
               path === "/reports") ||
             (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
@@ -413,20 +396,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     if ((path === "/work-log" || path.startsWith("/assets")) && view !== "DI") {
       router.replace("/");
     }
-    if (path.startsWith("/reports/classroom")) {
-      if (
-        view !== "HR" &&
-        view !== "DI" &&
-        view !== "ADMIN_LOGISTICS" &&
-        view !== "COO"
-      ) {
-        router.replace("/");
-      } else if (view === "DI" || view === "ADMIN_LOGISTICS") {
-        router.replace("/reports");
-      }
-    } else if (
+    if (
       path === "/reports" &&
       view !== "DI" &&
+      view !== "ADMIN_LOGISTICS"
+    ) {
+      router.replace("/");
+    }
+    if (
+      path.startsWith("/bookings") &&
+      view !== "EMPLOYEE" &&
       view !== "ADMIN_LOGISTICS"
     ) {
       router.replace("/");
