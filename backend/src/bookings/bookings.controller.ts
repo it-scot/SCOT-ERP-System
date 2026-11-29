@@ -10,7 +10,9 @@ import {
   Query,
 } from '@nestjs/common';
 import { BookingsService } from './bookings.service';
+import { AddLinkedFacilitiesDto } from './dto/add-linked-facilities.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
+import { SaveFacilityLinkDto } from './dto/save-facility-link.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
@@ -29,6 +31,20 @@ export class BookingsController {
   @Get('facilities')
   listFacilities() {
     return this.bookings.listFacilities();
+  }
+
+  @Patch('facilities/:id')
+  saveFacilityLink(@Param('id') id: string, @Body() dto: SaveFacilityLinkDto) {
+    return this.bookings.saveFacilityLink(id, dto);
+  }
+
+  @Post(':id/facilities')
+  @HttpCode(HttpStatus.CREATED)
+  addLinkedFacilities(
+    @Param('id') id: string,
+    @Body() dto: AddLinkedFacilitiesDto,
+  ) {
+    return this.bookings.addLinkedFacilities(id, dto);
   }
 
   @Get('classrooms')
@@ -52,9 +68,12 @@ export class BookingsController {
     return this.bookings.findMine(query);
   }
 
+  /** With `date`: the day schedule. Without it: the paginated all-bookings list (Admin & Logistics only). */
   @Get()
-  findOnDate(@Query() query: FindBookingsQueryDto) {
-    return this.bookings.findOnDate(query);
+  find(@Query() query: FindBookingsQueryDto) {
+    return query.date
+      ? this.bookings.findOnDate({ ...query, date: query.date })
+      : this.bookings.listAll(query);
   }
 
   @Patch(':id/cancel')

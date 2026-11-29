@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -15,10 +16,20 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { BookingType, RecurrenceRule } from '@prisma/client';
+import {
+  BookingReasonType,
+  BookingType,
+  RecurrenceRule,
+} from '@prisma/client';
 
 /** How many weekly or biweekly rows one request may create. */
 export const MAX_BOOKING_OCCURRENCES = 52;
+
+/** Most units of one facility a single booking can reserve. */
+export const MAX_FACILITY_QUANTITY = 500;
+
+/** How many people one classroom booking can be made for. */
+export const MAX_BOOKED_FOR = 50;
 
 export class CreateBookingDto {
   @IsString()
@@ -38,20 +49,23 @@ export class CreateBookingDto {
   @IsNotEmpty()
   facilityTypeId?: string;
 
-  /** Optional facilities booked for the same classroom slot. Ignored on a facility booking. */
-  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  /**
+   * Facility only. Books the facility for that classroom booking's exact start and end.
+   * When set, startDateTime and endDateTime are not used.
+   */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.FACILITY)
   @IsOptional()
-  @IsArray()
-  @ArrayUnique()
-  @ArrayMaxSize(20)
-  @IsString({ each: true })
-  facilityTypeIds?: string[];
+  @IsString()
+  @IsNotEmpty()
+  linkedClassroomBookingId?: string;
 
+  @ValidateIf((dto: CreateBookingDto) => !dto.linkedClassroomBookingId)
   @IsDateString()
-  startDateTime!: string;
+  startDateTime?: string;
 
+  @ValidateIf((dto: CreateBookingDto) => !dto.linkedClassroomBookingId)
   @IsDateString()
-  endDateTime!: string;
+  endDateTime?: string;
 
   /** Required for a classroom booking. Must be at least 1 and at most that room's maxSeats. */
   @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
@@ -60,11 +74,48 @@ export class CreateBookingDto {
   @Min(1)
   seatCount?: number;
 
-  /** Required in the service when the classroom has a built-in Projector. */
+  /** Required for a classroom booking. */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsEnum(BookingReasonType)
+  reasonType?: BookingReasonType;
+
+  /** Classroom: the text for reasonType OTHER (required then). Facility: an optional note. */
   @IsOptional()
   @IsString()
   @MaxLength(2000)
   reason?: string;
+
+  /** Required for a classroom booking. */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsString()
+  @IsNotEmpty()
+  departmentId?: string;
+
+  /** Required for a classroom booking. Who the booking is made for. */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_BOOKED_FOR)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  bookedForUserIds?: string[];
+
+  /** Classroom bookings only. */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  specialNote?: string;
+
+  /** Facility only. Units to reserve. Defaults to 1. */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.FACILITY)
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_FACILITY_QUANTITY)
+  quantity?: number;
 
   @IsBoolean()
   isRecurring!: boolean;

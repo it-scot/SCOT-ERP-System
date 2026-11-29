@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { useCancelBooking } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
-import { extraSeatsNote, formatWhen, type BookingRecord } from "@/lib/bookings";
+import { bookingReasonText, extraSeatsNote, formatWhen, type BookingRecord } from "@/lib/bookings";
 import type { Role } from "@/lib/users";
 
 function bookingTitle(booking: BookingRecord) {
@@ -19,6 +19,32 @@ function bookingTitle(booking: BookingRecord) {
     return `${booking.classroom.name} · ${booking.classroom.location}`;
   }
   return booking.facilityType?.name ?? "Facility";
+}
+
+/** Reason, department, who it is for, seats, linked facilities, and the note for one booking. */
+export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
+  const facilities = (booking.linkedFacilities ?? [])
+    .filter((facility) => facility.status === "CONFIRMED" && facility.facilityType)
+    .map((facility) =>
+      facility.quantity > 1 ? `${facility.facilityType?.name} ×${facility.quantity}` : facility.facilityType?.name,
+    )
+    .join(", ");
+  const reason = bookingReasonText(booking);
+  const people = (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ");
+  const extra = extraSeatsNote(booking.seatCount, booking.classroom?.seats);
+  const line = "mt-1 text-xs text-slate-600 dark:text-slate-300";
+
+  return (
+    <>
+      {reason && <p className={line}>Reason: {reason}</p>}
+      {booking.department && <p className={line}>Department: {booking.department.name}</p>}
+      {people && <p className={line}>For: {people}</p>}
+      {booking.seatCount != null && <p className={line}>Seats: {booking.seatCount}</p>}
+      {extra && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">{extra}</p>}
+      {facilities && <p className={line}>Facilities: {facilities}</p>}
+      {booking.specialNote && <p className={line}>Note: {booking.specialNote}</p>}
+    </>
+  );
 }
 
 function StatusPill({ status }: { status: BookingRecord["status"] }) {
@@ -234,23 +260,7 @@ function BookingColumn({
                       {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
                       {booking.isRecurring ? ` · ${booking.recurrenceRule === "BIWEEKLY" ? "Biweekly" : "Weekly"}` : ""}
                     </p>
-                    {booking.linkedFacilities?.some((facility) => facility.status === "CONFIRMED" && facility.facilityType) && (
-                      <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                        Facilities:{" "}
-                        {booking.linkedFacilities
-                          .filter((facility) => facility.status === "CONFIRMED" && facility.facilityType)
-                          .map((facility) => facility.facilityType?.name)
-                          .join(", ")}
-                      </p>
-                    )}
-                    {extraSeatsNote(booking.seatCount, booking.classroom?.seats) && (
-                      <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
-                        {extraSeatsNote(booking.seatCount, booking.classroom?.seats)}
-                      </p>
-                    )}
-                    {booking.reason && (
-                      <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{booking.reason}</p>
-                    )}
+                    <BookingDetailLines booking={booking} />
                     {booking.cancelledReason && (
                       <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
                         Cancellation: {booking.cancelledReason}

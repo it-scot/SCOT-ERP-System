@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
 import { ClassroomSettings } from "@/components/erp/settings/ClassroomSettings";
+import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
 import {
   AlertDialog,
@@ -233,6 +234,8 @@ export function UploadSettings() {
           loadError={settingsQuery.isError}
         />
       )}
+
+      {showLeadTimes && <FacilityAssetLinksSettings actorView={view} />}
 
       {showLimits && (
         <div>

@@ -1,14 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  addLinkedFacilities,
   cancelBooking,
   createBooking,
   createClassroom,
+  fetchAllBookings,
   fetchBookingsOnDate,
   fetchClassrooms,
   fetchFacilities,
   fetchMyBookings,
+  saveFacilityLink,
   updateClassroom,
+  type AddLinkedFacilitiesPayload,
+  type AllBookingsQuery,
   type BookingRecord,
   type BookingType,
   type CancelBookingPayload,
@@ -55,6 +60,17 @@ export function useDayBookings(date: string, type: BookingType) {
   });
 }
 
+/** Admin & Logistics all-bookings list. Keeps the previous page on screen while the next one loads. */
+export function useAllBookings(query: AllBookingsQuery, enabled = true) {
+  return useQuery({
+    queryKey: ["bookings", "list", query] as const,
+    queryFn: () => fetchAllBookings(query),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
+}
+
 export function useSaveClassroom() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -62,6 +78,28 @@ export function useSaveClassroom() {
       input.id ? updateClassroom(input.id, input.payload) : createClassroom(input.payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: bookingKeys.classrooms });
+    },
+  });
+}
+
+export function useSaveFacilityLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; payload: Parameters<typeof saveFacilityLink>[1] }) =>
+      saveFacilityLink(input.id, input.payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.facilities });
+    },
+  });
+}
+
+export function useAddLinkedFacilities() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { classroomBookingId: string; payload: AddLinkedFacilitiesPayload }) =>
+      addLinkedFacilities(input.classroomBookingId, input.payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.all });
     },
   });
 }

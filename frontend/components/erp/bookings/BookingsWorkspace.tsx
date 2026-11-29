@@ -7,6 +7,8 @@ import {
   CircleHelp,
   Clock3,
   Eraser,
+  ArrowLeft,
+  Link2,
   Monitor,
   MousePointerClick,
 } from "lucide-react";
@@ -19,18 +21,24 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
-import { BookingComposer } from "@/components/erp/bookings/BookingComposer";
+import { ClassroomBookingDialog } from "@/components/erp/bookings/ClassroomBookingDialog";
 import {
   DayTimeline,
   SelectionSummary,
   type TimelineBlock,
   type TimeSelection,
 } from "@/components/erp/bookings/DayTimeline";
-import { CancelBookingDialog, MyBookings } from "@/components/erp/bookings/MyBookings";
+import {
+  FacilityLinkPanel,
+  FacilityModeChoice,
+  upcomingClassroomBookings,
+} from "@/components/erp/bookings/FacilityLinkPanel";
+import { FacilityBookingDialog } from "@/components/erp/bookings/FacilityBookingDialog";
+import { AllBookings } from "@/components/erp/bookings/AllBookings";
+import { BookingDetailLines, CancelBookingDialog, MyBookings } from "@/components/erp/bookings/MyBookings";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -75,6 +83,8 @@ function roomsByBuilding(rooms: ClassroomSummary[]) {
   });
 }
 
+type FacilityMode = "choose" | "link" | "separate";
+
 function missesLead(date: string, startMin: number, leadHours: number | null, now: Date) {
   if (leadHours == null) return true;
   return slotMissesLeadTime(date, startMin, leadHours, now);
@@ -118,6 +128,8 @@ export function BookingsWorkspace() {
   const userId = actor.user?.id ?? null;
   const [date, setDate] = useState(() => colomboDateKey());
   const [section, setSection] = useState("booking");
+  // Only Admin & Logistics may see All Bookings; anyone else lands back on the booking tab.
+  const activeSection = section === "all" && !isAdmin ? "booking" : section;
   const [tab, setTab] = useState("classrooms");
   const [userFilter, setUserFilter] = useState("");
   const [userQuery, setUserQuery] = useState("");
@@ -127,8 +139,8 @@ export function BookingsWorkspace() {
   const [cancelReason, setCancelReason] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
+  const [facilityMode, setFacilityMode] = useState<FacilityMode>("choose");
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [seatText, setSeatText] = useState("1");
 
   const classroomsQuery = useClassrooms();
   const facilitiesQuery = useFacilities();
@@ -167,43 +179,15 @@ export function BookingsWorkspace() {
   }, [classroomDay.data, facilityDay.data, userQuery, usersQuery.data]);
 
   const classroomLead = settingsQuery.isSuccess ? classroomLeadHours : null;
-  const lastClassroom = useMemo(() => {
-    const rows = (mineQuery.data ?? []).filter(
-      (booking) => booking.type === "CLASSROOM" && booking.status === "CONFIRMED",
-    );
-    rows.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return rows[0] ?? null;
-  }, [mineQuery.data]);
-  const seatCount = /^\d+$/.test(seatText.trim()) && Number(seatText.trim()) >= 1 ? Number(seatText.trim()) : null;
-
-  useEffect(() => {
-    if (!classroomSelection) return;
-    if (seatCount == null) {
-      setClassroomSelection(null);
-      setBookOpen(false);
-      return;
-    }
-    const allowed = new Set(
-      classrooms.filter((room) => room.maxSeats >= seatCount).map((room) => room.id),
-    );
-    const rowIds = classroomSelection.rowIds.filter((id) => allowed.has(id));
-    if (rowIds.length === classroomSelection.rowIds.length) return;
-    if (rowIds.length === 0) {
-      setClassroomSelection(null);
-      setBookOpen(false);
-      return;
-    }
-    setClassroomSelection({ ...classroomSelection, rowIds });
-  }, [classrooms, classroomSelection, seatCount]);
+  const linkableBookings = useMemo(
+    () => upcomingClassroomBookings(mineQuery.data ?? [], nowMs),
+    [mineQuery.data, nowMs],
+  );
 
   useEffect(() => {
     const now = new Date(nowMs);
     const facility = facilities.find((item) => item.id === facilitySelection?.rowIds[0]);
-    const facilityLead = !facilitySelection
-      ? null
-      : facilitySelection.rowIds.length === 0
-        ? 0
-        : (facility?.leadTimeHours ?? null);
+    const facilityLead = facilitySelection ? (facility?.leadTimeHours ?? null) : null;
     const classroomStale =
       classroomSelection !== null && missesLead(date, classroomSelection.startMin, classroomLead, now);
     const facilityStale =
@@ -218,17 +202,14 @@ export function BookingsWorkspace() {
     return <div className="mx-auto h-64 max-w-7xl animate-pulse rounded-2xl bg-muted" />;
   }
 
-  const visibleClassrooms =
-    seatCount == null ? [] : classrooms.filter((room) => room.maxSeats >= seatCount);
-
-  const copyLastSlot = () => {
-    if (!lastClassroom) return;
-    const day = colomboDateKey(new Date(lastClassroom.startDateTime));
-    const window = bookingWindowOnDate(lastClassroom, day);
-    if (!window) return;
-    setDate(day);
+  const closeBookDialogs = () => {
     setBookOpen(false);
-    setFacilitySelection({ startMin: window.startMin, endMin: window.endMin, rowIds: [] });
+  };
+
+  const chooseFacilityMode = (mode: FacilityMode) => {
+    setFacilitySelection(null);
+    setBookOpen(false);
+    setFacilityMode(mode);
   };
 
   const openBooking = (id: string, rows: BookingRecord[]) => {
@@ -260,14 +241,12 @@ export function BookingsWorkspace() {
 
   const clearClassrooms = () => {
     setClassroomSelection(null);
-    setBookOpen(false);
+    closeBookDialogs();
   };
   const clearFacilities = () => {
     setFacilitySelection(null);
-    setBookOpen(false);
+    closeBookDialogs();
   };
-  const bookingSelection = tab === "facilities" ? facilitySelection : classroomSelection;
-  const bookingKind = tab === "facilities" ? "FACILITY" : "CLASSROOM";
 
   return (
     <>
@@ -282,10 +261,10 @@ export function BookingsWorkspace() {
 
       <section className="flex flex-1 flex-col rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md sm:p-5 dark:border-slate-700/80 dark:bg-slate-900/75">
         <Tabs
-          value={section}
+          value={activeSection}
           onValueChange={(value) => {
             setSection(value);
-            setBookOpen(false);
+            chooseFacilityMode("choose");
           }}
           className="flex flex-col"
         >
@@ -302,6 +281,14 @@ export function BookingsWorkspace() {
             >
               My Bookings
             </TabsTrigger>
+            {isAdmin && (
+              <TabsTrigger
+                value="all"
+                className="rounded-none border-b-2 border-transparent px-0 pb-2 text-sm font-bold text-slate-500 shadow-none data-[state=active]:border-gold data-[state=active]:bg-transparent data-[state=active]:text-slate-900 data-[state=active]:shadow-none dark:text-slate-400 dark:data-[state=active]:text-slate-100"
+              >
+                All Bookings
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="booking" className="mt-4 flex flex-col">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -313,7 +300,7 @@ export function BookingsWorkspace() {
                 setDate((current) => addDateKey(current, -1));
                 setClassroomSelection(null);
                 setFacilitySelection(null);
-                setBookOpen(false);
+                closeBookDialogs();
               }}
               className="grid size-9 cursor-pointer place-items-center rounded-lg border border-slate-200 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
             >
@@ -330,7 +317,7 @@ export function BookingsWorkspace() {
                 setDate((current) => addDateKey(current, 1));
                 setClassroomSelection(null);
                 setFacilitySelection(null);
-                setBookOpen(false);
+                closeBookDialogs();
               }}
               className="grid size-9 cursor-pointer place-items-center rounded-lg border border-slate-200 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
             >
@@ -352,7 +339,7 @@ export function BookingsWorkspace() {
               setDate(event.target.value);
               setClassroomSelection(null);
               setFacilitySelection(null);
-              setBookOpen(false);
+              closeBookDialogs();
             }}
             className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-950"
           />
@@ -388,7 +375,7 @@ export function BookingsWorkspace() {
           value={tab}
           onValueChange={(value) => {
             setTab(value);
-            setBookOpen(false);
+            chooseFacilityMode("choose");
           }}
           className="mt-4 flex flex-col"
         >
@@ -397,29 +384,6 @@ export function BookingsWorkspace() {
               <TabsTrigger value="classrooms">Classrooms</TabsTrigger>
               <TabsTrigger value="facilities">Facilities</TabsTrigger>
             </TabsList>
-            {tab === "facilities" && (
-              <button
-                type="button"
-                disabled={!lastClassroom}
-                onClick={copyLastSlot}
-                className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Copy last slot
-              </button>
-            )}
-            {tab === "classrooms" && (
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                Seats
-                <input
-                  type="number"
-                  min={1}
-                  value={seatText}
-                  onChange={(event) => setSeatText(event.target.value)}
-                  aria-label="Seat count"
-                  className="ml-2 h-9 w-20 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </label>
-            )}
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
@@ -450,16 +414,10 @@ export function BookingsWorkspace() {
                 <DayTimeline
                   date={date}
                   now={nowMs}
-                  rows={roomsByBuilding(visibleClassrooms).map((room) => classroomRow(room, classroomLead))}
+                  rows={roomsByBuilding(classrooms).map((room) => classroomRow(room, classroomLead))}
                   blocks={toBlocks(classroomDay.data ?? [], date, userId, userFilter)}
                   selection={classroomSelection}
-                  emptyLabel={
-                    classrooms.length === 0
-                      ? "No classrooms are set up yet."
-                      : seatCount == null
-                        ? "Enter at least 1 seat."
-                        : "No classrooms can hold that many seats."
-                  }
+                  emptyLabel="No classrooms are set up yet."
                   onSelectRange={(rowId, startMin, endMin) => {
                     if (missesLead(date, startMin, classroomLead, new Date(nowMs))) return;
                     setClassroomSelection((current) => ({
@@ -474,7 +432,7 @@ export function BookingsWorkspace() {
                   onClear={clearClassrooms}
                   onToggleRow={(rowId) => {
                     if (classroomSelection?.rowIds.length === 1 && classroomSelection.rowIds[0] === rowId) {
-                      setBookOpen(false);
+                      closeBookDialogs();
                     }
                     setClassroomSelection((current) => {
                       if (!current) return current;
@@ -491,72 +449,87 @@ export function BookingsWorkspace() {
           </TabsContent>
 
           <TabsContent value="facilities" className="mt-3 flex flex-col">
-            <SelectionSummary
-              className="mt-3"
-              selection={facilitySelection}
-              bookDisabled={!facilitySelection?.rowIds.length}
-              onBook={() => setBookOpen(true)}
-              onClear={clearFacilities}
-            />
-            {facilitySelection && facilitySelection.rowIds.length === 0 && (
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Choose a facility for this time.</p>
-            )}
-            <div className="mt-3 h-[38rem] overflow-y-auto">
-              <ScheduleStatus
-                loading={facilitiesQuery.isLoading || facilityDay.isLoading}
-                error={facilitiesQuery.isError || facilityDay.isError}
-                onRetry={() => {
-                  void facilitiesQuery.refetch();
-                  void facilityDay.refetch();
-                }}
+            {facilityMode === "choose" && (
+              <FacilityModeChoice
+                linkDescription={
+                  mineQuery.isLoading
+                    ? "Loading your classroom bookings…"
+                    : linkableBookings.length > 0
+                      ? "Pick one of your upcoming classroom bookings. The facility uses its time."
+                      : "You have no upcoming classroom bookings to link to."
+                }
+                linkDisabled={mineQuery.isLoading || linkableBookings.length === 0}
+                onLink={() => chooseFacilityMode("link")}
+                onSeparate={() => chooseFacilityMode("separate")}
               />
-              {!facilitiesQuery.isLoading && !facilitiesQuery.isError && (
-                <DayTimeline
-                  date={date}
-                  now={nowMs}
-                  rows={facilities.map((facility) => facilityRow(facility, facilityDay.data ?? [], date))}
-                  blocks={toBlocks(facilityDay.data ?? [], date, userId, userFilter)}
+            )}
+            {facilityMode === "link" && (
+              <FacilityLinkPanel
+                facilities={facilities}
+                classroomBookings={linkableBookings}
+                loading={mineQuery.isLoading}
+                error={mineQuery.isError}
+                userId={userId}
+                onRetry={() => {
+                  void mineQuery.refetch();
+                }}
+                onBack={() => chooseFacilityMode("choose")}
+                onLinked={() => chooseFacilityMode("choose")}
+              />
+            )}
+            {facilityMode === "separate" && (
+              <>
+                <div className="mt-3 flex justify-start">
+                  <button
+                    type="button"
+                    onClick={() => chooseFacilityMode("choose")}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <ArrowLeft className="size-3.5" aria-hidden />
+                    Back
+                  </button>
+                </div>
+                <SelectionSummary
+                  className="mt-3"
                   selection={facilitySelection}
-                  emptyLabel="No facilities are set up yet."
-                  onSelectRange={(rowId, startMin, endMin) => {
-                    const lead = facilities.find((item) => item.id === rowId)?.leadTimeHours ?? null;
-                    const pending =
-                      facilitySelection &&
-                      facilitySelection.rowIds.length === 0 &&
-                      startMin >= facilitySelection.startMin &&
-                      startMin < facilitySelection.endMin;
-                    const nextStart = pending ? facilitySelection.startMin : startMin;
-                    if (missesLead(date, nextStart, lead, new Date(nowMs))) {
-                      if (pending) {
-                        toast.error("This facility needs more notice than the copied time. Pick a later slot on its row.");
-                      }
-                      return;
-                    }
-                    setFacilitySelection(
-                      pending
-                        ? { startMin: facilitySelection.startMin, endMin: facilitySelection.endMin, rowIds: [rowId] }
-                        : { startMin, endMin, rowIds: [rowId] },
-                    );
-                  }}
+                  onBook={() => setBookOpen(true)}
                   onClear={clearFacilities}
-                  onToggleRow={(rowId) => {
-                    if (facilitySelection?.rowIds.includes(rowId)) {
-                      setFacilitySelection(null);
-                      setBookOpen(false);
-                      return;
-                    }
-                    if (!facilitySelection || facilitySelection.rowIds.length > 0) return;
-                    const lead = facilities.find((item) => item.id === rowId)?.leadTimeHours ?? null;
-                    if (missesLead(date, facilitySelection.startMin, lead, new Date(nowMs))) {
-                      toast.error("This facility needs more notice than the copied time. Pick a later slot on its row.");
-                      return;
-                    }
-                    setFacilitySelection({ ...facilitySelection, rowIds: [rowId] });
-                  }}
-                  onBlockClick={(id) => openBooking(id, facilityDay.data ?? [])}
                 />
-              )}
-            </div>
+                <div className="mt-3 h-[38rem] overflow-y-auto">
+                  <ScheduleStatus
+                    loading={facilitiesQuery.isLoading || facilityDay.isLoading}
+                    error={facilitiesQuery.isError || facilityDay.isError}
+                    onRetry={() => {
+                      void facilitiesQuery.refetch();
+                      void facilityDay.refetch();
+                    }}
+                  />
+                  {!facilitiesQuery.isLoading && !facilitiesQuery.isError && (
+                    <DayTimeline
+                      date={date}
+                      now={nowMs}
+                      rows={facilities.map((facility) => facilityRow(facility, facilityDay.data ?? [], date))}
+                      blocks={toBlocks(facilityDay.data ?? [], date, userId, userFilter)}
+                      selection={facilitySelection}
+                      emptyLabel="No facilities are set up yet."
+                      onSelectRange={(rowId, startMin, endMin) => {
+                        const lead = facilities.find((item) => item.id === rowId)?.leadTimeHours ?? null;
+                        if (missesLead(date, startMin, lead, new Date(nowMs))) return;
+                        setFacilitySelection({ startMin, endMin, rowIds: [rowId] });
+                      }}
+                      onClear={clearFacilities}
+                      onToggleRow={(rowId) => {
+                        if (facilitySelection?.rowIds.includes(rowId)) {
+                          setFacilitySelection(null);
+                          closeBookDialogs();
+                        }
+                      }}
+                      onBlockClick={(id) => openBooking(id, facilityDay.data ?? [])}
+                    />
+                  )}
+                </div>
+              </>
+            )}
           </TabsContent>
         </Tabs>
           </TabsContent>
@@ -574,6 +547,15 @@ export function BookingsWorkspace() {
               }}
             />
           </TabsContent>
+          {isAdmin && (
+            <TabsContent value="all" className="mt-4">
+              <AllBookings
+                actorRole={view}
+                userId={userId}
+                classrooms={classroomsQuery.data ?? []}
+              />
+            </TabsContent>
+          )}
         </Tabs>
       </section>
     </div>
@@ -594,24 +576,36 @@ export function BookingsWorkspace() {
         }}
       />
       <BookingGuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
-      {bookingSelection && bookingSelection.rowIds.length > 0 && (
-        <BookingComposer
+      {tab === "classrooms" && classroomSelection && classroomSelection.rowIds.length > 0 && (
+        <ClassroomBookingDialog
           open={bookOpen}
-          kind={bookingKind}
           date={date}
-          selection={bookingSelection}
+          selection={classroomSelection}
           rooms={classrooms}
-          facilities={facilities}
-          dayBookings={bookingKind === "FACILITY" ? (facilityDay.data ?? []) : (classroomDay.data ?? [])}
-          facilityDayBookings={facilityDay.data ?? []}
+          dayBookings={classroomDay.data ?? []}
           classroomLeadHours={classroomLeadHours}
           classroomLeadReady={settingsQuery.isSuccess}
-          seatCount={seatCount ?? 1}
           userId={userId}
-          onClose={() => setBookOpen(false)}
-          onClear={bookingKind === "FACILITY" ? clearFacilities : clearClassrooms}
+          currentUser={actor.user ?? null}
+          onClose={closeBookDialogs}
+          onClear={clearClassrooms}
         />
       )}
+      {tab === "facilities" &&
+        facilityMode === "separate" &&
+        facilitySelection &&
+        facilitySelection.rowIds.length > 0 && (
+          <FacilityBookingDialog
+            open={bookOpen}
+            date={date}
+            selection={facilitySelection}
+            facilities={facilities}
+            dayBookings={facilityDay.data ?? []}
+            userId={userId}
+            onClose={closeBookDialogs}
+            onClear={clearFacilities}
+          />
+        )}
       <Dialog open={Boolean(focus) && !canCancelFocus} onOpenChange={(open) => !open && setFocus(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -622,21 +616,7 @@ export function BookingsWorkspace() {
                 : ""}
             </DialogDescription>
           </DialogHeader>
-          {focus && focus.linkedFacilities?.some((facility) => facility.status === "CONFIRMED" && facility.facilityType) && (
-            <p className="text-sm text-slate-700 dark:text-slate-300">
-              Facilities:{" "}
-              {focus.linkedFacilities
-                .filter((facility) => facility.status === "CONFIRMED" && facility.facilityType)
-                .map((facility) => facility.facilityType?.name)
-                .join(", ")}
-            </p>
-          )}
-          {focus && extraSeatsNote(focus.seatCount, focus.classroom?.seats) && (
-            <p className="text-sm text-amber-800 dark:text-amber-200">
-              {extraSeatsNote(focus.seatCount, focus.classroom?.seats)}
-            </p>
-          )}
-          {focus?.reason && <p className="text-sm text-slate-700 dark:text-slate-300">{focus.reason}</p>}
+          {focus && <BookingDetailLines booking={focus} />}
           {focus?.status === "CANCELLED" && (
             <p className="text-sm text-rose-700 dark:text-rose-300">
               Cancelled{focus.cancelledReason ? `: ${focus.cancelledReason}` : ""}
@@ -663,7 +643,11 @@ const GUIDE_STEPS = [
   },
   {
     icon: Monitor,
-    text: "A classroom with a Projector needs a reason. Add facilities for the same time, or book a longer-notice facility from Facilities with Copy last slot.",
+    text: "For a classroom, choose a reason and department, who it is for, and how many seats. Seats above the fixed seats show as extra seats needed.",
+  },
+  {
+    icon: Link2,
+    text: "On Facilities, first choose Link to existing classroom booking (no time needed, the facility uses that booking's time) or Book separately (then pick a time on the schedule).",
   },
   {
     icon: Clock3,

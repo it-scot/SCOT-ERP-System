@@ -1,0 +1,437 @@
+"use client";
+
+import { ArrowLeft, CalendarClock, Link2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { bookingKeys, useAddLinkedFacilities } from "@/hooks/use-bookings";
+import { ApiError } from "@/lib/api";
+import {
+  bookingReasonText,
+  bookingWindowOnDate,
+  colomboDateKey,
+  facilityUnitsTaken,
+  fetchBookingsOnDate,
+  formatWhen,
+  leadTimeLabel,
+  type BookingRecord,
+  type FacilitySummary,
+} from "@/lib/bookings";
+import { cn } from "@/lib/utils";
+
+/** The signed-in user's confirmed classroom bookings that have not ended yet, soonest first. */
+export function upcomingClassroomBookings(bookings: BookingRecord[], now = Date.now()) {
+  return bookings
+    .filter(
+      (booking) =>
+        booking.type === "CLASSROOM" &&
+        booking.status === "CONFIRMED" &&
+        new Date(booking.endDateTime).getTime() > now,
+    )
+    .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime());
+}
+
+/** Facilities already confirmed on this classroom booking. */
+function linkedOn(booking: BookingRecord) {
+  return booking.linkedFacilities.filter((linked) => linked.status === "CONFIRMED" && linked.facilityType);
+}
+
+/** Why a facility cannot be added to this classroom booking, or null when it can (availability is checked separately). */
+export function facilityLinkProblem(facility: FacilitySummary, booking: BookingRecord, now = Date.now()) {
+  if (!facility.isActive) return "Not available for booking.";
+  if (linkedOn(booking).some((linked) => linked.facilityType?.id === facility.id)) return "Already added.";
+  const earliest = now + facility.leadTimeHours * 60 * 60 * 1000;
+  if (new Date(booking.startDateTime).getTime() < earliest) {
+    return `Needs more notice than this booking allows (${leadTimeLabel(facility.leadTimeHours).toLowerCase()}).`;
+  }
+  return null;
+}
+
+/** The first thing shown on the Facilities tab, before any time is selected. */
+export function FacilityModeChoice({
+  linkDescription,
+  linkDisabled,
+  onLink,
+  onSeparate,
+}: {
+  linkDescription: string;
+  linkDisabled: boolean;
+  onLink: () => void;
+  onSeparate: () => void;
+}) {
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <ChoiceCard
+        icon={Link2}
+        title="Link to existing classroom booking"
+        description={linkDescription}
+        disabled={linkDisabled}
+        onClick={onLink}
+      />
+      <ChoiceCard
+        icon={CalendarClock}
+        title="Book separately"
+        description="Pick the facility and the time yourself on the schedule."
+        onClick={onSeparate}
+      />
+    </div>
+  );
+}
+
+/**
+ * Add facilities to one of the user's upcoming classroom bookings. No time selection:
+ * every facility uses that booking's start and end.
+ */
+export function FacilityLinkPanel({
+  facilities,
+  classroomBookings,
+  loading,
+  error,
+  userId,
+  onRetry,
+  onBack,
+  onLinked,
+}: {
+  facilities: FacilitySummary[];
+  classroomBookings: BookingRecord[];
+  loading: boolean;
+  error: boolean;
+  userId: string | null;
+  onRetry: () => void;
+  onBack: () => void;
+  onLinked: () => void;
+}) {
+  const add = useAddLinkedFacilities();
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  /** Chosen facility id → quantity as typed. */
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  /** Null means "use the classroom booking's reason". */
+  const [reasonDraft, setReasonDraft] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
+
+  const picked = classroomBookings.find((booking) => booking.id === pickedId) ?? null;
+  const pickedDate = picked ? colomboDateKey(new Date(picked.startDateTime)) : null;
+  const window = picked && pickedDate ? bookingWindowOnDate(picked, pickedDate) : null;
+  const dayQuery = useQuery({
+    queryKey: bookingKeys.day(pickedDate ?? "", "FACILITY"),
+    queryFn: () => fetchBookingsOnDate(pickedDate as string, "FACILITY"),
+    enabled: Boolean(pickedDate),
+  });
+
+  const reason = reasonDraft ?? (picked ? (bookingReasonText(picked) ?? "") : "");
+  const reasonValid = reason.trim().length === 0 || reason.trim().length >= 3;
+
+  /** Free units of one facility during the picked booking, or null until the day has loaded. */
+  const freeFor = (facility: FacilitySummary) => {
+    if (!pickedDate || !window || !dayQuery.data) return null;
+    return Math.max(
+      0,
+      facility.availableQuantity -
+        facilityUnitsTaken(dayQuery.data, facility.id, pickedDate, window.startMin, window.endMin),
+    );
+  };
+
+  const rows = facilities.map((facility) => {
+    const problem = picked ? facilityLinkProblem(facility, picked, now) : null;
+    const free = freeFor(facility);
+    const full = problem === null && free !== null && free < 1;
+    return { facility, problem: problem ?? (full ? "No units free at this time." : null), free };
+  });
+
+  const selectedIds = Object.keys(chosen);
+  const quantities = selectedIds.map((id) => {
+    const row = rows.find((item) => item.facility.id === id);
+    const text = chosen[id]?.trim() ?? "";
+    const value = /^\d+$/.test(text) ? Number(text) : null;
+    const valid = value !== null && value >= 1 && (row?.free == null || value <= row.free);
+    return { id, value, valid };
+  });
+
+  const blocked =
+    !userId ||
+    !picked ||
+    selectedIds.length === 0 ||
+    quantities.some((item) => !item.valid) ||
+    !reasonValid ||
+    dayQuery.isLoading ||
+    dayQuery.isError ||
+    add.isPending;
+
+  const pick = (id: string) => {
+    if (id === pickedId) return;
+    setPickedId(id);
+    setChosen({});
+    setReasonDraft(null);
+  };
+
+  const toggle = (id: string, on: boolean) => {
+    setChosen((current) => {
+      const next = { ...current };
+      if (on) next[id] = "1";
+      else delete next[id];
+      return next;
+    });
+  };
+
+  const confirm = async () => {
+    if (!userId || !picked || blocked) return;
+    try {
+      const result = await add.mutateAsync({
+        classroomBookingId: picked.id,
+        payload: {
+          userId,
+          reason: reason.trim() || undefined,
+          facilities: quantities.map((item) => ({ facilityTypeId: item.id, quantity: item.value as number })),
+        },
+      });
+      toast.success(
+        result.bookings.length === 1
+          ? "Facility added to your classroom booking"
+          : `${result.bookings.length} facilities added to your classroom booking`,
+      );
+      onLinked();
+    } catch (caught) {
+      const message = caught instanceof ApiError || caught instanceof Error ? caught.message : "Could not add the facilities";
+      toast.error(message);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Link to existing classroom booking
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Every facility uses the same start and end as the classroom booking you pick.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden />
+          Back
+        </button>
+      </div>
+
+      <h4 className="mt-4 text-xs font-medium text-slate-600 dark:text-slate-300">
+        1. Classroom booking<span className="text-rose-500"> *</span>
+      </h4>
+      {loading && <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Loading your classroom bookings…</p>}
+      {error && !loading && (
+        <p className="mt-2 text-sm text-rose-700 dark:text-rose-300">
+          Your bookings could not be loaded.{" "}
+          <button type="button" onClick={onRetry} className="cursor-pointer font-medium underline">
+            Retry
+          </button>
+        </p>
+      )}
+      {!loading && !error && classroomBookings.length === 0 && (
+        <p className="mt-2 rounded-xl border border-dashed border-slate-200 px-3 py-4 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          You have no upcoming classroom bookings. Book a classroom first, or choose Book separately.
+        </p>
+      )}
+      {classroomBookings.length > 0 && (
+        <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto pr-1">
+          {classroomBookings.map((booking) => {
+            const active = booking.id === pickedId;
+            const started = new Date(booking.startDateTime).getTime() <= now;
+            const already = linkedOn(booking);
+            return (
+              <li key={booking.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => pick(booking.id)}
+                  className={cn(
+                    "w-full cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors",
+                    active
+                      ? "border-gold bg-gold/10 dark:border-gold/60"
+                      : "border-slate-200/80 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950/40 dark:hover:bg-slate-800/60",
+                  )}
+                >
+                  <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {booking.classroom ? `${booking.classroom.name} · ${booking.classroom.location}` : "Classroom"}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                    {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
+                    {started ? " · In progress" : ""}
+                  </span>
+                  {already.length > 0 && (
+                    <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">Already linked:</span>
+                      {already.map((linked) => (
+                        <span
+                          key={linked.id}
+                          className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                        >
+                          {linked.facilityType?.name}
+                          {linked.quantity > 1 ? ` ×${linked.quantity}` : ""}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <h4 className="mt-5 text-xs font-medium text-slate-600 dark:text-slate-300">
+        2. Additional facilities<span className="text-rose-500"> *</span>
+      </h4>
+      {!picked && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Choose a classroom booking first.</p>
+      )}
+      {picked && dayQuery.isLoading && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Checking availability…</p>
+      )}
+      {picked && dayQuery.isError && (
+        <p className="mt-2 text-xs text-rose-700 dark:text-rose-300">
+          Availability could not be checked.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              void dayQuery.refetch();
+            }}
+            className="cursor-pointer font-medium underline"
+          >
+            Retry
+          </button>
+        </p>
+      )}
+      {picked && facilities.length === 0 && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">No facilities are set up yet.</p>
+      )}
+      {picked && facilities.length > 0 && (
+        <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+          {rows.map(({ facility, problem, free }) => {
+            const checked = facility.id in chosen;
+            const disabled = Boolean(problem);
+            const quantity = quantities.find((item) => item.id === facility.id);
+            return (
+              <li
+                key={facility.id}
+                className={cn(
+                  "rounded-xl border px-3 py-2",
+                  checked
+                    ? "border-gold bg-gold/10 dark:border-gold/60"
+                    : "border-slate-200/80 bg-white dark:border-slate-700 dark:bg-slate-950/40",
+                  disabled && "opacity-60",
+                )}
+              >
+                <div className="flex items-start gap-2">
+                  <input
+                    id={`link-facility-${facility.id}`}
+                    type="checkbox"
+                    checked={checked}
+                    disabled={disabled || dayQuery.isLoading || dayQuery.isError}
+                    onChange={(event) => toggle(facility.id, event.target.checked)}
+                    className="mt-1 size-4 cursor-pointer accent-navy disabled:cursor-not-allowed"
+                  />
+                  <label htmlFor={`link-facility-${facility.id}`} className="min-w-0 flex-1 cursor-pointer">
+                    <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {facility.name}
+                    </span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      {free === null ? "Checking…" : `${free} of ${facility.availableQuantity} free`} ·{" "}
+                      {leadTimeLabel(facility.leadTimeHours)}
+                    </span>
+                    {problem && (
+                      <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">{problem}</span>
+                    )}
+                  </label>
+                  {checked && (
+                    <label className="shrink-0 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Qty
+                      <input
+                        type="number"
+                        min={1}
+                        max={free ?? undefined}
+                        value={chosen[facility.id] ?? ""}
+                        onChange={(event) => setChosen((current) => ({ ...current, [facility.id]: event.target.value }))}
+                        aria-label={`${facility.name} quantity`}
+                        className="mt-0.5 block h-8 w-16 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                      />
+                    </label>
+                  )}
+                </div>
+                {checked && quantity && !quantity.valid && (
+                  <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
+                    {free !== null ? `Enter 1 to ${free}.` : "Enter a whole number."}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <label className="mt-5 block text-xs font-medium text-slate-600 dark:text-slate-300">
+        3. Reason
+        <textarea
+          value={reason}
+          onChange={(event) => setReasonDraft(event.target.value)}
+          rows={2}
+          maxLength={2000}
+          disabled={!picked}
+          placeholder={picked ? "Optional note" : "Choose a classroom booking first"}
+          className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-steel disabled:opacity-60 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+        />
+        {!reasonValid && (
+          <span className="mt-1 block text-xs text-rose-700 dark:text-rose-300">
+            Use at least 3 characters, or leave it empty.
+          </span>
+        )}
+      </label>
+
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          disabled={blocked}
+          onClick={() => {
+            void confirm();
+          }}
+          className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+        >
+          {add.isPending ? "Adding…" : "Confirm"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ChoiceCard({
+  icon: Icon,
+  title,
+  description,
+  disabled = false,
+  onClick,
+}: {
+  icon: typeof Link2;
+  title: string;
+  description: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex w-full cursor-pointer items-start gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-4 text-left shadow-sm transition-all duration-300 hover:scale-[1.01] hover:shadow-md active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100 disabled:hover:shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75"
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy text-gold dark:bg-slate-100 dark:text-navy">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</span>
+        <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{description}</span>
+      </span>
+    </button>
+  );
+}

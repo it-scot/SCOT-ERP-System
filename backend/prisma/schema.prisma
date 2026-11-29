@@ -306,6 +306,7 @@ model Department {
   assetsCurrentlyAt      Asset[]                 @relation("AssetCurrentDepartment")
   interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
   interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
+  bookings               Booking[]
 
   @@map("departments")
 }
@@ -423,6 +424,7 @@ model User {
   policiesUploaded              PolicyDocument[]     @relation("PolicyUploader")
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
   bookings                      Booking[]
+  bookingsBookedFor             BookingBookedFor[]   @relation("BookingBookedForUser")
 
   @@map("users")
 }
@@ -1200,6 +1202,15 @@ enum RecurrenceRule {
   BIWEEKLY
 }
 
+/// Why a classroom is booked. OTHER stores its own text in Booking.reason.
+enum BookingReasonType {
+  CLASS_CONDUCTION
+  LECTURE_CONDUCTION
+  EXAM_CONDUCTION
+  CLEARANCE
+  OTHER
+}
+
 /// Campus room that can be booked. Built-in facilities are a many-to-many with FacilityType.
 /// `seats` is the fixed furniture in the room. `maxSeats` is the limit with extra seats brought in.
 model Classroom {
@@ -1219,11 +1230,14 @@ model Classroom {
   @@map("classrooms")
 }
 
-/// Bookable equipment catalog. `category` matches AssetCategory for a later asset link.
+/// Bookable equipment catalog. `category` + `assetType` point at an Asset type (Asset.category + Asset.type).
+/// When `assetType` is set, units available = assets of that type with status AVAILABLE (live count).
+/// When it is null, the stored `availableQuantity` is used. Booking never changes an asset's status.
 model FacilityType {
   id                String        @id @default(cuid())
   name              String        @unique
   availableQuantity Int
+  assetType         String?
   /// Hours of notice required. Generator defaults to 96; every other type defaults to 2.
   leadTimeHours     Int           @default(2)
   isActive          Boolean       @default(true)
@@ -1239,7 +1253,8 @@ model FacilityType {
 
 /// A reservation. CLASSROOM rows set classroomId; FACILITY rows set facilityTypeId.
 /// Each recurring occurrence is its own row. Cancel applies to that row only.
-/// A facility booked with a classroom points at that classroom row and uses the same start and end.
+/// A facility linked to a classroom booking points at that classroom row and uses the same start and end.
+/// Classroom rows also store the reason type, department, who the booking is for, and an optional note.
 model Booking {
   id                       String          @id @default(cuid())
   type                     BookingType
@@ -1256,7 +1271,16 @@ model Booking {
   endDateTime     DateTime
   /// Seats requested for a classroom booking. Null on facility bookings.
   seatCount       Int?
+  /// Classroom bookings only. Null on facility rows and on rows saved before reason types existed.
+  reasonType      BookingReasonType?
+  /// Free text. For a classroom booking it is only set when reasonType is OTHER.
   reason          String?
+  department      Department?     @relation(fields: [departmentId], references: [id])
+  departmentId    String?
+  specialNote     String?
+  /// Units of a facility this row reserves. Always 1 on classroom rows.
+  quantity        Int             @default(1)
+  bookedFor       BookingBookedFor[]
   status          BookingStatus   @default(CONFIRMED)
   cancelledReason String?
   isRecurring     Boolean         @default(false)
@@ -1269,5 +1293,18 @@ model Booking {
   @@index([classroomId, startDateTime])
   @@index([facilityTypeId, startDateTime])
   @@index([linkedClassroomBookingId])
+  @@index([departmentId])
   @@map("bookings")
+}
+
+/// People a classroom booking is made for. The booker (Booking.userId) may or may not be one of them.
+model BookingBookedFor {
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId String
+  user      User    @relation("BookingBookedForUser", fields: [userId], references: [id])
+  userId    String
+
+  @@id([bookingId, userId])
+  @@index([userId])
+  @@map("booking_booked_for")
 }

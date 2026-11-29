@@ -1,7 +1,6 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Role } from "@/lib/users";
 
-export const PROJECTOR_FACILITY_NAME = "Projector";
 export const DAY_START_MIN = 8 * 60;
 export const DAY_END_MIN = 18 * 60;
 export const SLOT_MINUTES = 30;
@@ -13,11 +12,35 @@ const COLOMBO = "Asia/Colombo";
 export type BookingType = "CLASSROOM" | "FACILITY";
 export type BookingStatus = "CONFIRMED" | "CANCELLED";
 export type RecurrenceRule = "WEEKLY" | "BIWEEKLY";
+export type BookingReasonType =
+  | "CLASS_CONDUCTION"
+  | "LECTURE_CONDUCTION"
+  | "EXAM_CONDUCTION"
+  | "CLEARANCE"
+  | "OTHER";
+
+export const REASON_OPTIONS: Array<{ value: BookingReasonType; label: string }> = [
+  { value: "CLASS_CONDUCTION", label: "Class Conduction" },
+  { value: "LECTURE_CONDUCTION", label: "Lecture Conduction" },
+  { value: "EXAM_CONDUCTION", label: "Exam Conduction" },
+  { value: "CLEARANCE", label: "Clearance" },
+  { value: "OTHER", label: "Other" },
+];
+
+/** What to show as the reason: the chosen type, or the typed text for Other and for older bookings. */
+export function bookingReasonText(booking: Pick<BookingRecord, "reasonType" | "reason">) {
+  if (!booking.reasonType) return booking.reason;
+  if (booking.reasonType === "OTHER") return booking.reason ? `Other: ${booking.reason}` : "Other";
+  return REASON_OPTIONS.find((option) => option.value === booking.reasonType)?.label ?? null;
+}
 
 export type FacilitySummary = {
   id: string;
   name: string;
+  /** Units that can be booked: AVAILABLE assets of the linked Asset type, or a fixed quantity when no type is linked. */
   availableQuantity: number;
+  /** Asset type (same category) this facility draws its units from, or null for a fixed quantity. */
+  assetType: string | null;
   leadTimeHours: number;
   isActive: boolean;
   category: "IT" | "NON_IT";
@@ -48,7 +71,13 @@ export type BookingRecord = {
   startDateTime: string;
   endDateTime: string;
   seatCount: number | null;
+  /** Units a facility booking reserves (1 for classrooms). */
+  quantity: number;
+  reasonType: BookingReasonType | null;
   reason: string | null;
+  specialNote: string | null;
+  department: { id: string; name: string } | null;
+  bookedFor: Array<{ user: { id: string; fullName: string } }>;
   status: BookingStatus;
   cancelledReason: string | null;
   isRecurring: boolean;
@@ -58,6 +87,7 @@ export type BookingRecord = {
   linkedFacilities: Array<{
     id: string;
     status: BookingStatus;
+    quantity: number;
     facilityType: { id: string; name: string } | null;
   }>;
   user: { id: string; fullName: string; employeeId: string | null; role: Role };
@@ -66,7 +96,6 @@ export type BookingRecord = {
     id: string;
     name: string;
     category: "IT" | "NON_IT";
-    availableQuantity: number;
     leadTimeHours: number;
   } | null;
 };
@@ -76,11 +105,18 @@ export type CreateBookingPayload = {
   type: BookingType;
   classroomId?: string;
   facilityTypeId?: string;
-  startDateTime: string;
-  endDateTime: string;
+  /** Facility only: book it for that classroom booking's exact time. Start and end are then left out. */
+  linkedClassroomBookingId?: string;
+  startDateTime?: string;
+  endDateTime?: string;
   seatCount?: number;
-  facilityTypeIds?: string[];
+  reasonType?: BookingReasonType;
   reason?: string;
+  departmentId?: string;
+  bookedForUserIds?: string[];
+  specialNote?: string;
+  /** Facility only. Units to reserve (default 1). */
+  quantity?: number;
   isRecurring: boolean;
   recurrenceRule?: RecurrenceRule;
   occurrenceCount?: number;
@@ -95,6 +131,12 @@ export type SaveClassroomPayload = {
   isActive?: boolean;
 };
 
+export type AddLinkedFacilitiesPayload = {
+  userId: string;
+  reason?: string;
+  facilities: Array<{ facilityTypeId: string; quantity: number }>;
+};
+
 export type CancelBookingPayload = {
   actorUserId: string;
   actorRole: Role;
@@ -103,6 +145,14 @@ export type CancelBookingPayload = {
 
 export function fetchFacilities() {
   return apiGet<FacilitySummary[]>("/bookings/facilities");
+}
+
+export function saveFacilityLink(id: string, payload: { actorRole: Role; assetType: string | null }) {
+  return apiPatch<FacilitySummary>(`/bookings/facilities/${id}`, payload);
+}
+
+export function addLinkedFacilities(classroomBookingId: string, payload: AddLinkedFacilitiesPayload) {
+  return apiPost<{ bookings: BookingRecord[] }>(`/bookings/${classroomBookingId}/facilities`, payload);
 }
 
 export function fetchClassrooms() {
@@ -127,6 +177,64 @@ export function extraSeatsNote(seatCount: number | null | undefined, seats: numb
   return `extra ${seatCount - seats} seats needed`;
 }
 
+export type BookingListStatus = "CONFIRMED" | "COMPLETED" | "CANCELLED";
+
+export const BOOKING_LIST_STATUS_OPTIONS: Array<{ value: BookingListStatus; label: string }> = [
+  { value: "CONFIRMED", label: "Confirmed (upcoming)" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELLED", label: "Cancelled" },
+];
+
+export type AllBookingsQuery = {
+  actorRole: Role;
+  from?: string;
+  to?: string;
+  roomId?: string;
+  building?: string;
+  departmentId?: string;
+  status?: BookingListStatus;
+  search?: string;
+  sort: "newest" | "oldest";
+  page: number;
+  limit: number;
+};
+
+export type AllBookingsPage = {
+  items: BookingRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+/** Admin & Logistics only. Every booking on the campus, one page at a time. */
+export function fetchAllBookings(query: AllBookingsQuery) {
+  return apiGet<AllBookingsPage>("/bookings", {
+    actorRole: query.actorRole,
+    from: query.from,
+    to: query.to,
+    roomId: query.roomId,
+    building: query.building,
+    departmentId: query.departmentId,
+    status: query.status,
+    search: query.search?.trim() || undefined,
+    sort: query.sort,
+    page: String(query.page),
+    limit: String(query.limit),
+  });
+}
+
+export type BookingDisplayStatus = "Confirmed" | "Completed" | "Cancelled";
+
+/** Confirmed bookings that have ended read as Completed. */
+export function bookingDisplayStatus(
+  booking: Pick<BookingRecord, "status" | "endDateTime">,
+  now = Date.now(),
+): BookingDisplayStatus {
+  if (booking.status === "CANCELLED") return "Cancelled";
+  return new Date(booking.endDateTime).getTime() < now ? "Completed" : "Confirmed";
+}
+
 export function fetchMyBookings(userId: string) {
   return apiGet<BookingRecord[]>("/bookings/my", { userId });
 }
@@ -141,10 +249,6 @@ export function createBooking(payload: CreateBookingPayload) {
 
 export function cancelBooking(id: string, payload: CancelBookingPayload) {
   return apiPatch<BookingRecord>(`/bookings/${id}/cancel`, payload);
-}
-
-export function hasProjector(room: ClassroomSummary) {
-  return room.builtInFacilities.some((facility) => facility.name === PROJECTOR_FACILITY_NAME);
 }
 
 export function colomboDateKey(date = new Date()) {
@@ -282,6 +386,22 @@ export function classroomConflicts(input: {
   return conflicts;
 }
 
+/** Units of a facility reserved by confirmed bookings that overlap the given minutes on a day. */
+export function facilityUnitsTaken(
+  bookings: BookingRecord[],
+  facilityId: string,
+  date: string,
+  startMin: number,
+  endMin: number,
+) {
+  return bookings.reduce((sum, booking) => {
+    if (booking.facilityTypeId !== facilityId || booking.status !== "CONFIRMED") return sum;
+    const window = bookingWindowOnDate(booking, date);
+    if (!window) return sum;
+    return rangesOverlap(startMin, endMin, window.startMin, window.endMin) ? sum + booking.quantity : sum;
+  }, 0);
+}
+
 export function facilityConflict(input: {
   facility: FacilitySummary;
   date: string;
@@ -293,12 +413,7 @@ export function facilityConflict(input: {
   const needed = input.needed ?? 1;
   const conflicts: ScheduleConflict[] = [];
   for (const day of input.occurrences) {
-    const taken = day.bookings.filter((booking) => {
-      if (booking.facilityTypeId !== input.facility.id || booking.status !== "CONFIRMED") return false;
-      const window = bookingWindowOnDate(booking, day.date);
-      if (!window) return false;
-      return rangesOverlap(input.startMin, input.endMin, window.startMin, window.endMin);
-    }).length;
+    const taken = facilityUnitsTaken(day.bookings, input.facility.id, day.date, input.startMin, input.endMin);
     if (taken + needed > input.facility.availableQuantity) {
       const free = Math.max(0, input.facility.availableQuantity - taken);
       conflicts.push({
