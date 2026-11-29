@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AssetsModule } from './assets/assets.module';
@@ -18,9 +20,31 @@ import { UserModule } from './users/user.module';
 import { WorkLogsModule } from './work-logs/work-logs.module';
 import { PoliciesModule } from './policies/policies.module';
 import { BookingsModule } from './bookings/bookings.module';
+import {
+  isChatMessageRequest,
+  WriteThrottlerGuard,
+} from './throttler/write-throttler.guard';
 
 @Module({
   imports: [
+    ThrottlerModule.forRoot({
+      throttlers: [
+        { name: 'write', ttl: 10_000, limit: 5 },
+        {
+          name: 'chat',
+          ttl: 1_000,
+          limit: 1,
+          skipIf: (context) => {
+            const req = context.switchToHttp().getRequest<{
+              method?: string;
+              originalUrl?: string;
+              url?: string;
+            }>();
+            return !isChatMessageRequest(req.method, req.originalUrl ?? req.url);
+          },
+        },
+      ],
+    }),
     PrismaModule,
     UserModule,
     LetterModule,
@@ -38,6 +62,9 @@ import { BookingsModule } from './bookings/bookings.module';
     BookingsModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: WriteThrottlerGuard },
+  ],
 })
 export class AppModule {}
