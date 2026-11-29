@@ -6,6 +6,8 @@ import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
+import { ClassroomSettings } from "@/components/erp/settings/ClassroomSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
 import {
   AlertDialog,
@@ -20,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
 import {
+  canManageBookingLeadTimes,
   canManageCampusLogo,
   canManageLeavePolicy,
   canManageRoleLimits,
@@ -53,6 +56,7 @@ export function UploadSettings() {
   const [policyBusy, setPolicyBusy] = useState(false);
 
   const showLimits = canManageUploadLimits(view);
+  const showLeadTimes = canManageBookingLeadTimes(view);
   const showLogo = canManageCampusLogo(view);
   const showPolicy = canManageLeavePolicy(view);
   const showRoleLimits = canManageRoleLimits(view);
@@ -215,6 +219,19 @@ export function UploadSettings() {
 
       {showRoleLimits && (view === "HR" || view === "DI") && (
         <RoleLimitsSettings actorView={view} />
+      )}
+
+      {showLeadTimes && <ClassroomSettings actorView={view} />}
+
+      {showLeadTimes && (
+        <BookingLeadTimesSettings
+          actorView={view}
+          generatorHours={settingsQuery.data?.generatorLeadTimeHours ?? 96}
+          otherHours={settingsQuery.data?.otherFacilityLeadTimeHours ?? 2}
+          classroomHours={settingsQuery.data?.classroomLeadTimeHours ?? 0}
+          loading={settingsQuery.isLoading}
+          loadError={settingsQuery.isError}
+        />
       )}
 
       {showLimits && (

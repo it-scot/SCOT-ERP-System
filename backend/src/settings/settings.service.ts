@@ -13,7 +13,14 @@ import {
   STAFF_LIMIT_ROLES,
 } from '../common/role-limits';
 import { assertUpload, parseDataUrl } from '../files/file-policy';
+import {
+  DEFAULT_CLASSROOM_LEAD_TIME_HOURS,
+  DEFAULT_GENERATOR_LEAD_TIME_HOURS,
+  DEFAULT_OTHER_FACILITY_LEAD_TIME_HOURS,
+  GENERATOR_FACILITY_NAME,
+} from '../bookings/facility-catalog';
 import { PrismaService } from '../prisma/prisma.service';
+import { UpdateBookingLeadTimesDto } from './dto/update-booking-lead-times.dto';
 import { UpdateRoleLimitsDto } from './dto/update-role-limits.dto';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 
@@ -38,6 +45,9 @@ export class SettingsService {
         id: 'default',
         maxPhotoSizeMB: 2,
         maxDocumentSizeMB: 5,
+        generatorLeadTimeHours: DEFAULT_GENERATOR_LEAD_TIME_HOURS,
+        otherFacilityLeadTimeHours: DEFAULT_OTHER_FACILITY_LEAD_TIME_HOURS,
+        classroomLeadTimeHours: DEFAULT_CLASSROOM_LEAD_TIME_HOURS,
       },
     });
   }
@@ -179,6 +189,51 @@ export class SettingsService {
         },
       });
     }
+  }
+
+  /**
+   * DI sets the three lead times. Generator hours are copied onto the Generator
+   * facility type; the other value is copied onto every remaining facility type.
+   */
+  async updateBookingLeadTimes(dto: UpdateBookingLeadTimesDto) {
+    if (dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only DI can change booking lead times');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const settings = await tx.systemSettings.upsert({
+        where: { id: 'default' },
+        update: {
+          generatorLeadTimeHours: dto.generatorLeadTimeHours,
+          otherFacilityLeadTimeHours: dto.otherFacilityLeadTimeHours,
+          classroomLeadTimeHours: dto.classroomLeadTimeHours,
+        },
+        create: {
+          id: 'default',
+          maxPhotoSizeMB: 2,
+          maxDocumentSizeMB: 5,
+          generatorLeadTimeHours: dto.generatorLeadTimeHours,
+          otherFacilityLeadTimeHours: dto.otherFacilityLeadTimeHours,
+          classroomLeadTimeHours: dto.classroomLeadTimeHours,
+        },
+        select: {
+          generatorLeadTimeHours: true,
+          otherFacilityLeadTimeHours: true,
+          classroomLeadTimeHours: true,
+        },
+      });
+
+      await tx.facilityType.updateMany({
+        where: { name: GENERATOR_FACILITY_NAME },
+        data: { leadTimeHours: dto.generatorLeadTimeHours },
+      });
+      await tx.facilityType.updateMany({
+        where: { name: { not: GENERATOR_FACILITY_NAME } },
+        data: { leadTimeHours: dto.otherFacilityLeadTimeHours },
+      });
+
+      return settings;
+    });
   }
 
   async update(dto: UpdateSettingsDto) {

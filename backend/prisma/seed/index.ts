@@ -6,6 +6,7 @@
  */
 /// <reference types="node" />
 import { seedAdminAccounts } from './admin-accounts';
+import { seedBookings } from './bookings';
 import { prisma } from './client';
 import { seedDepartments } from './departments';
 import { seedDesignations } from './designations';
@@ -34,6 +35,8 @@ async function main(): Promise<void> {
     update: { isActive: true },
     create: { name: 'Attendance', isActive: true },
   });
+
+  await seedBookings(prisma);
 
   const seedTest =
     process.env.SEED_TEST_USERS === '1' ||

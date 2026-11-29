@@ -55,7 +55,6 @@ export class NotificationsService {
       assetDocumentId?: string | null;
       assetId?: string | null;
       policyDocumentId?: string | null;
-      classroomBookingId?: string | null;
     },
     db: NotificationClient = this.prisma,
   ) {
@@ -66,7 +65,7 @@ export class NotificationsService {
     const procurementRequestId = data.procurementRequestId?.trim() || null;
     const assetDocumentId = data.assetDocumentId?.trim() || null;
     const assetId = data.assetId?.trim() || null;
-    const classroomBookingId = data.classroomBookingId?.trim() || null;
+    const policyDocumentId = data.policyDocumentId?.trim() || null;
 
     if (ticketId) {
       const ticket = await db.ticket.findUnique({
@@ -151,7 +150,7 @@ export class NotificationsService {
         procurementRequestId,
         assetDocumentId,
         assetId,
-        classroomBookingId,
+        policyDocumentId,
       },
       select: notificationSelect,
     });

@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { fetchSettings, patchSettings, type UpdateSettingsPayload } from "@/lib/settings";
+import {
+  fetchSettings,
+  patchBookingLeadTimes,
+  patchSettings,
+  type BookingLeadTimes,
+  type SystemSettings,
+  type UpdateSettingsPayload,
+} from "@/lib/settings";
 
 export const settingsKeys = {
   all: ["settings"] as const,
@@ -32,6 +39,24 @@ export function useUpdateSettings() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not save settings");
+    },
+  });
+}
+
+export function useUpdateBookingLeadTimes() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: BookingLeadTimes & { actorRole: UpdateSettingsPayload["actorRole"] }) =>
+      patchBookingLeadTimes(payload),
+    onSuccess: (data) => {
+      queryClient.setQueryData<SystemSettings>(settingsKeys.all, (current) =>
+        current ? { ...current, ...data } : current,
+      );
+      toast.success("Booking lead times saved");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not save booking lead times");
     },
   });
 }

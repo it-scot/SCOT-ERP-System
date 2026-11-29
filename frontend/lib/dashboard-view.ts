@@ -235,13 +235,19 @@ export function canManageRoleLimits(view: DashboardView) {
   return view === "DI" || view === "HR";
 }
 
+/** Booking lead times — DI Settings only. */
+export function canManageBookingLeadTimes(view: DashboardView) {
+  return view === "DI";
+}
+
 /** Whether Settings has any editable sections for this dashboard. */
 export function hasSettingsSections(view: DashboardView) {
   return (
     canManageUploadLimits(view) ||
     canManageCampusLogo(view) ||
     canManageLeavePolicy(view) ||
-    canManageRoleLimits(view)
+    canManageRoleLimits(view) ||
+    canManageBookingLeadTimes(view)
   );
 }
 

@@ -161,12 +161,19 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 
 ## ⚠️ ERROR HANDLING (Mandatory)
 
-### Error Handling
-- Never let unhandled API errors crash the UI or the backend.
-- Always catch errors from API calls and show user-friendly toasts (Sonner).
-- For expected business errors (conflicts, validation, permission), show the message and keep the user on the same screen/modal.
-- Use try/catch around mutations (`mutateAsync`) and handle `ApiError` gracefully.
-- Mutation `onError` toasts are not enough when awaiting `mutateAsync` — always catch the rejection so it does not become a runtime crash.
+Unhandled API failures must never crash the UI or the Nest process. A mutation `onError` toast is not enough when the call is awaited or fired with `void`.
+
+### Frontend
+- Never let a rejected promise escape an event handler, form submit, or effect. `onError` on a mutation is not enough when the call is awaited or fired with `void`.
+- Every `mutateAsync` is inside `try/catch` (or has a `.catch`). On failure, show a Sonner toast, keep the user on the same screen or modal, and do not rethrow.
+- Expected errors (`ApiError`: validation, conflict, permission) show the server message. Unknown errors show a short generic message. Do not render raw stacks.
+- Queries always render loading, error, and empty states. Do not throw from render.
+- Do not add a new flow that depends on an uncaught error reaching the Next.js overlay.
+
+### Backend
+- Request handlers must not crash the process. Throw Nest `HttpException`s for expected cases (400, 403, 404, 409). Let the global exception filter handle anything else.
+- Schedulers, seed helpers, and other background work wrap their body in `try/catch`, log the failure, and continue.
+- Map known Prisma errors (unique constraint, missing record) to HTTP errors instead of an unhandled 500.
 
 ---
 

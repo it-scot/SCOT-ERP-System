@@ -422,6 +422,7 @@ model User {
   scotSealsApplied              ScotWarrantySeal[]   @relation("ScotSealApplier")
   policiesUploaded              PolicyDocument[]     @relation("PolicyUploader")
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
+  bookings                      Booking[]
 
   @@map("users")
 }
@@ -627,6 +628,12 @@ model SystemSettings {
   leavePolicyFileName String?
   /// SCOT Campus letterhead logo (data URL) for asset documents / PDFs
   campusLogoUrl       String?  @db.Text
+  /// Hours ahead a Generator facility must be booked. Default 96 (4 days).
+  generatorLeadTimeHours      Int @default(96)
+  /// Hours ahead every other facility type must be booked. Default 2.
+  otherFacilityLeadTimeHours  Int @default(2)
+  /// Hours ahead a classroom must be booked. Default 0 (no lead time).
+  classroomLeadTimeHours      Int @default(0)
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
@@ -1177,29 +1184,90 @@ model InterDeptAssignment {
   @@map("inter_dept_assignments")
 }
 
-/// Placeholder campus room. Fields are added when Bookings is implemented.
-model Classroom {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+enum BookingType {
+  CLASSROOM
+  FACILITY
+}
 
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+/// Simple repeat pattern. Null when the booking is not recurring.
+enum RecurrenceRule {
+  WEEKLY
+  BIWEEKLY
+}
+
+/// Campus room that can be booked. Built-in facilities are a many-to-many with FacilityType.
+/// `seats` is the fixed furniture in the room. `maxSeats` is the limit with extra seats brought in.
+model Classroom {
+  id                String   @id @default(cuid())
+  name              String
+  seats             Int
+  maxSeats          Int
+  location          String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  builtInFacilities FacilityType[] @relation("ClassroomBuiltInFacilities")
+  bookings          Booking[]
+
+  @@unique([name, location])
+  @@index([isActive, location])
   @@map("classrooms")
 }
 
-/// Placeholder facility category (projector, lab kit, and similar).
+/// Bookable equipment catalog. `category` matches AssetCategory for a later asset link.
 model FacilityType {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String        @id @default(cuid())
+  name              String        @unique
+  availableQuantity Int
+  /// Hours of notice required. Generator defaults to 96; every other type defaults to 2.
+  leadTimeHours     Int           @default(2)
+  isActive          Boolean       @default(true)
+  category          AssetCategory
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  classrooms        Classroom[]   @relation("ClassroomBuiltInFacilities")
+  bookings          Booking[]
 
+  @@index([isActive, category])
   @@map("facility_types")
 }
 
-/// Placeholder reservation. No relations or booking rules yet.
+/// A reservation. CLASSROOM rows set classroomId; FACILITY rows set facilityTypeId.
+/// Each recurring occurrence is its own row. Cancel applies to that row only.
+/// A facility booked with a classroom points at that classroom row and uses the same start and end.
 model Booking {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                       String          @id @default(cuid())
+  type                     BookingType
+  classroom                Classroom?      @relation(fields: [classroomId], references: [id])
+  classroomId              String?
+  facilityType             FacilityType?   @relation(fields: [facilityTypeId], references: [id])
+  facilityTypeId           String?
+  linkedClassroomBooking   Booking?        @relation("LinkedClassroomFacilities", fields: [linkedClassroomBookingId], references: [id], onDelete: SetNull)
+  linkedClassroomBookingId String?
+  linkedFacilities         Booking[]       @relation("LinkedClassroomFacilities")
+  user                     User            @relation(fields: [userId], references: [id])
+  userId                   String
+  startDateTime   DateTime
+  endDateTime     DateTime
+  /// Seats requested for a classroom booking. Null on facility bookings.
+  seatCount       Int?
+  reason          String?
+  status          BookingStatus   @default(CONFIRMED)
+  cancelledReason String?
+  isRecurring     Boolean         @default(false)
+  recurrenceRule  RecurrenceRule?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
+  @@index([userId, status])
+  @@index([type, status, startDateTime])
+  @@index([classroomId, startDateTime])
+  @@index([facilityTypeId, startDateTime])
+  @@index([linkedClassroomBookingId])
   @@map("bookings")
 }
