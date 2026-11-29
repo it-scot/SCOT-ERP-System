@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useState } from "react";
+import { WriteButton } from "@/components/erp/WriteButton";
 import type { PolicyDocument } from "@/lib/policies";
 
 export function PolicyRejectDialog({
@@ -77,14 +78,15 @@ export function PolicyRejectDialog({
               <button type="button" onClick={onClose} className="btn-ghost px-3 py-2 text-sm">
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={!ready || pending}
+                pending={pending}
+                disabled={!ready}
                 onClick={() => onConfirm(trimmed)}
                 className="btn-primary rounded-xl px-4 py-2 text-sm disabled:opacity-60"
               >
                 {pending ? "Rejecting…" : "Reject"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

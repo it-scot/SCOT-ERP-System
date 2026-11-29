@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useCreateRepair } from "@/hooks/use-assets";
 import { useTickets } from "@/hooks/use-tickets";
 import {
@@ -254,15 +255,14 @@ export function RepairFormDialog({
               <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={createRepair.isPending}
-                onClick={() => void submit()}
+                pending={createRepair.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {createRepair.isPending ? "Saving…" : "Record repair"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

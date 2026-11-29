@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Camera, MapPin } from "lucide-react";
 import { useRef, type ChangeEvent } from "react";
 import { toast } from "sonner";
+import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   ROLE_LABELS,
@@ -24,35 +25,43 @@ export function ProfileHero({
   uploading,
 }: {
   user: UserDetail;
-  onImageChange: (field: "profileImageUrl" | "bannerImageUrl", value: string) => void;
+  onImageChange: (
+    field: "profileImageUrl" | "bannerImageUrl",
+    value: string,
+  ) => Promise<unknown> | void;
   uploading: boolean;
 }) {
   const bannerRef = useRef<HTMLInputElement>(null);
+  const guard = useSubmitGuard(uploading);
   const photoRef = useRef<HTMLInputElement>(null);
   const { data: settings } = useSettings();
   const maxPhotoSizeMB = settings?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB;
   const designation = getDesignation(user);
   const headerName = formatStaffHeaderName(user);
 
-  const onPick = async (
+  const onPick = (
     event: ChangeEvent<HTMLInputElement>,
     field: "profileImageUrl" | "bannerImageUrl",
   ) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    try {
-      assertPhotoFile(file, maxPhotoSizeMB);
-      const maxW = field === "bannerImageUrl" ? 1600 : 640;
-      const maxH = field === "bannerImageUrl" ? 640 : 640;
-      const dataUrl = await fileToCompressedDataUrl(file, maxW, maxH);
-      if (dataUrlBytes(dataUrl) > maxPhotoSizeMB * 1024 * 1024) {
-        throw new Error(`Photos must be ${maxPhotoSizeMB} MB or smaller`);
+    void guard.run(async () => {
+      let dataUrl: string;
+      try {
+        assertPhotoFile(file, maxPhotoSizeMB);
+        const maxW = field === "bannerImageUrl" ? 1600 : 640;
+        const maxH = field === "bannerImageUrl" ? 640 : 640;
+        dataUrl = await fileToCompressedDataUrl(file, maxW, maxH);
+        if (dataUrlBytes(dataUrl) > maxPhotoSizeMB * 1024 * 1024) {
+          throw new Error(`Photos must be ${maxPhotoSizeMB} MB or smaller`);
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not update image");
+        return;
       }
-      onImageChange(field, dataUrl);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not update image");
-    }
+      await onImageChange(field, dataUrl);
+    });
   };
 
   return (
@@ -80,7 +89,7 @@ export function ProfileHero({
           />
           <button
             type="button"
-            disabled={uploading}
+            disabled={guard.pending}
             onClick={() => bannerRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-[#071b3c]/70 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md transition-all hover:scale-[1.02] hover:bg-[#071b3c]/85 active:scale-[0.98] disabled:opacity-60"
           >
@@ -117,7 +126,7 @@ export function ProfileHero({
               />
               <button
                 type="button"
-                disabled={uploading}
+                disabled={guard.pending}
                 onClick={() => photoRef.current?.click()}
                 className="btn-ghost absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full border border-slate-200/80 bg-white shadow-sm transition-all hover:scale-105 active:scale-95 disabled:opacity-60 dark:border-border dark:bg-card"
                 aria-label="Change profile photo"

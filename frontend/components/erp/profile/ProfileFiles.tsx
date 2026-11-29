@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Download, FileText, Upload } from "lucide-react";
 import { useRef, type ChangeEvent } from "react";
 import { toast } from "sonner";
+import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
 import { cvFileToDataUrl, downloadFromUrl, downloadNamedFile } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -20,22 +21,25 @@ export function ProfileFiles({
   onUploadCv: (payload: { cvUrl: string; cvFileName: string }) => Promise<unknown>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const guard = useSubmitGuard(saving);
   const hasCv = Boolean(user.cvFileName || user.cvUrl);
   const { data: settings } = useSettings();
   const maxDocumentSizeMB = settings?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB;
 
-  const onPick = async (event: ChangeEvent<HTMLInputElement>) => {
+  const onPick = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    try {
-      assertDocumentFile(file, maxDocumentSizeMB);
-      const cvUrl = await cvFileToDataUrl(file);
-      await onUploadCv({ cvUrl, cvFileName: file.name });
-      toast.success("CV uploaded");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not upload CV");
-    }
+    void guard.run(async () => {
+      try {
+        assertDocumentFile(file, maxDocumentSizeMB);
+        const cvUrl = await cvFileToDataUrl(file);
+        await onUploadCv({ cvUrl, cvFileName: file.name });
+        toast.success("CV uploaded");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not upload CV");
+      }
+    });
   };
 
   const download = () => {
@@ -86,7 +90,7 @@ export function ProfileFiles({
         />
         <button
           type="button"
-          disabled={saving}
+          disabled={guard.pending}
           onClick={() => inputRef.current?.click()}
           className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
         >

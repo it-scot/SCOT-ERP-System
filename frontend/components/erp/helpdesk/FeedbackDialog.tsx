@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Star, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useSubmitTicketFeedback } from "@/hooks/use-tickets";
 import type { TicketDetail } from "@/lib/tickets";
 import type { Role } from "@/lib/users";
@@ -192,15 +193,14 @@ export function FeedbackDialog({
           <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
             Later
           </button>
-          <motion.button
+          <WriteButton
             type="button"
-            whileTap={{ scale: 0.97 }}
-            disabled={submitFeedback.isPending}
-            onClick={() => void submit()}
+            pending={submitFeedback.isPending}
+            onClick={() => submit()}
             className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60 cursor-pointer"
           >
             {submitFeedback.isPending ? "Sending…" : "Submit feedback"}
-          </motion.button>
+          </WriteButton>
         </div>
       </motion.div>
     </motion.div>

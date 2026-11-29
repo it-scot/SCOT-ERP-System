@@ -5,6 +5,7 @@ import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import { Download, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import { FeedbackDialog } from "@/components/erp/helpdesk/FeedbackDialog";
 import { QueueBadge } from "@/components/erp/helpdesk/QueueBadge";
 import { TicketAssignPanel } from "@/components/erp/helpdesk/TicketAssignPanel";
@@ -62,6 +63,7 @@ export function TicketDrawer({
   const updateSolving = useUpdateSolvingType(actorUserId);
   const updatePriority = useUpdateTicketPriority(actorUserId);
   const updateQueue = useUpdateTicketQueue(actorUserId);
+  const queueGuard = useSubmitGuard(updateQueue.isPending);
   const markRead = useMarkTicketRead(actorUserId);
   const detail = detailQuery.data;
   const status = detail?.status ?? row?.status ?? "OPEN";
@@ -244,10 +246,11 @@ export function TicketDrawer({
               <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Priority</p>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {TICKET_PRIORITIES.map((option) => (
-                  <button
+                  <WriteButton
                     key={option}
                     type="button"
-                    disabled={status === "CLOSED" || updatePriority.isPending}
+                    pending={updatePriority.isPending}
+                    disabled={status === "CLOSED"}
                     onClick={() =>
                       updatePriority.mutate({
                         id: row.id,
@@ -256,14 +259,14 @@ export function TicketDrawer({
                         actorRole,
                       })
                     }
-                    className={`h-9 rounded-lg border text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
+                    className={`h-9 w-full rounded-lg border text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
                       priority === option
                         ? "border-gold bg-navy text-navy-foreground"
                         : "border-slate-200/80 bg-white/80 text-slate-700 dark:border-border dark:bg-card dark:text-slate-300"
                     }`}
                   >
                     {TICKET_PRIORITY_LABELS[option]}
-                  </button>
+                  </WriteButton>
                 ))}
               </div>
             </div>
@@ -279,13 +282,15 @@ export function TicketDrawer({
                 className="mt-3 flex gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const next = Number(queueDraft);
-                  if (!Number.isInteger(next) || next < 1) return;
-                  updateQueue.mutate({
-                    id: row.id,
-                    queueNumber: next,
-                    actorUserId,
-                    actorRole,
+                  void queueGuard.run(() => {
+                    const next = Number(queueDraft);
+                    if (!Number.isInteger(next) || next < 1) return;
+                    updateQueue.mutate({
+                      id: row.id,
+                      queueNumber: next,
+                      actorUserId,
+                      actorRole,
+                    });
                   });
                 }}
               >
@@ -297,13 +302,25 @@ export function TicketDrawer({
                   className="h-9 w-24 rounded-lg border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                   aria-label="Queue number"
                 />
-                <button
-                  type="submit"
-                  disabled={updateQueue.isPending || queueDraft === String(queueNumber)}
+                <WriteButton
+                  type="button"
+                  guard={queueGuard}
+                  pending={queueGuard.pending}
+                  disabled={queueDraft === String(queueNumber)}
+                  onClick={() => {
+                    const next = Number(queueDraft);
+                    if (!Number.isInteger(next) || next < 1) return;
+                    updateQueue.mutate({
+                      id: row.id,
+                      queueNumber: next,
+                      actorUserId,
+                      actorRole,
+                    });
+                  }}
                   className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
                   {updateQueue.isPending ? "Updating…" : "Update"}
-                </button>
+                </WriteButton>
               </form>
             </div>
           )}
@@ -313,10 +330,11 @@ export function TicketDrawer({
               <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Solving type</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {TICKET_SOLVING_TYPES.map((option) => (
-                  <button
+                  <WriteButton
                     key={option}
                     type="button"
-                    disabled={status === "CLOSED" || updateSolving.isPending}
+                    pending={updateSolving.isPending}
+                    disabled={status === "CLOSED"}
                     onClick={() =>
                       updateSolving.mutate({
                         id: row.id,
@@ -325,14 +343,14 @@ export function TicketDrawer({
                         actorRole,
                       })
                     }
-                    className={`h-9 rounded-lg border text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
+                    className={`h-9 w-full rounded-lg border text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
                       solvingType === option
                         ? "border-gold bg-navy text-navy-foreground"
                         : "border-slate-200/80 bg-white/80 text-slate-700 dark:border-border dark:bg-card dark:text-slate-300"
                     }`}
                   >
                     {TICKET_SOLVING_LABELS[option]}
-                  </button>
+                  </WriteButton>
                 ))}
               </div>
             </div>
@@ -376,9 +394,9 @@ export function TicketDrawer({
               <p className="font-sans text-sm text-slate-600 dark:text-slate-300">
                 Next status: <span className="font-semibold">{TICKET_STATUS_LABELS[next]}</span>
               </p>
-              <button
+              <WriteButton
                 type="button"
-                disabled={updateStatus.isPending}
+                pending={updateStatus.isPending}
                 onClick={() =>
                   updateStatus.mutate({
                     id: row.id,
@@ -390,7 +408,7 @@ export function TicketDrawer({
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : `Move to ${TICKET_STATUS_LABELS[next]}`}
-              </button>
+              </WriteButton>
             </div>
           )}
 

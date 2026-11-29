@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -180,13 +181,13 @@ export function AssetProcurementPanel({
                 ) : (
                   <div className="mt-3 grid gap-2">
                     {request.quotations.map((quote) => (
-                      <button
+                      <WriteButton
                         key={quote.id}
                         type="button"
                         disabled={!canAct}
                         onClick={() => onSelect(request.id, quote.id)}
                         className={cn(
-                          "rounded-xl border px-3 py-2 text-left text-xs transition-colors",
+                          "w-full rounded-xl border px-3 py-2 text-left text-xs transition-colors",
                           quote.isSelected
                             ? "border-gold bg-amber-50/70 dark:border-gold dark:bg-amber-950/30"
                             : "border-slate-200 hover:bg-muted/60 dark:border-border",
@@ -215,7 +216,7 @@ export function AssetProcurementPanel({
                         {quote.isSelected && (
                           <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
                         )}
-                      </button>
+                      </WriteButton>
                     ))}
                   </div>
                 )}

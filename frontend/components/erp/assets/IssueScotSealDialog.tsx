@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import type { ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import type { Asset } from "@/lib/assets";
@@ -145,14 +146,14 @@ export function IssueScotSealDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={confirming}
-                onClick={submit}
+                pending={confirming}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-3 text-sm font-medium cursor-pointer disabled:opacity-60"
               >
                 {confirming ? "Issuing…" : "Issue seal"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

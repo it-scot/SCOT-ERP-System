@@ -14,13 +14,13 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -28,10 +28,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCreateLetter, useDeleteLetter, useLetters } from "@/hooks/use-letters";
 import { useLeaveBalances } from "@/hooks/use-leave";
 import { pickBalance } from "@/lib/leave";
+import { cn } from "@/lib/utils";
 import {
   MARITAL_LABELS,
   ROLE_LABELS,
@@ -339,11 +341,12 @@ export function StaffProfileDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleting}
-              className="bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-              onClick={() => {
-                void (async () => {
+            <WriteButton
+              type="button"
+              pending={deleting}
+              className={cn(buttonVariants(), "bg-rose-600 text-white hover:bg-rose-700 cursor-pointer")}
+              onClick={() =>
+                (async () => {
                   try {
                     await onDelete?.();
                   } catch {
@@ -351,11 +354,11 @@ export function StaffProfileDrawer({
                   } finally {
                     setConfirmDelete(false);
                   }
-                })();
-              }}
+                })()
+              }
             >
               {deleting ? "Removing…" : "Delete"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -370,11 +373,12 @@ export function StaffProfileDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={reactivating}
-              className="cursor-pointer"
-              onClick={() => {
-                void (async () => {
+            <WriteButton
+              type="button"
+              pending={reactivating}
+              className={cn(buttonVariants(), "cursor-pointer")}
+              onClick={() =>
+                (async () => {
                   try {
                     await onReactivate?.();
                   } catch {
@@ -382,11 +386,11 @@ export function StaffProfileDrawer({
                   } finally {
                     setConfirmReactivate(false);
                   }
-                })();
-              }}
+                })()
+              }
             >
               {reactivating ? "Reactivating…" : "Confirm"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

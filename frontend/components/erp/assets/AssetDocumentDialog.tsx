@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FileText, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSelect";
 import {
   useConfirmAssetDocument,
@@ -469,23 +470,25 @@ export function AssetDocumentDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={busy || !selectedRows.length || !userId || Boolean(draft && pdfReady)}
-                onClick={() => void generatePdf()}
+                pending={createDocument.isPending || (busy && !draft)}
+                disabled={!selectedRows.length || !userId || Boolean(draft && pdfReady) || Boolean(busy && draft)}
+                onClick={() => generatePdf()}
                 className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 <FileText className="size-3.5" />
                 {busy && !draft ? "Generating…" : draft ? "PDF generated" : "Generate PDF"}
-              </button>
-              <button
+              </WriteButton>
+              <WriteButton
                 type="button"
-                disabled={busy || !draft || !pdfReady}
-                onClick={() => void confirm()}
+                pending={confirmDocument.isPending || (busy && Boolean(draft))}
+                disabled={!draft || !pdfReady}
+                onClick={() => confirm()}
                 className="btn-primary h-9 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 {busy && draft ? "Confirming…" : meta.confirmLabel}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useCreateWorkLog, useUpdateWorkLog } from "@/hooks/use-work-logs";
 import { useTickets } from "@/hooks/use-tickets";
 import { isoDate, splitMinutes, WORK_LOG_TYPE_LABELS, WORK_LOG_TYPES, type WorkLog } from "@/lib/work-logs";
@@ -214,14 +215,14 @@ export function WorkLogDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={pending}
-                onClick={() => void submit()}
+                pending={pending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {pending ? "Saving…" : "Save log"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

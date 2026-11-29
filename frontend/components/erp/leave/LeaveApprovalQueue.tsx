@@ -11,6 +11,7 @@ import {
   type LeaveRequest,
 } from "@/lib/leave";
 import { downloadFromUrl } from "@/lib/profile";
+import { WriteButton } from "@/components/erp/WriteButton";
 
 export function LeaveApprovalQueue({
   items,
@@ -259,9 +260,9 @@ function RowActions({
           >
             Decline
           </button>
-          <button
+          <WriteButton
             type="button"
-            disabled={approving}
+            pending={approving}
             onClick={(event) => {
               event.stopPropagation();
               onApprove(row);
@@ -273,7 +274,7 @@ function RowActions({
             }
           >
             {approving ? "Approving…" : "Approve"}
-          </button>
+          </WriteButton>
         </>
       )}
       <button

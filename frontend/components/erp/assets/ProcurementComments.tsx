@@ -4,6 +4,7 @@ import { MessageSquare } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   assetKeys,
   useAddProcurementComment,
@@ -145,14 +146,14 @@ export function ProcurementComments({
               maxLength={2000}
               className="min-h-[2.5rem] w-full flex-1 rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-ring"
             />
-            <button
+            <WriteButton
               type="button"
-              disabled={addComment.isPending}
-              onClick={() => void submit()}
+              pending={addComment.isPending}
+              onClick={() => submit()}
               className="btn-primary h-9 shrink-0 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 sm:self-end cursor-pointer"
             >
               {addComment.isPending ? "Posting…" : "Post note"}
-            </button>
+            </WriteButton>
           </div>
         </div>
       )}

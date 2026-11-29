@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useCancelBooking } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
 import { bookingReasonText, extraSeatsNote, formatWhen, type BookingRecord } from "@/lib/bookings";
@@ -208,14 +209,15 @@ export function CancelBookingDialog({
           <p className="text-xs text-rose-700 dark:text-rose-300">Enter at least 3 characters.</p>
         )}
         <DialogFooter>
-          <button
+          <WriteButton
             type="button"
-            disabled={pending || reason.trim().length < 3}
+            pending={pending}
+            disabled={reason.trim().length < 3}
             onClick={onConfirm}
             className="h-9 cursor-pointer rounded-lg bg-rose-700 px-4 text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pending ? "Cancelling…" : "Cancel booking"}
-          </button>
+          </WriteButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

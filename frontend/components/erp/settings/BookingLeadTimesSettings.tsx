@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUpdateBookingLeadTimes } from "@/hooks/use-settings";
@@ -119,14 +120,15 @@ export function BookingLeadTimesSettings({
             remaining facility type. Classroom lead time can stay at 0. DI only.
           </p>
         </div>
-        <button
+        <WriteButton
           type="button"
-          disabled={loading || loadError || updateLeadTimes.isPending}
-          onClick={() => void save()}
+          pending={updateLeadTimes.isPending}
+          disabled={loading || loadError}
+          onClick={() => save()}
           className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
         >
           {updateLeadTimes.isPending ? "Saving…" : "Save lead times"}
-        </button>
+        </WriteButton>
       </div>
 
       {loadError ? (

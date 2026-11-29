@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { useRef, useState } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   CalendarDays,
   CalendarRange,
@@ -233,14 +234,14 @@ export function LeaveDrawer({
             >
               Decline
             </button>
-            <button
+            <WriteButton
               type="button"
-              disabled={approving}
+              pending={approving}
               onClick={onApprove}
               className="btn-primary h-9 rounded-lg px-4 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
             >
               {approving ? "Approving…" : approveLabel}
-            </button>
+            </WriteButton>
           </div>
         )}
 
@@ -259,14 +260,14 @@ export function LeaveDrawer({
                   >
                     Keep request
                   </button>
-                  <button
+                  <WriteButton
                     type="button"
-                    disabled={cancel.isPending}
-                    onClick={() => void remove()}
+                    pending={cancel.isPending}
+                    onClick={() => remove()}
                     className="h-9 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
                   >
                     {cancel.isPending ? "Cancelling…" : "Confirm cancel"}
-                  </button>
+                  </WriteButton>
                 </div>
               </div>
             ) : (

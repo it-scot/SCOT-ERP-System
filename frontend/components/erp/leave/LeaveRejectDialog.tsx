@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useState } from "react";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   formatLeaveDateRange,
   LEAVE_TYPE_LABELS,
@@ -86,14 +87,15 @@ export function LeaveRejectDialog({
               >
                 Keep pending
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={!ready || pending}
+                pending={pending}
+                disabled={!ready}
                 onClick={() => onConfirm(trimmed)}
                 className="h-9 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
               >
                 {pending ? "Declining…" : "Confirm decline"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

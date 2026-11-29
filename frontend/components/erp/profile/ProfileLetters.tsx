@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Download, FileBadge, Lock, Plus, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -250,19 +251,20 @@ export function ProfileLetters({
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <button
+            <WriteButton
               type="button"
-              disabled={deleting || !pendingDelete}
+              pending={deleting}
+              disabled={!pendingDelete}
               onClick={() => {
                 if (!pendingDelete || !onDelete) return;
-                void onDelete(pendingDelete)
+                return onDelete(pendingDelete)
                   .then(() => setPendingDelete(null))
                   .catch(() => undefined);
               }}
               className="inline-flex h-9 items-center justify-center rounded-md bg-rose-600 px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] hover:bg-rose-700 active:scale-[0.98] disabled:opacity-50 dark:bg-rose-700 dark:hover:bg-rose-600"
             >
               {deleting ? "Deleting…" : "Delete"}
-            </button>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -432,15 +434,15 @@ function UploadLetterDialog({
           >
             Cancel
           </button>
-          <button
+          <WriteButton
             type="button"
-            disabled={uploading}
-            onClick={() => void submit()}
+            pending={uploading}
+            onClick={() => submit()}
             className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             <Upload className="size-3.5" />
             {uploading ? "Uploading…" : "Upload"}
-          </button>
+          </WriteButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

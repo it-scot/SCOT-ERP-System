@@ -1,9 +1,9 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Info, Paperclip, UploadCloud, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
 import { useApplyLeave, useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
@@ -359,15 +359,15 @@ export function ApplyLeaveForm({
       )}
 
       <div className="flex justify-end">
-        <motion.button
+        <WriteButton
           type="button"
-          whileTap={{ scale: 0.97 }}
+          pending={apply.isPending}
           disabled={!canSubmit}
-          onClick={() => void submit()}
+          onClick={() => submit()}
           className="btn-primary h-10 rounded-lg px-5 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
           {apply.isPending ? "Submitting…" : "Submit leave request"}
-        </motion.button>
+        </WriteButton>
       </div>
     </div>
   );

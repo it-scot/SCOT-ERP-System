@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { TaskAttachmentsField } from "@/components/erp/tasks/TaskAttachmentsField";
 import {
   useCreateInterDeptRequest,
@@ -213,14 +214,14 @@ export function SendInterDeptRequestDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                onClick={() => void submit()}
-                disabled={create.isPending}
+                pending={create.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
               >
                 {create.isPending ? "Sending…" : "Send request"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

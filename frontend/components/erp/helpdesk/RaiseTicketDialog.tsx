@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Paperclip, UploadCloud, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useCreateTicket } from "@/hooks/use-tickets";
 import { useSettings } from "@/hooks/use-settings";
 import { assertTicketAttachmentFile, TICKET_ATTACHMENT_ACCEPT } from "@/lib/files";
@@ -211,15 +212,14 @@ export function RaiseTicketDialog({
               >
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={createTicket.isPending}
-                onClick={() => void submit()}
+                pending={createTicket.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {createTicket.isPending ? "Submitting…" : "Submit ticket"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

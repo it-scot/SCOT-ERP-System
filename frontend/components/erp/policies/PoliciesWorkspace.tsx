@@ -296,7 +296,7 @@ export function PoliciesWorkspace({
         onClose={closeDrawer}
         onApprove={() => {
           if (!selected) return;
-          void approve.mutateAsync({
+          return approve.mutateAsync({
             id: selected.id,
             actorUserId,
             actorRole,

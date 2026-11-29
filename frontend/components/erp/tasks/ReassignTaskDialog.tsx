@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect";
 import { useReassignTask } from "@/hooks/use-tasks";
 import { useUsers } from "@/hooks/use-users";
@@ -132,10 +133,10 @@ export function ReassignTaskDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                onClick={() => void submit()}
-                disabled={reassign.isPending}
+                pending={reassign.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
               >
                 {reassign.isPending
@@ -143,7 +144,7 @@ export function ReassignTaskDialog({
                   : assignedToIds.length > 1
                     ? `Reassign to ${assignedToIds.length}`
                     : "Reassign"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

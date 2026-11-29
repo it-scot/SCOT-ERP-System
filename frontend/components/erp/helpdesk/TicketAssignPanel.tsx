@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { useAssignTicket, useAvailableTicketStaff } from "@/hooks/use-tickets";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
@@ -18,21 +19,24 @@ export function TicketAssignPanel({
 }) {
   const staffQuery = useAvailableTicketStaff(actorUserId, actorRole, ticketId);
   const assign = useAssignTicket(actorUserId);
+  const guard = useSubmitGuard(assign.isPending);
   const assigned = staffQuery.data?.assigned ?? [];
   const available = staffQuery.data?.available ?? [];
   const options = useMemo(() => [...assigned, ...available], [assigned, available]);
   const selected = new Set(assigned.map((person) => person.id));
 
   const toggle = (userId: string) => {
-    if (disabled || assign.isPending) return;
+    if (disabled) return;
     const next = selected.has(userId)
       ? assigned.filter((person) => person.id !== userId).map((person) => person.id)
       : [...assigned.map((person) => person.id), userId];
-    assign.mutate({
-      id: ticketId,
-      assigneeIds: next,
-      actorUserId,
-      actorRole,
+    void guard.run(() => {
+      assign.mutate({
+        id: ticketId,
+        assigneeIds: next,
+        actorUserId,
+        actorRole,
+      });
     });
   };
 
@@ -71,7 +75,7 @@ export function TicketAssignPanel({
                 <input
                   type="checkbox"
                   checked={checked}
-                  disabled={disabled || assign.isPending}
+                  disabled={disabled || guard.pending}
                   onChange={() => toggle(person.id)}
                   className="size-4 accent-[#224c94]"
                 />

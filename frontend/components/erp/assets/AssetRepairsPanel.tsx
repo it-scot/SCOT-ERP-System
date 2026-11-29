@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { RepairStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   partsList,
@@ -129,24 +130,24 @@ export function AssetRepairsPanel({
                   onKeyDown={(event) => event.stopPropagation()}
                 >
                   {next && (
-                    <button
+                    <WriteButton
                       type="button"
-                      disabled={updatingId === repair.id}
+                      pending={updatingId === repair.id}
                       onClick={() => onStatus(repair, next)}
                       className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Mark {REPAIR_STATUS_LABELS[next]}
-                    </button>
+                    </WriteButton>
                   )}
                   {repair.status === "IN_PROGRESS" && (
-                    <button
+                    <WriteButton
                       type="button"
-                      disabled={updatingId === repair.id}
+                      pending={updatingId === repair.id}
                       onClick={() => onStatus(repair, "CANNOT_REPAIR")}
                       className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-60 cursor-pointer"
                     >
                       Cannot repair
-                    </button>
+                    </WriteButton>
                   )}
                   {onLoanReplacement && (repair.status === "PENDING" || repair.status === "IN_PROGRESS") && (
                     <button

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FileText, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useUpdateQuotation } from "@/hooks/use-assets";
 import { useSettings } from "@/hooks/use-settings";
 import type { ProcurementRequest, Quotation } from "@/lib/assets";
@@ -194,15 +195,14 @@ export function QuotationEditDialog({
               >
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={updateQuote.isPending}
-                onClick={() => void submit()}
+                pending={updateQuote.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateQuote.isPending ? "Saving…" : "Save changes"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

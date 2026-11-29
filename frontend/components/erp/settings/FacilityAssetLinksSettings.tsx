@@ -1,6 +1,8 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { useAssetTypes } from "@/hooks/use-assets";
 import { useFacilities, useSaveFacilityLink } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
@@ -14,6 +16,7 @@ export function FacilityAssetLinksSettings({ actorView }: { actorView: Dashboard
   const itTypes = useAssetTypes("IT");
   const nonItTypes = useAssetTypes("NON_IT");
   const saveLink = useSaveFacilityLink();
+  const guard = useSubmitGuard(saveLink.isPending);
 
   const typeNames = (category: FacilitySummary["category"], current: string | null) => {
     const source = category === "IT" ? itTypes.data?.types : nonItTypes.data?.types;
@@ -22,27 +25,30 @@ export function FacilityAssetLinksSettings({ actorView }: { actorView: Dashboard
     return names;
   };
 
-  const change = async (facility: FacilitySummary, value: string) => {
-    try {
-      await saveLink.mutateAsync({
-        id: facility.id,
-        payload: { actorRole: actorView, assetType: value === NOT_LINKED ? null : value },
-      });
-      toast.success(
-        value === NOT_LINKED ? `${facility.name} now uses a fixed quantity` : `${facility.name} linked to ${value}`,
-      );
-    } catch (caught) {
-      const message = caught instanceof ApiError || caught instanceof Error ? caught.message : "Could not save the link";
-      toast.error(message);
-    }
+  const change = (facility: FacilitySummary, value: string) => {
+    void guard.run(async () => {
+      try {
+        await saveLink.mutateAsync({
+          id: facility.id,
+          payload: { actorRole: actorView, assetType: value === NOT_LINKED ? null : value },
+        });
+        toast.success(
+          value === NOT_LINKED ? `${facility.name} now uses a fixed quantity` : `${facility.name} linked to ${value}`,
+        );
+      } catch (caught) {
+        const message = caught instanceof ApiError || caught instanceof Error ? caught.message : "Could not save the link";
+        toast.error(message);
+      }
+    });
   };
 
   const facilities = facilitiesQuery.data ?? [];
 
   return (
     <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/75">
-      <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+      <h2 className="flex items-center gap-2 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
         Facility asset links
+        {guard.pending ? <Loader2 className="size-3.5 animate-spin text-slate-500" aria-hidden /> : null}
       </h2>
       <p className="mt-1 max-w-2xl font-sans text-xs text-slate-500 dark:text-slate-400">
         A linked facility can be booked up to the number of assets of that type whose status is Available, minus
@@ -80,8 +86,8 @@ export function FacilityAssetLinksSettings({ actorView }: { actorView: Dashboard
               <select
                 aria-label={`${facility.name} asset type`}
                 value={facility.assetType ?? NOT_LINKED}
-                disabled={saveLink.isPending}
-                onChange={(event) => void change(facility, event.target.value)}
+                disabled={guard.pending}
+                onChange={(event) => change(facility, event.target.value)}
                 className="h-9 min-w-44 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-800 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               >
                 <option value={NOT_LINKED}>Not linked (fixed quantity)</option>

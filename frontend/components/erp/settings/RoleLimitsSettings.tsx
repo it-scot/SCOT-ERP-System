@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useRoleLimits, useUpdateRoleLimits } from "@/hooks/use-role-limits";
 import { ROLE_LABELS, type Role } from "@/lib/users";
 import { Input } from "@/components/ui/input";
@@ -50,7 +51,7 @@ export function RoleLimitsSettings({ actorView }: RoleLimitsSettingsProps) {
         maxCount: Number.isFinite(parsed) && parsed >= 1 ? parsed : 1,
       };
     });
-    void updateLimits.mutateAsync({
+    return updateLimits.mutateAsync({
       limits,
       actorRole: actorView,
     });
@@ -72,14 +73,15 @@ export function RoleLimitsSettings({ actorView }: RoleLimitsSettingsProps) {
             Admin & Logistics are system admins and are not listed here.
           </p>
         </div>
-        <button
+        <WriteButton
           type="button"
-          disabled={updateLimits.isPending || limitsQuery.isLoading || drafts.length === 0}
-          onClick={save}
+          pending={updateLimits.isPending}
+          disabled={limitsQuery.isLoading || drafts.length === 0}
+          onClick={() => save()}
           className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
         >
           {updateLimits.isPending ? "Saving…" : "Save role limits"}
-        </button>
+        </WriteButton>
       </div>
 
       {limitsQuery.isLoading && (

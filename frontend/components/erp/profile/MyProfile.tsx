@@ -78,11 +78,11 @@ export function MyProfile() {
       <ProfileHero
         user={user}
         uploading={updateProfile.isPending}
-        onImageChange={(field, value) => {
-          void updateProfile.mutateAsync({ [field]: value }).then(() => {
+        onImageChange={(field, value) =>
+          updateProfile.mutateAsync({ [field]: value }).then(() => {
             toast.success(field === "bannerImageUrl" ? "Banner updated" : "Photo updated");
-          });
-        }}
+          })
+        }
       />
       <ProfileStats user={user} />
 

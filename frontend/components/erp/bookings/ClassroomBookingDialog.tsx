@@ -3,6 +3,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { MultiPersonSelect, type PersonOption } from "@/components/erp/bookings/MultiPersonSelect";
 import { RepeatFields } from "@/components/erp/bookings/RepeatFields";
 import type { TimeSelection } from "@/components/erp/bookings/DayTimeline";
@@ -201,8 +202,7 @@ function ClassroomBookingForm({
     conflicts.length > 0 ||
     extraLoading ||
     extraError ||
-    (recurring && !countValid) ||
-    create.isPending;
+    (recurring && !countValid);
 
   const book = async () => {
     if (!userId || blocked || chosenReason === null || seatCount === null) return;
@@ -415,16 +415,15 @@ function ClassroomBookingForm({
         >
           Cancel
         </button>
-        <button
+        <WriteButton
           type="button"
+          pending={create.isPending}
           disabled={blocked}
-          onClick={() => {
-            void book();
-          }}
+          onClick={() => book()}
           className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
         >
           {create.isPending ? "Booking…" : extraLoading ? "Checking times…" : "Confirm"}
-        </button>
+        </WriteButton>
       </DialogFooter>
     </>
   );

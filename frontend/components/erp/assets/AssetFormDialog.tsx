@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   useAssetTypes,
   useCreateAsset,
@@ -589,15 +590,14 @@ export function AssetFormDialog({
               <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={pending}
-                onClick={() => void submit()}
+                pending={pending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {pending ? "Saving…" : asset ? "Save changes" : "Add asset"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

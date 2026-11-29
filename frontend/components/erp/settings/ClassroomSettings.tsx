@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -253,16 +254,14 @@ export function ClassroomSettings({ actorView }: { actorView: DashboardView }) {
             >
               Cancel
             </button>
-            <button
+            <WriteButton
               type="button"
-              disabled={saveClassroom.isPending}
-              onClick={() => {
-                void save();
-              }}
+              pending={saveClassroom.isPending}
+              onClick={() => save()}
               className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saveClassroom.isPending ? "Saving…" : "Save"}
-            </button>
+            </WriteButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

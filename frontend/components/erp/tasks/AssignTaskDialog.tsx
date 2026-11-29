@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect";
 import { TaskAttachmentsField } from "@/components/erp/tasks/TaskAttachmentsField";
 import { useCreateTask } from "@/hooks/use-tasks";
@@ -230,10 +231,10 @@ export function AssignTaskDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                onClick={() => void submit()}
-                disabled={createTask.isPending}
+                pending={createTask.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
               >
                 {createTask.isPending
@@ -241,7 +242,7 @@ export function AssignTaskDialog({
                   : assignedToIds.length > 1
                     ? `Assign ${assignedToIds.length} tasks`
                     : "Assign task"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

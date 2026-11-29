@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
@@ -282,12 +283,12 @@ export function AdminProcurementPanel({
                             : "border-slate-200 dark:border-border",
                         )}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <button
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                          <WriteButton
                             type="button"
                             disabled={!editable}
                             onClick={() => onSelect(request.id, quote.id)}
-                            className="min-w-0 flex-1 text-left disabled:cursor-default"
+                            className="min-w-0 w-full flex-1 text-left disabled:cursor-default"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-medium text-slate-800 dark:text-slate-100">
@@ -311,7 +312,7 @@ export function AdminProcurementPanel({
                             {quote.isSelected && (
                               <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
                             )}
-                          </button>
+                          </WriteButton>
                           {editable && (
                             <div className="flex shrink-0 gap-1">
                               <button
@@ -322,14 +323,16 @@ export function AdminProcurementPanel({
                               >
                                 <Pencil className="size-3.5" />
                               </button>
-                              <button
+                              <WriteButton
                                 type="button"
+                                spinner="replace"
+                                pending={busyId === request.id}
                                 onClick={() => onDeleteQuote(request.id, quote.id)}
                                 className="grid size-7 place-items-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
                                 aria-label="Delete quotation"
                               >
                                 <Trash2 className="size-3.5" />
-                              </button>
+                              </WriteButton>
                             </div>
                           )}
                         </div>

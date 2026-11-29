@@ -4,6 +4,7 @@ import { ArrowLeft, CalendarClock, Link2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { bookingKeys, useAddLinkedFacilities } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
 import {
@@ -154,8 +155,7 @@ export function FacilityLinkPanel({
     quantities.some((item) => !item.valid) ||
     !reasonValid ||
     dayQuery.isLoading ||
-    dayQuery.isError ||
-    add.isPending;
+    dayQuery.isError;
 
   const pick = (id: string) => {
     if (id === pickedId) return;
@@ -390,16 +390,15 @@ export function FacilityLinkPanel({
       </label>
 
       <div className="mt-4 flex justify-end">
-        <button
+        <WriteButton
           type="button"
+          pending={add.isPending}
           disabled={blocked}
-          onClick={() => {
-            void confirm();
-          }}
+          onClick={() => confirm()}
           className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
         >
           {add.isPending ? "Adding…" : "Confirm"}
-        </button>
+        </WriteButton>
       </div>
     </div>
   );

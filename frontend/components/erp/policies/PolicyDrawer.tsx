@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { useRef } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   BadgeCheck,
   CalendarDays,
@@ -79,7 +80,7 @@ export function PolicyDrawer({
   approving?: boolean;
   rejecting?: boolean;
   onClose: () => void;
-  onApprove?: () => void;
+  onApprove?: () => void | Promise<unknown>;
   onReject?: () => void;
   onSelectVersion?: (policy: PolicyDocument) => void;
 }) {
@@ -306,23 +307,24 @@ export function PolicyDrawer({
             </div>
 
             {canReview && doc.status === "PENDING" && (
-              <div className="flex gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
+              <div className="grid grid-cols-2 gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
                 <button
                   type="button"
                   disabled={rejecting || approving}
                   onClick={onReject}
-                  className="btn-outline flex-1 rounded-xl px-3 py-2.5 text-sm text-rose-700 hover:scale-[1.01] active:scale-[0.99] dark:text-rose-300"
+                  className="btn-outline w-full rounded-xl px-3 py-2.5 text-sm text-rose-700 hover:scale-[1.01] active:scale-[0.99] dark:text-rose-300"
                 >
                   Reject
                 </button>
-                <button
+                <WriteButton
                   type="button"
-                  disabled={approving || rejecting}
-                  onClick={onApprove}
-                  className="btn-primary flex-1 rounded-xl px-3 py-2.5 text-sm hover:scale-[1.01] active:scale-[0.99]"
+                  pending={approving}
+                  disabled={rejecting}
+                  onClick={() => onApprove?.()}
+                  className="btn-primary w-full rounded-xl px-3 py-2.5 text-sm hover:scale-[1.01] active:scale-[0.99]"
                 >
                   {approving ? "Approving…" : "Approve"}
-                </button>
+                </WriteButton>
               </div>
             )}
     </ViewDrawerChrome>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
 import { ClassroomSettings } from "@/components/erp/settings/ClassroomSettings";
@@ -55,6 +56,7 @@ export function UploadSettings() {
   const [confirmLogoOpen, setConfirmLogoOpen] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const policyGuard = useSubmitGuard(policyBusy || updateSettings.isPending);
 
   const showLimits = canManageUploadLimits(view);
   const showLeadTimes = canManageBookingLeadTimes(view);
@@ -96,7 +98,7 @@ export function UploadSettings() {
 
   const saveLimits = () => {
     if (!showLimits) return;
-    void updateSettings.mutateAsync({
+    return updateSettings.mutateAsync({
       maxPhotoSizeMB: Number(photo),
       maxDocumentSizeMB: Number(document),
       actorRole: view,
@@ -154,23 +156,25 @@ export function UploadSettings() {
     }
   };
 
-  const onPolicySelected = async (file: File | null) => {
-    if (!file || !settingsQuery.data || !showPolicy) return;
-    setPolicyBusy(true);
-    try {
-      assertPdfFile(file, settingsQuery.data.maxDocumentSizeMB);
-      const dataUrl = await readFileAsDataUrl(file);
-      await updateSettings.mutateAsync({
-        leavePolicyPdfUrl: dataUrl,
-        leavePolicyFileName: file.name,
-        actorRole: view,
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not upload leave policy");
-    } finally {
-      setPolicyBusy(false);
-      if (policyInputRef.current) policyInputRef.current.value = "";
-    }
+  const onPolicySelected = (file: File | null) => {
+    void policyGuard.run(async () => {
+      if (!file || !settingsQuery.data || !showPolicy) return;
+      setPolicyBusy(true);
+      try {
+        assertPdfFile(file, settingsQuery.data.maxDocumentSizeMB);
+        const dataUrl = await readFileAsDataUrl(file);
+        await updateSettings.mutateAsync({
+          leavePolicyPdfUrl: dataUrl,
+          leavePolicyFileName: file.name,
+          actorRole: view,
+        });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not upload leave policy");
+      } finally {
+        setPolicyBusy(false);
+        if (policyInputRef.current) policyInputRef.current.value = "";
+      }
+    });
   };
 
   const clearPolicy = async () => {
@@ -207,14 +211,15 @@ export function UploadSettings() {
     <div className="mx-auto max-w-4xl space-y-8">
       <PageHeader eyebrow="Admin" title="Settings">
         {showLimits && (
-          <button
+          <WriteButton
             type="button"
-            disabled={updateSettings.isPending || settingsQuery.isLoading}
-            onClick={saveLimits}
+            pending={updateSettings.isPending}
+            disabled={settingsQuery.isLoading}
+            onClick={() => saveLimits()}
             className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {updateSettings.isPending ? "Saving…" : "Save limits"}
-          </button>
+          </WriteButton>
         )}
       </PageHeader>
 
@@ -315,14 +320,15 @@ export function UploadSettings() {
                     : "Upload logo"}
               </button>
               {logoPreview && (
-                <button
+                <WriteButton
                   type="button"
-                  disabled={logoBusy || updateSettings.isPending || confirmLogoOpen}
-                  onClick={() => void clearLogo()}
+                  pending={logoBusy || updateSettings.isPending}
+                  disabled={confirmLogoOpen}
+                  onClick={() => clearLogo()}
                   className="btn-outline h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
                 >
                   Remove
-                </button>
+                </WriteButton>
               )}
             </div>
           </div>
@@ -372,25 +378,26 @@ export function UploadSettings() {
                 className="hidden"
                 onChange={(event) => void onPolicySelected(event.target.files?.[0] ?? null)}
               />
-              <button
+              <WriteButton
                 type="button"
-                disabled={policyBusy || updateSettings.isPending || settingsQuery.isLoading}
+                pending={policyBusy || updateSettings.isPending}
+                disabled={settingsQuery.isLoading}
                 onClick={() => policyInputRef.current?.click()}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 <Upload className="size-3.5" />
                 {policyBusy ? "Uploading…" : hasPolicy ? "Replace PDF" : "Upload PDF"}
-              </button>
+              </WriteButton>
               {hasPolicy && (
-                <button
+                <WriteButton
                   type="button"
-                  disabled={policyBusy || updateSettings.isPending}
-                  onClick={() => void clearPolicy()}
+                  pending={policyBusy || updateSettings.isPending}
+                  onClick={() => clearPolicy()}
                   className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
                 >
                   <Trash2 className="size-3.5" />
                   Remove
-                </button>
+                </WriteButton>
               )}
             </div>
           </div>
@@ -463,14 +470,15 @@ export function UploadSettings() {
             >
               Cancel
             </AlertDialogCancel>
-            <button
+            <WriteButton
               type="button"
-              disabled={logoBusy || !pendingLogo}
-              onClick={() => void confirmLogoUpload()}
+              pending={logoBusy}
+              disabled={!pendingLogo}
+              onClick={() => confirmLogoUpload()}
               className="btn-primary inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
               {logoBusy ? "Uploading…" : "Confirm"}
-            </button>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { SearchableTicketSelect } from "@/components/erp/assets/SearchableTicketSelect";
 import { useCreateProcurement } from "@/hooks/use-assets";
 import { useTickets } from "@/hooks/use-tickets";
@@ -188,15 +189,14 @@ export function ProcurementFormDialog({
               >
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={createRequest.isPending}
-                onClick={() => void submit()}
+                pending={createRequest.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {createRequest.isPending ? "Submitting…" : "Create request"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

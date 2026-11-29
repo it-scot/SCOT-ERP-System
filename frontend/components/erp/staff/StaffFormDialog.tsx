@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
+import { buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -775,9 +776,10 @@ export function StaffFormDialog({
                       maxLength={150}
                     />
                     <div className="flex gap-2">
-                      <button
+                      <WriteButton
                         type="button"
-                        disabled={createDesignation.isPending || !newDesignation.trim()}
+                        pending={createDesignation.isPending}
+                        disabled={!newDesignation.trim()}
                         onClick={async () => {
                           const name = newDesignation.trim().replace(/\s+/g, " ");
                           if (!name) return;
@@ -796,7 +798,7 @@ export function StaffFormDialog({
                         className="btn-primary inline-flex h-9 items-center rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
                       >
                         {createDesignation.isPending ? "Saving…" : "Save"}
-                      </button>
+                      </WriteButton>
                       <button
                         type="button"
                         onClick={() => {
@@ -1333,14 +1335,14 @@ export function StaffFormDialog({
               Back
             </button>
             {isLastStep ? (
-              <button
+              <WriteButton
                 type="button"
-                disabled={saving}
-                onClick={() => void submit()}
+                pending={saving}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 {saving ? "Saving…" : editing ? "Save changes" : "Create staff"}
-              </button>
+              </WriteButton>
             ) : (
               <button
                 type="button"
@@ -1375,17 +1377,19 @@ export function StaffFormDialog({
           <AlertDialogCancel className="cursor-pointer" disabled={saving}>
             Cancel
           </AlertDialogCancel>
-          <AlertDialogAction
-            disabled={saving || !pendingPayload}
-            className="cursor-pointer"
+          <WriteButton
+            type="button"
+            pending={saving}
+            disabled={!pendingPayload}
+            className={cn(buttonVariants(), "cursor-pointer")}
             onClick={(event) => {
               event.preventDefault();
               if (!pendingPayload) return;
-              void persist(pendingPayload);
+              return persist(pendingPayload);
             }}
           >
             {saving ? "Saving…" : "Yes, change Staff ID"}
-          </AlertDialogAction>
+          </WriteButton>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

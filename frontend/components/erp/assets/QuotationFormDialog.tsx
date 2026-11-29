@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FileText, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useAddQuotationsBatch } from "@/hooks/use-assets";
 import { useSettings } from "@/hooks/use-settings";
 import type { ProcurementRequest, QuotationItemPayload } from "@/lib/assets";
@@ -257,11 +258,10 @@ export function QuotationFormDialog({
               >
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={addBatch.isPending}
-                onClick={() => void submit()}
+                pending={addBatch.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {addBatch.isPending
@@ -269,7 +269,7 @@ export function QuotationFormDialog({
                   : drafts.length === 1
                     ? "Save quotation"
                     : `Save ${drafts.length} quotations`}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

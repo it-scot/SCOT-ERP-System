@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   useCreatePolicyType,
   usePolicyTypes,
@@ -188,14 +189,14 @@ export function PolicyUploadDialog({
                     placeholder="e.g. Leave, IT, General"
                     className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
-                  <button
+                  <WriteButton
                     type="button"
-                    disabled={createType.isPending}
-                    onClick={() => void addType()}
+                    pending={createType.isPending}
+                    onClick={() => addType()}
                     className="btn-primary shrink-0 rounded-xl px-3 py-2 text-sm"
                   >
                     Add
-                  </button>
+                  </WriteButton>
                 </div>
               )}
 
@@ -245,14 +246,14 @@ export function PolicyUploadDialog({
               <button type="button" onClick={onClose} className="btn-ghost px-3 py-2 text-sm">
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={upload.isPending}
-                onClick={() => void submit()}
+                pending={upload.isPending}
+                onClick={() => submit()}
                 className="btn-primary rounded-xl px-4 py-2 text-sm disabled:opacity-60"
               >
                 {upload.isPending ? "Uploading…" : "Upload for approval"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

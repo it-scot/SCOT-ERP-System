@@ -5,6 +5,7 @@ import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   useAssetTypes,
   useCreateAssetType,
@@ -189,15 +190,15 @@ export function ManageAssetTypesDialog({
                       maxLength={4}
                       className={cn(field, "sm:w-28 font-mono")}
                     />
-                    <button
+                    <WriteButton
                       type="button"
-                      disabled={createType.isPending}
-                      onClick={() => void submitCreate()}
+                      pending={createType.isPending}
+                      onClick={() => submitCreate()}
                       className="btn-primary inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       <Plus className="size-3.5" />
                       {createType.isPending ? "Adding…" : "Add"}
-                    </button>
+                    </WriteButton>
                   </div>
                 </div>
 
@@ -232,14 +233,14 @@ export function ManageAssetTypesDialog({
                                 className={cn(field, "sm:w-24 font-mono")}
                               />
                               <div className="flex gap-2">
-                                <button
+                                <WriteButton
                                   type="button"
-                                  disabled={updateType.isPending}
-                                  onClick={() => void submitEdit()}
+                                  pending={updateType.isPending}
+                                  onClick={() => submitEdit()}
                                   className="btn-primary h-9 rounded-lg px-3 text-xs font-medium disabled:opacity-60 cursor-pointer"
                                 >
                                   Save
-                                </button>
+                                </WriteButton>
                                 <button
                                   type="button"
                                   onClick={() => setEditing(null)}
@@ -290,14 +291,14 @@ export function ManageAssetTypesDialog({
                                   >
                                     <Pencil className="size-3" /> Edit
                                   </button>
-                                  <button
+                                  <WriteButton
                                     type="button"
-                                    disabled={updateType.isPending}
-                                    onClick={() => void toggleActive(row)}
+                                    pending={updateType.isPending}
+                                    onClick={() => toggleActive(row)}
                                     className="btn-outline h-8 rounded-lg px-2 text-[11px] disabled:opacity-60 cursor-pointer"
                                   >
                                     {row.isActive ? "Disable" : "Enable"}
-                                  </button>
+                                  </WriteButton>
                                   <button
                                     type="button"
                                     onClick={() => setDeleteTarget(row)}

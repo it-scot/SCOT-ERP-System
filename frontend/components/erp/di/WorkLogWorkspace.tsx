@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardList, Pencil, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/erp/AppShell";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { WorkLogDialog } from "@/components/erp/di/WorkLogDialog";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
@@ -186,9 +187,9 @@ export function WorkLogWorkspace() {
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={removeLog.isPending}
+                pending={removeLog.isPending}
                 onClick={() => {
                   removeLog.mutate(
                     { id: pendingDelete.id, actorUserId, actorRole: "DI" },
@@ -198,7 +199,7 @@ export function WorkLogWorkspace() {
                 className="h-9 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white disabled:opacity-60"
               >
                 {removeLog.isPending ? "Deleting…" : "Delete"}
-              </button>
+              </WriteButton>
             </div>
           </div>
         </div>

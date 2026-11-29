@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { HeartHandshake, Save, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -60,15 +61,16 @@ export function ProfileOverview({
               A short bio visible on your profile. Only you can edit this.
             </p>
           </div>
-          <button
+          <WriteButton
             type="button"
-            disabled={!dirty || saving}
-            onClick={() => void save()}
+            pending={saving}
+            disabled={!dirty}
+            onClick={() => save()}
             className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Save className="size-3.5" />
             {saving ? "Saving…" : "Save bio"}
-          </button>
+          </WriteButton>
         </div>
         <Textarea
           value={bio}

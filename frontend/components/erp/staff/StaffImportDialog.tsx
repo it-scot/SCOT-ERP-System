@@ -3,6 +3,7 @@
 import { Copy, ExternalLink, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   Dialog,
   DialogContent,
@@ -134,8 +135,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
 
   const allErrors = [...errors, ...serverErrors];
   const hasErrors = allErrors.length > 0;
-  const canImport =
-    Boolean(file) && rows.length > 0 && !hasErrors && !importStaff.isPending && !parsing;
+  const canImport = Boolean(file) && rows.length > 0 && !hasErrors && !parsing;
 
   const confirmImport = async () => {
     if (!file || !canImport) return;
@@ -328,14 +328,15 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
           >
             Cancel
           </button>
-          <button
+          <WriteButton
             type="button"
+            pending={importStaff.isPending}
             disabled={!canImport}
-            onClick={() => void confirmImport()}
+            onClick={() => confirmImport()}
             className="btn-primary h-9 rounded-lg px-3 text-sm disabled:opacity-40 cursor-pointer"
           >
             {importStaff.isPending ? "Importing…" : "Confirm import"}
-          </button>
+          </WriteButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

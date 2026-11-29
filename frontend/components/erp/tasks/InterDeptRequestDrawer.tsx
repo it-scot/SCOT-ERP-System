@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { useRef } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   ArrowLeftRight,
   Building2,
@@ -32,7 +33,6 @@ import { RefreshingIndicator } from "@/components/erp/tasks/RefreshingIndicator"
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -40,6 +40,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   useCancelInterDeptRequest,
   useInterDeptRequest,
@@ -293,9 +295,9 @@ export function InterDeptRequestDrawer({
 
         {role === "assignee" && myAssignment && nextAssignmentStatus && (
           <div className="flex justify-end gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
-            <button
+            <WriteButton
               type="button"
-              disabled={updateAssignment.isPending}
+              pending={updateAssignment.isPending}
               onClick={() =>
                 updateAssignment.mutate({
                   requestId: detail.id,
@@ -308,7 +310,7 @@ export function InterDeptRequestDrawer({
               {updateAssignment.isPending
                 ? "Updating…"
                 : INTER_DEPT_ASSIGNMENT_NEXT_LABEL[myAssignment.status]}
-            </button>
+            </WriteButton>
           </div>
         )}
       </ViewDrawerChrome>
@@ -342,9 +344,10 @@ export function InterDeptRequestDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={cancel.isPending}>Keep request</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-rose-600 text-white hover:bg-rose-700"
-              disabled={cancel.isPending}
+            <WriteButton
+              type="button"
+              pending={cancel.isPending}
+              className={cn(buttonVariants(), "bg-rose-600 text-white hover:bg-rose-700")}
               onClick={(event) => {
                 event.preventDefault();
                 cancel.mutate(detail.id, {
@@ -356,7 +359,7 @@ export function InterDeptRequestDrawer({
               }}
             >
               {cancel.isPending ? "Cancelling…" : "Cancel request"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

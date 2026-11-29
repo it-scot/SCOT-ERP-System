@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { useRef } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import {
   Building2,
   CalendarClock,
@@ -33,7 +34,6 @@ import { TaskAssigneesList } from "@/components/erp/tasks/TaskAssigneesList";
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -41,6 +41,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   useAddTaskAttachments,
   useAddTaskComment,
@@ -94,6 +96,7 @@ export function TaskDrawer({
   const cancel = useCancelTask(actorUserId);
   const addComment = useAddTaskComment(actorUserId);
   const addAttachments = useAddTaskAttachments(actorUserId);
+  const uploadGuard = useSubmitGuard(addAttachments.isPending);
   const settingsQuery = useSettings();
 
   const [editOpen, setEditOpen] = useState(false);
@@ -307,10 +310,11 @@ export function TaskDrawer({
                     accept={TASK_ATTACHMENT_ACCEPT}
                     multiple
                     className="hidden"
-                    disabled={addAttachments.isPending}
+                    disabled={uploadGuard.pending}
                     onChange={(event) => {
-                      void onUpload(event.target.files);
+                      const files = event.target.files;
                       event.target.value = "";
+                      void uploadGuard.run(() => onUpload(files));
                     }}
                   />
                 </label>
@@ -377,14 +381,14 @@ export function TaskDrawer({
                   className="w-full rounded-xl border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
                 <div className="flex justify-end">
-                  <button
+                  <WriteButton
                     type="button"
-                    disabled={addComment.isPending}
-                    onClick={() => void submitComment()}
+                    pending={addComment.isPending}
+                    onClick={() => submitComment()}
                     className="h-9 rounded-xl border px-3 text-xs font-medium transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] disabled:opacity-60"
                   >
                     {addComment.isPending ? "Posting…" : "Post comment"}
-                  </button>
+                  </WriteButton>
                 </div>
               </div>
             )}
@@ -394,24 +398,24 @@ export function TaskDrawer({
         {(canUpdate || canReview) && (
           <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
             {canUpdate && nextStatus && (
-              <button
+              <WriteButton
                 type="button"
-                disabled={updateStatus.isPending}
+                pending={updateStatus.isPending}
                 onClick={() => updateStatus.mutate({ id: detail.id, status: nextStatus })}
                 className="btn-primary h-10 rounded-xl px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : TASK_NEXT_LABEL[detail.status]}
-              </button>
+              </WriteButton>
             )}
             {canReview && (
-              <button
+              <WriteButton
                 type="button"
-                disabled={review.isPending}
+                pending={review.isPending}
                 onClick={() => review.mutate(detail.id)}
                 className="btn-primary h-10 rounded-xl px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {review.isPending ? "Reviewing…" : "Mark as reviewed"}
-              </button>
+              </WriteButton>
             )}
           </div>
         )}
@@ -448,9 +452,10 @@ export function TaskDrawer({
             <AlertDialogCancel className="cursor-pointer" disabled={cancel.isPending}>
               Keep task
             </AlertDialogCancel>
-            <AlertDialogAction
-              className="cursor-pointer bg-rose-600 text-white hover:bg-rose-700"
-              disabled={cancel.isPending}
+            <WriteButton
+              type="button"
+              pending={cancel.isPending}
+              className={cn(buttonVariants(), "cursor-pointer bg-rose-600 text-white hover:bg-rose-700")}
               onClick={(event) => {
                 event.preventDefault();
                 cancel.mutate(detail.id, {
@@ -462,7 +467,7 @@ export function TaskDrawer({
               }}
             >
               {cancel.isPending ? "Cancelling…" : "Cancel task"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
