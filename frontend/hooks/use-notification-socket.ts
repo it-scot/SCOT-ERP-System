@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
 import { toast } from "sonner";
 import { notificationKeys } from "@/hooks/use-notifications";
+import { bindTicketRealtime } from "@/hooks/use-ticket-socket";
 import type { AppNotification, NotificationList, NotificationType } from "@/lib/notifications";
 
 const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api").replace(
@@ -110,10 +111,12 @@ export function useNotificationSocket(userId: string | null) {
 
     socket.on("connect", join);
     socket.on("notification.created", onCreated);
+    const unbindTickets = bindTicketRealtime(socket, queryClient, userId);
 
     return () => {
       socket.off("connect", join);
       socket.off("notification.created", onCreated);
+      unbindTickets();
       socket.disconnect();
     };
   }, [queryClient, userId]);

@@ -45,6 +45,14 @@ export class NotificationsGateway implements OnGatewayConnection {
     return { ok: true };
   }
 
+  emitToUsers(userIds: Iterable<string>, event: string, payload: unknown) {
+    if (!this.server) return;
+    for (const userId of new Set(userIds)) {
+      if (!userId) continue;
+      this.server.to(userRoom(userId)).emit(event, payload);
+    }
+  }
+
   emitCreated(notification: LiveNotification) {
     if (!this.server) return;
     const createdAt =
