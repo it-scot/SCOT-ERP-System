@@ -16,6 +16,7 @@ import { SaveFacilityLinkDto } from './dto/save-facility-link.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
+import { FindPublicBookingsQueryDto } from './dto/find-public-bookings-query.dto';
 import { FindMyBookingsQueryDto } from './dto/find-my-bookings-query.dto';
 
 @Controller('bookings')
@@ -26,6 +27,12 @@ export class BookingsController {
   @HttpCode(HttpStatus.CREATED)
   create(@Body() dto: CreateBookingDto) {
     return this.bookings.create(dto);
+  }
+
+  /** Public, read-only classroom schedule. No authentication; returns only safe fields. */
+  @Get('public')
+  listPublic(@Query() query: FindPublicBookingsQueryDto) {
+    return this.bookings.listPublic(query);
   }
 
   @Get('facilities')

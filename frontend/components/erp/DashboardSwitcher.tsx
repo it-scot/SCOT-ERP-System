@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { FlaskConical, X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
@@ -11,9 +12,16 @@ import {
   useSwitcherIdentities,
   type SwitcherIdentity,
 } from "@/hooks/use-dashboard-actor";
+import { isPublicRoute } from "@/lib/public-routes";
 import { cn } from "@/lib/utils";
 
 export function DashboardSwitcher() {
+  const path = usePathname();
+  if (isPublicRoute(path)) return null;
+  return <DevDashboardSwitcher />;
+}
+
+function DevDashboardSwitcher() {
   const { view, setView } = useDashboardView();
   const { selectActor } = useSwitcherActors();
   const actor = useDashboardActor();

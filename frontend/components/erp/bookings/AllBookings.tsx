@@ -19,6 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { BookingStatusPill } from "@/components/erp/bookings/BookingStatusPill";
 import { CancelBookingDialog } from "@/components/erp/bookings/MyBookings";
 import { DrawerDarkHeader, DrawerMetaRow, DrawerSection } from "@/components/erp/tasks/DrawerMeta";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -35,7 +36,6 @@ import {
   extraSeatsNote,
   formatDateHeading,
   formatMinutes,
-  type BookingDisplayStatus,
   type BookingListStatus,
   type BookingRecord,
   type ClassroomSummary,
@@ -68,23 +68,6 @@ const EMPTY_FILTERS: Filters = {
 const fieldClass =
   "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
 const labelClass = "block text-xs font-medium text-slate-600 dark:text-slate-300";
-
-const STATUS_STYLES: Record<BookingDisplayStatus, string> = {
-  Confirmed:
-    "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300",
-  Completed:
-    "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
-  Cancelled:
-    "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300",
-};
-
-function BookingStatusPill({ status }: { status: BookingDisplayStatus }) {
-  return (
-    <span className={`rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap ${STATUS_STYLES[status]}`}>
-      {status}
-    </span>
-  );
-}
 
 function roomLabel(booking: BookingRecord) {
   if (booking.type === "CLASSROOM" && booking.classroom) return booking.classroom.name;

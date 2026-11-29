@@ -75,6 +75,16 @@ export function colomboDayBounds(date: string): BookingSlot {
   };
 }
 
+/** Today's calendar day in Asia/Colombo as YYYY-MM-DD. */
+export function colomboToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
 export function formatColombo(date: Date): string {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Colombo',

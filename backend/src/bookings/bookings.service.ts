@@ -21,6 +21,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   BookingSlot,
   colomboDayBounds,
+  colomboToday,
   expandSlots,
   formatColombo,
   parseBookingRange,
@@ -32,6 +33,7 @@ import { SaveFacilityLinkDto } from './dto/save-facility-link.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
+import { FindPublicBookingsQueryDto } from './dto/find-public-bookings-query.dto';
 import { FindMyBookingsQueryDto } from './dto/find-my-bookings-query.dto';
 import { DEFAULT_CLASSROOM_LEAD_TIME_HOURS } from './facility-catalog';
 
@@ -105,6 +107,26 @@ const BLOCKED_BOOKER_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
 ];
+
+const REASON_LABELS: Record<BookingReasonType, string> = {
+  CLASS_CONDUCTION: 'Class Conduction',
+  LECTURE_CONDUCTION: 'Lecture Conduction',
+  EXAM_CONDUCTION: 'Exam Conduction',
+  CLEARANCE: 'Clearance',
+  OTHER: 'Other',
+};
+
+/** The chosen reason, or the typed text for Other and for older bookings that only have text. */
+function publicReasonText(
+  type: BookingReasonType | null,
+  text: string | null,
+): string | null {
+  if (!type) return text?.trim() || null;
+  if (type === BookingReasonType.OTHER) {
+    return text?.trim() ? `Other: ${text.trim()}` : 'Other';
+  }
+  return REASON_LABELS[type];
+}
 
 @Injectable()
 export class BookingsService {
@@ -393,6 +415,103 @@ export class BookingsService {
       page,
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  /**
+   * Read-only public schedule of classroom bookings for one Asia/Colombo day. No authentication.
+   * Only these fields leave this method: time, room, building, department name, the names of the
+   * people the booking is for, the reason, seats, extra facilities and status.
+   * Never selected: booker, emails, phone numbers, employee ids, special note, booking or user ids.
+   */
+  async listPublic(query: FindPublicBookingsQueryDto) {
+    const date = query.date ?? colomboToday();
+    const status = query.status ?? 'CONFIRMED';
+    const day = colomboDayBounds(date);
+    const now = new Date();
+
+    const where: Prisma.BookingWhereInput = {
+      type: BookingType.CLASSROOM,
+      linkedClassroomBookingId: null,
+      startDateTime: { lt: day.end },
+      endDateTime: { gt: day.start },
+      classroom: query.building
+        ? { is: { location: query.building } }
+        : { isNot: null },
+    };
+    if (status === 'CANCELLED') {
+      where.status = BookingStatus.CANCELLED;
+    } else if (status === 'CONFIRMED') {
+      where.status = BookingStatus.CONFIRMED;
+      where.endDateTime = { gt: day.start, gte: now };
+    } else if (status === 'COMPLETED') {
+      where.status = BookingStatus.CONFIRMED;
+      where.endDateTime = { gt: day.start, lt: now };
+    }
+
+    const [rows, buildingRows] = await this.prisma.$transaction([
+      this.prisma.booking.findMany({
+        where,
+        select: {
+          startDateTime: true,
+          endDateTime: true,
+          status: true,
+          reasonType: true,
+          reason: true,
+          seatCount: true,
+          classroom: { select: { name: true, location: true } },
+          department: { select: { name: true } },
+          bookedFor: {
+            select: { user: { select: { fullName: true } } },
+            orderBy: { user: { fullName: 'asc' } },
+          },
+          linkedFacilities: {
+            select: {
+              status: true,
+              quantity: true,
+              facilityType: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: [{ startDateTime: 'asc' }, { id: 'asc' }],
+        take: 500,
+      }),
+      this.prisma.classroom.findMany({
+        where: { isActive: true },
+        select: { location: true },
+        distinct: ['location'],
+        orderBy: { location: 'asc' },
+      }),
+    ]);
+
+    return {
+      date,
+      buildings: buildingRows.map((row) => row.location),
+      items: rows.map((row) => {
+        const cancelled = row.status === BookingStatus.CANCELLED;
+        return {
+          startDateTime: row.startDateTime,
+          endDateTime: row.endDateTime,
+          room: row.classroom?.name ?? '',
+          building: row.classroom?.location ?? '',
+          department: row.department?.name ?? null,
+          bookFor: row.bookedFor.map((entry) => entry.user.fullName),
+          reason: publicReasonText(row.reasonType, row.reason),
+          seats: row.seatCount,
+          facilities: row.linkedFacilities
+            .filter((link) => cancelled || link.status === BookingStatus.CONFIRMED)
+            .filter((link) => link.facilityType)
+            .map((link) => ({
+              name: link.facilityType?.name ?? '',
+              quantity: link.quantity,
+            })),
+          status: cancelled
+            ? 'CANCELLED'
+            : row.endDateTime.getTime() < now.getTime()
+              ? 'COMPLETED'
+              : 'CONFIRMED',
+        };
+      }),
     };
   }
 

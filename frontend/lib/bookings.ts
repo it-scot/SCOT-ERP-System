@@ -224,6 +224,51 @@ export function fetchAllBookings(query: AllBookingsQuery) {
   });
 }
 
+export type PublicBookingsFilter = "CONFIRMED" | "COMPLETED" | "CANCELLED" | "ALL";
+
+export const PUBLIC_STATUS_OPTIONS: Array<{ value: PublicBookingsFilter; label: string }> = [
+  { value: "CONFIRMED", label: "Confirmed" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELLED", label: "Cancelled" },
+  { value: "ALL", label: "All statuses" },
+];
+
+/** One row of the public schedule. No booker, email, note, or id. */
+export type PublicBooking = {
+  startDateTime: string;
+  endDateTime: string;
+  room: string;
+  building: string;
+  department: string | null;
+  /** Names of the people the booking is for. */
+  bookFor: string[];
+  reason: string | null;
+  seats: number | null;
+  facilities: Array<{ name: string; quantity: number }>;
+  status: "CONFIRMED" | "COMPLETED" | "CANCELLED";
+};
+
+export type PublicBookingsResponse = {
+  date: string;
+  buildings: string[];
+  items: PublicBooking[];
+};
+
+export type PublicBookingsQuery = {
+  date: string;
+  building?: string;
+  status: PublicBookingsFilter;
+};
+
+/** No authentication. Read-only classroom schedule for one day. */
+export function fetchPublicBookings(query: PublicBookingsQuery) {
+  return apiGet<PublicBookingsResponse>("/bookings/public", {
+    date: query.date,
+    building: query.building || undefined,
+    status: query.status,
+  });
+}
+
 export type BookingDisplayStatus = "Confirmed" | "Completed" | "Cancelled";
 
 /** Confirmed bookings that have ended read as Completed. */

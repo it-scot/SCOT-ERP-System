@@ -7,6 +7,7 @@ import {
   createClassroom,
   fetchAllBookings,
   fetchBookingsOnDate,
+  fetchPublicBookings,
   fetchClassrooms,
   fetchFacilities,
   fetchMyBookings,
@@ -14,6 +15,7 @@ import {
   updateClassroom,
   type AddLinkedFacilitiesPayload,
   type AllBookingsQuery,
+  type PublicBookingsQuery,
   type BookingRecord,
   type BookingType,
   type CancelBookingPayload,
@@ -68,6 +70,17 @@ export function useAllBookings(query: AllBookingsQuery, enabled = true) {
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
+  });
+}
+
+/** Public schedule. Refreshes every minute so a lobby screen stays current. */
+export function usePublicBookings(query: PublicBookingsQuery) {
+  return useQuery({
+    queryKey: ["bookings", "public", query] as const,
+    queryFn: () => fetchPublicBookings(query),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 }
 

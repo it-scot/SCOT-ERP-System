@@ -45,6 +45,7 @@ import {
   isStaffDashboard,
   type DashboardView,
 } from "@/lib/dashboard-view";
+import { isPublicRoute } from "@/lib/public-routes";
 import { cn } from "@/lib/utils";
 
 type NavItem = {
@@ -345,7 +346,14 @@ function SidebarNav({
   );
 }
 
+/** Public pages (for example /bookings/public) skip the staff shell, its data hooks, and its role redirects. */
 export function AppShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  if (isPublicRoute(path)) return <>{children}</>;
+  return <StaffShell>{children}</StaffShell>;
+}
+
+function StaffShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { toggle: toggleTheme } = useTheme();
