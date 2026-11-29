@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsGateway } from './notifications.gateway';
+import { isRealtimeNotification } from './notifications.realtime';
 
 type NotificationClient = Prisma.TransactionClient | PrismaService;
 
@@ -39,7 +41,12 @@ const notificationSelect = {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: NotificationsGateway,
+  ) {}
 
   async create(
     data: {
@@ -137,7 +144,7 @@ export class NotificationsService {
       }
     }
 
-    return db.notification.create({
+    const created = await db.notification.create({
       data: {
         userId: data.userId,
         type: data.type,
@@ -154,6 +161,18 @@ export class NotificationsService {
       },
       select: notificationSelect,
     });
+
+    // A transaction client has not committed yet. Those rows stay on the poll.
+    if (db === this.prisma && isRealtimeNotification(created.type)) {
+      try {
+        this.realtime.emitCreated(created);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'emit failed';
+        this.logger.warn(`Saved notification ${created.id} was not pushed: ${message}`);
+      }
+    }
+
+    return created;
   }
 
   async findForUser(userId: string) {

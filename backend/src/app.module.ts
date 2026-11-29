@@ -35,6 +35,7 @@ import {
           ttl: 1_000,
           limit: 1,
           skipIf: (context) => {
+            if (context.getType() !== 'http') return true;
             const req = context.switchToHttp().getRequest<{
               method?: string;
               originalUrl?: string;

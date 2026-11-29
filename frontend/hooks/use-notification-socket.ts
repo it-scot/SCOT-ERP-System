@@ -1,0 +1,120 @@
+"use client";
+
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { io, type Socket } from "socket.io-client";
+import { toast } from "sonner";
+import { notificationKeys } from "@/hooks/use-notifications";
+import type { AppNotification, NotificationList, NotificationType } from "@/lib/notifications";
+
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api").replace(
+  /\/api\/?$/,
+  "",
+);
+
+function readString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function toNotification(value: unknown): AppNotification | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const id = readString(row.id);
+  const userId = readString(row.userId);
+  const type = readString(row.type);
+  const title = readString(row.title);
+  const message = typeof row.message === "string" ? row.message : null;
+  const createdAt = readString(row.createdAt);
+  if (!id || !userId || !type || !title || message === null || !createdAt) return null;
+  if (typeof row.isRead !== "boolean") return null;
+
+  const ticket =
+    row.ticket && typeof row.ticket === "object"
+      ? (row.ticket as AppNotification["ticket"])
+      : null;
+  const procurementRequest =
+    row.procurementRequest && typeof row.procurementRequest === "object"
+      ? (row.procurementRequest as AppNotification["procurementRequest"])
+      : null;
+
+  return {
+    id,
+    userId,
+    type: type as NotificationType,
+    title,
+    message,
+    ticketId: readString(row.ticketId),
+    leaveRequestId: readString(row.leaveRequestId),
+    taskId: readString(row.taskId),
+    interDeptRequestId: readString(row.interDeptRequestId),
+    procurementRequestId: readString(row.procurementRequestId),
+    assetDocumentId: readString(row.assetDocumentId),
+    assetId: readString(row.assetId),
+    policyDocumentId: readString(row.policyDocumentId),
+    isRead: row.isRead,
+    createdAt,
+    ticket,
+    procurementRequest,
+  };
+}
+
+function prependNotification(current: NotificationList, item: AppNotification): NotificationList {
+  if (current.items.some((existing) => existing.id === item.id)) return current;
+  return {
+    items: [item, ...current.items].slice(0, 50),
+    unreadCount: current.unreadCount + (item.isRead ? 0 : 1),
+    readCount: current.readCount,
+  };
+}
+
+/**
+ * Follows the dashboard switcher identity. Socket.IO reconnects on its own
+ * and joins `user:{id}` again. The 10s notification poll stays as fallback.
+ */
+export function useNotificationSocket(userId: string | null) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!userId) return;
+
+    let socket: Socket;
+    try {
+      socket = io(`${API_ORIGIN}/notifications`, {
+        transports: ["websocket", "polling"],
+        reconnection: true,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 8000,
+      });
+    } catch {
+      return;
+    }
+
+    const join = () => {
+      socket.emit("join", { userId });
+    };
+
+    const onCreated = (payload: unknown) => {
+      try {
+        const item = toNotification(payload);
+        if (!item || item.userId !== userId) return;
+        queryClient.setQueryData<NotificationList>(notificationKeys.byUser(userId), (current) =>
+          current ? prependNotification(current, item) : current,
+        );
+        toast(item.title, { id: item.id, description: item.message });
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.byUser(userId) });
+      } catch {
+        // The 10s poll still refreshes the bell.
+      }
+    };
+
+    socket.on("connect", join);
+    socket.on("notification.created", onCreated);
+
+    return () => {
+      socket.off("connect", join);
+      socket.off("notification.created", onCreated);
+      socket.disconnect();
+    };
+  }, [queryClient, userId]);
+}

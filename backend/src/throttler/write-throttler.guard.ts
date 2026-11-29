@@ -36,6 +36,7 @@ function readActorId(source: unknown): string | undefined {
 @Injectable()
 export class WriteThrottlerGuard extends ThrottlerGuard {
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
+    if (context.getType() !== 'http') return true;
     const { req } = this.getRequestResponse(context);
     const method = typeof req.method === 'string' ? req.method.toUpperCase() : '';
     if (READ_METHODS.has(method)) return true;
