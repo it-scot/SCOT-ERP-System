@@ -148,7 +148,7 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 - Prevent common attacks: SQL Injection, XSS, CSRF, IDOR.
 - Set proper CORS configuration.
 - Use environment variables for all secrets. Never hardcode credentials.
-- Implement rate limiting on sensitive endpoints (later).
+- Implement rate limiting on sensitive write endpoints (see Rate Limiting & Button Guards). Do not rate limit GET requests.
 - Log security-relevant events carefully (without leaking sensitive data).
 - Follow the principle of least privilege for roles (especially DI, HR, Admin).
 
@@ -156,6 +156,33 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 - Never store sensitive tokens in localStorage if avoidable (prefer httpOnly cookies later).
 - Escape user-generated content when rendering.
 - Validate forms on both client and server.
+
+---
+
+## Rate Limiting & Button Guards
+
+### Frontend
+- Disable submit buttons on click
+- Show loading state (spinner)
+- Prevent double submit (debounce 300ms)
+- Toast "Please wait" if user clicks too fast
+
+### Backend
+- Use `@nestjs/throttler`
+- Write endpoints: 5 requests / 10 seconds per user
+- Chat messages: 1 per second
+- Return 429 with clear message
+
+### Apply to
+- Leave apply / cancel
+- Ticket create / update
+- Asset assign / return / repair
+- Chat messages
+- Admin actions (approve, reject, assign)
+
+### Do not
+- Rate limit GET requests
+- Block legitimate slow users
 
 ---
 
