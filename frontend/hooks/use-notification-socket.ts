@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
 import { toast } from "sonner";
+import { bindLeaveRealtime } from "@/hooks/use-leave-socket";
 import { notificationKeys } from "@/hooks/use-notifications";
 import { bindTicketRealtime } from "@/hooks/use-ticket-socket";
 import type { AppNotification, NotificationList, NotificationType } from "@/lib/notifications";
@@ -112,11 +113,13 @@ export function useNotificationSocket(userId: string | null) {
     socket.on("connect", join);
     socket.on("notification.created", onCreated);
     const unbindTickets = bindTicketRealtime(socket, queryClient, userId);
+    const unbindLeave = bindLeaveRealtime(socket, queryClient, userId);
 
     return () => {
       socket.off("connect", join);
       socket.off("notification.created", onCreated);
       unbindTickets();
+      unbindLeave();
       socket.disconnect();
     };
   }, [queryClient, userId]);

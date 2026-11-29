@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -14,6 +15,7 @@ import {
   Role,
   ShortLeaveDuration,
 } from '@prisma/client';
+import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddCompOffDto } from './dto/add-comp-off.dto';
@@ -99,10 +101,13 @@ type TxClient = Prisma.TransactionClient;
 
 @Injectable()
 export class LeaveRequestsService {
+  private readonly logger = new Logger(LeaveRequestsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly leaveBalances: LeaveService,
     private readonly notifications: NotificationsService,
+    private readonly realtime: NotificationsGateway,
   ) {}
 
   async create(dto: CreateLeaveRequestDto) {
@@ -128,6 +133,7 @@ export class LeaveRequestsService {
     });
 
     await this.notifyApproversOnSubmit(created);
+    this.publishLeave('leave.created', created);
 
     return this.toResponse(created);
   }
@@ -199,6 +205,7 @@ export class LeaveRequestsService {
       });
     });
 
+    this.publishLeave('leave.cancelled', updated);
     return this.toResponse(updated);
   }
 
@@ -366,6 +373,7 @@ export class LeaveRequestsService {
       updated.id,
     );
 
+    this.publishLeave('leave.approved', updated);
     return this.toResponse(updated);
   }
 
@@ -393,6 +401,7 @@ export class LeaveRequestsService {
       updated.id,
     );
 
+    this.publishLeave('leave.rejected', updated);
     return this.toResponse(updated);
   }
 
@@ -873,6 +882,29 @@ export class LeaveRequestsService {
         include: requestInclude,
       });
     });
+  }
+
+  private publishLeave(
+    event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
+    row: LeaveRequestWithUser,
+  ) {
+    try {
+      const supervisorId = row.user.supervisorId;
+      const audience = [row.userId];
+      if (supervisorId && supervisorId !== row.userId) audience.push(supervisorId);
+      this.realtime.emitToUsers(audience, event, {
+        leaveRequestId: row.id,
+        userId: row.userId,
+        supervisorId: supervisorId ?? null,
+        status: row.status,
+        type: row.type,
+        startDate: row.startDate.toISOString(),
+        endDate: row.endDate.toISOString(),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'emit failed';
+      this.logger.warn(`Leave change was not pushed (${event}): ${message}`);
+    }
   }
 
   private async notifyLeave(
