@@ -12,6 +12,7 @@ import { buildDefaultWorkSchedules } from '../hr/work-schedule.util';
 import { LeaveService } from '../leave/leave.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { ShiftsService } from '../shifts/shifts.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import {
   ChildDto,
@@ -100,7 +101,15 @@ const detailSelect = {
     select: { id: true, fullName: true, email: true, employeeId: true },
   },
   shift: {
-    select: { id: true, name: true, startTime: true, endTime: true },
+    select: {
+      id: true,
+      name: true,
+      startTime: true,
+      endTime: true,
+      offDays: true,
+      staffType: true,
+      isActive: true,
+    },
   },
   workSchedules: {
     select: {
@@ -120,6 +129,7 @@ export class UserService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly leave: LeaveService,
+    private readonly shifts: ShiftsService,
   ) {}
 
   async create(dto: CreateUserDto) {
@@ -130,6 +140,9 @@ export class UserService {
     if (!dto.designation?.trim()) {
       throw new BadRequestException('designation is required');
     }
+    if (!dto.shiftId?.trim()) {
+      throw new BadRequestException('Working shift is required');
+    }
     this.assertNotSystemAdminStaff(dto.email, dto.role);
     await this.assertUniqueEmail(dto.email);
     await this.settings.assertRoleCapacity(dto.role ?? Role.EMPLOYEE);
@@ -137,7 +150,7 @@ export class UserService {
       await this.assertUniqueEmployeeId(dto.employeeId);
     }
     const designation = await this.assertDesignation(dto.designation);
-    await this.assertRelatedRecords(dto);
+    await this.assertRelatedRecords(dto, undefined, dto.staffType ?? StaffType.NON_ACADEMIC);
     await this.assertProfileFiles(dto);
 
     let supervisorId = dto.supervisorId;
@@ -272,6 +285,16 @@ export class UserService {
       prepared.push({ ...row, employeeId, departmentId });
     }
 
+    const academicShiftId = await this.shifts.defaultShiftIdFor(StaffType.ACADEMIC);
+    const nonAcademicShiftId = await this.shifts.defaultShiftIdFor(
+      StaffType.NON_ACADEMIC,
+    );
+    if (!academicShiftId || !nonAcademicShiftId) {
+      throw new BadRequestException(
+        'No active working shifts are configured. Ask HR to create default shifts before importing staff.',
+      );
+    }
+
     const created = await this.prisma.$transaction(async (tx) => {
       const results = [];
       for (const row of prepared) {
@@ -326,6 +349,10 @@ export class UserService {
             row.spouseRelationship ||
             row.spouseWorkplaceAddress,
         );
+        const shiftId =
+          row.staffType === StaffType.ACADEMIC
+            ? academicShiftId
+            : nonAcademicShiftId;
         const dto: CreateUserDto = {
           email: row.email,
           employeeId: row.employeeId,
@@ -352,6 +379,7 @@ export class UserService {
           emergencyContactPhone: row.emergencyPhone,
           emergencyContactRelationship: row.emergencyRelationship,
           supervisorId,
+          shiftId,
           actorRole,
           personalInfo: hasPersonalInfo
             ? {
@@ -568,7 +596,20 @@ export class UserService {
       updateDto.designation = await this.assertDesignation(updateDto.designation);
     }
 
-    await this.assertRelatedRecords(updateDto, id);
+    const nextStaffType = updateDto.staffType ?? existing.staffType;
+    if (updateDto.shiftId !== undefined && !updateDto.shiftId.trim()) {
+      throw new BadRequestException('Working shift is required');
+    }
+    await this.assertRelatedRecords(updateDto, id, nextStaffType, {
+      // Keep an already-assigned disabled shift; new picks must be active.
+      allowInactiveShiftId: existing.shiftId ?? undefined,
+    });
+    if (updateDto.shiftId === undefined && existing.shiftId) {
+      // Staff type change must keep a compatible shift (or supply a new one).
+      await this.shifts.assertAssignableShift(existing.shiftId, nextStaffType, {
+        requireActive: false,
+      });
+    }
     await this.assertProfileFiles(updateDto);
 
     if (
@@ -712,7 +753,7 @@ export class UserService {
       supervisor: dto.supervisorId
         ? { connect: { id: dto.supervisorId } }
         : undefined,
-      shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
+      shift: { connect: { id: dto.shiftId } },
       personalInfo: this.toPersonalInfoCreate(dto.personalInfo),
       spouse: this.toSpouseCreate(dto.spouse),
       children: this.toChildrenCreate(dto.children),
@@ -824,9 +865,7 @@ export class UserService {
         : { disconnect: true };
     }
     if (dto.shiftId !== undefined) {
-      data.shift = dto.shiftId
-        ? { connect: { id: dto.shiftId } }
-        : { disconnect: true };
+      data.shift = { connect: { id: dto.shiftId } };
     }
 
     return data;
@@ -1004,8 +1043,14 @@ export class UserService {
   }
 
   private async assertRelatedRecords(
-    dto: Pick<CreateUserDto, 'departmentId' | 'supervisorId' | 'shiftId'>,
+    dto: {
+      departmentId?: string;
+      supervisorId?: string;
+      shiftId?: string;
+    },
     currentUserId?: string,
+    staffType?: StaffType,
+    options?: { allowInactiveShiftId?: string },
   ) {
     if (dto.departmentId) {
       const department = await this.prisma.department.findUnique({
@@ -1031,13 +1076,13 @@ export class UserService {
     }
 
     if (dto.shiftId) {
-      const shift = await this.prisma.shift.findUnique({
-        where: { id: dto.shiftId },
-        select: { id: true },
-      });
-      if (!shift) {
-        throw new BadRequestException('Shift not found');
-      }
+      await this.shifts.assertAssignableShift(
+        dto.shiftId,
+        staffType ?? StaffType.NON_ACADEMIC,
+        {
+          requireActive: dto.shiftId !== options?.allowInactiveShiftId,
+        },
+      );
     }
   }
 

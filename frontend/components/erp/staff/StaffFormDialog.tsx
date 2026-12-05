@@ -37,9 +37,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCreateDesignation, useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
 import { useRoleLimits } from "@/hooks/use-role-limits";
+import { useShifts } from "@/hooks/use-shifts";
 import { useNextEmployeeId } from "@/hooks/use-users";
 import { isValidStaffId } from "@/lib/files";
 import type { DashboardView } from "@/lib/dashboard-view";
+import { shiftLabel } from "@/lib/shifts";
 import { isSystemAdminEmail, isSystemAdminRole } from "@/lib/system-admins";
 import { cn } from "@/lib/utils";
 import {
@@ -119,6 +121,7 @@ const emptyForm = {
   role: "EMPLOYEE" as Role,
   staffType: "NON_ACADEMIC" as StaffType,
   status: "PERMANENT" as EmploymentStatus,
+  shiftId: "",
   joinedAt: "",
   dateOfBirth: "",
   gender: "" as Gender | "",
@@ -189,6 +192,12 @@ export function StaffFormDialog({
   const nextIdQuery = useNextEmployeeId(isCreate);
   const suggestedEmployeeId = nextIdQuery.data?.employeeId ?? "";
   const [form, setForm] = useState(emptyForm);
+  const shiftsQuery = useShifts({
+    forStaffType: form.staffType,
+    activeOnly: true,
+    enabled: open,
+  });
+  const availableShifts = shiftsQuery.data ?? [];
   const limitByRole = new Map(roleLimits.map((row) => [row.role, row] as const));
   const selectedRoleLimit = limitByRole.get(form.role);
   const selectedRoleLimitNote =
@@ -272,6 +281,7 @@ export function StaffFormDialog({
       role: editing.role,
       staffType: editing.staffType,
       status: editing.status,
+      shiftId: editing.shiftId ?? "",
       joinedAt: toDateInput(editing.joinedAt),
       dateOfBirth: toDateInput(editing.dateOfBirth),
       gender: editing.gender ?? "",
@@ -317,6 +327,15 @@ export function StaffFormDialog({
   }, [open, editing, suggestedEmployeeId]);
 
   const set = (key: keyof typeof emptyForm, value: string) => {
+    if (key === "staffType") {
+      // Always re-pick a shift when staff type changes (list is filtered by type).
+      setForm((prev) => ({
+        ...prev,
+        staffType: value as StaffType,
+        shiftId: "",
+      }));
+      return;
+    }
     setForm((current) => ({ ...current, [key]: value }));
   };
 
@@ -384,6 +403,11 @@ export function StaffFormDialog({
     }
     if (!form.designation.trim()) {
       toast.error("Designation is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (!form.shiftId.trim()) {
+      toast.error("Working shift is required");
       goToStep(STEP_INDEX.basic);
       return false;
     }
@@ -493,6 +517,7 @@ export function StaffFormDialog({
       role: form.role,
       staffType: form.staffType,
       status: form.status,
+      shiftId: form.shiftId.trim(),
       joinedAt: opt(form.joinedAt),
       dateOfBirth: opt(form.dateOfBirth),
       gender: form.gender as Gender,
@@ -878,6 +903,51 @@ export function StaffFormDialog({
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+              <Field label="Working shift" required>
+                <Select
+                  value={form.shiftId || "none"}
+                  onValueChange={(value) =>
+                    set("shiftId", value === "none" ? "" : value)
+                  }
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue
+                      placeholder={
+                        shiftsQuery.isLoading ? "Loading shifts…" : "Select working shift"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" disabled>
+                      Select working shift
+                    </SelectItem>
+                    {availableShifts.map((shift) => (
+                      <SelectItem key={shift.id} value={shift.id}>
+                        {shiftLabel(shift)}
+                      </SelectItem>
+                    ))}
+                    {editing?.shiftId &&
+                      editing.shift &&
+                      !availableShifts.some((shift) => shift.id === editing.shiftId) && (
+                        <SelectItem value={editing.shiftId}>
+                          {shiftLabel(editing.shift)} (current)
+                        </SelectItem>
+                      )}
+                  </SelectContent>
+                </Select>
+                {shiftsQuery.isError && (
+                  <p className="mt-1 font-sans text-xs text-rose-600 dark:text-rose-400">
+                    Could not load shifts. Check Settings → Working Shifts.
+                  </p>
+                )}
+                {!shiftsQuery.isLoading &&
+                  !shiftsQuery.isError &&
+                  availableShifts.length === 0 && (
+                    <p className="mt-1 font-sans text-xs text-amber-700 dark:text-amber-400">
+                      No active shifts for this staff type. HR can add them under Settings.
+                    </p>
+                  )}
               </Field>
               <Field label="Status" required>
                 <Select value={form.status} onValueChange={(value) => set("status", value)}>

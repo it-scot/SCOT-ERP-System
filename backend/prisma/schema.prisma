@@ -31,6 +31,13 @@ enum StaffType {
   NON_ACADEMIC
 }
 
+/// Which staff types may be assigned this working shift.
+enum ShiftStaffType {
+  ACADEMIC
+  NON_ACADEMIC
+  BOTH
+}
+
 enum EmploymentStatus {
   PERMANENT
   PROBATION
@@ -300,7 +307,6 @@ model Department {
   updatedAt   DateTime @updatedAt
 
   employees              User[]
-  shifts                 Shift[]
   tasks                  Task[]
   assetAssignments       AssetAssignment[]
   assetsCurrentlyAt      Asset[]                 @relation("AssetCurrentDepartment")
@@ -324,17 +330,16 @@ model Designation {
 }
 
 model Shift {
-  id           String   @id @default(cuid())
-  name         String
-  startTime    String   // "08:00"
-  endTime      String   // "17:00"
-  breakMinutes Int      @default(20)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  department   Department? @relation(fields: [departmentId], references: [id])
-  departmentId String?
+  id        String         @id @default(cuid())
+  name      String         @unique
+  startTime String         // "08:00"
+  endTime   String         // "17:00"
+  /// Weekly off days using work-schedule numbering: 1=Mon … 7=Sun
+  offDays   Int[]          @default([])
+  staffType ShiftStaffType @default(BOTH)
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
   users User[]
 

@@ -135,7 +135,15 @@ export type UserDetail = UserListItem & {
   children: ChildInfo[];
   secondaryRoles: SecondaryRoleInfo[];
   supervisor: { id: string; fullName: string; email: string; employeeId: string | null } | null;
-  shift: { id: string; name: string; startTime: string; endTime: string } | null;
+  shift: {
+    id: string;
+    name: string;
+    startTime: string;
+    endTime: string;
+    offDays?: number[];
+    staffType?: "ACADEMIC" | "NON_ACADEMIC" | "BOTH";
+    isActive?: boolean;
+  } | null;
   workSchedules?: WorkSchedule[];
 };
 
@@ -216,6 +224,7 @@ export type StaffWritePayload = {
   designation?: string;
   departmentId?: string;
   supervisorId?: string;
+  shiftId?: string;
   personalInfo?: PersonalInfoPayload;
   spouse?: SpousePayload;
   children?: ChildPayload[];
@@ -229,6 +238,7 @@ export type CreateStaffPayload = StaffWritePayload & {
   gender: Gender;
   title: Title;
   designation: string;
+  shiftId: string;
 };
 
 /** Soft-deleted / inactive staff (hidden from default directory). */

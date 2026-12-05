@@ -153,9 +153,9 @@ export class CreateUserDto {
   @IsString()
   supervisorId?: string;
 
-  @IsOptional()
   @IsString()
-  shiftId?: string;
+  @IsNotEmpty({ message: 'Working shift is required' })
+  shiftId!: string;
 
   @IsOptional()
   @IsString()

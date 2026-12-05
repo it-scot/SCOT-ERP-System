@@ -11,6 +11,7 @@ import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadT
 import { ClassroomSettings } from "@/components/erp/settings/ClassroomSettings";
 import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
+import { WorkingShiftsSettings } from "@/components/erp/settings/WorkingShiftsSettings";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -29,6 +30,7 @@ import {
   canManageLeavePolicy,
   canManageRoleLimits,
   canManageUploadLimits,
+  canManageWorkingShifts,
   hasSettingsSections,
   isAdminDashboard,
 } from "@/lib/dashboard-view";
@@ -63,6 +65,7 @@ export function UploadSettings() {
   const showLogo = canManageCampusLogo(view);
   const showPolicy = canManageLeavePolicy(view);
   const showRoleLimits = canManageRoleLimits(view);
+  const showWorkingShifts = canManageWorkingShifts(view);
   const showAnySection = hasSettingsSections(view);
 
   useEffect(() => {
@@ -226,6 +229,8 @@ export function UploadSettings() {
       {showRoleLimits && (view === "HR" || view === "DI") && (
         <RoleLimitsSettings actorView={view} />
       )}
+
+      {showWorkingShifts && <WorkingShiftsSettings />}
 
       {showLeadTimes && <ClassroomSettings actorView={view} />}
 

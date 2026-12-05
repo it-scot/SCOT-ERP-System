@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   CalendarPlus,
   ClipboardCheck,
-  Coffee,
   FileStack,
   Fingerprint,
   ListTodo,
@@ -19,7 +18,6 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useAssets } from "@/hooks/use-assets";
@@ -190,7 +188,6 @@ export function Dashboard() {
           : "View and download approved policies",
       href: "/policies",
     },
-    { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
   ];
 
   return (
@@ -294,11 +291,7 @@ export function Dashboard() {
             initial={mounted ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, y: 0, transition: { delay: 0.15 + i * 0.05 } }}
             onClick={() => {
-              if (a.href) {
-                router.push(a.href);
-                return;
-              }
-              toast.success(`${a.label} started`);
+              if (a.href) router.push(a.href);
             }}
             className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "group btn-primary shadow-md" : "glass glass-hover"}`}
           >

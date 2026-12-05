@@ -20,8 +20,12 @@ import { seedLeaveRequests } from '../seed-leaves';
 import { seedTasks } from '../seed-tasks';
 import { seedTicketsAndNotifications } from '../seed-tickets';
 import { seedWorkLogs } from '../seed-work-logs';
+import { defaultShiftIdForStaffType } from './shifts';
 
-export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
+export async function seedTestUsers(
+  prisma: PrismaClient,
+  shiftIds: { academicDefaultId: string; nonAcademicDefaultId: string },
+): Promise<void> {
   console.log('Seeding optional test users and demo data…');
 
   const departmentByName = Object.fromEntries(
@@ -485,15 +489,18 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       throw new Error(`Seed department not found: ${departmentName}`);
     }
 
+    const shiftId = defaultShiftIdForStaffType(userData.staffType, shiftIds);
     await prisma.user.upsert({
       where: { email: userData.email },
       update: {
         ...userData,
         departmentId,
+        shiftId,
       },
       create: {
         ...userData,
         departmentId,
+        shiftId,
       },
     });
   }

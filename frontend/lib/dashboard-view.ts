@@ -83,7 +83,6 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     eyebrow: "Chief Operating Officer",
     email: "coo@scot.lk",
     lookupEmails: ["coo@scot.lk"],
-    employeeId: "407",
   },
 };
 
@@ -235,6 +234,11 @@ export function canManageRoleLimits(view: DashboardView) {
   return view === "DI" || view === "HR";
 }
 
+/** Working shifts — HR Settings only. */
+export function canManageWorkingShifts(view: DashboardView) {
+  return view === "HR";
+}
+
 /** Booking lead times — DI Settings only. */
 export function canManageBookingLeadTimes(view: DashboardView) {
   return view === "DI";
@@ -247,6 +251,7 @@ export function hasSettingsSections(view: DashboardView) {
     canManageCampusLogo(view) ||
     canManageLeavePolicy(view) ||
     canManageRoleLimits(view) ||
+    canManageWorkingShifts(view) ||
     canManageBookingLeadTimes(view)
   );
 }

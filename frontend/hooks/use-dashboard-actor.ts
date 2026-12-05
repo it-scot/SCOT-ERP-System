@@ -17,37 +17,63 @@ import {
 import { isSystemAdminView } from "@/lib/system-admins";
 import { initials, type UserListItem } from "@/lib/users";
 
+/** Soft-deleted / resigned staff must never become dashboard actors. */
+const ACTIVE_SWITCHER_STATUSES = new Set([
+  "PERMANENT",
+  "PROBATION",
+  "CONTRACT",
+  "ACTIVE",
+  "ON_LEAVE",
+]);
+
+function isActiveSwitcherUser(user: UserListItem) {
+  return ACTIVE_SWITCHER_STATUSES.has(user.status);
+}
+
 export function resolveSwitcherUser(
   view: DashboardView,
   users: UserListItem[],
   storedId?: string,
 ) {
   const workspace = DASHBOARD_WORKSPACES[view];
+  const activeUsers = users.filter(isActiveSwitcherUser);
 
-  // Prefer an explicitly chosen actor (needed so HOD can switch ME / Marketing / Finance).
+  // Prefer an explicitly chosen *active* actor (HOD / Employee multi-identity).
+  // Soft-deleted stored ids are ignored so they cannot stick in localStorage.
   if (storedId) {
-    const byId = users.find((user) => user.id === storedId);
+    const byId = activeUsers.find((user) => user.id === storedId);
     if (byId) {
       if (view === "EMPLOYEE" || byId.role === view) return byId;
     }
   }
 
+  // COO: active workspace email, then first active COO (no hardcoded staff id).
+  if (view === "COO") {
+    const byEmail = activeUsers.find(
+      (user) => user.email.toLowerCase() === workspace.email.toLowerCase(),
+    );
+    if (byEmail) return byEmail;
+    return activeUsers.find((user) => user.role === "COO");
+  }
+
   if (workspace.employeeId) {
-    const byStaffId = users.find((user) => user.employeeId === workspace.employeeId);
+    const byStaffId = activeUsers.find(
+      (user) => user.employeeId === workspace.employeeId,
+    );
     if (byStaffId) return byStaffId;
   }
 
-  const primary = users.find(
+  const primary = activeUsers.find(
     (user) => user.email.toLowerCase() === workspace.email.toLowerCase(),
   );
   if (primary) return primary;
 
   const emails = new Set(workspace.lookupEmails.map((email) => email.toLowerCase()));
-  const byEmail = users.find((user) => emails.has(user.email.toLowerCase()));
+  const byEmail = activeUsers.find((user) => emails.has(user.email.toLowerCase()));
   if (byEmail) return byEmail;
 
   if (view !== "EMPLOYEE") {
-    return users.find((user) => user.role === view);
+    return activeUsers.find((user) => user.role === view);
   }
 
   return undefined;
@@ -87,8 +113,15 @@ export function useSwitcherActors() {
     let changed = false;
     for (const view of DASHBOARD_VIEWS) {
       const user = actors[view];
-      if (user && next[view] !== user.id) {
-        next[view] = user.id;
+      if (user) {
+        // Only persist active actors.
+        if (next[view] !== user.id) {
+          next[view] = user.id;
+          changed = true;
+        }
+      } else if (next[view] !== undefined) {
+        // Drop stale / soft-deleted ids so they are never written back.
+        delete next[view];
         changed = true;
       }
     }
@@ -161,22 +194,14 @@ export type SwitcherIdentity = {
   employeeProfile?: EmployeeSwitcherProfile;
 };
 
-const ACTIVE_STATUSES = new Set([
-  "PERMANENT",
-  "PROBATION",
-  "CONTRACT",
-  "ACTIVE",
-  "ON_LEAVE",
-]);
-
 export function useSwitcherIdentities(): SwitcherIdentity[] {
   const { actors, usersQuery, systemAdminsQuery } = useSwitcherActors();
   const users = usersQuery.data ?? [];
-  const activeUsers = users.filter((user) => ACTIVE_STATUSES.has(user.status));
+  const activeUsers = users.filter(isActiveSwitcherUser);
   const rolesPresent = new Set(activeUsers.map((user) => user.role));
   // Admin dashboards are always available (system accounts, not staff).
   for (const admin of systemAdminsQuery.data ?? []) {
-    if (ACTIVE_STATUSES.has(admin.status)) rolesPresent.add(admin.role);
+    if (isActiveSwitcherUser(admin)) rolesPresent.add(admin.role);
   }
   for (const view of ["HR", "DI", "ADMIN_LOGISTICS"] as const) {
     rolesPresent.add(view);
