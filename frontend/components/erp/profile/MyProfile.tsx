@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { FileText, Mail, UserRound } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { FileText, Mail, Package, UserRound } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
+import { MyAssetsWorkspace } from "@/components/erp/assets/MyAssetsWorkspace";
 import { ProfileFiles } from "@/components/erp/profile/ProfileFiles";
 import { ProfileHero } from "@/components/erp/profile/ProfileHero";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
@@ -16,25 +17,40 @@ import { useLetters } from "@/hooks/use-letters";
 import { useUpdateProfile } from "@/hooks/use-users";
 import { cn } from "@/lib/utils";
 
-const tabs = [
+const BASE_TABS = [
   { id: "overview", label: "Overview", icon: UserRound },
   { id: "files", label: "Files", icon: FileText },
   { id: "letters", label: "Letters", icon: Mail },
 ] as const;
 
-type TabId = (typeof tabs)[number]["id"];
+const ASSETS_TAB = { id: "assets", label: "Assets", icon: Package } as const;
+
+type BaseTabId = (typeof BASE_TABS)[number]["id"];
+type TabId = BaseTabId | typeof ASSETS_TAB.id;
+
+function readTab(value: string | null, allowAssets: boolean): TabId {
+  if (value === "files" || value === "letters") return value;
+  if (value === "assets" && allowAssets) return "assets";
+  return "overview";
+}
 
 export function MyProfile() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
-  // Employee self-service profile; COO is also an employee. HOD keeps prior behavior (no Profile page).
-  const canViewProfile = view === "EMPLOYEE" || view === "COO";
+  // Employee / HOD / COO self-service profile. Assets tab matches Employee for HOD too.
+  const canViewProfile = view === "EMPLOYEE" || view === "HOD" || view === "COO";
+  const showAssetsTab = view === "EMPLOYEE" || view === "HOD";
   const user = canViewProfile ? actor.detail : undefined;
   const meQuery = actor.query;
   const updateProfile = useUpdateProfile(user?.id ?? null);
   const lettersQuery = useLetters(user?.id ?? null);
-  const [tab, setTab] = useState<TabId>("overview");
+  const tabs = useMemo(
+    () => (showAssetsTab ? [...BASE_TABS, ASSETS_TAB] : [...BASE_TABS]),
+    [showAssetsTab],
+  );
+  const tab = readTab(searchParams.get("tab"), showAssetsTab);
 
   useEffect(() => {
     if (!ready) return;
@@ -42,6 +58,15 @@ export function MyProfile() {
       router.replace("/");
     }
   }, [canViewProfile, ready, router]);
+
+  const setTab = (next: TabId) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "overview") params.delete("tab");
+    else params.set("tab", next);
+    if (next !== "assets") params.delete("asset");
+    const qs = params.toString();
+    router.push(qs ? `/profile?${qs}` : "/profile");
+  };
 
   if (!ready || !canViewProfile) {
     return <ProfileSkeleton />;
@@ -137,6 +162,9 @@ export function MyProfile() {
               loading={lettersQuery.isLoading}
               canUpload={false}
             />
+          )}
+          {tab === "assets" && showAssetsTab && (
+            <MyAssetsWorkspace embedded basePath="/profile" />
           )}
         </motion.div>
       </AnimatePresence>

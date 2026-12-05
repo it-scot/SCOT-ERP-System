@@ -58,12 +58,6 @@ type NavItem = {
 const MOBILE_MENU_EASE = [0.32, 0.72, 0, 1] as const;
 const MOBILE_MENU_DURATION = 0.28;
 
-function insertAfterHelpdesk(items: NavItem[], extra: NavItem): NavItem[] {
-  const idx = items.findIndex((item) => item.to === "/helpdesk" && !item.external);
-  if (idx === -1) return [...items, extra];
-  return [...items.slice(0, idx + 1), extra, ...items.slice(idx + 1)];
-}
-
 function withComingSoon(items: NavItem[], view: DashboardView): NavItem[] {
   const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
   const library: NavItem = { to: "/library", label: "Library", icon: Library };
@@ -104,34 +98,25 @@ function navFor(
     label: "Bookings",
     icon: CalendarRange,
   };
+  const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
+  const library: NavItem = { to: "/library", label: "Library", icon: Library };
 
-  let items: NavItem[];
   if (view === "HR") {
-    items = [
+    return [
       overview,
       manage,
       leaveApprovals,
-      policies,
       staffAttendance,
-      settings,
-      helpdesk,
-    ];
-  } else if (view === "COO") {
-    // COO-specific tools first, then the same personal modules as Employee.
-    items = [
-      overview,
-      approvals,
       policies,
-      staff,
-      profile,
-      attendance,
-      myLeaves,
-      myTasks,
-      myAssets,
       helpdesk,
+      evaluation,
+      library,
+      settings,
     ];
-  } else if (view === "DI") {
-    items = [
+  }
+
+  if (view === "DI") {
+    return [
       overview,
       helpdesk,
       itAssets,
@@ -141,34 +126,79 @@ function navFor(
       manage,
       policies,
       staffAttendance,
+      evaluation,
+      library,
       settings,
     ];
-  } else if (view === "ADMIN_LOGISTICS") {
-    // Staff Directory is view-only (no Settings nav)
-    items = insertAfterHelpdesk(
+  }
+
+  if (view === "ADMIN_LOGISTICS") {
+    // Staff Directory is view-only; no Settings (empty for this role); Attendance is HR/DI only
+    return [
+      overview,
+      staff,
+      nonItAssets,
+      approvals,
+      bookings,
+      reports,
+      helpdesk,
+      policies,
+      evaluation,
+      library,
+    ];
+  }
+
+  if (view === "EMPLOYEE") {
+    // My Assets lives under My Profile → Assets (not a sidebar item).
+    return [
+      overview,
+      attendance,
+      myLeaves,
+      myTasks,
+      staff,
+      helpdesk,
+      bookings,
+      policies,
+      library,
+      profile,
+    ];
+  }
+
+  if (view === "COO") {
+    // COO-specific tools first, then the same personal modules as Employee.
+    return withComingSoon(
       [
         overview,
-        staff,
-        policies,
         approvals,
-        staffAttendance,
-        nonItAssets,
-        reports,
+        policies,
+        staff,
+        profile,
+        attendance,
+        myLeaves,
+        myTasks,
+        myAssets,
         helpdesk,
       ],
-      bookings,
+      view,
     );
-  } else {
-    const staffNav: NavItem[] = [overview, profile, attendance, myLeaves];
-    if (view === "HOD") staffNav.push(teamTasks);
-    else staffNav.push(myTasks);
-    staffNav.push(myAssets, policies);
-    if (view === "HOD" && options?.isFinanceHod) staffNav.push(procurement);
-    if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
-    staffNav.push(staff, helpdesk);
-    items = view === "EMPLOYEE" ? insertAfterHelpdesk(staffNav, bookings) : staffNav;
   }
-  return withComingSoon(items, view);
+
+  // HOD — Overview first, My Profile last; My Assets is under Profile → Assets
+  // Procurement only for Finance HOD
+  return [
+    overview,
+    attendance,
+    myLeaves,
+    teamTasks,
+    leaveApprovals,
+    staff,
+    helpdesk,
+    policies,
+    ...(options?.isFinanceHod ? [procurement] : []),
+    evaluation,
+    library,
+    profile,
+  ];
 }
 
 function IdentityAvatar({
@@ -395,7 +425,12 @@ function StaffShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
-    if (path === "/profile" && view !== "EMPLOYEE" && view !== "COO") {
+    if (
+      path === "/profile" &&
+      view !== "EMPLOYEE" &&
+      view !== "HOD" &&
+      view !== "COO"
+    ) {
       router.replace("/");
     }
     if (path === "/settings" && !isAdminDashboard(view)) {

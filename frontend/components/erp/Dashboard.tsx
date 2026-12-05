@@ -136,6 +136,13 @@ export function Dashboard() {
   const taskSummary = useTaskSummary(view === "HOD" ? user?.id ?? null : null);
   const previewTasks = ((view === "HOD" ? teamTasks.data : myTasks.data) ?? []).slice(0, 4);
   const tasksLoading = view === "HOD" ? teamTasks.isLoading : myTasks.isLoading;
+  // Employee / HOD assets live under My Profile → Assets; COO keeps `/my-assets`.
+  const assetsInProfile = view === "EMPLOYEE" || view === "HOD";
+  const assetsListHref = assetsInProfile ? "/profile?tab=assets" : "/my-assets";
+  const assetDetailHref = (assetId: string) =>
+    assetsInProfile
+      ? `/profile?tab=assets&asset=${assetId}`
+      : `/my-assets?asset=${assetId}`;
 
   const actions = [
     { label: "Apply Leave", icon: CalendarPlus, desc: "Submit a leave request", primary: true, href: "/leaves?apply=1" },
@@ -173,7 +180,7 @@ export function Dashboard() {
         ]
       : []),
     { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
-    { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: "/my-assets" },
+    { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: assetsListHref },
     {
       label: "Policies",
       icon: FileStack,
@@ -394,7 +401,7 @@ export function Dashboard() {
       <Card className="mt-8" delay={0.18}>
         <div className="mb-3 flex items-center justify-between">
           <div className="text-sm font-medium">My assets</div>
-          <Link href="/my-assets" className="text-xs font-medium text-steel hover:underline dark:text-primary">
+          <Link href={assetsListHref} className="text-xs font-medium text-steel hover:underline dark:text-primary">
             View all
           </Link>
         </div>
@@ -409,7 +416,7 @@ export function Dashboard() {
               return (
                 <Link
                   key={asset.id}
-                  href={`/my-assets?asset=${asset.id}`}
+                  href={assetDetailHref(asset.id)}
                   className="flex items-center justify-between gap-3 py-3 hover:text-steel"
                 >
                   <span className="min-w-0">
