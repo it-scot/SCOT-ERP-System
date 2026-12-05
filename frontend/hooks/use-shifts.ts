@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { userKeys } from "@/hooks/use-users";
 import type { StaffType } from "@/lib/users";
 import {
   createShift,
@@ -55,6 +56,8 @@ export function useUpdateShift() {
       updateShift(id, payload),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: shiftKeys.all });
+      // Assignees' work schedules + dashboard shift cards refresh from user detail.
+      await queryClient.invalidateQueries({ queryKey: userKeys.all });
       toast.success("Shift updated");
     },
     onError: (error) => {

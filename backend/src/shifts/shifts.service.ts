@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Role, ShiftStaffType, StaffType } from '@prisma/client';
+import { buildWorkSchedulesFromShift } from '../hr/work-schedule.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateShiftDto } from './dto/create-shift.dto';
 import { FindShiftsQueryDto } from './dto/find-shifts-query.dto';
@@ -129,16 +130,82 @@ export class ShiftsService {
     if (dto.staffType !== undefined) data.staffType = dto.staffType;
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
 
+    const hoursChanged =
+      startTime !== undefined ||
+      endTime !== undefined ||
+      dto.offDays !== undefined;
+
     try {
-      return await this.prisma.shift.update({
+      const updated = await this.prisma.shift.update({
         where: { id },
         data,
         select: shiftSelect,
       });
+
+      // Keep every assignee's work_schedules aligned with the shift hours/off days.
+      if (hoursChanged) {
+        await this.syncAssigneesWorkSchedules(id, {
+          startTime: updated.startTime,
+          endTime: updated.endTime,
+          offDays: updated.offDays,
+        });
+      }
+
+      return updated;
     } catch (error) {
       if (dto.name) this.rethrowUnique(error, dto.name);
       throw error;
     }
+  }
+
+  /** Re-write Mon–Sun work schedules for every user on this shift. */
+  async syncAssigneesWorkSchedules(
+    shiftId: string,
+    shift?: { startTime: string; endTime: string; offDays: number[] },
+  ) {
+    const hours =
+      shift ??
+      (await this.prisma.shift.findUnique({
+        where: { id: shiftId },
+        select: { startTime: true, endTime: true, offDays: true },
+      }));
+    if (!hours) return;
+
+    const schedules = buildWorkSchedulesFromShift(hours);
+    const assignees = await this.prisma.user.findMany({
+      where: { shiftId },
+      select: { id: true },
+    });
+
+    for (const user of assignees) {
+      for (const schedule of schedules) {
+        await this.prisma.workSchedule.upsert({
+          where: {
+            userId_dayOfWeek: {
+              userId: user.id,
+              dayOfWeek: schedule.dayOfWeek,
+            },
+          },
+          update: {
+            startTime: schedule.startTime,
+            endTime: schedule.endTime,
+            isWorking: schedule.isWorking,
+          },
+          create: { userId: user.id, ...schedule },
+        });
+      }
+    }
+  }
+
+  /** One-shot: align every user's work schedules with their assigned shift. */
+  async syncAllUsersFromAssignedShifts() {
+    const shifts = await this.prisma.shift.findMany({
+      select: { id: true, startTime: true, endTime: true, offDays: true },
+    });
+    for (const shift of shifts) {
+      await this.syncAssigneesWorkSchedules(shift.id, shift);
+    }
+    return { shifts: shifts.length };
   }
 
   /** Resolve a default active shift for CSV import / backfill. */

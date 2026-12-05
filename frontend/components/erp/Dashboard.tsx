@@ -31,20 +31,53 @@ import { UnreadBadge } from "@/components/erp/helpdesk/UnreadBadge";
 import { formatTaskDate, TASK_STATUS_LABELS, taskHref } from "@/lib/tasks";
 import { previewTicketMessage, TICKET_STATUS_LABELS } from "@/lib/tickets";
 import { helpdeskTicketHref } from "@/lib/notifications";
-import { STAFF_TYPE_LABELS } from "@/lib/users";
+import {
+  formatMinutesAsClock,
+  formatTimeAsClock,
+  formatTimeShort,
+  formatWorkingDays,
+  parseTimeToMinutes,
+} from "@/lib/shifts";
+import { STAFF_TYPE_LABELS, type UserDetail } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
-const SHIFT_START = 8 * 60;
-const SHIFT_END = 17 * 60;
+const OT_CYCLE_MINUTES = 30;
+/** Fallback only while user detail / shift is still loading. */
+const FALLBACK_SHIFT_START = 8 * 60;
+const FALLBACK_SHIFT_END = 17 * 60;
 
 function useNow() {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
+    // 1s tick keeps OT cycle countdown / progress live.
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
   return now;
+}
+
+/** OT starts at shift end and credits 0.5h every completed 30-minute cycle. */
+function getOtCycle(minsFromMidnight: number, shiftEndMins: number) {
+  const overtimeMins = Math.max(0, minsFromMidnight - shiftEndMins);
+  const inOt = minsFromMidnight >= shiftEndMins;
+  const completedCycles = Math.floor(overtimeMins / OT_CYCLE_MINUTES);
+  const intoCycle = overtimeMins % OT_CYCLE_MINUTES;
+  const minsToNextCycle =
+    intoCycle === 0 ? OT_CYCLE_MINUTES : OT_CYCLE_MINUTES - intoCycle;
+  return {
+    inOt,
+    overtimeMins,
+    otHours: completedCycles * 0.5,
+    cycleProgress: intoCycle / OT_CYCLE_MINUTES,
+    minsToNextCycle,
+    nextCycleAtMins: shiftEndMins + (completedCycles + 1) * OT_CYCLE_MINUTES,
+  };
+}
+
+function formatOtHours(hours: number) {
+  const label = hours % 1 === 0 ? String(hours) : hours.toFixed(1);
+  return `${label}h`;
 }
 
 function Card({
@@ -75,7 +108,14 @@ function Card({
   );
 }
 
-function Gauge({ pct }: { pct: number }) {
+function Gauge({
+  pct,
+  arcClassName = "stroke-gold",
+}: {
+  pct: number;
+  /** Progress arc color (default gold for Time-to-Leave). */
+  arcClassName?: string;
+}) {
   const r = 70,
     c = Math.PI * r;
   return (
@@ -90,7 +130,7 @@ function Gauge({ pct }: { pct: number }) {
       <motion.path
         d="M20 90 A70 70 0 0 1 160 90"
         fill="none"
-        className="stroke-gold"
+        className={arcClassName}
         strokeWidth="14"
         strokeLinecap="round"
         strokeDasharray={c}
@@ -106,14 +146,43 @@ const fmt = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}h ${String(Math.floor(m % 60)).padStart(2, "0")}m`;
 
 export function Dashboard() {
-  const { firstName, displayName, user, view } = useDashboardActor();
+  const { firstName, displayName, user, detail, view } = useDashboardActor();
   const router = useRouter();
   const mounted = useHasMounted();
   const now = useNow();
-  const mins = now ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : SHIFT_START;
-  const pct = Math.min(1, Math.max(0, (mins - SHIFT_START) / (SHIFT_END - SHIFT_START)));
-  const left = Math.max(0, SHIFT_END - mins);
-  const overtime = Math.max(0, mins - SHIFT_END);
+  const assignedShift =
+    detail?.shift ??
+    (user && "shift" in user ? (user as UserDetail).shift : null);
+  const shiftStartMins =
+    parseTimeToMinutes(assignedShift?.startTime ?? "") ?? FALLBACK_SHIFT_START;
+  const shiftEndMins =
+    parseTimeToMinutes(assignedShift?.endTime ?? "") ?? FALLBACK_SHIFT_END;
+  const shiftSpan = Math.max(1, shiftEndMins - shiftStartMins);
+  const shiftStartLabel = assignedShift
+    ? formatTimeAsClock(assignedShift.startTime)
+    : formatMinutesAsClock(shiftStartMins);
+  const shiftEndLabel = assignedShift
+    ? formatTimeAsClock(assignedShift.endTime)
+    : formatMinutesAsClock(shiftEndMins);
+  const shiftStartShort = assignedShift
+    ? formatTimeShort(assignedShift.startTime)
+    : formatTimeShort(
+        `${String(Math.floor(shiftStartMins / 60)).padStart(2, "0")}:${String(shiftStartMins % 60).padStart(2, "0")}`,
+      );
+  const shiftEndShort = assignedShift
+    ? formatTimeShort(assignedShift.endTime)
+    : formatTimeShort(
+        `${String(Math.floor(shiftEndMins / 60)).padStart(2, "0")}:${String(shiftEndMins % 60).padStart(2, "0")}`,
+      );
+  const workingDaysLabel = formatWorkingDays(assignedShift?.offDays ?? [6, 7]);
+  const mins = now
+    ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
+    : shiftStartMins;
+  const pct = Math.min(1, Math.max(0, (mins - shiftStartMins) / shiftSpan));
+  const left = Math.max(0, shiftEndMins - mins);
+  const ot = getOtCycle(mins, shiftEndMins);
+  const overtime = ot.overtimeMins;
+  const predictedExitLabel = formatMinutesAsClock(shiftEndMins + 4);
   const ticketsQuery = useTickets(
     user?.id
       ? { actorUserId: user.id, actorRole: user.role, sort: "createdAt", order: "desc" }
@@ -215,35 +284,88 @@ export function Dashboard() {
               {user ? STAFF_TYPE_LABELS[user.staffType] : "Staff"}
             </span>
           </div>
-          <div className="mt-6 text-3xl font-semibold tracking-tight">8:00 AM – 5:00 PM</div>
-          <p className="mt-1 text-sm opacity-70">Mon – Fri · Administration Block B</p>
+          <div className="mt-6 text-3xl font-semibold tracking-tight">
+            {shiftStartLabel} – {shiftEndLabel}
+          </div>
+          <p className="mt-1 text-sm opacity-70">
+            {assignedShift?.name ? `${assignedShift.name} · ` : null}
+            {workingDaysLabel}
+          </p>
           <div className="mt-6 h-1.5 overflow-hidden rounded-full bg-navy-foreground/15">
             <motion.div className="h-full bg-gold" initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ duration: 1 }} />
           </div>
           <div className="mt-2 flex justify-between text-[11px] opacity-60">
-            <span>8:00</span>
+            <span>{shiftStartShort}</span>
             <span>{Math.round(pct * 100)}% of shift</span>
-            <span>17:00</span>
+            <span>{shiftEndShort}</span>
           </div>
         </Card>
 
         <Card delay={0.05}>
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">Time-to-Leave Predictor</span>
+            <span className="text-sm font-medium">
+              {ot.inOt ? "Overtime cycle" : "Time-to-Leave Predictor"}
+            </span>
             <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
               <span className="size-1.5 animate-pulse rounded-full bg-success" /> Live
             </span>
           </div>
-          <div className="relative mt-3 flex flex-col items-center">
-            <Gauge pct={pct} />
-            <div className="absolute bottom-0 text-center">
-              <div className="text-2xl font-semibold tabular-nums">{fmt(left)}</div>
-              <div className="text-[11px] text-muted-foreground">until 5:00 PM</div>
-            </div>
-          </div>
-          <p className="mt-4 text-center text-xs text-muted-foreground">
-            Predicted exit <span className="font-medium text-foreground">5:04 PM</span> based on 30-day pattern
-          </p>
+          {ot.inOt ? (
+            <>
+              <div className="relative mt-3 flex flex-col items-center">
+                <Gauge
+                  pct={ot.cycleProgress}
+                  arcClassName="stroke-[#0bfa02] dark:stroke-[#0bfa02]/90"
+                />
+                <div className="absolute bottom-0 text-center">
+                  <div className="text-2xl font-semibold tabular-nums text-foreground">
+                    {formatOtHours(ot.otHours)}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">OT credited</div>
+                </div>
+              </div>
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Next cycle in</span>
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {fmt(ot.minsToNextCycle)}
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <motion.div
+                    className="h-full rounded-full bg-[#0bfa02] dark:bg-[#0bfa02]/90"
+                    initial={false}
+                    animate={{ width: `${ot.cycleProgress * 100}%` }}
+                    transition={{ duration: 0.35, ease: "easeOut" }}
+                  />
+                </div>
+                <p className="text-center text-[11px] text-muted-foreground">
+                  Next cycle at{" "}
+                  <span className="font-medium text-foreground">
+                    {formatMinutesAsClock(ot.nextCycleAtMins)}
+                  </span>
+                  {" · "}30-min blocks from {shiftEndLabel}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="relative mt-3 flex flex-col items-center">
+                <Gauge pct={pct} />
+                <div className="absolute bottom-0 text-center">
+                  <div className="text-2xl font-semibold tabular-nums">{fmt(left)}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    until {shiftEndLabel}
+                  </div>
+                </div>
+              </div>
+              <p className="mt-4 text-center text-xs text-muted-foreground">
+                Predicted exit{" "}
+                <span className="font-medium text-foreground">{predictedExitLabel}</span>{" "}
+                based on 30-day pattern
+              </p>
+            </>
+          )}
         </Card>
 
         <Card delay={0.1}>
@@ -271,11 +393,25 @@ export function Dashboard() {
               </div>
             </div>
           </div>
-          <div className="mt-3 flex items-center justify-between rounded-xl border border-dashed p-3">
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <TrendingUp className="size-3.5" /> Overtime today
-            </span>
-            <span className="font-semibold tabular-nums">{fmt(overtime)}</span>
+          <div className="mt-3 rounded-xl border border-dashed p-3">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <TrendingUp className="size-3.5" /> Overtime today
+              </span>
+              <span className="font-semibold tabular-nums">
+                {ot.inOt ? formatOtHours(ot.otHours) : fmt(overtime)}
+              </span>
+            </div>
+            {ot.inOt && (
+              <p className="mt-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                Next cycle at{" "}
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  {formatMinutesAsClock(ot.nextCycleAtMins)}
+                </span>
+                {" · "}
+                {fmt(ot.minsToNextCycle)} left
+              </p>
+            )}
           </div>
           <p className="mt-3 text-[11px] text-muted-foreground">Device SC-ZK-04 · Main Gate · last ping 4s ago</p>
         </Card>

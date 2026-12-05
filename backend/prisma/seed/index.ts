@@ -13,6 +13,7 @@ import { seedDesignations } from './designations';
 import { ensureSingleActiveCoo } from './ensure-single-coo';
 import { seedRoleLimits } from './role-limits';
 import { seedShifts } from './shifts';
+import { syncAllWorkSchedulesFromShifts } from './sync-work-schedules';
 import { seedTestUsers } from './test-users';
 
 async function main(): Promise<void> {
@@ -51,6 +52,9 @@ async function main(): Promise<void> {
       'Skipped test users (set SEED_TEST_USERS=1 to include demo staff + sample data).',
     );
   }
+
+  const synced = await syncAllWorkSchedulesFromShifts(prisma);
+  console.log(`Synced work schedules from assigned shifts for ${synced} staff`);
 
   // Role Limits: only one active COO (prefer coo@scot.lk; resign extras).
   await ensureSingleActiveCoo(prisma);

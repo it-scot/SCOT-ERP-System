@@ -12,7 +12,7 @@ import {
   StaffType,
   Title,
 } from '@prisma/client';
-import { isWeeklyHoliday } from '../../src/hr/work-schedule.util';
+import { buildWorkSchedulesFromShift } from '../../src/hr/work-schedule.util';
 import { seedAssets } from '../seed-assets';
 import { seedAttendanceAndLeave } from '../seed-attendance';
 import { seedExtendedEmployeeData } from '../seed-extended-employee';
@@ -525,22 +525,23 @@ export async function seedTestUsers(
       data: { supervisorId: supervisorId ?? null },
     });
 
-    for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek += 1) {
-      const isWorking = !isWeeklyHoliday(user.staffType, dayOfWeek);
+    const shiftId = defaultShiftIdForStaffType(user.staffType, shiftIds);
+    const shift = await prisma.shift.findUnique({
+      where: { id: shiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    if (!shift) {
+      throw new Error(`Seed shift missing for ${user.email}`);
+    }
+    for (const schedule of buildWorkSchedulesFromShift(shift)) {
       await prisma.workSchedule.upsert({
-        where: { userId_dayOfWeek: { userId, dayOfWeek } },
+        where: { userId_dayOfWeek: { userId, dayOfWeek: schedule.dayOfWeek } },
         update: {
-          startTime: user.workStart,
-          endTime: user.workEnd,
-          isWorking,
+          startTime: schedule.startTime,
+          endTime: schedule.endTime,
+          isWorking: schedule.isWorking,
         },
-        create: {
-          userId,
-          dayOfWeek,
-          startTime: user.workStart,
-          endTime: user.workEnd,
-          isWorking,
-        },
+        create: { userId, ...schedule },
       });
     }
   }
@@ -806,8 +807,8 @@ export async function seedTestUsers(
         email: user.email,
         staffType: user.staffType,
         joinedAt: user.joinedAt ?? user.createdAt,
-        workStart: hours?.workStart ?? working?.startTime ?? '08:00',
-        workEnd: hours?.workEnd ?? working?.endTime ?? '17:00',
+        workStart: working?.startTime ?? hours?.workStart ?? '08:00',
+        workEnd: working?.endTime ?? hours?.workEnd ?? '17:00',
       };
     }),
     Object.fromEntries(allDbUsers.map((user) => [user.email, user.id])),

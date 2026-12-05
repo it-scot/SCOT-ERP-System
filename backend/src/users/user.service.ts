@@ -8,7 +8,7 @@ import {
 import { EmploymentStatus, Prisma, Role, StaffType } from '@prisma/client';
 import { assertUpload } from '../files/file-policy';
 import { buildLeaveBalanceCreates } from '../hr/leave-entitlement';
-import { buildDefaultWorkSchedules } from '../hr/work-schedule.util';
+import { buildWorkSchedulesFromShift } from '../hr/work-schedule.util';
 import { LeaveService } from '../leave/leave.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -173,8 +173,14 @@ export class UserService {
     };
 
     try {
+      const shift = await this.prisma.shift.findUnique({
+        where: { id: createDto.shiftId },
+        select: { startTime: true, endTime: true, offDays: true },
+      });
+      if (!shift) throw new BadRequestException('Shift not found');
+
       const created = await this.prisma.user.create({
-        data: this.toCreateData(createDto),
+        data: this.toCreateData(createDto, buildWorkSchedulesFromShift(shift)),
         select: detailSelect,
       });
 
@@ -294,6 +300,17 @@ export class UserService {
         'No active working shifts are configured. Ask HR to create default shifts before importing staff.',
       );
     }
+    const academicShift = await this.prisma.shift.findUnique({
+      where: { id: academicShiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    const nonAcademicShift = await this.prisma.shift.findUnique({
+      where: { id: nonAcademicShiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    if (!academicShift || !nonAcademicShift) {
+      throw new BadRequestException('Default working shifts are missing');
+    }
 
     const created = await this.prisma.$transaction(async (tx) => {
       const results = [];
@@ -353,6 +370,8 @@ export class UserService {
           row.staffType === StaffType.ACADEMIC
             ? academicShiftId
             : nonAcademicShiftId;
+        const shiftHours =
+          row.staffType === StaffType.ACADEMIC ? academicShift : nonAcademicShift;
         const dto: CreateUserDto = {
           email: row.email,
           employeeId: row.employeeId,
@@ -428,7 +447,7 @@ export class UserService {
         };
 
         const user = await tx.user.create({
-          data: this.toCreateData(dto),
+          data: this.toCreateData(dto, buildWorkSchedulesFromShift(shiftHours)),
           select: listSelect,
         });
         results.push(user);
@@ -628,8 +647,14 @@ export class UserService {
         select: detailSelect,
       });
 
-      if (updateDto.staffType && updateDto.staffType !== existing.staffType) {
-        await this.syncWorkSchedules(id, updateDto.staffType);
+      const shiftChanged =
+        updateDto.shiftId !== undefined && updateDto.shiftId !== existing.shiftId;
+      const staffTypeChanged =
+        Boolean(updateDto.staffType) && updateDto.staffType !== existing.staffType;
+      // Staff form always sends shiftId — resync so hours/off days match the assigned shift.
+      if (shiftChanged || staffTypeChanged || updateDto.shiftId) {
+        const shiftId = updated.shiftId ?? updateDto.shiftId ?? existing.shiftId;
+        if (shiftId) await this.syncWorkSchedulesFromShiftId(id, shiftId);
       }
 
       if (
@@ -705,7 +730,15 @@ export class UserService {
     }
   }
 
-  private toCreateData(dto: CreateUserDto): Prisma.UserCreateInput {
+  private toCreateData(
+    dto: CreateUserDto,
+    workSchedules?: Array<{
+      dayOfWeek: number;
+      startTime: string;
+      endTime: string;
+      isWorking: boolean;
+    }>,
+  ): Prisma.UserCreateInput {
     const names = resolveNameParts({
       fullName: dto.fullName,
       firstName: dto.firstName,
@@ -758,7 +791,9 @@ export class UserService {
       spouse: this.toSpouseCreate(dto.spouse),
       children: this.toChildrenCreate(dto.children),
       secondaryRoles: this.toSecondaryRolesCreate(dto.secondaryRoles),
-      workSchedules: { create: buildDefaultWorkSchedules(staffType) },
+      workSchedules: workSchedules?.length
+        ? { create: workSchedules }
+        : undefined,
       leaveBalances: {
         create: buildLeaveBalanceCreates(joinedAt, year, new Date(), {
           gender: dto.gender,
@@ -871,8 +906,15 @@ export class UserService {
     return data;
   }
 
-  private async syncWorkSchedules(userId: string, staffType: StaffType) {
-    const schedules = buildDefaultWorkSchedules(staffType);
+  private async syncWorkSchedulesFromShiftId(userId: string, shiftId: string) {
+    const shift = await this.prisma.shift.findUnique({
+      where: { id: shiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    if (!shift) {
+      throw new BadRequestException('Shift not found');
+    }
+    const schedules = buildWorkSchedulesFromShift(shift);
     for (const schedule of schedules) {
       await this.prisma.workSchedule.upsert({
         where: { userId_dayOfWeek: { userId, dayOfWeek: schedule.dayOfWeek } },

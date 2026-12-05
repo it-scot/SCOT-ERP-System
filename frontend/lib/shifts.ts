@@ -65,6 +65,63 @@ export function formatShiftHours(startTime: string, endTime: string) {
   return `${startTime} – ${endTime}`;
 }
 
+/** Parse `HH:mm` (or `H:mm`) to minutes from midnight. */
+export function parseTimeToMinutes(time: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (
+    !Number.isFinite(hours) ||
+    !Number.isFinite(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+/** 12-hour clock label from minutes or `HH:mm`. */
+export function formatMinutesAsClock(minsFromMidnight: number) {
+  const total =
+    ((Math.floor(minsFromMidnight) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const hour24 = Math.floor(total / 60);
+  const minute = Math.floor(total % 60);
+  const ampm = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 || 12;
+  return `${hour12}:${String(minute).padStart(2, "0")} ${ampm}`;
+}
+
+export function formatTimeAsClock(time: string) {
+  const mins = parseTimeToMinutes(time);
+  return mins == null ? time : formatMinutesAsClock(mins);
+}
+
+/** Compact axis label (`8:00`, `17:30`) from `HH:mm`. */
+export function formatTimeShort(time: string) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!match) return time;
+  return `${Number(match[1])}:${match[2]}`;
+}
+
+/** Working-day span from offDays (1=Mon…7=Sun). */
+export function formatWorkingDays(offDays: number[]) {
+  const off = new Set(offDays);
+  const days = [1, 2, 3, 4, 5, 6, 7].filter((day) => !off.has(day));
+  if (!days.length) return "No working days";
+  if (days.length === 7) return "Every day";
+  const consecutive = days.every(
+    (day, index) => index === 0 || day === days[index - 1]! + 1,
+  );
+  if (consecutive && days.length > 1) {
+    return `${DAY_LABELS[days[0]!]} – ${DAY_LABELS[days[days.length - 1]!]}`;
+  }
+  return days.map((day) => DAY_LABELS[day] ?? String(day)).join(", ");
+}
+
 export function shiftLabel(shift: Pick<WorkingShift, "name" | "startTime" | "endTime">) {
   return `${shift.name} (${formatShiftHours(shift.startTime, shift.endTime)})`;
 }
