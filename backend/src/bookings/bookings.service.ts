@@ -32,11 +32,14 @@ import { AddLinkedFacilitiesDto } from './dto/add-linked-facilities.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { SaveFacilityLinkDto } from './dto/save-facility-link.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { SaveBuildingDto } from './dto/save-building.dto';
 import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
 import { FindPublicBookingsQueryDto } from './dto/find-public-bookings-query.dto';
 import { FindMyBookingsQueryDto } from './dto/find-my-bookings-query.dto';
 import { DEFAULT_CLASSROOM_LEAD_TIME_HOURS } from './facility-catalog';
+
+const CLASSROOM_MANAGERS = new Set<Role>([Role.DI, Role.ADMIN_LOGISTICS]);
 
 const classroomSelect = {
   id: true,
@@ -55,6 +58,13 @@ const classroomSelect = {
     },
     orderBy: { name: 'asc' as const },
   },
+} as const;
+
+const buildingSelect = {
+  id: true,
+  name: true,
+  createdAt: true,
+  updatedAt: true,
 } as const;
 
 const facilitySelect = {
@@ -224,12 +234,60 @@ export class BookingsService {
     });
   }
 
-  async saveClassroom(id: string | null, dto: SaveClassroomDto) {
-    if (dto.actorRole !== Role.DI && dto.actorRole !== Role.ADMIN_LOGISTICS) {
-      throw new ForbiddenException(
-        'Only DI or Admin & Logistics can change classrooms',
+  listBuildings() {
+    return this.prisma.building.findMany({
+      select: buildingSelect,
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async createBuilding(dto: SaveBuildingDto) {
+    this.assertClassroomManager(dto.actorRole);
+    const name = dto.name.trim();
+    if (!name) {
+      throw new BadRequestException('Building name is required');
+    }
+    try {
+      return await this.prisma.building.create({
+        data: { name },
+        select: buildingSelect,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('That building already exists');
+      }
+      throw error;
+    }
+  }
+
+  async deleteBuilding(id: string, actorRole: Role) {
+    this.assertClassroomManager(actorRole);
+    const building = await this.prisma.building.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!building) {
+      throw new NotFoundException('Building not found');
+    }
+
+    const assignedRooms = await this.prisma.classroom.count({
+      where: { location: building.name },
+    });
+    if (assignedRooms > 0) {
+      throw new ConflictException(
+        `Cannot delete "${building.name}" while ${assignedRooms} classroom${assignedRooms === 1 ? '' : 's'} still use it`,
       );
     }
+
+    await this.prisma.building.delete({ where: { id: building.id } });
+    return { ok: true as const };
+  }
+
+  async saveClassroom(id: string | null, dto: SaveClassroomDto) {
+    this.assertClassroomManager(dto.actorRole);
     if (dto.maxSeats < dto.seats) {
       throw new BadRequestException('Maximum seats must be at least the fixed seats');
     }
@@ -246,9 +304,12 @@ export class BookingsService {
       }
     }
 
+    const location = dto.location.trim();
+    await this.ensureBuilding(location);
+
     const data = {
       name: dto.name.trim(),
-      location: dto.location.trim(),
+      location,
       seats: dto.seats,
       maxSeats: dto.maxSeats,
       ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
@@ -300,6 +361,53 @@ export class BookingsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Hard-deletes a classroom. Soft delete is not used on Classroom (no `deletedAt`).
+   * Any booking row (confirmed or cancelled) blocks deletion.
+   */
+  async deleteClassroom(id: string, actorRole: Role) {
+    this.assertClassroomManager(actorRole);
+    const classroom = await this.prisma.classroom.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!classroom) {
+      throw new NotFoundException('Classroom not found');
+    }
+
+    const bookingCount = await this.prisma.booking.count({
+      where: { classroomId: classroom.id },
+    });
+    if (bookingCount > 0) {
+      throw new ConflictException(
+        `Cannot delete "${classroom.name}" because it has existing bookings`,
+      );
+    }
+
+    await this.prisma.classroom.delete({ where: { id: classroom.id } });
+    return { ok: true as const };
+  }
+
+  private assertClassroomManager(actorRole?: Role) {
+    if (!actorRole || !CLASSROOM_MANAGERS.has(actorRole)) {
+      throw new ForbiddenException(
+        'Only DI or Admin & Logistics can change classrooms',
+      );
+    }
+  }
+
+  private async ensureBuilding(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      throw new BadRequestException('Building name is required');
+    }
+    await this.prisma.building.upsert({
+      where: { name: trimmed },
+      create: { name: trimmed },
+      update: {},
+    });
   }
 
   async create(dto: CreateBookingDto) {

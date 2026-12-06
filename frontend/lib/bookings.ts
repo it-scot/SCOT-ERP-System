@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { Role } from "@/lib/users";
 
 export const DAY_START_MIN = 8 * 60;
@@ -62,6 +62,13 @@ export type ClassroomSummary = {
     leadTimeHours: number;
     isActive: boolean;
   }>;
+};
+
+export type BuildingSummary = {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type BookingRecord = {
@@ -169,6 +176,22 @@ export function createClassroom(payload: SaveClassroomPayload) {
 
 export function updateClassroom(id: string, payload: SaveClassroomPayload) {
   return apiPatch<ClassroomSummary>(`/bookings/classrooms/${id}`, payload);
+}
+
+export function deleteClassroom(id: string, actorRole: Role) {
+  return apiDelete<{ ok: boolean }>(`/bookings/classrooms/${id}`, { actorRole });
+}
+
+export function fetchBuildings() {
+  return apiGet<BuildingSummary[]>("/bookings/buildings");
+}
+
+export function createBuilding(payload: { actorRole: Role; name: string }) {
+  return apiPost<BuildingSummary>("/bookings/buildings", payload);
+}
+
+export function deleteBuilding(id: string, actorRole: Role) {
+  return apiDelete<{ ok: boolean }>(`/bookings/buildings/${id}`, { actorRole });
 }
 
 export function classroomSeatLabel(seats: number, maxSeats: number) {

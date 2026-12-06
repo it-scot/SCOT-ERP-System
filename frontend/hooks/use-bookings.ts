@@ -4,10 +4,14 @@ import {
   addLinkedFacilities,
   cancelBooking,
   createBooking,
+  createBuilding,
   createClassroom,
+  deleteBuilding,
+  deleteClassroom,
   fetchAllBookings,
   fetchBookingsInRange,
   fetchBookingsOnDate,
+  fetchBuildings,
   fetchPublicBookings,
   fetchClassrooms,
   fetchFacilities,
@@ -23,10 +27,12 @@ import {
   type CreateBookingPayload,
   type SaveClassroomPayload,
 } from "@/lib/bookings";
+import type { Role } from "@/lib/users";
 
 export const bookingKeys = {
   all: ["bookings"] as const,
   classrooms: ["bookings", "classrooms"] as const,
+  buildings: ["bookings", "buildings"] as const,
   facilities: ["bookings", "facilities"] as const,
   mine: (userId: string) => ["bookings", "mine", userId] as const,
   day: (date: string, type: BookingType) => ["bookings", "day", date, type] as const,
@@ -38,6 +44,14 @@ export function useClassrooms() {
   return useQuery({
     queryKey: bookingKeys.classrooms,
     queryFn: fetchClassrooms,
+    staleTime: 60_000,
+  });
+}
+
+export function useBuildings() {
+  return useQuery({
+    queryKey: bookingKeys.buildings,
+    queryFn: fetchBuildings,
     staleTime: 60_000,
   });
 }
@@ -109,6 +123,39 @@ export function useSaveClassroom() {
       input.id ? updateClassroom(input.id, input.payload) : createClassroom(input.payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: bookingKeys.classrooms });
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.buildings });
+    },
+  });
+}
+
+export function useDeleteClassroom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; actorRole: Role }) =>
+      deleteClassroom(input.id, input.actorRole),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.classrooms });
+    },
+  });
+}
+
+export function useCreateBuilding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { actorRole: Role; name: string }) => createBuilding(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.buildings });
+    },
+  });
+}
+
+export function useDeleteBuilding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; actorRole: Role }) =>
+      deleteBuilding(input.id, input.actorRole),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.buildings });
     },
   });
 }

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -12,8 +13,11 @@ import {
 import { BookingsService } from './bookings.service';
 import { AddLinkedFacilitiesDto } from './dto/add-linked-facilities.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
+import { DeleteBuildingQueryDto } from './dto/delete-building-query.dto';
+import { DeleteClassroomQueryDto } from './dto/delete-classroom-query.dto';
 import { SaveFacilityLinkDto } from './dto/save-facility-link.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { SaveBuildingDto } from './dto/save-building.dto';
 import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
 import { FindCalendarQueryDto } from './dto/find-calendar-query.dto';
@@ -61,6 +65,25 @@ export class BookingsController {
     return this.bookings.addLinkedFacilities(id, dto);
   }
 
+  @Get('buildings')
+  listBuildings() {
+    return this.bookings.listBuildings();
+  }
+
+  @Post('buildings')
+  @HttpCode(HttpStatus.CREATED)
+  createBuilding(@Body() dto: SaveBuildingDto) {
+    return this.bookings.createBuilding(dto);
+  }
+
+  @Delete('buildings/:id')
+  deleteBuilding(
+    @Param('id') id: string,
+    @Query() query: DeleteBuildingQueryDto,
+  ) {
+    return this.bookings.deleteBuilding(id, query.actorRole);
+  }
+
   @Get('classrooms')
   listClassrooms() {
     return this.bookings.listClassrooms();
@@ -75,6 +98,14 @@ export class BookingsController {
   @Patch('classrooms/:id')
   updateClassroom(@Param('id') id: string, @Body() dto: SaveClassroomDto) {
     return this.bookings.saveClassroom(id, dto);
+  }
+
+  @Delete('classrooms/:id')
+  deleteClassroom(
+    @Param('id') id: string,
+    @Query() query: DeleteClassroomQueryDto,
+  ) {
+    return this.bookings.deleteClassroom(id, query.actorRole);
   }
 
   @Get('my')

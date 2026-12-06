@@ -113,6 +113,15 @@ export async function seedBookings(prisma: PrismaClient): Promise<void> {
   });
   const idByName = new Map(facilities.map((row) => [row.name, row.id]));
 
+  const buildingNames = [...new Set(CLASSROOMS.map((room) => room.location))];
+  for (const name of buildingNames) {
+    await prisma.building.upsert({
+      where: { name },
+      create: { name },
+      update: {},
+    });
+  }
+
   for (const room of CLASSROOMS) {
     const facilityIds = room.facilities.map((name) => {
       const id = idByName.get(name);
@@ -141,9 +150,25 @@ export async function seedBookings(prisma: PrismaClient): Promise<void> {
     });
   }
 
+  /** Keep Building rows in sync with any classroom locations already in the DB. */
+  const existingLocations = await prisma.classroom.findMany({
+    select: { location: true },
+    distinct: ['location'],
+  });
+  for (const row of existingLocations) {
+    const name = row.location.trim();
+    if (!name) continue;
+    await prisma.building.upsert({
+      where: { name },
+      create: { name },
+      update: {},
+    });
+  }
+
   const classroomCount = await prisma.classroom.count();
   const facilityCount = await prisma.facilityType.count();
+  const buildingCount = await prisma.building.count();
   console.log(
-    `Seeded bookings catalog: ${facilityCount} facility types, ${classroomCount} classrooms.`,
+    `Seeded bookings catalog: ${facilityCount} facility types, ${buildingCount} buildings, ${classroomCount} classrooms.`,
   );
 }

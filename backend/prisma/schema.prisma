@@ -1218,8 +1218,19 @@ enum BookingReasonType {
   OTHER
 }
 
+/// Named campus building used by classroom `location` strings and the Building dropdown.
+model Building {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("buildings")
+}
+
 /// Campus room that can be booked. Built-in facilities are a many-to-many with FacilityType.
 /// `seats` is the fixed furniture in the room. `maxSeats` is the limit with extra seats brought in.
+/// `location` stores the building name (matches `Building.name`).
 model Classroom {
   id                String   @id @default(cuid())
   name              String
