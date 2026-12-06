@@ -5,11 +5,11 @@ import {
   IsArray,
   IsInt,
   IsNotEmpty,
-  IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import { MAX_FACILITY_QUANTITY } from './create-booking.dto';
@@ -35,11 +35,12 @@ export class AddLinkedFacilitiesDto {
   @IsNotEmpty()
   userId!: string;
 
-  /** Optional note stored on each facility row. The client pre-fills it from the classroom booking. */
-  @IsOptional()
+  /** Required reason stored on each facility row. The client may pre-fill it from the classroom booking. */
   @IsString()
+  @IsNotEmpty()
+  @MinLength(3)
   @MaxLength(2000)
-  reason?: string;
+  reason!: string;
 
   @IsArray()
   @ArrayMinSize(1)

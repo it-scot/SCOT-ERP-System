@@ -117,7 +117,21 @@ export type BookingRecord = {
     facilityType: { id: string; name: string } | null;
   }>;
   user: { id: string; fullName: string; employeeId: string | null; role: Role };
-  classroom: { id: string; name: string; location: string; seats: number; maxSeats: number } | null;
+  classroom: {
+    id: string;
+    name: string;
+    location: string;
+    seats: number;
+    maxSeats: number;
+    /** Built-in facilities assigned to this room (may be omitted on older cached payloads). */
+    builtInFacilities?: Array<{
+      id: string;
+      name: string;
+      category: "IT" | "NON_IT";
+      leadTimeHours: number;
+      isActive: boolean;
+    }>;
+  } | null;
   facilityType: {
     id: string;
     name: string;
@@ -184,7 +198,7 @@ export type SaveClassroomPayload = {
 
 export type AddLinkedFacilitiesPayload = {
   userId: string;
-  reason?: string;
+  reason: string;
   facilities: Array<{ facilityTypeId: string; quantity: number }>;
 };
 

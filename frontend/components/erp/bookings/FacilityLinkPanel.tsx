@@ -11,6 +11,16 @@ import {
   BookingWizardProgress,
   type BookingWizardStepId,
 } from "@/components/erp/bookings/BookingSummaryStep";
+import { ClassroomFacilityBadges } from "@/components/erp/classrooms/ClassroomFacilityBadges";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { bookingKeys, useAddLinkedFacilities } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
 import {
@@ -115,6 +125,7 @@ export function FacilityLinkPanel({
   /** Null means "use the classroom booking's reason". */
   const [reasonDraft, setReasonDraft] = useState<string | null>(null);
   const [step, setStep] = useState<BookingWizardStepId>("details");
+  const [duplicateConfirmOpen, setDuplicateConfirmOpen] = useState(false);
   const [now] = useState(() => Date.now());
 
   const picked = classroomBookings.find((booking) => booking.id === pickedId) ?? null;
@@ -127,7 +138,7 @@ export function FacilityLinkPanel({
   });
 
   const reason = reasonDraft ?? (picked ? (bookingReasonText(picked) ?? "") : "");
-  const reasonValid = reason.trim().length === 0 || reason.trim().length >= 3;
+  const reasonValid = reason.trim().length >= 3;
 
   /** Free units of one facility during the picked booking, or null until the day has loaded. */
   const freeFor = (facility: FacilitySummary) => {
@@ -188,7 +199,7 @@ export function FacilityLinkPanel({
         classroomBookingId: picked.id,
         payload: {
           userId,
-          reason: reason.trim() || undefined,
+          reason: reason.trim(),
           facilities: quantities.map((item) => ({ facilityTypeId: item.id, quantity: item.value as number })),
         },
       });
@@ -210,11 +221,36 @@ export function FacilityLinkPanel({
       return item.value && item.value > 1 ? `${name} ×${item.value}` : name;
     })
     .join(", ");
+  const classroomBuiltIns = picked?.classroom?.builtInFacilities ?? [];
+  const duplicateFacilityNames = [
+    ...new Set(
+      quantities
+        .map((item) => facilities.find((facility) => facility.id === item.id))
+        .filter((facility): facility is FacilitySummary => Boolean(facility))
+        .filter((facility) =>
+          classroomBuiltIns.some(
+            (builtIn) => builtIn.id === facility.id || builtIn.name === facility.name,
+          ),
+        )
+        .map((facility) => facility.name),
+    ),
+  ];
   const classroomLabel = picked?.classroom
     ? `${picked.classroom.name} · ${picked.classroom.location}`
     : "Classroom booking";
   const bookedForNames =
     picked?.bookedFor?.map((entry) => entry.user.fullName).filter(Boolean).join(", ") || "—";
+
+  const goToSummary = () => setStep("summary");
+
+  const handleNext = () => {
+    if (blocked) return;
+    if (duplicateFacilityNames.length > 0) {
+      setDuplicateConfirmOpen(true);
+      return;
+    }
+    goToSummary();
+  };
 
   return (
     <div className="mt-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75">
@@ -258,7 +294,15 @@ export function FacilityLinkPanel({
               });
             }}
             rows={[
-              { label: "Adding to", value: classroomLabel },
+              {
+                label: "Adding to",
+                value: (
+                  <div className="space-y-1.5">
+                    <p>{classroomLabel}</p>
+                    <ClassroomFacilityBadges facilities={classroomBuiltIns} />
+                  </div>
+                ),
+              },
               {
                 label: "Date / time",
                 value: picked
@@ -267,7 +311,7 @@ export function FacilityLinkPanel({
               },
               { label: "Facilities", value: facilitySummary || "—" },
               { label: "Booked for", value: bookedForNames },
-              { label: "Reason / note", value: reason.trim() || "—" },
+              { label: "Reason", value: reason.trim() || "—" },
             ]}
           />
         ) : (
@@ -322,6 +366,10 @@ export function FacilityLinkPanel({
                     {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
                     {started ? " · In progress" : ""}
                   </span>
+                  <ClassroomFacilityBadges
+                    className="mt-1.5"
+                    facilities={booking.classroom?.builtInFacilities ?? []}
+                  />
                   {already.length > 0 && (
                     <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] text-slate-500 dark:text-slate-400">Already linked:</span>
@@ -406,6 +454,15 @@ export function FacilityLinkPanel({
                     {problem && (
                       <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">{problem}</span>
                     )}
+                    {!problem &&
+                      classroomBuiltIns.some(
+                        (builtIn) =>
+                          builtIn.id === facility.id || builtIn.name === facility.name,
+                      ) && (
+                        <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">
+                          This classroom already has {facility.name} built in.
+                        </span>
+                      )}
                   </label>
                   {checked && (
                     <label className="shrink-0 text-[11px] font-medium text-slate-600 dark:text-slate-300">
@@ -434,19 +491,24 @@ export function FacilityLinkPanel({
       )}
 
       <label className="mt-5 block text-xs font-medium text-slate-600 dark:text-slate-300">
-        3. Reason
+        3. Reason<span className="text-rose-500"> *</span>
         <textarea
           value={reason}
           onChange={(event) => setReasonDraft(event.target.value)}
           rows={2}
           maxLength={2000}
           disabled={!picked}
-          placeholder={picked ? "Optional note" : "Choose a classroom booking first"}
+          placeholder={picked ? "Reason" : "Choose a classroom booking first"}
           className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-steel disabled:opacity-60 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
         />
-        {!reasonValid && (
+        {picked && reason.trim().length > 0 && !reasonValid && (
           <span className="mt-1 block text-xs text-rose-700 dark:text-rose-300">
-            Use at least 3 characters, or leave it empty.
+            Enter at least 3 characters.
+          </span>
+        )}
+        {picked && reason.trim().length === 0 && (
+          <span className="mt-1 block text-xs text-rose-700 dark:text-rose-300">
+            Reason is required.
           </span>
         )}
       </label>
@@ -456,7 +518,7 @@ export function FacilityLinkPanel({
           type="button"
           pending={false}
           disabled={blocked}
-          onClick={() => setStep("summary")}
+          onClick={handleNext}
           className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
         >
           Next
@@ -465,8 +527,61 @@ export function FacilityLinkPanel({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <AlertDialog
+        open={duplicateConfirmOpen}
+        onOpenChange={(open) => {
+          if (!open) setDuplicateConfirmOpen(false);
+        }}
+      >
+        <AlertDialogContent className="sm:max-w-md dark:border-slate-700 dark:bg-slate-900">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-sans text-slate-900 dark:text-slate-100">
+              Duplicate facilities
+            </AlertDialogTitle>
+            <AlertDialogDescription className="font-sans text-slate-500 dark:text-slate-400">
+              {duplicateFacilityMessage(duplicateFacilityNames)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {duplicateFacilityNames.length > 0 && (
+            <ul className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 dark:border-amber-900 dark:bg-amber-950/40">
+              {duplicateFacilityNames.map((name) => (
+                <li
+                  key={name}
+                  className="font-sans text-sm font-medium text-amber-900 dark:text-amber-100"
+                >
+                  {name}
+                </li>
+              ))}
+            </ul>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200">
+              Cancel
+            </AlertDialogCancel>
+            <button
+              type="button"
+              onClick={() => {
+                setDuplicateConfirmOpen(false);
+                goToSummary();
+              }}
+              className="btn-primary inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl px-4 font-sans text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] sm:h-9 sm:w-auto sm:rounded-lg"
+            >
+              Continue
+            </button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
+}
+
+function duplicateFacilityMessage(names: string[]) {
+  if (names.length === 0) return "Are you sure you want to continue?";
+  if (names.length === 1) {
+    return `This classroom already has a ${names[0]}. Are you sure you want to book another?`;
+  }
+  return `This classroom already has: ${names.join(", ")}. Are you sure you want to book these again?`;
 }
 
 function ChoiceCard({

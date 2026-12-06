@@ -92,7 +92,23 @@ const bookingInclude = {
     select: { id: true, fullName: true, employeeId: true, role: true },
   },
   classroom: {
-    select: { id: true, name: true, location: true, seats: true, maxSeats: true },
+    select: {
+      id: true,
+      name: true,
+      location: true,
+      seats: true,
+      maxSeats: true,
+      builtInFacilities: {
+        select: {
+          id: true,
+          name: true,
+          category: true,
+          leadTimeHours: true,
+          isActive: true,
+        },
+        orderBy: { name: 'asc' as const },
+      },
+    },
   },
   facilityType: {
     select: {
@@ -947,8 +963,8 @@ export class BookingsService {
       throw new BadRequestException('Each facility can only be listed once');
     }
     const reason = dto.reason?.trim() || null;
-    if (reason && reason.length < 3) {
-      throw new BadRequestException('Reason must be at least 3 characters');
+    if (!reason || reason.length < 3) {
+      throw new BadRequestException('Enter a reason (at least 3 characters)');
     }
 
     const bookings = await this.prisma.$transaction(async (tx) => {

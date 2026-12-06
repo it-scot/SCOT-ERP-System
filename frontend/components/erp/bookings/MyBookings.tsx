@@ -384,7 +384,7 @@ export function CancelBookingDialog({
             pending={pending}
             disabled={reason.trim().length < 3}
             onClick={onConfirm}
-            className="cursor-pointer bg-rose-700 px-4 font-sans text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-11 w-full cursor-pointer rounded-xl border border-rose-700 bg-rose-700 px-4 font-sans text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-auto sm:rounded-lg dark:border-rose-700 dark:bg-rose-700"
           >
             {pending ? "Cancelling…" : "Cancel booking"}
           </WriteButton>

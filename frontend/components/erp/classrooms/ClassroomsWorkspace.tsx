@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { ClassroomFacilityBadges } from "@/components/erp/classrooms/ClassroomFacilityBadges";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import {
   AlertDialog,
@@ -439,28 +440,10 @@ export function ClassroomsWorkspace() {
                         <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
                           {room.location} · {classroomSeatLabel(room.seats, room.maxSeats)}
                         </p>
-                        {room.builtInFacilities.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {room.builtInFacilities.map((facility) => (
-                              <span
-                                key={facility.id}
-                                className={cn(
-                                  "rounded-full border px-2 py-0.5 text-[10px] font-medium",
-                                  facility.name === "Projector"
-                                    ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
-                                    : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300",
-                                )}
-                              >
-                                {facility.name === "Projector" ? "🖥️ " : ""}
-                                {facility.name}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="font-sans text-[11px] text-slate-400 dark:text-slate-500">
-                            No built-in facilities
-                          </p>
-                        )}
+                        <ClassroomFacilityBadges
+                          facilities={room.builtInFacilities}
+                          emptyLabel="No built-in facilities"
+                        />
                       </div>
                       <div className="flex shrink-0 flex-wrap gap-2">
                         <button

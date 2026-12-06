@@ -15,6 +15,7 @@ import {
 import { MultiPersonSelect, type PersonOption } from "@/components/erp/bookings/MultiPersonSelect";
 import { RepeatFields } from "@/components/erp/bookings/RepeatFields";
 import type { TimeSelection } from "@/components/erp/bookings/DayTimeline";
+import { ClassroomFacilityBadges } from "@/components/erp/classrooms/ClassroomFacilityBadges";
 import {
   Dialog,
   DialogContent,
@@ -369,7 +370,6 @@ function ClassroomBookingForm({
     .map((id) => people.find((person) => person.id === id)?.name ?? id)
     .join(", ");
   const timeLabel = `${formatDateHeading(date)} · ${formatRange(selection)}`;
-  const roomLabel = selectedRooms.map((room) => room.name).join(", ") || "Classroom";
   const seatSummary =
     seatCount === null
       ? "—"
@@ -591,7 +591,10 @@ function ClassroomBookingForm({
             });
           }}
           rows={[
-            { label: "Booking", value: roomLabel },
+            {
+              label: "Booking",
+              value: <SelectedClassroomFacilities rooms={selectedRooms} />,
+            },
             { label: "Date / time", value: timeLabel },
             { label: "Booked for", value: bookedForNames || "—" },
             { label: "Department", value: departmentLabel },
@@ -624,6 +627,13 @@ function ClassroomBookingForm({
           transition={{ duration: 0.2, ease: "easeOut" }}
         >
           <div className="space-y-3">
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-3 dark:border-slate-700 dark:bg-slate-950/40">
+              <p className="mb-2 font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Classroom
+              </p>
+              <SelectedClassroomFacilities rooms={selectedRooms} />
+            </div>
+
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Reason
               <Required />
@@ -817,4 +827,30 @@ function ClassroomBookingForm({
 
 function formatRange(selection: TimeSelection) {
   return `${formatMinutes(selection.startMin)} – ${formatMinutes(selection.endMin)}`;
+}
+
+/** Classroom name(s) with the same built-in facility badges as the Classrooms page. */
+function SelectedClassroomFacilities({
+  rooms,
+  className,
+}: {
+  rooms: ClassroomSummary[];
+  className?: string;
+}) {
+  if (rooms.length === 0) return null;
+  return (
+    <div className={cn("space-y-3", className)}>
+      {rooms.map((room) => (
+        <div key={room.id} className="min-w-0 space-y-1.5">
+          <p className="font-sans text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            {room.name}
+            <span className="ml-1.5 font-sans text-xs font-normal text-slate-500 dark:text-slate-400">
+              · {room.location}
+            </span>
+          </p>
+          <ClassroomFacilityBadges facilities={room.builtInFacilities} />
+        </div>
+      ))}
+    </div>
+  );
 }
