@@ -774,6 +774,11 @@ export function BookingsWorkspace() {
           currentUser={actor.user ?? null}
           onClose={closeBookDialogs}
           onClear={clearClassrooms}
+          onRoomsChange={(rowIds) => {
+            setClassroomSelection((current) =>
+              current ? { ...current, rowIds } : current,
+            );
+          }}
         />
       )}
       {tab === "facilities" &&

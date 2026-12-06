@@ -1218,6 +1218,14 @@ enum BookingReasonType {
   OTHER
 }
 
+/// Why a Projector room is needed. OTHER stores its own text in Booking.projectorReason.
+enum ProjectorReasonType {
+  PRESENTATION
+  LECTURE
+  MEETING
+  OTHER
+}
+
 /// Named campus building used by classroom `location` strings and the Building dropdown.
 model Building {
   id        String   @id @default(cuid())
@@ -1293,6 +1301,10 @@ model Booking {
   reasonType      BookingReasonType?
   /// Free text. For a classroom booking it is only set when reasonType is OTHER.
   reason          String?
+  /// Set when the classroom has a built-in Projector and the booker said they need it.
+  projectorReasonType ProjectorReasonType?
+  /// Free text for projectorReasonType OTHER only.
+  projectorReason String?
   department      Department?     @relation(fields: [departmentId], references: [id])
   departmentId    String?
   specialNote     String?

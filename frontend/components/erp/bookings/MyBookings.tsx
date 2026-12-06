@@ -26,6 +26,7 @@ import {
   bookingReasonText,
   extraSeatsNote,
   formatWhen,
+  projectorReasonText,
   type BookingRecord,
 } from "@/lib/bookings";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
@@ -59,6 +60,7 @@ export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
     )
     .join(", ");
   const reason = bookingReasonText(booking);
+  const projectorReason = projectorReasonText(booking);
   const people = (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ");
   const extra = extraSeatsNote(booking.seatCount, booking.classroom?.seats);
   const seats =
@@ -71,6 +73,7 @@ export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
   return (
     <div className="mt-2 min-w-0 space-y-1">
       {reason && <MetaLine label="Reason" value={reason} />}
+      {projectorReason && <MetaLine label="Projector" value={projectorReason} />}
       {booking.department && <MetaLine label="Department" value={booking.department.name} />}
       {people && <MetaLine label="Booked for" value={people} />}
       {seats && (

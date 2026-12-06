@@ -6,6 +6,7 @@ import {
   DoorOpen,
   FileText,
   Layers,
+  MonitorPlay,
   StickyNote,
   Users,
   UserRound,
@@ -28,6 +29,7 @@ import {
   formatDateHeading,
   formatMinutes,
   formatWhen,
+  projectorReasonText,
   type BookingRecord,
 } from "@/lib/bookings";
 import { cn } from "@/lib/utils";
@@ -138,6 +140,7 @@ export function BookingDetailContent({
   const people =
     (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ") || "—";
   const reason = bookingReasonText(booking) || "—";
+  const projectorReason = projectorReasonText(booking);
   const seats =
     booking.seatCount != null
       ? String(booking.seatCount)
@@ -169,6 +172,9 @@ export function BookingDetailContent({
           value={seats}
         />
         <DetailRow icon={FileText} label="Reason" value={reason} wide />
+        {projectorReason && (
+          <DetailRow icon={MonitorPlay} label="Projector" value={projectorReason} wide />
+        )}
         <DetailRow
           icon={StickyNote}
           label="Note"

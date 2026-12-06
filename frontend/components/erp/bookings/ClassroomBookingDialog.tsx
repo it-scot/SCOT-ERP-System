@@ -2,6 +2,7 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
+import { MonitorPlay } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -28,8 +29,11 @@ import { useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
 import {
   MAX_OCCURRENCES,
+  PROJECTOR_REASON_OPTIONS,
   REASON_OPTIONS,
+  bookingWindowOnDate,
   classroomConflicts,
+  classroomHasProjector,
   extraSeatsNote,
   fetchBookingsOnDate,
   formatDateHeading,
@@ -37,15 +41,21 @@ import {
   intervalOnDate,
   leadTimeProblem,
   occurrenceDates,
+  rangesOverlap,
   type BookingRecord,
   type BookingReasonType,
   type ClassroomSummary,
+  type ProjectorReasonType,
   type RecurrenceRule,
 } from "@/lib/bookings";
+import { cn } from "@/lib/utils";
 import type { UserListItem } from "@/lib/users";
 
 const fieldClass =
   "mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-steel dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
+
+type DialogStep = "projector" | BookingWizardStepId;
+type ProjectorAnswer = "yes" | "no" | null;
 
 function Required() {
   return (
@@ -53,6 +63,21 @@ function Required() {
       *
     </span>
   );
+}
+
+function roomFreeInSlot(
+  roomId: string,
+  date: string,
+  startMin: number,
+  endMin: number,
+  dayBookings: BookingRecord[],
+) {
+  return !dayBookings.some((booking) => {
+    if (booking.classroomId !== roomId || booking.status !== "CONFIRMED") return false;
+    const window = bookingWindowOnDate(booking, date);
+    if (!window) return false;
+    return rangesOverlap(startMin, endMin, window.startMin, window.endMin);
+  });
 }
 
 export function ClassroomBookingDialog({
@@ -67,6 +92,7 @@ export function ClassroomBookingDialog({
   currentUser,
   onClose,
   onClear,
+  onRoomsChange,
 }: {
   open: boolean;
   date: string;
@@ -79,6 +105,8 @@ export function ClassroomBookingDialog({
   currentUser: UserListItem | null;
   onClose: () => void;
   onClear: () => void;
+  /** Keep the Day timeline selection in sync when the user switches away from a Projector room. */
+  onRoomsChange?: (rowIds: string[]) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -94,6 +122,7 @@ export function ClassroomBookingDialog({
           currentUser={currentUser}
           onClose={onClose}
           onClear={onClear}
+          onRoomsChange={onRoomsChange}
         />
       </DialogContent>
     </Dialog>
@@ -111,6 +140,7 @@ function ClassroomBookingForm({
   currentUser,
   onClose,
   onClear,
+  onRoomsChange,
 }: {
   date: string;
   selection: TimeSelection;
@@ -122,10 +152,23 @@ function ClassroomBookingForm({
   currentUser: UserListItem | null;
   onClose: () => void;
   onClear: () => void;
+  onRoomsChange?: (rowIds: string[]) => void;
 }) {
   const create = useCreateBooking();
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
+
+  const [originalRowIds] = useState(selection.rowIds);
+  const initialNeedsProjector = originalRowIds.some((id) =>
+    classroomHasProjector(rooms.find((room) => room.id === id)),
+  );
+
+  const [activeRowIds, setActiveRowIds] = useState(selection.rowIds);
+  const [step, setStep] = useState<DialogStep>(initialNeedsProjector ? "projector" : "details");
+  const [projectorAnswer, setProjectorAnswer] = useState<ProjectorAnswer>(null);
+  const [projectorReasonType, setProjectorReasonType] = useState<ProjectorReasonType | "">("");
+  const [projectorOtherText, setProjectorOtherText] = useState("");
+  const [switchRoomId, setSwitchRoomId] = useState("");
 
   const [reasonType, setReasonType] = useState<BookingReasonType | "">("");
   const [otherText, setOtherText] = useState("");
@@ -136,9 +179,9 @@ function ClassroomBookingForm({
   const [recurring, setRecurring] = useState(false);
   const [rule, setRule] = useState<RecurrenceRule>("WEEKLY");
   const [countText, setCountText] = useState("4");
-  const [step, setStep] = useState<BookingWizardStepId>("details");
 
-  const selectedRooms = rooms.filter((room) => selection.rowIds.includes(room.id));
+  const selectedRooms = rooms.filter((room) => activeRowIds.includes(room.id));
+  const needsProjectorReason = selectedRooms.some((room) => classroomHasProjector(room));
   const maxSeats = selectedRooms.length > 0 ? Math.min(...selectedRooms.map((room) => room.maxSeats)) : 1;
   const seatCount = /^\d+$/.test(seatText.trim()) ? Number(seatText.trim()) : null;
   const seatsValid = seatCount !== null && seatCount >= 1 && seatCount <= maxSeats;
@@ -189,21 +232,44 @@ function ClassroomBookingForm({
   );
   const conflicts = classroomConflicts({
     rooms,
-    roomIds: selection.rowIds,
+    roomIds: activeRowIds,
     date,
     startMin: selection.startMin,
     endMin: selection.endMin,
     occurrences,
   });
 
+  const alternateRooms = useMemo(() => {
+    return rooms
+      .filter(
+        (room) =>
+          room.isActive &&
+          !classroomHasProjector(room) &&
+          roomFreeInSlot(room.id, date, selection.startMin, selection.endMin, dayBookings),
+      )
+      .sort((a, b) => {
+        const byBuilding = a.location.localeCompare(b.location);
+        return byBuilding !== 0 ? byBuilding : a.name.localeCompare(b.name);
+      });
+  }, [date, dayBookings, rooms, selection.endMin, selection.startMin]);
+
   const chosenReason: BookingReasonType | null = reasonType === "" ? null : reasonType;
   const otherOk = chosenReason !== "OTHER" || otherText.trim().length >= 3;
+  const chosenProjectorReason: ProjectorReasonType | null =
+    projectorReasonType === "" ? null : projectorReasonType;
+  const projectorOtherOk =
+    chosenProjectorReason !== "OTHER" || projectorOtherText.trim().length >= 3;
+  const projectorYesReady =
+    projectorAnswer === "yes" && chosenProjectorReason !== null && projectorOtherOk;
+  const projectorNoReady = projectorAnswer === "no" && Boolean(switchRoomId);
+
   const blocked =
     !userId ||
     !classroomLeadReady ||
-    selection.rowIds.length === 0 ||
+    activeRowIds.length === 0 ||
     chosenReason === null ||
     !otherOk ||
+    (needsProjectorReason && (chosenProjectorReason === null || !projectorOtherOk)) ||
     !departmentId ||
     bookedFor.length === 0 ||
     !seatsValid ||
@@ -213,14 +279,36 @@ function ClassroomBookingForm({
     extraError ||
     (recurring && !countValid);
 
+  const applyRoomSwitch = (roomId: string) => {
+    setActiveRowIds([roomId]);
+    onRoomsChange?.([roomId]);
+    setProjectorReasonType("");
+    setProjectorOtherText("");
+  };
+
+  const continueFromProjector = () => {
+    if (projectorAnswer === "yes") {
+      if (!projectorYesReady) return;
+      setStep("details");
+      return;
+    }
+    if (projectorAnswer === "no") {
+      if (!switchRoomId) return;
+      applyRoomSwitch(switchRoomId);
+      setStep("details");
+    }
+  };
+
   const book = async () => {
     if (!userId || blocked || chosenReason === null || seatCount === null) return;
+    if (needsProjectorReason && (chosenProjectorReason === null || !projectorOtherOk)) return;
     const slot = intervalOnDate(date, selection.startMin, selection.endMin);
     const failures: string[] = [];
     let created = 0;
 
-    for (const id of selection.rowIds) {
+    for (const id of activeRowIds) {
       const label = rooms.find((room) => room.id === id)?.name ?? "Classroom";
+      const roomNeedsProjector = classroomHasProjector(rooms.find((room) => room.id === id));
       try {
         const result = await create.mutateAsync({
           userId,
@@ -231,6 +319,13 @@ function ClassroomBookingForm({
           seatCount,
           reasonType: chosenReason,
           reason: chosenReason === "OTHER" ? otherText.trim() : undefined,
+          ...(roomNeedsProjector && chosenProjectorReason
+            ? {
+                projectorReasonType: chosenProjectorReason,
+                projectorReason:
+                  chosenProjectorReason === "OTHER" ? projectorOtherText.trim() : undefined,
+              }
+            : {}),
           departmentId,
           bookedForUserIds: bookedFor,
           specialNote: note.trim() || undefined,
@@ -263,6 +358,11 @@ function ClassroomBookingForm({
     chosenReason === "OTHER"
       ? otherText.trim()
       : (REASON_OPTIONS.find((option) => option.value === chosenReason)?.label ?? "—");
+  const projectorLabel =
+    chosenProjectorReason === "OTHER"
+      ? projectorOtherText.trim()
+      : (PROJECTOR_REASON_OPTIONS.find((option) => option.value === chosenProjectorReason)?.label ??
+        null);
   const departmentLabel =
     departments.find((department) => department.id === departmentId)?.name ?? "—";
   const bookedForNames = bookedFor
@@ -286,23 +386,199 @@ function ClassroomBookingForm({
       <div className="shrink-0 space-y-3 border-b border-slate-200/80 bg-background px-6 pb-3 pt-6 pr-12 dark:border-slate-700 dark:bg-slate-900">
         <DialogHeader>
           <DialogTitle className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Book classroom
+            {step === "projector" ? "Projector check" : "Book classroom"}
           </DialogTitle>
           <DialogDescription className="text-slate-500 dark:text-slate-400">
-            {selectedRooms.map((room) => room.name).join(", ")} · {formatRange(selection)}
+            {selectedRooms.map((room) => room.name).join(", ") || "Classroom"} · {formatRange(selection)}
           </DialogDescription>
         </DialogHeader>
 
-        <BookingWizardProgress
-          step={step}
-          onGoToStep={setStep}
-          className="border-0 pb-0"
-        />
+        {step !== "projector" && (
+          <BookingWizardProgress
+            step={step}
+            onGoToStep={setStep}
+            className="border-0 pb-0"
+          />
+        )}
       </div>
 
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-4">
       <AnimatePresence mode="wait" initial={false}>
-      {step === "summary" ? (
+      {step === "projector" ? (
+        <motion.div
+          key="projector"
+          initial={{ opacity: 0, x: 12 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -12 }}
+          transition={{ duration: 0.2, ease: "easeOut" }}
+          className="space-y-4"
+        >
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 px-4 py-4 dark:border-slate-700 dark:bg-slate-950/40">
+            <div className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-navy text-gold dark:bg-gold/15 dark:text-gold">
+                <MonitorPlay className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  This classroom has a Projector. Do you need it?
+                </p>
+                <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+                  If you do not need a Projector, you can switch to another free room for this time.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                setProjectorAnswer("yes");
+                setSwitchRoomId("");
+              }}
+              className={cn(
+                "h-11 cursor-pointer rounded-xl border px-3 text-left font-sans text-sm font-semibold transition-transform hover:scale-[1.02] active:scale-[0.98]",
+                projectorAnswer === "yes"
+                  ? "border-steel bg-steel/10 text-slate-900 dark:border-primary dark:bg-primary/15 dark:text-slate-100"
+                  : "border-slate-200 bg-white text-slate-700 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200",
+              )}
+            >
+              Yes, I need it
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProjectorAnswer("no");
+                setProjectorReasonType("");
+                setProjectorOtherText("");
+              }}
+              className={cn(
+                "h-11 cursor-pointer rounded-xl border px-3 text-left font-sans text-sm font-semibold transition-transform hover:scale-[1.02] active:scale-[0.98]",
+                projectorAnswer === "no"
+                  ? "border-steel bg-steel/10 text-slate-900 dark:border-primary dark:bg-primary/15 dark:text-slate-100"
+                  : "border-slate-200 bg-white text-slate-700 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200",
+              )}
+            >
+              No, switch room
+            </button>
+          </div>
+
+          {projectorAnswer === "yes" && (
+            <div className="space-y-3 rounded-2xl border border-slate-200/80 p-3 dark:border-slate-700">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Why do you need the Projector?
+                <Required />
+                <select
+                  value={projectorReasonType}
+                  onChange={(event) =>
+                    setProjectorReasonType(event.target.value as ProjectorReasonType | "")
+                  }
+                  className={fieldClass}
+                >
+                  <option value="">Select a reason</option>
+                  {PROJECTOR_REASON_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {projectorReasonType === "OTHER" && (
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Other reason
+                  <Required />
+                  <input
+                    value={projectorOtherText}
+                    onChange={(event) => setProjectorOtherText(event.target.value)}
+                    maxLength={200}
+                    placeholder="Describe why you need the Projector"
+                    className={fieldClass}
+                  />
+                  {projectorOtherText.length > 0 && projectorOtherText.trim().length < 3 && (
+                    <span className="mt-1 block text-xs text-rose-700 dark:text-rose-300">
+                      Enter at least 3 characters.
+                    </span>
+                  )}
+                </label>
+              )}
+            </div>
+          )}
+
+          {projectorAnswer === "no" && (
+            <div className="space-y-2 rounded-2xl border border-slate-200/80 p-3 dark:border-slate-700">
+              <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-300">
+                Available rooms without a Projector
+              </p>
+              {alternateRooms.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center font-sans text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  No free rooms without a Projector for this time slot.
+                </p>
+              ) : (
+                <ul className="custom-scrollbar max-h-56 space-y-2 overflow-y-auto pr-1">
+                  {alternateRooms.map((room) => {
+                    const selected = switchRoomId === room.id;
+                    return (
+                      <li key={room.id}>
+                        <button
+                          type="button"
+                          onClick={() => setSwitchRoomId(room.id)}
+                          className={cn(
+                            "flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                            selected
+                              ? "border-steel bg-steel/10 dark:border-primary dark:bg-primary/15"
+                              : "border-slate-200/80 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:hover:bg-slate-900",
+                          )}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {room.name}
+                            </span>
+                            <span className="mt-0.5 block truncate font-sans text-xs text-slate-500 dark:text-slate-400">
+                              {room.location} · {room.seats} seats · up to {room.maxSeats}
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              "mt-0.5 size-4 shrink-0 rounded-full border",
+                              selected
+                                ? "border-steel bg-steel dark:border-primary dark:bg-primary"
+                                : "border-slate-300 dark:border-slate-600",
+                            )}
+                            aria-hidden
+                          />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="mt-2 gap-2 sm:justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+            >
+              Cancel
+            </button>
+            <WriteButton
+              type="button"
+              pending={false}
+              disabled={
+                projectorAnswer === null ||
+                (projectorAnswer === "yes" && !projectorYesReady) ||
+                (projectorAnswer === "no" && !projectorNoReady)
+              }
+              onClick={continueFromProjector}
+              className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+            >
+              Continue
+            </WriteButton>
+          </DialogFooter>
+        </motion.div>
+      ) : step === "summary" ? (
         <BookingSummaryStep
           key="summary"
           title="Confirm classroom booking"
@@ -321,6 +597,9 @@ function ClassroomBookingForm({
             { label: "Department", value: departmentLabel },
             { label: "Seats", value: seatSummary },
             { label: "Reason", value: reasonLabel || "—" },
+            ...(needsProjectorReason && projectorLabel
+              ? [{ label: "Projector", value: projectorLabel }]
+              : []),
             ...(note.trim()
               ? [{ label: "Note", value: note.trim() }]
               : []),
@@ -497,13 +776,27 @@ function ClassroomBookingForm({
           )}
 
           <DialogFooter className="mt-4 gap-2 sm:justify-end">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
-            >
-              Cancel
-            </button>
+            {initialNeedsProjector ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveRowIds(originalRowIds);
+                  onRoomsChange?.(originalRowIds);
+                  setStep("projector");
+                }}
+                className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+              >
+                Back
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+            )}
             <WriteButton
               type="button"
               pending={false}

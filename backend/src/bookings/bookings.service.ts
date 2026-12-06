@@ -13,6 +13,7 @@ import {
   BookingType,
   EmploymentStatus,
   Prisma,
+  ProjectorReasonType,
   RecurrenceRule,
   Role,
 } from '@prisma/client';
@@ -37,7 +38,10 @@ import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
 import { FindPublicBookingsQueryDto } from './dto/find-public-bookings-query.dto';
 import { FindMyBookingsQueryDto } from './dto/find-my-bookings-query.dto';
-import { DEFAULT_CLASSROOM_LEAD_TIME_HOURS } from './facility-catalog';
+import {
+  DEFAULT_CLASSROOM_LEAD_TIME_HOURS,
+  PROJECTOR_FACILITY_NAME,
+} from './facility-catalog';
 
 const CLASSROOM_MANAGERS = new Set<Role>([Role.DI, Role.ADMIN_LOGISTICS]);
 
@@ -118,6 +122,12 @@ const BLOCKED_BOOKER_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
 ];
+
+function classroomHasProjector(
+  facilities: Array<{ name: string }>,
+): boolean {
+  return facilities.some((facility) => facility.name === PROJECTOR_FACILITY_NAME);
+}
 
 const REASON_LABELS: Record<BookingReasonType, string> = {
   CLASS_CONDUCTION: 'Class Conduction',
@@ -802,6 +812,26 @@ export class BookingsService {
     if (reasonType === BookingReasonType.OTHER && !reason) {
       throw new BadRequestException('Describe the reason when you choose Other');
     }
+
+    const needsProjector = classroomHasProjector(classroom.builtInFacilities);
+    const projectorReasonType = dto.projectorReasonType ?? null;
+    const projectorReasonText = dto.projectorReason?.trim() || null;
+    if (needsProjector) {
+      if (!projectorReasonType) {
+        throw new BadRequestException(
+          'Choose why you need the Projector in this classroom',
+        );
+      }
+      if (
+        projectorReasonType === ProjectorReasonType.OTHER &&
+        (!projectorReasonText || projectorReasonText.length < 3)
+      ) {
+        throw new BadRequestException(
+          'Describe why you need the Projector when you choose Other',
+        );
+      }
+    }
+
     const departmentId = dto.departmentId?.trim();
     if (!departmentId) {
       throw new BadRequestException('Choose a department');
@@ -882,6 +912,11 @@ export class BookingsService {
       seatCount: dto.seatCount,
       reasonType,
       reason: reasonType === BookingReasonType.OTHER ? reason : null,
+      projectorReasonType: needsProjector ? projectorReasonType : null,
+      projectorReason:
+        needsProjector && projectorReasonType === ProjectorReasonType.OTHER
+          ? projectorReasonText
+          : null,
       departmentId: department.id,
       specialNote: dto.specialNote?.trim() || null,
       bookedForUserIds,
@@ -1097,6 +1132,8 @@ export class BookingsService {
       quantity?: number;
       reasonType?: BookingReasonType | null;
       reason: string | null;
+      projectorReasonType?: ProjectorReasonType | null;
+      projectorReason?: string | null;
       departmentId?: string | null;
       specialNote?: string | null;
       bookedForUserIds?: string[];
@@ -1117,6 +1154,8 @@ export class BookingsService {
           seatCount: input.seatCount,
           quantity: input.quantity ?? 1,
           reasonType: input.reasonType ?? null,
+          projectorReasonType: input.projectorReasonType ?? null,
+          projectorReason: input.projectorReason ?? null,
           departmentId: input.departmentId ?? null,
           specialNote: input.specialNote ?? null,
           ...(input.bookedForUserIds?.length

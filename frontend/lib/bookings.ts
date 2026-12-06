@@ -20,6 +20,8 @@ export type BookingReasonType =
   | "CLEARANCE"
   | "OTHER";
 
+export type ProjectorReasonType = "PRESENTATION" | "LECTURE" | "MEETING" | "OTHER";
+
 export const REASON_OPTIONS: Array<{ value: BookingReasonType; label: string }> = [
   { value: "CLASS_CONDUCTION", label: "Class Conduction" },
   { value: "LECTURE_CONDUCTION", label: "Lecture Conduction" },
@@ -29,12 +31,14 @@ export const REASON_OPTIONS: Array<{ value: BookingReasonType; label: string }> 
   { value: "OTHER", label: "Other" },
 ];
 
-/** What to show as the reason: the chosen type, or the typed text for Other and for older bookings. */
-export function bookingReasonText(booking: Pick<BookingRecord, "reasonType" | "reason">) {
-  if (!booking.reasonType) return booking.reason;
-  if (booking.reasonType === "OTHER") return booking.reason ? `Other: ${booking.reason}` : "Other";
-  return REASON_OPTIONS.find((option) => option.value === booking.reasonType)?.label ?? null;
-}
+export const PROJECTOR_REASON_OPTIONS: Array<{ value: ProjectorReasonType; label: string }> = [
+  { value: "PRESENTATION", label: "Presentation" },
+  { value: "LECTURE", label: "Lecture" },
+  { value: "MEETING", label: "Meeting" },
+  { value: "OTHER", label: "Other" },
+];
+
+export const PROJECTOR_FACILITY_NAME = "Projector";
 
 export type FacilitySummary = {
   id: string;
@@ -71,6 +75,17 @@ export type BuildingSummary = {
   updatedAt: string;
 };
 
+/** True when the classroom has an active built-in Projector. */
+export function classroomHasProjector(
+  room: Pick<ClassroomSummary, "builtInFacilities"> | null | undefined,
+) {
+  return Boolean(
+    room?.builtInFacilities?.some(
+      (facility) => facility.name === PROJECTOR_FACILITY_NAME && facility.isActive,
+    ),
+  );
+}
+
 export type BookingRecord = {
   id: string;
   type: BookingType;
@@ -84,6 +99,8 @@ export type BookingRecord = {
   quantity: number;
   reasonType: BookingReasonType | null;
   reason: string | null;
+  projectorReasonType: ProjectorReasonType | null;
+  projectorReason: string | null;
   specialNote: string | null;
   department: { id: string; name: string } | null;
   bookedFor: Array<{ user: { id: string; fullName: string } }>;
@@ -109,6 +126,27 @@ export type BookingRecord = {
   } | null;
 };
 
+/** What to show as the reason: the chosen type, or the typed text for Other and for older bookings. */
+export function bookingReasonText(booking: Pick<BookingRecord, "reasonType" | "reason">) {
+  if (!booking.reasonType) return booking.reason;
+  if (booking.reasonType === "OTHER") return booking.reason ? `Other: ${booking.reason}` : "Other";
+  return REASON_OPTIONS.find((option) => option.value === booking.reasonType)?.label ?? null;
+}
+
+/** Projector need reason for rooms that include a Projector. */
+export function projectorReasonText(
+  booking: Pick<BookingRecord, "projectorReasonType" | "projectorReason">,
+) {
+  if (!booking.projectorReasonType) return null;
+  if (booking.projectorReasonType === "OTHER") {
+    return booking.projectorReason ? `Other: ${booking.projectorReason}` : "Other";
+  }
+  return (
+    PROJECTOR_REASON_OPTIONS.find((option) => option.value === booking.projectorReasonType)?.label ??
+    null
+  );
+}
+
 export type CreateBookingPayload = {
   userId: string;
   type: BookingType;
@@ -121,6 +159,8 @@ export type CreateBookingPayload = {
   seatCount?: number;
   reasonType?: BookingReasonType;
   reason?: string;
+  projectorReasonType?: ProjectorReasonType;
+  projectorReason?: string;
   departmentId?: string;
   bookedForUserIds?: string[];
   specialNote?: string;

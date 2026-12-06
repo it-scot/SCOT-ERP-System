@@ -19,6 +19,7 @@ import {
 import {
   BookingReasonType,
   BookingType,
+  ProjectorReasonType,
   RecurrenceRule,
 } from '@prisma/client';
 
@@ -107,6 +108,21 @@ export class CreateBookingDto {
   @IsString()
   @MaxLength(1000)
   specialNote?: string;
+
+  /**
+   * Classroom with a built-in Projector only. Required by the service when that room has a Projector.
+   */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsOptional()
+  @IsEnum(ProjectorReasonType)
+  projectorReasonType?: ProjectorReasonType;
+
+  /** Text for projectorReasonType OTHER (required then). */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  projectorReason?: string;
 
   /** Facility only. Units to reserve. Defaults to 1. */
   @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.FACILITY)
