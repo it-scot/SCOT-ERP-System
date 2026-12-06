@@ -160,7 +160,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+      <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90vh] sm:max-w-4xl">
         <DialogHeader className="border-b border-slate-200/80 px-6 py-4 dark:border-border">
           <DialogTitle className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Import Staff

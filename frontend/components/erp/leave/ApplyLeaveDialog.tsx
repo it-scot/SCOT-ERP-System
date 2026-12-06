@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { ApplyLeaveForm } from "@/components/erp/leave/ApplyLeaveForm";
@@ -50,12 +51,13 @@ export function ApplyLeaveDialog({
             aria-modal="true"
             aria-labelledby="apply-leave-title"
             onClick={(event) => event.stopPropagation()}
-            initial={{ scale: 0.96, y: 28, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.97, y: 16, opacity: 0 }}
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
+            className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
+            <MobileSheetHandle />
             <div className="flex items-center justify-between border-b bg-card/95 px-5 py-4 backdrop-blur-md sm:px-6">
               <div>
                 <h2

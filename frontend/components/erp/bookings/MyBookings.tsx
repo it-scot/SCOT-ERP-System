@@ -28,6 +28,7 @@ import {
   formatWhen,
   type BookingRecord,
 } from "@/lib/bookings";
+import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -304,24 +305,7 @@ export function CancelBookingDialog({
 }) {
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        className={cn(
-          "z-[120] flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden p-0 dark:border-slate-700 dark:bg-slate-900",
-          // Mobile: full-width bottom sheet
-          "left-0 right-0 top-auto bottom-0 max-w-none translate-x-0 translate-y-0 rounded-t-2xl border-x-0 border-b-0",
-          "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100",
-          // Desktop: centered card
-          "sm:left-[50%] sm:right-auto sm:top-[50%] sm:bottom-auto sm:max-w-md sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border",
-          "sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95",
-        )}
-      >
-        <div
-          className="flex shrink-0 justify-center pt-2.5 sm:hidden"
-          aria-hidden
-        >
-          <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
-        </div>
-
+      <DialogContent className="z-[120] gap-0 overflow-hidden p-0 sm:max-w-md dark:border-slate-700 dark:bg-slate-900">
         <div className="shrink-0 border-b border-slate-200/80 px-4 pb-3 pt-1 pr-12 sm:px-6 sm:py-4 dark:border-slate-700">
           <DialogHeader className="space-y-1 text-left">
             <DialogTitle className="font-sans text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
@@ -383,17 +367,12 @@ export function CancelBookingDialog({
           )}
         </div>
 
-        <DialogFooter
-          className={cn(
-            "shrink-0 gap-2 border-t border-slate-200/80 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:space-x-0 sm:px-6 sm:pb-3 dark:border-slate-700",
-            "flex flex-col",
-          )}
-        >
+        <DialogFooter className={cn(modalSheetFooterClass, "shrink-0")}>
           <button
             type="button"
             disabled={pending}
             onClick={onClose}
-            className="h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-4 font-sans text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-auto sm:rounded-lg dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+            className="cursor-pointer border border-slate-200 bg-white px-4 font-sans text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
           >
             Keep booking
           </button>
@@ -402,7 +381,7 @@ export function CancelBookingDialog({
             pending={pending}
             disabled={reason.trim().length < 3}
             onClick={onConfirm}
-            className="h-11 w-full cursor-pointer rounded-xl bg-rose-700 px-4 font-sans text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-auto sm:rounded-lg"
+            className="cursor-pointer bg-rose-700 px-4 font-sans text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pending ? "Cancelling…" : "Cancel booking"}
           </WriteButton>

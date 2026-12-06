@@ -3,8 +3,11 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useState } from "react";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import type { PolicyDocument } from "@/lib/policies";
+import { cn } from "@/lib/utils";
 
 export function PolicyRejectDialog({
   policy,
@@ -25,7 +28,7 @@ export function PolicyRejectDialog({
     <AnimatePresence>
       {policy && (
         <motion.div
-          className="fixed inset-0 z-[90] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[90] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -35,34 +38,35 @@ export function PolicyRejectDialog({
             role="dialog"
             aria-labelledby="reject-policy-title"
             onClick={(event) => event.stopPropagation()}
-            initial={{ scale: 0.95, y: 12, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl"
+            className="flex w-full max-w-md flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <MobileSheetHandle />
+            <div className="flex items-start justify-between gap-3 px-4 pt-1 pr-12 sm:px-5">
+              <div className="min-w-0">
                 <h2
                   id="reject-policy-title"
                   className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 >
                   Reject policy
                 </h2>
-                <p className="mt-1 font-sans text-xs text-slate-500">
+                <p className="mt-1 break-words font-sans text-xs text-slate-500 [overflow-wrap:anywhere]">
                   {policy.title} · {policy.type.name} · v{policy.version}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="grid size-8 place-items-center rounded-lg hover:bg-muted"
+                className="absolute right-3 top-3 grid size-8 place-items-center rounded-lg hover:bg-muted sm:right-4 sm:top-4"
                 aria-label="Close"
               >
                 <X className="size-4" />
               </button>
             </div>
-            <label className="mt-4 block">
+            <label className="mt-4 block px-4 sm:px-5">
               <span className="font-sans text-xs font-medium text-slate-600 dark:text-slate-300">
                 Reason
               </span>
@@ -71,11 +75,11 @@ export function PolicyRejectDialog({
                 onChange={(event) => setReason(event.target.value)}
                 rows={4}
                 placeholder="Explain why this policy cannot be approved"
-                className="mt-1 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                className="mt-1 min-h-[6.5rem] w-full rounded-xl border border-input bg-card px-3 py-2.5 text-base text-foreground outline-none focus:ring-2 focus:ring-ring sm:min-h-0 sm:text-sm"
               />
             </label>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={onClose} className="btn-ghost px-3 py-2 text-sm">
+            <div className={cn(modalSheetFooterClass, "mt-4")}>
+              <button type="button" onClick={onClose} className="btn-ghost px-3 text-sm">
                 Cancel
               </button>
               <WriteButton
@@ -83,7 +87,7 @@ export function PolicyRejectDialog({
                 pending={pending}
                 disabled={!ready}
                 onClick={() => onConfirm(trimmed)}
-                className="btn-primary rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                className="btn-primary px-4 text-sm disabled:opacity-60"
               >
                 {pending ? "Rejecting…" : "Reject"}
               </WriteButton>

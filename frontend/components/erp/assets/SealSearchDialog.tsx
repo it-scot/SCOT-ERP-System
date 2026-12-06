@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Search, Shield, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   fetchAssetBySeal,
@@ -56,7 +57,7 @@ export function SealSearchDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[85] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[85] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -65,13 +66,14 @@ export function SealSearchDialog({
           <motion.div
             role="dialog"
             aria-labelledby="seal-search-title"
-            initial={{ scale: 0.96, y: 12, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
-            className="w-full max-w-lg rounded-2xl border border-slate-200/80 bg-card shadow-2xl dark:border-border"
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl dark:border-border"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-border">
+            <MobileSheetHandle />
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200/80 px-4 py-3 sm:px-5 sm:py-4 dark:border-border">
               <div>
                 <div className="flex items-center gap-2">
                   <Shield className="size-4 text-steel dark:text-gold" />
@@ -96,7 +98,7 @@ export function SealSearchDialog({
               </button>
             </div>
 
-            <div className="space-y-4 px-5 py-4">
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
               <div className="flex gap-2">
                 <input
                   value={sealNumber}

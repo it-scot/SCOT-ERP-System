@@ -4,7 +4,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { modalSheetFooterClass } from "@/lib/modal-sheet";
+import { cn } from "@/lib/utils";
 import {
   useCreatePolicyType,
   usePolicyTypes,
@@ -117,7 +120,7 @@ export function PolicyUploadDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[90] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[90] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -125,12 +128,13 @@ export function PolicyUploadDialog({
           <motion.div
             role="dialog"
             aria-labelledby="upload-policy-title"
-            initial={{ scale: 0.95, y: 12, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
-            className="max-h-[min(90vh,40rem)] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card p-5 shadow-2xl"
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
-            <div className="flex items-start justify-between gap-3">
+            <MobileSheetHandle />
+            <div className="flex shrink-0 items-start justify-between gap-3 px-4 pt-1 sm:px-5 sm:pt-4">
               <div>
                 <h2
                   id="upload-policy-title"
@@ -152,7 +156,7 @@ export function PolicyUploadDialog({
               </button>
             </div>
 
-            <div className="mt-4 space-y-3">
+            <div className="custom-scrollbar mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 sm:px-5">
               <label className="block">
                 <span className="font-sans text-xs font-medium text-slate-600 dark:text-slate-300">
                   Policy type
@@ -242,15 +246,15 @@ export function PolicyUploadDialog({
               </label>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={onClose} className="btn-ghost px-3 py-2 text-sm">
+            <div className={cn(modalSheetFooterClass, "mt-3")}>
+              <button type="button" onClick={onClose} className="btn-ghost px-3 text-sm">
                 Cancel
               </button>
               <WriteButton
                 type="button"
                 pending={upload.isPending}
                 onClick={() => submit()}
-                className="btn-primary rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                className="btn-primary px-4 text-sm disabled:opacity-60"
               >
                 {upload.isPending ? "Uploading…" : "Upload for approval"}
               </WriteButton>

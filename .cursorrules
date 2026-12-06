@@ -65,6 +65,14 @@ You are an expert Senior Full-Stack Engineer implementing the SCOT Campus UMS Sy
 - Modals and drawers must work well on mobile.
 - Test layouts at common breakpoints (mobile ~375px, tablet ~768px, desktop ~1280px+).
 
+### 7b. Mobile Modals = Bottom Sheets (Mandatory)
+- On small screens, **all** popups/modals must open as bottom sheets — not small centered dialogs.
+- Required mobile behavior: slide up from the bottom, full width, rounded top corners, handle bar at the top, clear title/content, and stacked full-width actions with safe-area padding.
+- Desktop (`sm:` and up) may keep centered modal cards.
+- Prefer the shared `Dialog` / `AlertDialog` primitives (`frontend/components/ui/dialog.tsx`, `alert-dialog.tsx`) and helpers in `frontend/lib/modal-sheet.ts` + `MobileSheetHandle` so new modals inherit this automatically.
+- Custom framer-motion overlays must use the same bottom-sheet overlay/panel pattern (`place-items-end` on mobile, `MobileSheetHandle`, stacked footers).
+- Do not introduce new centered-only mobile dialogs.
+
 ### 8. Dark Mode Support (Mandatory)
 - All components and pages MUST support both light and dark mode.
 - Use Tailwind's `dark:` variant for all color-related classes.

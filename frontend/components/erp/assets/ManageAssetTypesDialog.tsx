@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -134,7 +135,7 @@ export function ManageAssetTypesDialog({
       <AnimatePresence>
         {open && (
           <motion.div
-            className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+            className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -143,12 +144,13 @@ export function ManageAssetTypesDialog({
               role="dialog"
               aria-labelledby="manage-types-title"
               onClick={(event) => event.stopPropagation()}
-              initial={{ scale: 0.95, y: 16, opacity: 0 }}
+              initial={{ scale: 0.98, y: 28, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.96, opacity: 0 }}
+              exit={{ scale: 0.98, y: 16, opacity: 0 }}
               transition={{ type: "spring", stiffness: 360, damping: 30 }}
-              className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
+              className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
             >
+            <MobileSheetHandle />
               <div className="flex items-center justify-between border-b px-5 py-4">
                 <div>
                   <h2

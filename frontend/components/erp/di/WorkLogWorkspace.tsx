@@ -175,15 +175,24 @@ export function WorkLogWorkspace() {
       )}
 
       {pendingDelete && actorUserId && (
-        <div className="fixed inset-0 z-[85] grid place-items-center bg-navy/40 p-4 dark:bg-black/60">
-          <div className="w-full max-w-sm rounded-2xl border bg-card p-5 shadow-2xl">
-            <p className="font-sans font-semibold text-slate-900 dark:text-slate-100">Delete this work log?</p>
-            <p className="mt-2 text-sm text-slate-500">{pendingDelete.title}</p>
-            <div className="mt-4 flex justify-end gap-2">
+        <div className="fixed inset-0 z-[85] grid place-items-end bg-navy/40 p-0 sm:place-items-center sm:p-4 dark:bg-black/60">
+          <div className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl">
+            <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden>
+              <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
+            </div>
+            <div className="px-4 pt-1 sm:px-5 sm:pt-5">
+              <p className="font-sans font-semibold text-slate-900 dark:text-slate-100">
+                Delete this work log?
+              </p>
+              <p className="mt-2 break-words text-sm text-slate-500 [overflow-wrap:anywhere]">
+                {pendingDelete.title}
+              </p>
+            </div>
+            <div className="mt-4 flex flex-col gap-2 border-t border-slate-200/80 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:px-5 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer"
+                className="btn-outline px-4 text-sm cursor-pointer"
               >
                 Cancel
               </button>
@@ -196,7 +205,7 @@ export function WorkLogWorkspace() {
                     { onSuccess: () => setPendingDelete(null) },
                   );
                 }}
-                className="h-9 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white disabled:opacity-60"
+                className="bg-rose-600 px-4 text-sm font-medium text-white disabled:opacity-60"
               >
                 {removeLog.isPending ? "Deleting…" : "Delete"}
               </WriteButton>
