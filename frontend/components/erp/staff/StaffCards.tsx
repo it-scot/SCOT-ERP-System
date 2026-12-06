@@ -98,13 +98,13 @@ function StaffCard({
         }
       }}
       className={cn(
-        "group rounded-2xl border p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md cursor-pointer",
+        "group min-w-0 overflow-hidden rounded-2xl border p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md cursor-pointer",
         deleted
           ? "border-dashed border-slate-300/90 bg-slate-100/70 opacity-80 dark:border-border dark:bg-muted/40"
           : "border-slate-200/80 bg-white/90 dark:border-border dark:bg-card/90",
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex min-w-0 items-start gap-3">
         <span
           role="presentation"
           onClick={(event) => {
@@ -124,7 +124,31 @@ function StaffCard({
             alt=""
           />
         </span>
-        <div className="min-w-0 flex-1">
+
+        {/* Mobile: stacked name → badges (avoids role colliding with name) */}
+        <div className="min-w-0 flex-1 space-y-2 sm:hidden">
+          <div className="min-w-0 space-y-0.5">
+            <p
+              className={cn(
+                "break-words font-sans text-sm font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]",
+                deleted
+                  ? "text-slate-500 line-through dark:text-slate-400"
+                  : "text-slate-900 dark:text-slate-100",
+              )}
+            >
+              {displayName}
+            </p>
+            <p className="truncate font-sans text-xs text-slate-500 dark:text-slate-400">
+              {user.employeeId ?? "No staff ID"}
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-wrap gap-1.5">
+            <StatusBadges deleted={deleted} role={user.role} compact />
+          </div>
+        </div>
+
+        {/* Desktop: original name left / role badge right */}
+        <div className="hidden min-w-0 flex-1 sm:block">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p
@@ -142,36 +166,65 @@ function StaffCard({
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              {deleted && (
-                <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
-                  Deleted
-                </span>
-              )}
-              <span
-                className={cn(
-                  "inline-flex rounded-full border px-3 py-1 text-xs font-medium",
-                  deleted
-                    ? "border-slate-200 bg-slate-50 text-slate-500 dark:border-border dark:bg-muted/50 dark:text-slate-400"
-                    : roleBadge[user.role],
-                )}
-              >
-                {ROLE_LABELS[user.role]}
-              </span>
+              <StatusBadges deleted={deleted} role={user.role} />
             </div>
           </div>
         </div>
       </div>
 
       <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 dark:border-border/60">
-        <p className="flex min-w-0 items-center gap-2 font-sans text-xs text-slate-600 dark:text-slate-300">
-          <Building2 className="size-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
-          <span className="truncate">{user.department?.name ?? "Unassigned"}</span>
+        <p className="flex min-w-0 items-start gap-2 font-sans text-xs text-slate-600 sm:items-center dark:text-slate-300">
+          <Building2 className="mt-0.5 size-3.5 shrink-0 text-slate-400 sm:mt-0 dark:text-slate-500" />
+          <span className="min-w-0 break-words [overflow-wrap:anywhere] sm:truncate sm:break-normal">
+            {user.department?.name ?? "Unassigned"}
+          </span>
         </p>
-        <p className="flex min-w-0 items-center gap-2 font-sans text-xs text-slate-600 dark:text-slate-300">
-          <Mail className="size-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
-          <span className="truncate">{user.email}</span>
+        <p className="flex min-w-0 items-start gap-2 font-sans text-xs text-slate-600 sm:items-center dark:text-slate-300">
+          <Mail className="mt-0.5 size-3.5 shrink-0 text-slate-400 sm:mt-0 dark:text-slate-500" />
+          <span className="min-w-0 break-all [overflow-wrap:anywhere] sm:truncate sm:break-normal">
+            {user.email}
+          </span>
         </p>
       </div>
     </motion.div>
+  );
+}
+
+function StatusBadges({
+  deleted,
+  role,
+  compact = false,
+}: {
+  deleted: boolean;
+  role: Role;
+  compact?: boolean;
+}) {
+  const pill = compact
+    ? "inline-flex max-w-full break-words rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-snug [overflow-wrap:anywhere]"
+    : "inline-flex rounded-full border px-3 py-1 text-xs font-medium";
+
+  return (
+    <>
+      {deleted && (
+        <span
+          className={cn(
+            pill,
+            "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300",
+          )}
+        >
+          Deleted
+        </span>
+      )}
+      <span
+        className={cn(
+          pill,
+          deleted
+            ? "border-slate-200 bg-slate-50 text-slate-500 dark:border-border dark:bg-muted/50 dark:text-slate-400"
+            : roleBadge[role],
+        )}
+      >
+        {ROLE_LABELS[role]}
+      </span>
+    </>
   );
 }

@@ -265,6 +265,16 @@ export function canAccessEmployeeSelfService(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD" || view === "COO";
 }
 
+/** Classroom/facility bookings (Booking + My Bookings). All Bookings stays Admin & Logistics only. */
+export function canAccessBookings(view: DashboardView) {
+  return (
+    view === "EMPLOYEE" ||
+    view === "HOD" ||
+    view === "COO" ||
+    view === "ADMIN_LOGISTICS"
+  );
+}
+
 /** Evaluation placeholder — HOD plus admin workspaces (HR, Admin & Logistics, DI). */
 export function canSeeEvaluation(view: DashboardView) {
   return view === "HOD" || view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI";

@@ -67,6 +67,7 @@ import {
   type ClassroomSummary,
   type FacilitySummary,
 } from "@/lib/bookings";
+import { canAccessBookings } from "@/lib/dashboard-view";
 
 function buildingRank(location: string) {
   const match = /building\s*0*(\d+)/i.exec(location);
@@ -154,7 +155,7 @@ export function BookingsWorkspace() {
 
   useEffect(() => {
     if (!ready) return;
-    if (view !== "EMPLOYEE" && view !== "ADMIN_LOGISTICS") router.replace("/");
+    if (!canAccessBookings(view)) router.replace("/");
   }, [ready, router, view]);
 
   useEffect(() => {
@@ -199,7 +200,7 @@ export function BookingsWorkspace() {
     setBookOpen(false);
   }, [classroomLead, classroomSelection, date, facilities, facilitySelection, nowMs]);
 
-  if (!ready || (view !== "EMPLOYEE" && view !== "ADMIN_LOGISTICS")) {
+  if (!ready || !canAccessBookings(view)) {
     return <div className="mx-auto h-64 max-w-7xl animate-pulse rounded-2xl bg-muted" />;
   }
 

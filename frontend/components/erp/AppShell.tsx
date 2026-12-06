@@ -39,6 +39,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import {
+  canAccessBookings,
   canAccessEmployeeSelfService,
   canSeeEvaluation,
   isAdminDashboard,
@@ -178,6 +179,7 @@ function navFor(
         myTasks,
         myAssets,
         helpdesk,
+        bookings,
       ],
       view,
     );
@@ -193,6 +195,7 @@ function navFor(
     leaveApprovals,
     staff,
     helpdesk,
+    bookings,
     policies,
     ...(options?.isFinanceHod ? [procurement] : []),
     evaluation,
@@ -446,11 +449,7 @@ function StaffShell({ children }: { children: ReactNode }) {
     ) {
       router.replace("/");
     }
-    if (
-      path.startsWith("/bookings") &&
-      view !== "EMPLOYEE" &&
-      view !== "ADMIN_LOGISTICS"
-    ) {
+    if (path.startsWith("/bookings") && !canAccessBookings(view)) {
       router.replace("/");
     }
     if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {

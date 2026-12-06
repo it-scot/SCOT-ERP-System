@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import {
+  AlignLeft,
   Briefcase,
   Building2,
   CalendarDays,
@@ -137,6 +138,14 @@ export function StaffProfileDrawer({
             </div>
           ) : (
             <>
+              {detail?.bio?.trim() ? (
+                <Section icon={AlignLeft} title="About">
+                  <p className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-700 [overflow-wrap:anywhere] dark:text-slate-300">
+                    {detail.bio.trim()}
+                  </p>
+                </Section>
+              ) : null}
+
               <Section icon={UserRound} title="Personal info">
                 <FieldGrid>
                   <Field label="Title" value={profile.title ? TITLE_LABELS[profile.title] : "Not provided"} />
