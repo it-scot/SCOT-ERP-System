@@ -38,6 +38,15 @@ function bookingTitle(booking: BookingRecord) {
   return booking.facilityType?.name ?? "Facility";
 }
 
+function MetaLine({ label, value }: { label: string; value: string }) {
+  return (
+    <p className="min-w-0 font-sans text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+      <span className="font-medium text-slate-500 dark:text-slate-400">{label}: </span>
+      <span className="break-words [overflow-wrap:anywhere]">{value}</span>
+    </p>
+  );
+}
+
 /** Reason, department, who it is for, seats, linked facilities, and the note for one booking. */
 export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
   const facilities = (booking.linkedFacilities ?? [])
@@ -51,38 +60,32 @@ export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
   const reason = bookingReasonText(booking);
   const people = (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ");
   const extra = extraSeatsNote(booking.seatCount, booking.classroom?.seats);
-  const chips = [
-    reason ? `Reason: ${reason}` : null,
-    booking.department ? `Dept: ${booking.department.name}` : null,
-    people ? `For: ${people}` : null,
-    booking.seatCount != null ? `Seats: ${booking.seatCount}` : null,
-    booking.type === "FACILITY" && booking.quantity > 1
-      ? `Qty: ${booking.quantity}`
-      : null,
-    facilities ? `Facilities: ${facilities}` : null,
-  ].filter(Boolean) as string[];
+  const seats =
+    booking.seatCount != null
+      ? String(booking.seatCount)
+      : booking.type === "FACILITY" && booking.quantity > 1
+        ? String(booking.quantity)
+        : null;
 
   return (
-    <div className="mt-2 space-y-1.5">
-      {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {chips.map((chip) => (
-            <span
-              key={chip}
-              className="inline-flex max-w-full truncate rounded-full border border-slate-200/80 bg-slate-50 px-2.5 py-0.5 font-sans text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-300"
-            >
-              {chip}
-            </span>
-          ))}
-        </div>
+    <div className="mt-2 min-w-0 space-y-1">
+      {reason && <MetaLine label="Reason" value={reason} />}
+      {booking.department && <MetaLine label="Department" value={booking.department.name} />}
+      {people && <MetaLine label="Booked for" value={people} />}
+      {seats && (
+        <MetaLine
+          label={booking.type === "CLASSROOM" ? "Seats" : "Quantity"}
+          value={seats}
+        />
       )}
+      {facilities && <MetaLine label="Facilities" value={facilities} />}
       {extra && (
-        <p className="font-sans text-[11px] text-amber-800 dark:text-amber-200">{extra}</p>
-      )}
-      {booking.specialNote && (
-        <p className="font-sans text-xs text-slate-600 dark:text-slate-300">
-          Note: {booking.specialNote}
+        <p className="min-w-0 break-words font-sans text-[11px] text-amber-800 [overflow-wrap:anywhere] dark:text-amber-200">
+          {extra}
         </p>
+      )}
+      {booking.specialNote?.trim() && (
+        <MetaLine label="Note" value={booking.specialNote.trim()} />
       )}
     </div>
   );
@@ -239,7 +242,7 @@ export function MyBookings({
         </div>
       )}
       {!loading && !error && (
-        <div className="mt-4 grid gap-5 lg:grid-cols-2">
+        <div className="mt-4 grid min-w-0 gap-5 lg:grid-cols-2">
           <BookingColumn
             title="Upcoming"
             count={upcoming.length}
@@ -299,66 +302,98 @@ export function CancelBookingDialog({
   onReason: (value: string) => void;
   onConfirm: () => void;
 }) {
-  const summary = booking
-    ? [bookingTitle(booking), formatWhen(booking.startDateTime), booking.user.fullName].join(
-        " · ",
-      )
-    : "";
-
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="z-[120] gap-0 overflow-hidden p-0 sm:max-w-md dark:border-slate-700 dark:bg-slate-900">
-        <div className="border-b border-slate-200/80 px-6 py-4 pr-12 dark:border-slate-700">
-          <DialogHeader className="space-y-1.5 text-left">
-            <DialogTitle className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
+      <DialogContent
+        className={cn(
+          "z-[120] flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden p-0 dark:border-slate-700 dark:bg-slate-900",
+          // Mobile: full-width bottom sheet
+          "left-0 right-0 top-auto bottom-0 max-w-none translate-x-0 translate-y-0 rounded-t-2xl border-x-0 border-b-0",
+          "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100",
+          // Desktop: centered card
+          "sm:left-[50%] sm:right-auto sm:top-[50%] sm:bottom-auto sm:max-w-md sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border",
+          "sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95",
+        )}
+      >
+        <div
+          className="flex shrink-0 justify-center pt-2.5 sm:hidden"
+          aria-hidden
+        >
+          <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
+        </div>
+
+        <div className="shrink-0 border-b border-slate-200/80 px-4 pb-3 pt-1 pr-12 sm:px-6 sm:py-4 dark:border-slate-700">
+          <DialogHeader className="space-y-1 text-left">
+            <DialogTitle className="font-sans text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
               Cancel booking
             </DialogTitle>
-            <DialogDescription className="text-slate-500 dark:text-slate-400">
+            <DialogDescription className="font-sans text-xs text-slate-500 sm:text-sm dark:text-slate-400">
               This cannot be undone. Enter a short reason to continue.
             </DialogDescription>
           </DialogHeader>
         </div>
 
-        <div className="space-y-4 px-6 py-4">
+        <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
           {booking && (
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/90 px-3.5 py-3 dark:border-slate-700 dark:bg-slate-950/50">
+            <div className="min-w-0 space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-3.5 py-3 dark:border-slate-700 dark:bg-slate-950/50">
               <p className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
                 Booking
               </p>
-              <p className="mt-1 font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
-                {summary}
+              <p className="min-w-0 break-words font-sans text-sm font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere] dark:text-slate-100">
+                {bookingTitle(booking)}
               </p>
-              <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
-                {booking.type === "CLASSROOM" ? "Classroom" : "Facility"}
-                {booking.department?.name ? ` · ${booking.department.name}` : ""}
+              <p className="min-w-0 break-words font-sans text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
+                {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
               </p>
+              <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+                <span>{booking.type === "CLASSROOM" ? "Classroom" : "Facility"}</span>
+                {booking.department?.name && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                      {booking.department.name}
+                    </span>
+                  </>
+                )}
+                <>
+                  <span aria-hidden>·</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                    {booking.user.fullName}
+                  </span>
+                </>
+              </div>
             </div>
           )}
 
-          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+          <label className="block min-w-0 font-sans text-xs font-medium text-slate-700 dark:text-slate-300">
             Reason
             <textarea
               value={reason}
               onChange={(event) => onReason(event.target.value)}
-              rows={3}
+              rows={4}
               maxLength={500}
               placeholder="Why are you cancelling?"
-              className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-steel dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+              className="mt-1.5 min-h-[6.5rem] w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-sans text-base text-slate-800 outline-none focus:border-steel sm:min-h-0 sm:text-sm dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             />
           </label>
           {reason.trim().length > 0 && reason.trim().length < 3 && (
-            <p className="text-xs text-rose-700 dark:text-rose-300">
+            <p className="font-sans text-xs text-rose-700 dark:text-rose-300">
               Enter at least 3 characters.
             </p>
           )}
         </div>
 
-        <DialogFooter className="gap-2 border-t border-slate-200/80 px-6 py-3 sm:justify-end dark:border-slate-700">
+        <DialogFooter
+          className={cn(
+            "shrink-0 gap-2 border-t border-slate-200/80 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:space-x-0 sm:px-6 sm:pb-3 dark:border-slate-700",
+            "flex flex-col",
+          )}
+        >
           <button
             type="button"
             disabled={pending}
             onClick={onClose}
-            className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+            className="h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-4 font-sans text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-auto sm:rounded-lg dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
           >
             Keep booking
           </button>
@@ -367,7 +402,7 @@ export function CancelBookingDialog({
             pending={pending}
             disabled={reason.trim().length < 3}
             onClick={onConfirm}
-            className="h-9 cursor-pointer rounded-lg bg-rose-700 px-4 text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-11 w-full cursor-pointer rounded-xl bg-rose-700 px-4 font-sans text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-auto sm:rounded-lg"
           >
             {pending ? "Cancelling…" : "Cancel booking"}
           </WriteButton>
@@ -399,19 +434,19 @@ function BookingColumn({
   onCancel: (booking: BookingRecord) => void;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white/70 p-3 shadow-sm sm:p-4 dark:border-slate-700/80 dark:bg-slate-950/30">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="font-sans text-xs font-semibold tracking-wide text-slate-600 uppercase dark:text-slate-300">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/70 p-3 shadow-sm sm:p-4 dark:border-slate-700/80 dark:bg-slate-950/30">
+      <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
+        <h3 className="min-w-0 truncate font-sans text-xs font-semibold tracking-wide text-slate-600 uppercase dark:text-slate-300">
           {title}
         </h3>
-        <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+        <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
           {count}
         </span>
       </div>
       {rows.length === 0 ? (
         <BookingsEmptyState variant={emptyVariant} message={emptyMessage} />
       ) : (
-        <ul className="custom-scrollbar max-h-[28rem] space-y-2.5 overflow-y-auto pr-1">
+        <ul className="custom-scrollbar max-h-[28rem] space-y-2.5 overflow-x-hidden overflow-y-auto pr-1">
           {rows.map((booking, index) => (
             <BookingCard
               key={booking.id}
@@ -453,52 +488,60 @@ function BookingCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(index * 0.04, 0.24), duration: 0.25 }}
       className={cn(
-        "rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm transition-shadow hover:shadow-md dark:border-slate-700 dark:bg-slate-900/70",
+        "min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm transition-shadow hover:shadow-md dark:border-slate-700 dark:bg-slate-900/70",
       )}
     >
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold">
-          <TypeIcon className="size-4" aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {bookingTitle(booking)}
-              </p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
-                <span className="inline-flex items-center gap-1">
-                  <CalendarClock className="size-3 shrink-0" aria-hidden />
-                  {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
-                </span>
-                {booking.isRecurring && (
-                  <span className="inline-flex items-center gap-1">
-                    <Repeat className="size-3 shrink-0" aria-hidden />
-                    {booking.recurrenceRule === "BIWEEKLY" ? "Biweekly" : "Weekly"}
-                  </span>
-                )}
-              </p>
-            </div>
-            <BookingStatusPill status={status} />
-          </div>
-          <BookingDetailLines booking={booking} />
-          {booking.cancelledReason && (
-            <p className="mt-2 font-sans text-xs text-rose-700 dark:text-rose-300">
-              Cancellation: {booking.cancelledReason}
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="mt-0.5 hidden size-9 shrink-0 place-items-center rounded-xl bg-navy/5 text-steel sm:grid dark:bg-gold/10 dark:text-gold">
+            <TypeIcon className="size-4" aria-hidden />
+          </span>
+          <p className="min-w-0 flex-1 break-words font-sans text-sm font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere] dark:text-slate-100">
+            <span className="mr-1.5 inline-flex size-5 translate-y-0.5 items-center justify-center rounded-md bg-navy/5 text-steel sm:hidden dark:bg-gold/10 dark:text-gold">
+              <TypeIcon className="size-3" aria-hidden />
+            </span>
+            {bookingTitle(booking)}
+          </p>
+        </div>
+
+        <div className="min-w-0 space-y-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+          <p className="flex min-w-0 items-start gap-1.5">
+            <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+              {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
+            </span>
+          </p>
+          {booking.isRecurring && (
+            <p className="flex items-center gap-1.5">
+              <Repeat className="size-3.5 shrink-0" aria-hidden />
+              {booking.recurrenceRule === "BIWEEKLY" ? "Biweekly" : "Weekly"}
             </p>
           )}
-          {canCancel && (
-            <div className="mt-3 flex justify-end border-t border-slate-100 pt-2.5 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => onCancel(booking)}
-                className="h-8 cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                Cancel booking
-              </button>
-            </div>
-          )}
         </div>
+
+        <div>
+          <BookingStatusPill status={status} />
+        </div>
+
+        <BookingDetailLines booking={booking} />
+
+        {booking.cancelledReason && (
+          <p className="min-w-0 break-words font-sans text-xs text-rose-700 [overflow-wrap:anywhere] dark:text-rose-300">
+            Cancellation: {booking.cancelledReason}
+          </p>
+        )}
+
+        {canCancel && (
+          <div className="mt-1 flex justify-stretch border-t border-slate-100 pt-2.5 sm:justify-end dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => onCancel(booking)}
+              className="h-9 w-full cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] sm:h-8 sm:w-auto dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              Cancel booking
+            </button>
+          </div>
+        )}
       </div>
     </motion.li>
   );
