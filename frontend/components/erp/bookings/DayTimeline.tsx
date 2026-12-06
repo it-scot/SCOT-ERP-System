@@ -97,9 +97,11 @@ export function SelectionSummary({
         >
           {selection
             ? `Selected: ${formatMinutes(selection.startMin)} – ${formatMinutes(selection.endMin)}`
-            : "Select a time slot"}
+            : bookDisabled
+              ? "Booking closed for this day"
+              : "Select a time slot"}
         </p>
-        {selection && notice && (
+        {notice && (
           <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-300">{notice}</p>
         )}
       </div>
@@ -147,6 +149,8 @@ export function DayTimeline({
   onClear,
   onBlockClick,
   emptyLabel,
+  /** HR holiday (or similar) closed the whole day for new bookings. */
+  bookingClosed = false,
   className,
 }: {
   date: string;
@@ -159,9 +163,11 @@ export function DayTimeline({
   onClear: () => void;
   onBlockClick: (blockId: string) => void;
   emptyLabel: string;
+  bookingClosed?: boolean;
   className?: string;
 }) {
   const closed = (row: TimelineRow, slotStart: number) =>
+    bookingClosed ||
     Boolean(row.disabled) ||
     row.leadHours == null ||
     slotMissesLeadTime(date, slotStart, row.leadHours, new Date(now));

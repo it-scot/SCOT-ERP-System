@@ -9,6 +9,7 @@ import {
   BarChart3,
   Boxes,
   CalendarCheck,
+  CalendarDays,
   CalendarRange,
   ChevronsLeft,
   ClipboardCheck,
@@ -41,6 +42,7 @@ import { NotificationBell } from "@/components/erp/notifications/NotificationBel
 import {
   canAccessBookings,
   canAccessEmployeeSelfService,
+  canManageCampusHolidays,
   canSeeEvaluation,
   isAdminDashboard,
   isStaffDashboard,
@@ -88,6 +90,7 @@ function navFor(
   const teamTasks = { to: "/tasks", label: "Team Tasks", icon: ListTodo };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
   const policies = { to: "/policies", label: "Policies", icon: FileStack };
+  const holidays = { to: "/holidays", label: "Holidays", icon: CalendarDays };
   const approvals = {
     to: "/approvals",
     label: "Approvals",
@@ -108,6 +111,7 @@ function navFor(
       manage,
       leaveApprovals,
       staffAttendance,
+      holidays,
       policies,
       helpdesk,
       evaluation,
@@ -487,6 +491,9 @@ function StaffShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path.startsWith("/evaluation") && !canSeeEvaluation(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/holidays") && !canManageCampusHolidays(view)) {
       router.replace("/");
     }
   }, [actor.user?.department?.name, path, ready, router, view]);

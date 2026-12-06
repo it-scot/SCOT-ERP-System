@@ -54,6 +54,7 @@ import {
   useMyBookings,
   useRangeBookings,
 } from "@/hooks/use-bookings";
+import { useManagedHolidays } from "@/hooks/use-managed-holidays";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
@@ -76,6 +77,7 @@ import {
   type FacilitySummary,
 } from "@/lib/bookings";
 import { canAccessBookings } from "@/lib/dashboard-view";
+import { bookingBlockedDateSet } from "@/lib/managed-holidays";
 import { cn } from "@/lib/utils";
 
 type CalendarViewMode = "day" | "month";
@@ -158,6 +160,8 @@ export function BookingsWorkspace() {
 
   const monthFrom = monthStartKey(date);
   const monthTo = monthEndKey(date);
+  const holidayFrom = addDateKey(monthFrom, -7);
+  const holidayTo = addDateKey(monthTo, 7);
   const showMonth = calendarView === "month";
 
   const classroomsQuery = useClassrooms();
@@ -168,8 +172,15 @@ export function BookingsWorkspace() {
   const facilityDay = useDayBookings(date, "FACILITY");
   const classroomMonth = useRangeBookings(monthFrom, monthTo, "CLASSROOM", showMonth);
   const facilityMonth = useRangeBookings(monthFrom, monthTo, "FACILITY", showMonth);
+  const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
   const usersQuery = useUsers();
   const cancel = useCancelBooking(userId);
+  const managedHolidays = managedHolidaysQuery.data ?? [];
+  const bookingBlockedDates = useMemo(
+    () => bookingBlockedDateSet(managedHolidays),
+    [managedHolidays],
+  );
+  const dayBookingClosed = bookingBlockedDates.has(date);
 
   useEffect(() => {
     if (!ready) return;
@@ -209,14 +220,24 @@ export function BookingsWorkspace() {
     const facility = facilities.find((item) => item.id === facilitySelection?.rowIds[0]);
     const facilityLead = facilitySelection ? (facility?.leadTimeHours ?? null) : null;
     const classroomStale =
-      classroomSelection !== null && missesLead(date, classroomSelection.startMin, classroomLead, now);
+      classroomSelection !== null &&
+      (dayBookingClosed || missesLead(date, classroomSelection.startMin, classroomLead, now));
     const facilityStale =
-      facilitySelection !== null && missesLead(date, facilitySelection.startMin, facilityLead, now);
+      facilitySelection !== null &&
+      (dayBookingClosed || missesLead(date, facilitySelection.startMin, facilityLead, now));
     if (!classroomStale && !facilityStale) return;
     if (classroomStale) setClassroomSelection(null);
     if (facilityStale) setFacilitySelection(null);
     setBookOpen(false);
-  }, [classroomLead, classroomSelection, date, facilities, facilitySelection, nowMs]);
+  }, [
+    classroomLead,
+    classroomSelection,
+    date,
+    dayBookingClosed,
+    facilities,
+    facilitySelection,
+    nowMs,
+  ]);
 
   if (!ready || !canAccessBookings(view)) {
     return <div className="mx-auto h-64 max-w-7xl animate-pulse rounded-2xl bg-muted" />;
@@ -476,6 +497,7 @@ export function BookingsWorkspace() {
                   error={classroomMonth.isError}
                   userFilter={userFilter}
                   leadHoursList={[classroomLead]}
+                  managedHolidays={managedHolidays}
                   now={nowMs}
                   onRetry={() => {
                     void classroomMonth.refetch();
@@ -493,6 +515,12 @@ export function BookingsWorkspace() {
                 <SelectionSummary
                   className="mt-3"
                   selection={classroomSelection}
+                  bookDisabled={dayBookingClosed}
+                  notice={
+                    dayBookingClosed
+                      ? "Campus holiday — new bookings are closed for this day."
+                      : null
+                  }
                   onBook={() => setBookOpen(true)}
                   onClear={clearClassrooms}
                 />
@@ -510,11 +538,13 @@ export function BookingsWorkspace() {
                       className="h-[38rem]"
                       date={date}
                       now={nowMs}
+                      bookingClosed={dayBookingClosed}
                       rows={roomsByBuilding(classrooms).map((room) => classroomRow(room, classroomLead))}
                       blocks={toBlocks(classroomDay.data ?? [], date, userId, userFilter)}
                       selection={classroomSelection}
                       emptyLabel="No classrooms are set up yet."
                       onSelectRange={(rowId, startMin, endMin) => {
+                        if (dayBookingClosed) return;
                         if (missesLead(date, startMin, classroomLead, new Date(nowMs))) return;
                         setClassroomSelection((current) => ({
                           startMin,
@@ -561,6 +591,7 @@ export function BookingsWorkspace() {
                   leadHoursList={facilities
                     .filter((facility) => facility.isActive)
                     .map((facility) => facility.leadTimeHours)}
+                  managedHolidays={managedHolidays}
                   now={nowMs}
                   onRetry={() => {
                     void facilityMonth.refetch();
@@ -618,6 +649,12 @@ export function BookingsWorkspace() {
                     <SelectionSummary
                       className="mt-3"
                       selection={facilitySelection}
+                      bookDisabled={dayBookingClosed}
+                      notice={
+                        dayBookingClosed
+                          ? "Campus holiday — new bookings are closed for this day."
+                          : null
+                      }
                       onBook={() => setBookOpen(true)}
                       onClear={clearFacilities}
                     />
@@ -635,6 +672,7 @@ export function BookingsWorkspace() {
                           className="h-[38rem]"
                           date={date}
                           now={nowMs}
+                          bookingClosed={dayBookingClosed}
                           rows={facilities.map((facility) =>
                             facilityRow(facility, facilityDay.data ?? [], date),
                           )}
@@ -642,6 +680,7 @@ export function BookingsWorkspace() {
                           selection={facilitySelection}
                           emptyLabel="No facilities are set up yet."
                           onSelectRange={(rowId, startMin, endMin) => {
+                            if (dayBookingClosed) return;
                             const lead =
                               facilities.find((item) => item.id === rowId)?.leadTimeHours ?? null;
                             if (missesLead(date, startMin, lead, new Date(nowMs))) return;

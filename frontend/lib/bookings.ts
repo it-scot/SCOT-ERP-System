@@ -465,12 +465,15 @@ export function dayHasOpenBookingSlot(
  * Month-view bookability: a day is open when any provided lead time still has an open slot.
  * `null` entries are ignored (same as Day view locking a row with unknown lead).
  * Empty / all-null lists mean nothing can be booked.
+ * `bookingDisabled` covers HR holidays that close the day for new reservations.
  */
 export function dayIsBookable(
   date: string,
   leadHoursList: Array<number | null | undefined>,
   now = new Date(),
+  options?: { bookingDisabled?: boolean },
 ) {
+  if (options?.bookingDisabled) return false;
   return leadHoursList.some(
     (lead) => lead != null && dayHasOpenBookingSlot(date, lead, now),
   );

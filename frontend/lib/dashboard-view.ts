@@ -239,6 +239,11 @@ export function canManageWorkingShifts(view: DashboardView) {
   return view === "HR";
 }
 
+/** Campus holiday calendar (HR-managed, shown on Bookings Month view) — HR only. */
+export function canManageCampusHolidays(view: DashboardView) {
+  return view === "HR";
+}
+
 /** Booking lead times — DI Settings only. */
 export function canManageBookingLeadTimes(view: DashboardView) {
   return view === "DI";

@@ -1,0 +1,242 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ManagedHolidayType, Prisma, Role } from '@prisma/client';
+import { colomboDayBounds } from '../bookings/booking-rules';
+import { PrismaService } from '../prisma/prisma.service';
+import type { CreateHolidayDto, CreateHolidaysBulkDto } from './dto/create-holiday.dto';
+import type { FindHolidaysQueryDto } from './dto/find-holidays-query.dto';
+import type { HolidayItemDto } from './dto/holiday-item.dto';
+import type { UpdateHolidayDto } from './dto/update-holiday.dto';
+
+const holidaySelect = {
+  id: true,
+  date: true,
+  name: true,
+  type: true,
+  disableBooking: true,
+  note: true,
+  createdById: true,
+  createdAt: true,
+  updatedAt: true,
+  createdBy: { select: { id: true, fullName: true } },
+} satisfies Prisma.ManagedHolidaySelect;
+
+@Injectable()
+export class HolidaysService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findAll(query: FindHolidaysQueryDto) {
+    const where: Prisma.ManagedHolidayWhereInput = {};
+    if (query.from || query.to) {
+      if (query.from && query.to && query.from > query.to) {
+        throw new BadRequestException('from must be on or before to');
+      }
+      where.date = {};
+      if (query.from) {
+        colomboDayBounds(query.from);
+        where.date.gte = this.dateOnly(query.from);
+      }
+      if (query.to) {
+        colomboDayBounds(query.to);
+        where.date.lte = this.dateOnly(query.to);
+      }
+    }
+
+    const rows = await this.prisma.managedHoliday.findMany({
+      where,
+      select: holidaySelect,
+      orderBy: [{ date: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map((row) => this.serialize(row));
+  }
+
+  /** Dates in range where booking is closed by an HR holiday. */
+  async bookingBlockedDates(from: string, to: string): Promise<string[]> {
+    if (from > to) {
+      throw new BadRequestException('from must be on or before to');
+    }
+    colomboDayBounds(from);
+    colomboDayBounds(to);
+    const rows = await this.prisma.managedHoliday.findMany({
+      where: {
+        disableBooking: true,
+        date: {
+          gte: this.dateOnly(from),
+          lte: this.dateOnly(to),
+        },
+      },
+      select: { date: true },
+      distinct: ['date'],
+      orderBy: { date: 'asc' },
+    });
+    return rows.map((row) => this.dateKey(row.date));
+  }
+
+  async assertSlotsBookable(starts: Date[]) {
+    if (starts.length === 0) return;
+    const keys = [...new Set(starts.map((start) => this.instantDateKey(start)))].sort();
+    const from = keys[0]!;
+    const to = keys[keys.length - 1]!;
+    const blocked = new Set(await this.bookingBlockedDates(from, to));
+    const hit = keys.find((key) => blocked.has(key));
+    if (!hit) return;
+    throw new BadRequestException(
+      `Bookings are closed on ${hit} (campus holiday). Choose another day.`,
+    );
+  }
+
+  async create(dto: CreateHolidayDto) {
+    this.assertHr(dto.actorRole);
+    await this.assertHrUser(dto.actorUserId);
+    this.assertValidItem(dto);
+    const row = await this.prisma.managedHoliday.create({
+      data: {
+        date: this.dateOnly(dto.date),
+        name: dto.name,
+        type: dto.type,
+        disableBooking: dto.disableBooking,
+        note: dto.note ?? null,
+        createdById: dto.actorUserId,
+      },
+      select: holidaySelect,
+    });
+    return this.serialize(row);
+  }
+
+  async createBulk(dto: CreateHolidaysBulkDto) {
+    this.assertHr(dto.actorRole);
+    await this.assertHrUser(dto.actorUserId);
+    if (!dto.holidays?.length) {
+      throw new BadRequestException('Add at least one holiday');
+    }
+    for (const item of dto.holidays) this.assertValidItem(item);
+
+    const created = await this.prisma.$transaction(
+      dto.holidays.map((item) =>
+        this.prisma.managedHoliday.create({
+          data: {
+            date: this.dateOnly(item.date),
+            name: item.name,
+            type: item.type,
+            disableBooking: item.disableBooking,
+            note: item.note ?? null,
+            createdById: dto.actorUserId,
+          },
+          select: holidaySelect,
+        }),
+      ),
+    );
+    return created.map((row) => this.serialize(row));
+  }
+
+  async update(id: string, dto: UpdateHolidayDto) {
+    this.assertHr(dto.actorRole);
+    await this.assertHrUser(dto.actorUserId);
+    const existing = await this.requireOwned(id, dto.actorUserId);
+
+    if (dto.date) colomboDayBounds(dto.date);
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException('Name is required');
+    }
+
+    const row = await this.prisma.managedHoliday.update({
+      where: { id: existing.id },
+      data: {
+        ...(dto.date ? { date: this.dateOnly(dto.date) } : {}),
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.disableBooking !== undefined
+          ? { disableBooking: dto.disableBooking }
+          : {}),
+        ...(dto.note !== undefined ? { note: dto.note } : {}),
+      },
+      select: holidaySelect,
+    });
+    return this.serialize(row);
+  }
+
+  async remove(id: string, actorRole: Role, actorUserId: string) {
+    this.assertHr(actorRole);
+    await this.assertHrUser(actorUserId);
+    const existing = await this.requireOwned(id, actorUserId);
+    await this.prisma.managedHoliday.delete({ where: { id: existing.id } });
+    return { ok: true };
+  }
+
+  private assertValidItem(item: HolidayItemDto) {
+    colomboDayBounds(item.date);
+    if (!item.name?.trim()) {
+      throw new BadRequestException('Name is required');
+    }
+    if (!Object.values(ManagedHolidayType).includes(item.type)) {
+      throw new BadRequestException('Invalid holiday type');
+    }
+  }
+
+  private assertHr(actorRole?: Role) {
+    if (actorRole !== Role.HR) {
+      throw new ForbiddenException('Only HR can manage campus holidays');
+    }
+  }
+
+  private async assertHrUser(actorUserId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { id: true, role: true, status: true },
+    });
+    if (!user || user.role !== Role.HR) {
+      throw new ForbiddenException('Only HR can manage campus holidays');
+    }
+  }
+
+  private async requireOwned(id: string, actorUserId: string) {
+    const row = await this.prisma.managedHoliday.findUnique({
+      where: { id },
+      select: { id: true, createdById: true },
+    });
+    if (!row) throw new NotFoundException('Holiday not found');
+    if (row.createdById !== actorUserId) {
+      throw new ForbiddenException('You can only edit or delete holidays you added');
+    }
+    return row;
+  }
+
+  /** Store calendar days as UTC midnight so @db.Date keeps the YYYY-MM-DD key. */
+  private dateOnly(date: string) {
+    return new Date(`${date}T00:00:00.000Z`);
+  }
+
+  private dateKey(date: Date) {
+    return date.toISOString().slice(0, 10);
+  }
+
+  private instantDateKey(date: Date) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  }
+
+  private serialize(
+    row: Prisma.ManagedHolidayGetPayload<{ select: typeof holidaySelect }>,
+  ) {
+    return {
+      id: row.id,
+      date: this.dateKey(row.date),
+      name: row.name,
+      type: row.type,
+      disableBooking: row.disableBooking,
+      note: row.note,
+      createdById: row.createdById,
+      createdByName: row.createdBy.fullName,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+}

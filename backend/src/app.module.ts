@@ -20,6 +20,7 @@ import { UserModule } from './users/user.module';
 import { WorkLogsModule } from './work-logs/work-logs.module';
 import { PoliciesModule } from './policies/policies.module';
 import { BookingsModule } from './bookings/bookings.module';
+import { HolidaysModule } from './holidays/holidays.module';
 import { ShiftsModule } from './shifts/shifts.module';
 import {
   isChatMessageRequest,
@@ -62,6 +63,7 @@ import {
     AssetsModule,
     PoliciesModule,
     BookingsModule,
+    HolidaysModule,
     ShiftsModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],

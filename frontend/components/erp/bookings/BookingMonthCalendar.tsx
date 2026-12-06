@@ -19,6 +19,10 @@ import {
   formatMinutes,
   type BookingRecord,
 } from "@/lib/bookings";
+import {
+  managedHolidaysOnDate,
+  type ManagedHoliday,
+} from "@/lib/managed-holidays";
 import { getSriLankaHolidays, holidayLabelForDate } from "@/lib/sri-lanka-holidays";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +54,7 @@ export function BookingMonthCalendar({
   error,
   userFilter = "",
   leadHoursList,
+  managedHolidays = [],
   now = Date.now(),
   onRetry,
   onOpenDay,
@@ -66,6 +71,8 @@ export function BookingMonthCalendar({
    * A day is disabled when none of these still have an open 08:00–18:00 slot.
    */
   leadHoursList: Array<number | null | undefined>;
+  /** HR-managed holidays overlapping this month. */
+  managedHolidays?: ManagedHoliday[];
   /** Clock used for lead-time / past checks (ms). */
   now?: number;
   onRetry?: () => void;
@@ -87,8 +94,14 @@ export function BookingMonthCalendar({
 
   const [popupDate, setPopupDate] = useState<string | null>(null);
   const popupRows = popupDate ? (byDay.get(popupDate) ?? []) : [];
-  const popupHolidayLabel = popupDate ? holidayLabelForDate(popupDate) : null;
-  const popupBookable = popupDate ? dayIsBookable(popupDate, leadHoursList, nowDate) : false;
+  const popupPublicLabel = popupDate ? holidayLabelForDate(popupDate) : null;
+  const popupManaged = popupDate ? managedHolidaysOnDate(managedHolidays, popupDate) : [];
+  const popupBookingDisabled = popupManaged.some((holiday) => holiday.disableBooking);
+  const popupBookable = popupDate
+    ? dayIsBookable(popupDate, leadHoursList, nowDate, {
+        bookingDisabled: popupBookingDisabled,
+      })
+    : false;
 
   if (loading) {
     return (
@@ -139,18 +152,41 @@ export function BookingMonthCalendar({
         <div className="grid grid-cols-7 bg-white dark:bg-slate-900/40">
           {cells.map((cell) => {
             const rows = cell.inMonth ? (byDay.get(cell.date) ?? []) : [];
-            const holidays = cell.inMonth ? getSriLankaHolidays(cell.date) : [];
-            const holidayLabel = holidays.length > 0 ? holidays.map((h) => h.name).join(" · ") : null;
+            const publicHolidays = cell.inMonth ? getSriLankaHolidays(cell.date) : [];
+            const publicLabel =
+              publicHolidays.length > 0 ? publicHolidays.map((h) => h.name).join(" · ") : null;
+            const campusHolidays = cell.inMonth
+              ? managedHolidaysOnDate(managedHolidays, cell.date)
+              : [];
+            const campusLabel =
+              campusHolidays.length > 0 ? campusHolidays.map((h) => h.name).join(" · ") : null;
+            const bookingDisabled = campusHolidays.some((holiday) => holiday.disableBooking);
             const isToday = cell.date === today;
-            const isHoliday = Boolean(holidayLabel);
-            const bookable = cell.inMonth ? dayIsBookable(cell.date, leadHoursList, nowDate) : false;
+            const isPublicHoliday = Boolean(publicLabel);
+            const isCampusHoliday = Boolean(campusLabel);
+            const isHoliday = isPublicHoliday || isCampusHoliday;
+            const bookable = cell.inMonth
+              ? dayIsBookable(cell.date, leadHoursList, nowDate, { bookingDisabled })
+              : false;
             const inactive = cell.inMonth && !bookable;
             const hasBookings = rows.length > 0;
             /** Open day sheet to view bookings and/or book; empty unavailable days stay inert. */
             const canOpenDaySheet = cell.inMonth && (bookable || hasBookings);
-            const previewCap = isHoliday || inactive ? PREVIEW_LIMIT_WITH_HOLIDAY : PREVIEW_LIMIT;
+            const previewCap =
+              isHoliday || inactive ? PREVIEW_LIMIT_WITH_HOLIDAY : PREVIEW_LIMIT;
             const preview = rows.slice(0, previewCap);
             const extra = Math.max(0, rows.length - preview.length);
+            const titleBits = [
+              publicLabel,
+              campusLabel,
+              inactive
+                ? hasBookings
+                  ? "View only — not available to book"
+                  : bookingDisabled
+                    ? "Not available to book (campus holiday)"
+                    : "Not available to book (past or lead time)"
+                : null,
+            ].filter(Boolean);
 
             return (
               <div
@@ -158,17 +194,7 @@ export function BookingMonthCalendar({
                 role={canOpenDaySheet ? "button" : undefined}
                 tabIndex={canOpenDaySheet ? 0 : undefined}
                 aria-disabled={inactive && !hasBookings ? true : undefined}
-                title={
-                  inactive
-                    ? hasBookings
-                      ? isHoliday
-                        ? `${holidayLabel} · View only — not available to book`
-                        : "View only — not available to book"
-                      : isHoliday
-                        ? `${holidayLabel} · Not available to book`
-                        : "Not available to book (past or lead time)"
-                    : holidayLabel ?? undefined
-                }
+                title={titleBits.length ? titleBits.join(" · ") : undefined}
                 onClick={() => {
                   if (!canOpenDaySheet) return;
                   setPopupDate(cell.date);
@@ -189,24 +215,39 @@ export function BookingMonthCalendar({
                     "cursor-pointer hover:bg-slate-50/90 focus-visible:bg-slate-50 dark:hover:bg-slate-800/50 dark:focus-visible:bg-slate-800/50",
                   cell.inMonth &&
                     bookable &&
-                    isHoliday &&
-                    "cursor-pointer bg-amber-50/70 hover:bg-amber-50 focus-visible:bg-amber-50 dark:bg-amber-950/25 dark:hover:bg-amber-950/40 dark:focus-visible:bg-amber-950/40",
+                    isCampusHoliday &&
+                    "cursor-pointer border-l-[3px] border-l-violet-500 bg-violet-100 hover:bg-violet-200/80 focus-visible:bg-violet-100 dark:border-l-violet-400 dark:bg-violet-950/55 dark:hover:bg-violet-950/70 dark:focus-visible:bg-violet-950/70",
+                  cell.inMonth &&
+                    bookable &&
+                    isPublicHoliday &&
+                    !isCampusHoliday &&
+                    "cursor-pointer border-l-[3px] border-l-amber-500 bg-amber-100 hover:bg-amber-200/80 focus-visible:bg-amber-100 dark:border-l-amber-400 dark:bg-amber-950/55 dark:hover:bg-amber-950/70 dark:focus-visible:bg-amber-950/70",
                   inactive &&
                     hasBookings &&
                     !isHoliday &&
                     "cursor-pointer bg-slate-100/90 opacity-80 hover:bg-slate-100 focus-visible:bg-slate-100 dark:bg-slate-950/55 dark:opacity-75 dark:hover:bg-slate-900/70 dark:focus-visible:bg-slate-900/70",
                   inactive &&
                     hasBookings &&
-                    isHoliday &&
-                    "cursor-pointer bg-amber-50/50 opacity-85 hover:bg-amber-50/80 focus-visible:bg-amber-50/80 dark:bg-amber-950/20 dark:opacity-75 dark:hover:bg-amber-950/35 dark:focus-visible:bg-amber-950/35",
+                    isCampusHoliday &&
+                    "cursor-pointer border-l-[3px] border-l-violet-400 bg-violet-100/90 hover:bg-violet-100 focus-visible:bg-violet-100 dark:border-l-violet-500 dark:bg-violet-950/45 dark:hover:bg-violet-950/60 dark:focus-visible:bg-violet-950/60",
+                  inactive &&
+                    hasBookings &&
+                    isPublicHoliday &&
+                    !isCampusHoliday &&
+                    "cursor-pointer border-l-[3px] border-l-amber-400 bg-amber-100/90 hover:bg-amber-100 focus-visible:bg-amber-100 dark:border-l-amber-500 dark:bg-amber-950/45 dark:hover:bg-amber-950/60 dark:focus-visible:bg-amber-950/60",
                   inactive &&
                     !hasBookings &&
                     !isHoliday &&
                     "cursor-not-allowed bg-slate-100/90 opacity-70 dark:bg-slate-950/55 dark:opacity-60",
                   inactive &&
                     !hasBookings &&
-                    isHoliday &&
-                    "cursor-not-allowed bg-amber-50/50 opacity-75 dark:bg-amber-950/20 dark:opacity-65",
+                    isCampusHoliday &&
+                    "cursor-not-allowed border-l-[3px] border-l-violet-400 bg-violet-100/80 dark:border-l-violet-500 dark:bg-violet-950/40",
+                  inactive &&
+                    !hasBookings &&
+                    isPublicHoliday &&
+                    !isCampusHoliday &&
+                    "cursor-not-allowed border-l-[3px] border-l-amber-400 bg-amber-100/80 dark:border-l-amber-500 dark:bg-amber-950/40",
                   "[&:nth-child(7n)]:border-r-0",
                 )}
               >
@@ -215,9 +256,16 @@ export function BookingMonthCalendar({
                     "inline-flex size-6 items-center justify-center rounded-full font-sans text-[11px] font-semibold sm:size-7 sm:text-xs",
                     !cell.inMonth && "text-slate-300 dark:text-slate-600",
                     cell.inMonth && !isToday && bookable && !isHoliday && "text-slate-700 dark:text-slate-200",
-                    cell.inMonth && !isToday && bookable && isHoliday && "text-amber-800 dark:text-amber-200",
+                    cell.inMonth &&
+                      !isToday &&
+                      isCampusHoliday &&
+                      "bg-violet-600/15 font-bold text-violet-900 dark:bg-violet-400/20 dark:text-violet-100",
+                    cell.inMonth &&
+                      !isToday &&
+                      isPublicHoliday &&
+                      !isCampusHoliday &&
+                      "bg-amber-600/15 font-bold text-amber-950 dark:bg-amber-400/20 dark:text-amber-100",
                     inactive && !isToday && !isHoliday && "text-slate-400 dark:text-slate-500",
-                    inactive && !isToday && isHoliday && "text-amber-700/80 dark:text-amber-300/70",
                     isToday && bookable && "bg-navy text-gold dark:bg-gold dark:text-navy",
                     isToday && inactive && "bg-slate-400 text-white dark:bg-slate-600 dark:text-slate-200",
                   )}
@@ -227,20 +275,23 @@ export function BookingMonthCalendar({
 
                 {cell.inMonth && (
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden">
-                    {holidayLabel && (
+                    {publicLabel && (
                       <span
-                        className={cn(
-                          "block truncate rounded-md border px-1 py-0.5 font-sans text-[9px] leading-tight font-medium sm:text-[10px]",
-                          inactive
-                            ? "border-amber-200/70 bg-amber-100/60 text-amber-800/80 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200/70"
-                            : "border-amber-200/90 bg-amber-100/90 text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/60 dark:text-amber-100",
-                        )}
-                        title={holidayLabel}
+                        className="block truncate rounded-md border border-amber-400/80 bg-amber-200 px-1 py-0.5 font-sans text-[9px] leading-tight font-semibold text-amber-950 sm:text-[10px] dark:border-amber-500/70 dark:bg-amber-500/25 dark:text-amber-50"
+                        title={publicLabel}
                       >
-                        {holidayLabel}
+                        {publicLabel}
                       </span>
                     )}
-                    {inactive && !holidayLabel && (
+                    {campusLabel && (
+                      <span
+                        className="block truncate rounded-md border border-violet-400/80 bg-violet-200 px-1 py-0.5 font-sans text-[9px] leading-tight font-semibold text-violet-950 sm:text-[10px] dark:border-violet-500/70 dark:bg-violet-500/25 dark:text-violet-50"
+                        title={campusLabel}
+                      >
+                        {campusLabel}
+                      </span>
+                    )}
+                    {inactive && !publicLabel && !campusLabel && (
                       <span className="block truncate rounded-md border border-slate-200/80 bg-slate-200/70 px-1 py-0.5 font-sans text-[9px] leading-tight font-medium text-slate-500 sm:text-[10px] dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400">
                         Unavailable
                       </span>
@@ -257,15 +308,14 @@ export function BookingMonthCalendar({
                             onOpenBooking(booking);
                           }}
                           className={cn(
-                            "block w-full truncate rounded-md px-1 py-0.5 text-left font-sans text-[9px] leading-tight transition-colors sm:text-[10px]",
+                            "block w-full truncate rounded-md border px-1 py-0.5 text-left font-sans text-[9px] leading-tight font-medium transition-colors sm:text-[10px]",
                             booking.userId
-                              ? "bg-blue-50 text-blue-800 hover:bg-blue-100/90 dark:bg-blue-950/50 dark:text-blue-200 dark:hover:bg-blue-950/80"
-                              : "bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700",
-                            inactive && "opacity-95",
+                              ? "border-blue-200/80 bg-blue-50 text-blue-900 hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/70 dark:text-blue-100 dark:hover:bg-blue-950"
+                              : "border-slate-200/80 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800",
                           )}
                           title={`${formatMinutes(window.startMin)} · ${bookingLabel(booking)} — view details`}
                         >
-                          <span className="font-medium">{formatMinutes(window.startMin)}</span>
+                          <span className="font-semibold">{formatMinutes(window.startMin)}</span>
                           <span className="hidden sm:inline"> · {bookingLabel(booking)}</span>
                         </button>
                       );
@@ -275,7 +325,7 @@ export function BookingMonthCalendar({
                         +{extra} more
                       </span>
                     )}
-                    {rows.length === 0 && !holidayLabel && !inactive && (
+                    {rows.length === 0 && !publicLabel && !campusLabel && !inactive && (
                       <span className="hidden px-1 font-sans text-[10px] text-slate-300 sm:block dark:text-slate-600">
                         Free
                       </span>
@@ -332,16 +382,29 @@ export function BookingMonthCalendar({
                 </p>
               </div>
             )}
-            {popupHolidayLabel && (
+            {popupPublicLabel && (
               <div
-                className="mt-3 rounded-xl border border-amber-200/90 bg-amber-50 px-3 py-2 dark:border-amber-800/80 dark:bg-amber-950/40"
+                className="mt-3 rounded-xl border border-amber-400/80 bg-amber-100 px-3 py-2 dark:border-amber-500/60 dark:bg-amber-500/20"
                 role="status"
               >
-                <p className="font-sans text-[10px] font-semibold tracking-wide text-amber-700 uppercase dark:text-amber-300">
+                <p className="font-sans text-[10px] font-bold tracking-wide text-amber-800 uppercase dark:text-amber-200">
                   Public holiday
                 </p>
-                <p className="mt-0.5 font-sans text-sm font-medium text-amber-950 dark:text-amber-100">
-                  {popupHolidayLabel}
+                <p className="mt-0.5 font-sans text-sm font-semibold text-amber-950 dark:text-amber-50">
+                  {popupPublicLabel}
+                </p>
+              </div>
+            )}
+            {popupManaged.length > 0 && (
+              <div
+                className="mt-3 rounded-xl border border-violet-400/80 bg-violet-100 px-3 py-2 dark:border-violet-500/60 dark:bg-violet-500/20"
+                role="status"
+              >
+                <p className="font-sans text-[10px] font-bold tracking-wide text-violet-800 uppercase dark:text-violet-200">
+                  Campus holiday
+                </p>
+                <p className="mt-0.5 font-sans text-sm font-semibold text-violet-950 dark:text-violet-50">
+                  {popupManaged.map((holiday) => holiday.name).join(" · ")}
                 </p>
               </div>
             )}

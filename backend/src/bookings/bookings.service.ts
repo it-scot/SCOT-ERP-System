@@ -17,6 +17,7 @@ import {
   Role,
 } from '@prisma/client';
 import { isSystemAdminRole } from '../common/system-admins';
+import { HolidaysService } from '../holidays/holidays.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BookingSlot,
@@ -130,7 +131,10 @@ function publicReasonText(
 
 @Injectable()
 export class BookingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly holidays: HolidaysService,
+  ) {}
 
   /**
    * Facility catalog. `availableQuantity` is the live number of units that can be booked:
@@ -327,6 +331,7 @@ export class BookingsService {
       recurring ? (dto.recurrenceRule as RecurrenceRule) : null,
       recurring ? (dto.occurrenceCount as number) : 1,
     );
+    await this.holidays.assertSlotsBookable(slots.map((slot) => slot.start));
     const reason = dto.reason?.trim() || null;
     if (reason && reason.length < 3) {
       throw new BadRequestException('Reason must be at least 3 characters');
@@ -799,6 +804,7 @@ export class BookingsService {
         throw new BadRequestException('This classroom booking has already ended');
       }
       const slot: BookingSlot = { start: parent.startDateTime, end: parent.endDateTime };
+      await this.holidays.assertSlotsBookable([slot.start]);
 
       // Lock in a stable order so two requests for the same facilities cannot deadlock.
       const ordered = [...dto.facilities].sort((x, y) =>
