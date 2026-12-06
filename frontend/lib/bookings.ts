@@ -288,6 +288,11 @@ export function fetchBookingsOnDate(date: string, type?: BookingType) {
   return apiGet<BookingRecord[]>("/bookings", { date, type });
 }
 
+/** Confirmed bookings overlapping an inclusive Asia/Colombo day range (month calendar). */
+export function fetchBookingsInRange(from: string, to: string, type?: BookingType) {
+  return apiGet<BookingRecord[]>("/bookings/calendar", { from, to, type });
+}
+
 export function createBooking(payload: CreateBookingPayload) {
   return apiPost<{ bookings: BookingRecord[] }>("/bookings", payload);
 }
@@ -318,6 +323,54 @@ export function formatDateHeading(date: string) {
     month: "short",
     year: "numeric",
   }).format(new Date(`${date}T12:00:00+05:30`));
+}
+
+export function formatMonthHeading(date: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: COLOMBO,
+    month: "long",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00+05:30`));
+}
+
+/** First calendar day of the Asia/Colombo month that contains `date`. */
+export function monthStartKey(date: string) {
+  return `${date.slice(0, 7)}-01`;
+}
+
+/** Last calendar day of the Asia/Colombo month that contains `date`. */
+export function monthEndKey(date: string) {
+  const start = monthStartKey(date);
+  const nextMonth = addMonthsKey(start, 1);
+  return addDateKey(nextMonth, -1);
+}
+
+export function addMonthsKey(date: string, months: number) {
+  const [yearRaw, monthRaw, dayRaw] = date.split("-").map(Number);
+  const year = yearRaw + Math.floor((monthRaw - 1 + months) / 12);
+  const month = ((((monthRaw - 1 + months) % 12) + 12) % 12) + 1;
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const day = Math.min(dayRaw, maxDay);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** Monday-first month grid cells for the month containing `date` (Asia/Colombo). */
+export function buildMonthGrid(date: string): Array<{ date: string; inMonth: boolean }> {
+  const start = monthStartKey(date);
+  const end = monthEndKey(date);
+  const startWeekday = new Date(`${start}T12:00:00+05:30`).getDay(); // 0=Sun
+  const mondayIndex = (startWeekday + 6) % 7; // Mon=0 … Sun=6
+  const gridStart = addDateKey(start, -mondayIndex);
+  const cells: Array<{ date: string; inMonth: boolean }> = [];
+  for (let i = 0; i < 42; i += 1) {
+    const key = addDateKey(gridStart, i);
+    cells.push({ date: key, inMonth: key >= start && key <= end });
+  }
+  // Drop trailing week if it is entirely outside the month
+  if (cells.slice(35).every((cell) => !cell.inMonth)) {
+    return cells.slice(0, 35);
+  }
+  return cells;
 }
 
 export function formatMinutes(minutes: number) {
@@ -394,6 +447,33 @@ export function slotMissesLeadTime(
   const start = intervalOnDate(date, slotStartMin, slotStartMin).start.getTime();
   const earliest = now.getTime() + Math.max(0, leadHours) * 60 * 60 * 1000;
   return start < earliest;
+}
+
+/** True when at least one Day-view slot (08:00–18:00) can still be selected for this lead time. */
+export function dayHasOpenBookingSlot(
+  date: string,
+  leadHours: number,
+  now = new Date(),
+) {
+  for (let start = DAY_START_MIN; start < DAY_END_MIN; start += SLOT_MINUTES) {
+    if (!slotMissesLeadTime(date, start, leadHours, now)) return true;
+  }
+  return false;
+}
+
+/**
+ * Month-view bookability: a day is open when any provided lead time still has an open slot.
+ * `null` entries are ignored (same as Day view locking a row with unknown lead).
+ * Empty / all-null lists mean nothing can be booked.
+ */
+export function dayIsBookable(
+  date: string,
+  leadHoursList: Array<number | null | undefined>,
+  now = new Date(),
+) {
+  return leadHoursList.some(
+    (lead) => lead != null && dayHasOpenBookingSlot(date, lead, now),
+  );
 }
 
 export type ScheduleConflict = {

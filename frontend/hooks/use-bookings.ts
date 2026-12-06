@@ -6,6 +6,7 @@ import {
   createBooking,
   createClassroom,
   fetchAllBookings,
+  fetchBookingsInRange,
   fetchBookingsOnDate,
   fetchPublicBookings,
   fetchClassrooms,
@@ -29,6 +30,8 @@ export const bookingKeys = {
   facilities: ["bookings", "facilities"] as const,
   mine: (userId: string) => ["bookings", "mine", userId] as const,
   day: (date: string, type: BookingType) => ["bookings", "day", date, type] as const,
+  range: (from: string, to: string, type: BookingType) =>
+    ["bookings", "range", from, to, type] as const,
 };
 
 export function useClassrooms() {
@@ -59,6 +62,21 @@ export function useDayBookings(date: string, type: BookingType) {
   return useQuery({
     queryKey: bookingKeys.day(date, type),
     queryFn: () => fetchBookingsOnDate(date, type),
+  });
+}
+
+/** Confirmed bookings for a month (or short range). Used by the Bookings month calendar. */
+export function useRangeBookings(
+  from: string,
+  to: string,
+  type: BookingType,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: bookingKeys.range(from, to, type),
+    queryFn: () => fetchBookingsInRange(from, to, type),
+    enabled,
+    staleTime: 30_000,
   });
 }
 
@@ -157,6 +175,10 @@ export function useCancelBooking(userId: string | null) {
         queryClient.setQueryData<BookingRecord[]>(bookingKeys.mine(userId), patch);
       }
       queryClient.setQueriesData<BookingRecord[]>({ queryKey: ["bookings", "day"] }, (rows) => {
+        if (!rows) return rows;
+        return patch(rows)?.filter((row) => row.status !== "CANCELLED");
+      });
+      queryClient.setQueriesData<BookingRecord[]>({ queryKey: ["bookings", "range"] }, (rows) => {
         if (!rows) return rows;
         return patch(rows)?.filter((row) => row.status !== "CANCELLED");
       });

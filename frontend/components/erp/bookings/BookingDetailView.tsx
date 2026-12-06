@@ -225,7 +225,11 @@ export function BookingDetailDialog({
 }) {
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[min(40rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg dark:border-slate-700 dark:bg-slate-900">
+      <DialogContent
+        data-booking-detail-dialog=""
+        overlayClassName="z-[115]"
+        className="z-[120] flex max-h-[min(40rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg dark:border-slate-700 dark:bg-slate-900"
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>{booking ? bookingDetailTitle(booking) : "Booking"}</DialogTitle>
           <DialogDescription>Booking details</DialogDescription>

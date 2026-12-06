@@ -16,6 +16,7 @@ import { SaveFacilityLinkDto } from './dto/save-facility-link.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { SaveClassroomDto } from './dto/save-classroom.dto';
 import { FindBookingsQueryDto } from './dto/find-bookings-query.dto';
+import { FindCalendarQueryDto } from './dto/find-calendar-query.dto';
 import { FindPublicBookingsQueryDto } from './dto/find-public-bookings-query.dto';
 import { FindMyBookingsQueryDto } from './dto/find-my-bookings-query.dto';
 
@@ -33,6 +34,12 @@ export class BookingsController {
   @Get('public')
   listPublic(@Query() query: FindPublicBookingsQueryDto) {
     return this.bookings.listPublic(query);
+  }
+
+  /** Confirmed bookings overlapping a day range (month calendar). */
+  @Get('calendar')
+  findCalendar(@Query() query: FindCalendarQueryDto) {
+    return this.bookings.findInRange(query);
   }
 
   @Get('facilities')

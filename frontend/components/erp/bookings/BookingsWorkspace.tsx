@@ -2,6 +2,8 @@
 
 import {
   Building2,
+  CalendarDays,
+  CalendarRange,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -39,6 +41,7 @@ import {
 import { FacilityBookingDialog } from "@/components/erp/bookings/FacilityBookingDialog";
 import { AllBookings } from "@/components/erp/bookings/AllBookings";
 import { BookingDetailDialog } from "@/components/erp/bookings/BookingDetailView";
+import { BookingMonthCalendar } from "@/components/erp/bookings/BookingMonthCalendar";
 import { CancelBookingDialog, MyBookings } from "@/components/erp/bookings/MyBookings";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -49,25 +52,33 @@ import {
   useDayBookings,
   useFacilities,
   useMyBookings,
+  useRangeBookings,
 } from "@/hooks/use-bookings";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
 import {
   addDateKey,
+  addMonthsKey,
   bookingWindowOnDate,
   classroomSeatLabel,
   colomboDateKey,
   extraSeatsNote,
   formatDateHeading,
   formatMinutes,
+  formatMonthHeading,
   leadTimeLabel,
+  monthEndKey,
+  monthStartKey,
   slotMissesLeadTime,
   type BookingRecord,
   type ClassroomSummary,
   type FacilitySummary,
 } from "@/lib/bookings";
 import { canAccessBookings } from "@/lib/dashboard-view";
+import { cn } from "@/lib/utils";
+
+type CalendarViewMode = "day" | "month";
 
 function buildingRank(location: string) {
   const match = /building\s*0*(\d+)/i.exec(location);
@@ -128,6 +139,7 @@ export function BookingsWorkspace() {
   const isAdmin = view === "ADMIN_LOGISTICS";
   const userId = actor.user?.id ?? null;
   const [date, setDate] = useState(() => colomboDateKey());
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>("day");
   const [section, setSection] = useState("booking");
   // Only Admin & Logistics may see All Bookings; anyone else lands back on the booking tab.
   const activeSection = section === "all" && !isAdmin ? "booking" : section;
@@ -144,12 +156,18 @@ export function BookingsWorkspace() {
   const [facilityMode, setFacilityMode] = useState<FacilityMode>("choose");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const monthFrom = monthStartKey(date);
+  const monthTo = monthEndKey(date);
+  const showMonth = calendarView === "month";
+
   const classroomsQuery = useClassrooms();
   const facilitiesQuery = useFacilities();
   const settingsQuery = useSettings();
   const mineQuery = useMyBookings(userId);
   const classroomDay = useDayBookings(date, "CLASSROOM");
   const facilityDay = useDayBookings(date, "FACILITY");
+  const classroomMonth = useRangeBookings(monthFrom, monthTo, "CLASSROOM", showMonth);
+  const facilityMonth = useRangeBookings(monthFrom, monthTo, "FACILITY", showMonth);
   const usersQuery = useUsers();
   const cancel = useCancelBooking(userId);
 
@@ -255,6 +273,28 @@ export function BookingsWorkspace() {
     closeBookDialogs();
   };
 
+  const clearScheduleSelection = () => {
+    setClassroomSelection(null);
+    setFacilitySelection(null);
+    closeBookDialogs();
+  };
+
+  const shiftCalendar = (delta: number) => {
+    clearScheduleSelection();
+    setDate((current) =>
+      calendarView === "month" ? addMonthsKey(current, delta) : addDateKey(current, delta),
+    );
+  };
+
+  const openDayToBook = (day: string) => {
+    setDate(day);
+    setCalendarView("day");
+    clearScheduleSelection();
+    if (tab === "facilities") {
+      setFacilityMode("separate");
+    }
+  };
+
   return (
     <>
     <div className="mx-auto flex min-h-[calc(100dvh-7rem)] max-w-7xl flex-col lg:min-h-[calc(100dvh-8rem)]">
@@ -299,57 +339,82 @@ export function BookingsWorkspace() {
           </TabsList>
           <TabsContent value="booking" className="mt-4 flex flex-col">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button
               type="button"
-              aria-label="Previous day"
-              onClick={() => {
-                setDate((current) => addDateKey(current, -1));
-                setClassroomSelection(null);
-                setFacilitySelection(null);
-                closeBookDialogs();
-              }}
+              aria-label={calendarView === "month" ? "Previous month" : "Previous day"}
+              onClick={() => shiftCalendar(-1)}
               className="grid size-9 cursor-pointer place-items-center rounded-lg border border-slate-200 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
             >
               <ChevronLeft className="size-4" />
             </button>
-            <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{formatDateHeading(date)}</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">8:00 AM – 6:00 PM, Asia/Colombo</p>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                {calendarView === "month" ? formatMonthHeading(date) : formatDateHeading(date)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {calendarView === "month"
+                  ? "Confirmed bookings · Asia/Colombo"
+                  : "8:00 AM – 6:00 PM, Asia/Colombo"}
+              </p>
             </div>
             <button
               type="button"
-              aria-label="Next day"
-              onClick={() => {
-                setDate((current) => addDateKey(current, 1));
-                setClassroomSelection(null);
-                setFacilitySelection(null);
-                closeBookDialogs();
-              }}
+              aria-label={calendarView === "month" ? "Next month" : "Next day"}
+              onClick={() => shiftCalendar(1)}
               className="grid size-9 cursor-pointer place-items-center rounded-lg border border-slate-200 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
             >
               <ChevronRight className="size-4" />
             </button>
             <button
               type="button"
-              onClick={() => setDate(colomboDateKey())}
+              onClick={() => {
+                setDate(colomboDateKey());
+                clearScheduleSelection();
+              }}
               className="h-9 cursor-pointer rounded-lg border border-slate-200 px-3 text-xs font-medium dark:border-slate-600"
             >
               Today
             </button>
           </div>
-          <input
-            type="date"
-            value={date}
-            onChange={(event) => {
-              if (!event.target.value) return;
-              setDate(event.target.value);
-              setClassroomSelection(null);
-              setFacilitySelection(null);
-              closeBookDialogs();
-            }}
-            className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-950"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200/80 bg-slate-50 p-0.5 dark:border-slate-600 dark:bg-slate-950/60">
+              {(
+                [
+                  { id: "day" as const, label: "Day", Icon: CalendarDays },
+                  { id: "month" as const, label: "Month", Icon: CalendarRange },
+                ] as const
+              ).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setCalendarView(id);
+                    clearScheduleSelection();
+                  }}
+                  className={cn(
+                    "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
+                    calendarView === id
+                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
+                  )}
+                >
+                  <Icon className="size-3.5" aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="date"
+              value={date}
+              onChange={(event) => {
+                if (!event.target.value) return;
+                setDate(event.target.value);
+                clearScheduleSelection();
+              }}
+              className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-950"
+            />
+          </div>
         </div>
 
         {isAdmin && (
@@ -402,141 +467,199 @@ export function BookingsWorkspace() {
           </div>
 
           <TabsContent value="classrooms" className="mt-3 flex flex-col">
-            <SelectionSummary
-              className="mt-3"
-              selection={classroomSelection}
-              onBook={() => setBookOpen(true)}
-              onClear={clearClassrooms}
-            />
-            <div className="mt-3">
-              <ScheduleStatus
-                loading={classroomsQuery.isLoading || classroomDay.isLoading}
-                error={classroomsQuery.isError || classroomDay.isError}
-                onRetry={() => {
-                  void classroomsQuery.refetch();
-                  void classroomDay.refetch();
-                }}
-              />
-              {!classroomsQuery.isLoading && !classroomsQuery.isError && (
-                <DayTimeline
-                  className="h-[38rem]"
-                  date={date}
+            {showMonth ? (
+              <div className="mt-3">
+                <BookingMonthCalendar
+                  monthDate={date}
+                  bookings={classroomMonth.data ?? []}
+                  loading={classroomMonth.isLoading}
+                  error={classroomMonth.isError}
+                  userFilter={userFilter}
+                  leadHoursList={[classroomLead]}
                   now={nowMs}
-                  rows={roomsByBuilding(classrooms).map((room) => classroomRow(room, classroomLead))}
-                  blocks={toBlocks(classroomDay.data ?? [], date, userId, userFilter)}
-                  selection={classroomSelection}
-                  emptyLabel="No classrooms are set up yet."
-                  onSelectRange={(rowId, startMin, endMin) => {
-                    if (missesLead(date, startMin, classroomLead, new Date(nowMs))) return;
-                    setClassroomSelection((current) => ({
-                      startMin,
-                      endMin,
-                      rowIds:
-                        sameRange(current, startMin, endMin) || current?.rowIds.includes(rowId)
-                          ? Array.from(new Set([...(current?.rowIds ?? []), rowId]))
-                          : [rowId],
-                    }));
+                  onRetry={() => {
+                    void classroomMonth.refetch();
                   }}
-                  onClear={clearClassrooms}
-                  onToggleRow={(rowId) => {
-                    if (classroomSelection?.rowIds.length === 1 && classroomSelection.rowIds[0] === rowId) {
-                      closeBookDialogs();
-                    }
-                    setClassroomSelection((current) => {
-                      if (!current) return current;
-                      const rowIds = current.rowIds.includes(rowId)
-                        ? current.rowIds.filter((id) => id !== rowId)
-                        : [...current.rowIds, rowId];
-                      return rowIds.length ? { ...current, rowIds } : null;
-                    });
+                  onOpenDay={openDayToBook}
+                  onOpenBooking={(booking) => {
+                    setFocus(booking);
+                    setCancelTarget(null);
+                    setCancelReason("");
                   }}
-                  onBlockClick={(id) => openBooking(id, classroomDay.data ?? [])}
                 />
-              )}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="facilities" className="mt-3 flex flex-col">
-            {facilityMode === "choose" && (
-              <FacilityModeChoice
-                linkDescription={
-                  mineQuery.isLoading
-                    ? "Loading your classroom bookings…"
-                    : linkableBookings.length > 0
-                      ? "Pick one of your upcoming classroom bookings. The facility uses its time."
-                      : "You have no upcoming classroom bookings to link to."
-                }
-                linkDisabled={mineQuery.isLoading || linkableBookings.length === 0}
-                onLink={() => chooseFacilityMode("link")}
-                onSeparate={() => chooseFacilityMode("separate")}
-              />
-            )}
-            {facilityMode === "link" && (
-              <FacilityLinkPanel
-                facilities={facilities}
-                classroomBookings={linkableBookings}
-                loading={mineQuery.isLoading}
-                error={mineQuery.isError}
-                userId={userId}
-                onRetry={() => {
-                  void mineQuery.refetch();
-                }}
-                onBack={() => chooseFacilityMode("choose")}
-                onLinked={() => chooseFacilityMode("choose")}
-              />
-            )}
-            {facilityMode === "separate" && (
+              </div>
+            ) : (
               <>
-                <div className="mt-3 flex justify-start">
-                  <button
-                    type="button"
-                    onClick={() => chooseFacilityMode("choose")}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    <ArrowLeft className="size-3.5" aria-hidden />
-                    Back
-                  </button>
-                </div>
                 <SelectionSummary
                   className="mt-3"
-                  selection={facilitySelection}
+                  selection={classroomSelection}
                   onBook={() => setBookOpen(true)}
-                  onClear={clearFacilities}
+                  onClear={clearClassrooms}
                 />
                 <div className="mt-3">
                   <ScheduleStatus
-                    loading={facilitiesQuery.isLoading || facilityDay.isLoading}
-                    error={facilitiesQuery.isError || facilityDay.isError}
+                    loading={classroomsQuery.isLoading || classroomDay.isLoading}
+                    error={classroomsQuery.isError || classroomDay.isError}
                     onRetry={() => {
-                      void facilitiesQuery.refetch();
-                      void facilityDay.refetch();
+                      void classroomsQuery.refetch();
+                      void classroomDay.refetch();
                     }}
                   />
-                  {!facilitiesQuery.isLoading && !facilitiesQuery.isError && (
+                  {!classroomsQuery.isLoading && !classroomsQuery.isError && (
                     <DayTimeline
                       className="h-[38rem]"
                       date={date}
                       now={nowMs}
-                      rows={facilities.map((facility) => facilityRow(facility, facilityDay.data ?? [], date))}
-                      blocks={toBlocks(facilityDay.data ?? [], date, userId, userFilter)}
-                      selection={facilitySelection}
-                      emptyLabel="No facilities are set up yet."
+                      rows={roomsByBuilding(classrooms).map((room) => classroomRow(room, classroomLead))}
+                      blocks={toBlocks(classroomDay.data ?? [], date, userId, userFilter)}
+                      selection={classroomSelection}
+                      emptyLabel="No classrooms are set up yet."
                       onSelectRange={(rowId, startMin, endMin) => {
-                        const lead = facilities.find((item) => item.id === rowId)?.leadTimeHours ?? null;
-                        if (missesLead(date, startMin, lead, new Date(nowMs))) return;
-                        setFacilitySelection({ startMin, endMin, rowIds: [rowId] });
+                        if (missesLead(date, startMin, classroomLead, new Date(nowMs))) return;
+                        setClassroomSelection((current) => ({
+                          startMin,
+                          endMin,
+                          rowIds:
+                            sameRange(current, startMin, endMin) || current?.rowIds.includes(rowId)
+                              ? Array.from(new Set([...(current?.rowIds ?? []), rowId]))
+                              : [rowId],
+                        }));
                       }}
-                      onClear={clearFacilities}
+                      onClear={clearClassrooms}
                       onToggleRow={(rowId) => {
-                        if (facilitySelection?.rowIds.includes(rowId)) {
-                          setFacilitySelection(null);
+                        if (
+                          classroomSelection?.rowIds.length === 1 &&
+                          classroomSelection.rowIds[0] === rowId
+                        ) {
                           closeBookDialogs();
                         }
+                        setClassroomSelection((current) => {
+                          if (!current) return current;
+                          const rowIds = current.rowIds.includes(rowId)
+                            ? current.rowIds.filter((id) => id !== rowId)
+                            : [...current.rowIds, rowId];
+                          return rowIds.length ? { ...current, rowIds } : null;
+                        });
                       }}
-                      onBlockClick={(id) => openBooking(id, facilityDay.data ?? [])}
+                      onBlockClick={(id) => openBooking(id, classroomDay.data ?? [])}
                     />
                   )}
                 </div>
+              </>
+            )}
+          </TabsContent>
+
+          <TabsContent value="facilities" className="mt-3 flex flex-col">
+            {showMonth ? (
+              <div className="mt-3">
+                <BookingMonthCalendar
+                  monthDate={date}
+                  bookings={facilityMonth.data ?? []}
+                  loading={facilityMonth.isLoading}
+                  error={facilityMonth.isError}
+                  userFilter={userFilter}
+                  leadHoursList={facilities
+                    .filter((facility) => facility.isActive)
+                    .map((facility) => facility.leadTimeHours)}
+                  now={nowMs}
+                  onRetry={() => {
+                    void facilityMonth.refetch();
+                  }}
+                  onOpenDay={openDayToBook}
+                  onOpenBooking={(booking) => {
+                    setFocus(booking);
+                    setCancelTarget(null);
+                    setCancelReason("");
+                  }}
+                />
+              </div>
+            ) : (
+              <>
+                {facilityMode === "choose" && (
+                  <FacilityModeChoice
+                    linkDescription={
+                      mineQuery.isLoading
+                        ? "Loading your classroom bookings…"
+                        : linkableBookings.length > 0
+                          ? "Pick one of your upcoming classroom bookings. The facility uses its time."
+                          : "You have no upcoming classroom bookings to link to."
+                    }
+                    linkDisabled={mineQuery.isLoading || linkableBookings.length === 0}
+                    onLink={() => chooseFacilityMode("link")}
+                    onSeparate={() => chooseFacilityMode("separate")}
+                  />
+                )}
+                {facilityMode === "link" && (
+                  <FacilityLinkPanel
+                    facilities={facilities}
+                    classroomBookings={linkableBookings}
+                    loading={mineQuery.isLoading}
+                    error={mineQuery.isError}
+                    userId={userId}
+                    onRetry={() => {
+                      void mineQuery.refetch();
+                    }}
+                    onBack={() => chooseFacilityMode("choose")}
+                    onLinked={() => chooseFacilityMode("choose")}
+                  />
+                )}
+                {facilityMode === "separate" && (
+                  <>
+                    <div className="mt-3 flex justify-start">
+                      <button
+                        type="button"
+                        onClick={() => chooseFacilityMode("choose")}
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        <ArrowLeft className="size-3.5" aria-hidden />
+                        Back
+                      </button>
+                    </div>
+                    <SelectionSummary
+                      className="mt-3"
+                      selection={facilitySelection}
+                      onBook={() => setBookOpen(true)}
+                      onClear={clearFacilities}
+                    />
+                    <div className="mt-3">
+                      <ScheduleStatus
+                        loading={facilitiesQuery.isLoading || facilityDay.isLoading}
+                        error={facilitiesQuery.isError || facilityDay.isError}
+                        onRetry={() => {
+                          void facilitiesQuery.refetch();
+                          void facilityDay.refetch();
+                        }}
+                      />
+                      {!facilitiesQuery.isLoading && !facilitiesQuery.isError && (
+                        <DayTimeline
+                          className="h-[38rem]"
+                          date={date}
+                          now={nowMs}
+                          rows={facilities.map((facility) =>
+                            facilityRow(facility, facilityDay.data ?? [], date),
+                          )}
+                          blocks={toBlocks(facilityDay.data ?? [], date, userId, userFilter)}
+                          selection={facilitySelection}
+                          emptyLabel="No facilities are set up yet."
+                          onSelectRange={(rowId, startMin, endMin) => {
+                            const lead =
+                              facilities.find((item) => item.id === rowId)?.leadTimeHours ?? null;
+                            if (missesLead(date, startMin, lead, new Date(nowMs))) return;
+                            setFacilitySelection({ startMin, endMin, rowIds: [rowId] });
+                          }}
+                          onClear={clearFacilities}
+                          onToggleRow={(rowId) => {
+                            if (facilitySelection?.rowIds.includes(rowId)) {
+                              setFacilitySelection(null);
+                              closeBookDialogs();
+                            }
+                          }}
+                          onBlockClick={(id) => openBooking(id, facilityDay.data ?? [])}
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </TabsContent>

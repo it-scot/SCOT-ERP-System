@@ -529,6 +529,29 @@ export class BookingsService {
     });
   }
 
+  /** Confirmed bookings overlapping an inclusive Asia/Colombo day range (for month calendar). */
+  findInRange(query: { from: string; to: string; type?: BookingType }) {
+    const from = colomboDayBounds(query.from);
+    const to = colomboDayBounds(query.to);
+    if (from.start.getTime() > to.start.getTime()) {
+      throw new BadRequestException('from must be on or before to');
+    }
+    const maxSpanMs = 45 * 24 * 60 * 60 * 1000;
+    if (to.end.getTime() - from.start.getTime() > maxSpanMs) {
+      throw new BadRequestException('Date range cannot exceed 45 days');
+    }
+    return this.prisma.booking.findMany({
+      where: {
+        status: BookingStatus.CONFIRMED,
+        ...(query.type ? { type: query.type } : {}),
+        startDateTime: { lt: to.end },
+        endDateTime: { gt: from.start },
+      },
+      include: bookingInclude,
+      orderBy: [{ startDateTime: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   async cancel(id: string, dto: CancelBookingDto) {
     const actor = await this.prisma.user.findUnique({
       where: { id: dto.actorUserId },
