@@ -1,10 +1,16 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, CalendarClock, Link2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
+import {
+  BookingSummaryStep,
+  BookingWizardProgress,
+  type BookingWizardStepId,
+} from "@/components/erp/bookings/BookingSummaryStep";
 import { bookingKeys, useAddLinkedFacilities } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
 import {
@@ -108,6 +114,7 @@ export function FacilityLinkPanel({
   const [chosen, setChosen] = useState<Record<string, string>>({});
   /** Null means "use the classroom booking's reason". */
   const [reasonDraft, setReasonDraft] = useState<string | null>(null);
+  const [step, setStep] = useState<BookingWizardStepId>("details");
   const [now] = useState(() => Date.now());
 
   const picked = classroomBookings.find((booking) => booking.id === pickedId) ?? null;
@@ -162,6 +169,7 @@ export function FacilityLinkPanel({
     setPickedId(id);
     setChosen({});
     setReasonDraft(null);
+    setStep("details");
   };
 
   const toggle = (id: string, on: boolean) => {
@@ -196,6 +204,18 @@ export function FacilityLinkPanel({
     }
   };
 
+  const facilitySummary = quantities
+    .map((item) => {
+      const name = facilities.find((facility) => facility.id === item.id)?.name ?? "Facility";
+      return item.value && item.value > 1 ? `${name} ×${item.value}` : name;
+    })
+    .join(", ");
+  const classroomLabel = picked?.classroom
+    ? `${picked.classroom.name} · ${picked.classroom.location}`
+    : "Classroom booking";
+  const bookedForNames =
+    picked?.bookedFor?.map((entry) => entry.user.fullName).filter(Boolean).join(", ") || "—";
+
   return (
     <div className="mt-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -217,7 +237,49 @@ export function FacilityLinkPanel({
         </button>
       </div>
 
-      <h4 className="mt-4 text-xs font-medium text-slate-600 dark:text-slate-300">
+      <div className="mt-4">
+        <BookingWizardProgress step={step} onGoToStep={setStep} />
+      </div>
+
+      <AnimatePresence mode="wait" initial={false}>
+        {step === "summary" ? (
+          <BookingSummaryStep
+            key="summary"
+            className="mt-4"
+            title="Confirm linked facilities"
+            description="These facilities will use the classroom booking’s time window."
+            pending={add.isPending}
+            pendingLabel="Adding…"
+            confirmLabel="Confirm booking"
+            onBack={() => setStep("details")}
+            onConfirm={() => {
+              void confirm().catch(() => {
+                toast.error("Could not add the facilities");
+              });
+            }}
+            rows={[
+              { label: "Adding to", value: classroomLabel },
+              {
+                label: "Date / time",
+                value: picked
+                  ? `${formatWhen(picked.startDateTime)} – ${formatWhen(picked.endDateTime)}`
+                  : "—",
+              },
+              { label: "Facilities", value: facilitySummary || "—" },
+              { label: "Booked for", value: bookedForNames },
+              { label: "Reason / note", value: reason.trim() || "—" },
+            ]}
+          />
+        ) : (
+          <motion.div
+            key="details"
+            initial={{ opacity: 0, x: -12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 12 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="mt-4"
+          >
+      <h4 className="text-xs font-medium text-slate-600 dark:text-slate-300">
         1. Classroom booking<span className="text-rose-500"> *</span>
       </h4>
       {loading && <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Loading your classroom bookings…</p>}
@@ -392,14 +454,17 @@ export function FacilityLinkPanel({
       <div className="mt-4 flex justify-end">
         <WriteButton
           type="button"
-          pending={add.isPending}
+          pending={false}
           disabled={blocked}
-          onClick={() => confirm()}
+          onClick={() => setStep("summary")}
           className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
         >
-          {add.isPending ? "Adding…" : "Confirm"}
+          Next
         </WriteButton>
       </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
