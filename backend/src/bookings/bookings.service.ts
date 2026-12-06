@@ -113,6 +113,7 @@ const REASON_LABELS: Record<BookingReasonType, string> = {
   CLASS_CONDUCTION: 'Class Conduction',
   LECTURE_CONDUCTION: 'Lecture Conduction',
   EXAM_CONDUCTION: 'Exam Conduction',
+  INTERVIEW_CONDUCTION: 'Interview Conduction',
   CLEARANCE: 'Clearance',
   OTHER: 'Other',
 };

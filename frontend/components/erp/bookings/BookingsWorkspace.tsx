@@ -76,7 +76,7 @@ import {
   type ClassroomSummary,
   type FacilitySummary,
 } from "@/lib/bookings";
-import { canAccessBookings } from "@/lib/dashboard-view";
+import { canAccessBookings, canManageBookingOps } from "@/lib/dashboard-view";
 import { bookingBlockedDateSet } from "@/lib/managed-holidays";
 import { cn } from "@/lib/utils";
 
@@ -139,6 +139,7 @@ export function BookingsWorkspace() {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const isAdmin = view === "ADMIN_LOGISTICS";
+  const canOps = canManageBookingOps(view);
   const userId = actor.user?.id ?? null;
   const [date, setDate] = useState(() => colomboDateKey());
   const [calendarView, setCalendarView] = useState<CalendarViewMode>("day");
@@ -282,7 +283,7 @@ export function BookingsWorkspace() {
     focus &&
       focus.status === "CONFIRMED" &&
       new Date(focus.endDateTime).getTime() > Date.now() &&
-      (isAdmin || focus.userId === userId),
+      (canOps || focus.userId === userId),
   );
 
   const clearClassrooms = () => {
@@ -438,7 +439,7 @@ export function BookingsWorkspace() {
           </div>
         </div>
 
-        {isAdmin && (
+        {canOps && (
           <div className="mt-4 flex shrink-0 flex-wrap items-end gap-2">
             <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
               Filter by user
@@ -712,7 +713,7 @@ export function BookingsWorkspace() {
               error={mineQuery.isError}
               userId={userId}
               actorRole={view}
-              isAdmin={isAdmin}
+              isAdmin={canOps}
               onRetry={() => {
                 void mineQuery.refetch();
               }}

@@ -16,6 +16,7 @@ export type BookingReasonType =
   | "CLASS_CONDUCTION"
   | "LECTURE_CONDUCTION"
   | "EXAM_CONDUCTION"
+  | "INTERVIEW_CONDUCTION"
   | "CLEARANCE"
   | "OTHER";
 
@@ -23,6 +24,7 @@ export const REASON_OPTIONS: Array<{ value: BookingReasonType; label: string }> 
   { value: "CLASS_CONDUCTION", label: "Class Conduction" },
   { value: "LECTURE_CONDUCTION", label: "Lecture Conduction" },
   { value: "EXAM_CONDUCTION", label: "Exam Conduction" },
+  { value: "INTERVIEW_CONDUCTION", label: "Interview Conduction" },
   { value: "CLEARANCE", label: "Clearance" },
   { value: "OTHER", label: "Other" },
 ];

@@ -276,8 +276,18 @@ export function canAccessBookings(view: DashboardView) {
     view === "EMPLOYEE" ||
     view === "HOD" ||
     view === "COO" ||
+    view === "HR" ||
+    view === "DI" ||
     view === "ADMIN_LOGISTICS"
   );
+}
+
+/**
+ * Admin-style booking ops on the schedule (filter by user, cancel any booking).
+ * All Bookings list remains Admin & Logistics only.
+ */
+export function canManageBookingOps(view: DashboardView) {
+  return view === "ADMIN_LOGISTICS" || view === "HR" || view === "DI";
 }
 
 /** Evaluation placeholder — HOD plus admin workspaces (HR, Admin & Logistics, DI). */
