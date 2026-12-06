@@ -23,6 +23,48 @@ export function isChatMessageRequest(
   return /\/tickets\/[^/]+\/messages$/.test(path);
 }
 
+/**
+ * Stricter bucket for upload-heavy and future auth routes.
+ * GET remains unlimited via shouldSkip.
+ */
+export function isStrictRateLimitedRequest(
+  method: string | undefined,
+  url: string | undefined,
+): boolean {
+  const verb = method?.toUpperCase() ?? '';
+  if (READ_METHODS.has(verb)) return false;
+  const path = (url ?? '').split('?')[0] ?? '';
+
+  // Future Google OAuth / session routes
+  if (/\/auth(\/|$)/.test(path)) return true;
+
+  // Multipart + data-URL upload surfaces
+  if (/\/users\/import$/.test(path) && verb === 'POST') return true;
+  if (/\/users\/[^/]+\/profile$/.test(path) && verb === 'PATCH') return true;
+  if (/\/letters$/.test(path) && verb === 'POST') return true;
+  if (/\/settings$/.test(path) && (verb === 'PATCH' || verb === 'PUT')) return true;
+  if (/\/policies$/.test(path) && verb === 'POST') return true;
+  if (/\/tickets$/.test(path) && verb === 'POST') return true;
+  if (/\/leaves$/.test(path) && verb === 'POST') return true;
+  if (/\/tasks$/.test(path) && verb === 'POST') return true;
+  if (/\/tasks\/[^/]+\/attachments$/.test(path) && verb === 'POST') return true;
+  if (/\/inter-dept-requests$/.test(path) && verb === 'POST') return true;
+  if (
+    /\/inter-dept-requests\/[^/]+\/deliver$/.test(path) &&
+    verb === 'PATCH'
+  ) {
+    return true;
+  }
+  if (
+    /\/procurement\/[^/]+\/quotations(\/batch)?$/.test(path) &&
+    verb === 'POST'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function readActorId(source: unknown): string | undefined {
   if (!source || typeof source !== 'object') return undefined;
   const record = source as Record<string, unknown>;
@@ -52,7 +94,7 @@ export class WriteThrottlerGuard extends ThrottlerGuard {
 
   /**
    * One bucket per person for every write, instead of a separate bucket per route.
-   * The throttler name keeps the chat limit (1/s) separate from the write limit (5/10s).
+   * The throttler name keeps chat / upload limits separate from the write limit.
    */
   protected generateKey(
     _context: ExecutionContext,

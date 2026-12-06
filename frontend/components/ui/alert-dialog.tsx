@@ -32,22 +32,15 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onEscapeKeyDown, ...props }, ref) => (
   <AlertDialogPortal>
     <AlertDialogOverlay />
     <AlertDialogPrimitive.Content
       ref={ref}
-      onPointerDownOutside={(event) => {
-        event.preventDefault();
-        props.onPointerDownOutside?.(event);
-      }}
-      onInteractOutside={(event) => {
-        event.preventDefault();
-        props.onInteractOutside?.(event);
-      }}
       onEscapeKeyDown={(event) => {
+        // Require an explicit action; Esc alone must not dismiss.
         event.preventDefault();
-        props.onEscapeKeyDown?.(event);
+        onEscapeKeyDown?.(event);
       }}
       className={cn(modalSheetContentClass, "z-[80] gap-4 p-4 sm:p-6", className)}
       {...props}

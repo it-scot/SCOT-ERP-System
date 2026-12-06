@@ -10,7 +10,7 @@ import { buildPdfFilename } from "@/lib/pdf-filename";
 export async function downloadAssetReportPdf(input: {
   title: string;
   /** Descriptive stem parts (e.g. scot, it, asset-register, employee). Timestamp is appended. */
-  filename: string | string[];
+  filename: string | Array<string | null | undefined>;
   filters: string[];
   columns: string[];
   rows: string[][];

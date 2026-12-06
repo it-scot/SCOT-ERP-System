@@ -42,7 +42,7 @@ import {
   type LetterType,
   type StaffLetter,
 } from "@/lib/letters";
-import { downloadFromUrl, downloadNamedFile } from "@/lib/profile";
+import { downloadFromUrl } from "@/lib/profile";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { formatProfileDate, type UserDetail } from "@/lib/users";
@@ -77,30 +77,12 @@ export function ProfileLetters({
   const canDelete = Boolean(canUpload && onDelete);
 
   const download = (letter: StaffLetter) => {
-    if (letter.fileUrl?.startsWith("data:")) {
+    if (letter.fileUrl?.startsWith("data:") || letter.fileUrl?.startsWith("http")) {
       downloadFromUrl(letter.fileUrl, letter.fileName);
       toast.success("Download started");
       return;
     }
-    downloadNamedFile(
-      letter.fileName.replace(/\.pdf$/i, ".txt"),
-      [
-        "SCOT CAMPUS",
-        "Official Staff Letter",
-        "",
-        `Type: ${LETTER_TYPE_LABELS[letter.type]}`,
-        `Title: ${letter.title}`,
-        `Staff: ${user.fullName} (${user.employeeId ?? "—"})`,
-        `Issued: ${formatProfileDate(letter.issuedAt)}`,
-        `Uploaded by: ${letter.uploadedBy.fullName}`,
-        letter.notes ? `Notes: ${letter.notes}` : "",
-        "",
-        "This is a simulated letter file for the SCOT ERP prototype.",
-      ]
-        .filter((line) => line !== "")
-        .join("\n"),
-    );
-    toast.success("Download started");
+    toast.error("Letter file is not available to download");
   };
 
   return (

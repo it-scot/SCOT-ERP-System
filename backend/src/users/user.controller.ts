@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
+import { getEnv } from '../config/env';
 import { CreateUserDto } from './dto/create-user.dto';
 import { FindMeQueryDto } from './dto/find-me-query.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
@@ -31,6 +32,14 @@ type UploadedCsv = {
   size?: number;
 };
 
+function importFileSizeLimitBytes() {
+  try {
+    return Math.round(getEnv().maxImportFileSizeMB * 1024 * 1024);
+  } catch {
+    return 2 * 1024 * 1024;
+  }
+}
+
 @Controller('users')
 export class UserController {
   constructor(private readonly userService: UserService) {}
@@ -46,7 +55,28 @@ export class UserController {
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 2 * 1024 * 1024 },
+      limits: { fileSize: importFileSizeLimitBytes() },
+      fileFilter: (_req, file, callback) => {
+        const name = (file.originalname ?? '').toLowerCase();
+        const mime = (file.mimetype ?? '').toLowerCase();
+        const looksCsv =
+          name.endsWith('.csv') ||
+          mime.includes('csv') ||
+          mime === 'text/plain';
+        const looksXlsx =
+          name.endsWith('.xlsx') ||
+          name.endsWith('.xls') ||
+          mime.includes('spreadsheetml') ||
+          mime === 'application/vnd.ms-excel';
+        if (!looksCsv && !looksXlsx) {
+          callback(
+            new BadRequestException('File must be .xlsx or .csv') as Error,
+            false,
+          );
+          return;
+        }
+        callback(null, true);
+      },
     }),
   )
   importFile(

@@ -79,16 +79,23 @@ export function InterDeptRequestsPanel({
 
   const listQuery = isHod ? (lane === "incoming" ? incoming : outgoing) : mine;
   const rows: InterDeptRequest[] = useMemo(() => {
-    const raw = (() => {
-      if (isHod) return listQuery.data ?? [];
+    let raw: InterDeptRequest[];
+    if (isHod) {
+      raw = (lane === "incoming" ? incoming.data : outgoing.data) ?? [];
+    } else {
       const assignments = mine.data ?? [];
-      return assignments
+      raw = assignments
         .map((row) => row.request)
-        .filter((request, index, all) => all.findIndex((item) => item.id === request.id) === index)
-        .filter((request) => (status === "ALL" ? true : request.status === status));
-    })();
+        .filter(
+          (request, index, all) =>
+            all.findIndex((item) => item.id === request.id) === index,
+        )
+        .filter((request) =>
+          status === "ALL" ? true : request.status === status,
+        );
+    }
     return sortInterDeptRequests(raw, sort);
-  }, [isHod, listQuery.data, mine.data, sort, status]);
+  }, [incoming.data, isHod, lane, mine.data, outgoing.data, sort, status]);
 
   useEffect(() => {
     setPage(1);

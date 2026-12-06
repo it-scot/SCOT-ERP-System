@@ -207,7 +207,7 @@ export function useSwitcherIdentities(): SwitcherIdentity[] {
     rolesPresent.add(view);
   }
 
-  return DASHBOARD_VIEWS.flatMap((view) => {
+  return DASHBOARD_VIEWS.flatMap((view): SwitcherIdentity[] => {
     // Hide roles that have no active users (e.g. no COO → no COO option).
     // System admin views are always listed.
     if (!rolesPresent.has(view) && !isSystemAdminView(view)) return [];

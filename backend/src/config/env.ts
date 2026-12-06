@@ -1,0 +1,139 @@
+import { Logger } from '@nestjs/common';
+
+export type AppEnv = {
+  nodeEnv: 'development' | 'production' | 'test';
+  port: number;
+  databaseUrl: string;
+  corsOrigins: string[];
+  bodySizeLimit: string;
+  maxImportFileSizeMB: number;
+  logLevel: 'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose';
+};
+
+const LOG_LEVELS = [
+  'fatal',
+  'error',
+  'warn',
+  'log',
+  'debug',
+  'verbose',
+] as const;
+
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+function parsePort(raw: string | undefined): number {
+  const value = raw?.trim() || '3001';
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid PORT: ${value}`);
+  }
+  return port;
+}
+
+function parseCorsOrigins(raw: string | undefined): string[] {
+  const value = raw?.trim() || 'http://localhost:3000';
+  const origins = value
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  if (origins.length === 0) {
+    throw new Error('CORS_ORIGINS must list at least one origin');
+  }
+  return origins;
+}
+
+function parseBodySizeLimit(raw: string | undefined): string {
+  const value = raw?.trim() || '12mb';
+  if (!/^\d+(\.\d+)?(b|kb|mb|gb)$/i.test(value)) {
+    throw new Error(
+      `Invalid BODY_SIZE_LIMIT: ${value} (use e.g. 12mb, 1mb, 512kb)`,
+    );
+  }
+  return value.toLowerCase();
+}
+
+function parsePositiveNumber(
+  name: string,
+  raw: string | undefined,
+  fallback: number,
+): number {
+  const value = raw?.trim();
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`Invalid ${name}: ${value}`);
+  }
+  return parsed;
+}
+
+function parseNodeEnv(raw: string | undefined): AppEnv['nodeEnv'] {
+  const value = (raw?.trim() || 'development').toLowerCase();
+  if (value === 'development' || value === 'production' || value === 'test') {
+    return value;
+  }
+  throw new Error(`Invalid NODE_ENV: ${raw}`);
+}
+
+function parseLogLevel(
+  raw: string | undefined,
+  nodeEnv: AppEnv['nodeEnv'],
+): AppEnv['logLevel'] {
+  const fallback = nodeEnv === 'production' ? 'warn' : 'log';
+  const value = (raw?.trim() || fallback).toLowerCase();
+  if ((LOG_LEVELS as readonly string[]).includes(value)) {
+    return value as AppEnv['logLevel'];
+  }
+  throw new Error(
+    `Invalid LOG_LEVEL: ${raw} (use ${LOG_LEVELS.join(', ')})`,
+  );
+}
+
+/** Nest Logger levels at or above the configured threshold. */
+export function nestLogLevels(
+  level: AppEnv['logLevel'],
+): Array<'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose'> {
+  const order = ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'] as const;
+  const minIndex = order.indexOf(level);
+  return order.slice(minIndex) as Array<
+    'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose'
+  >;
+}
+
+let cached: AppEnv | null = null;
+
+export function getEnv(): AppEnv {
+  if (cached) return cached;
+
+  const nodeEnv = parseNodeEnv(process.env.NODE_ENV);
+  const env: AppEnv = {
+    nodeEnv,
+    port: parsePort(process.env.PORT),
+    databaseUrl: requireEnv('DATABASE_URL'),
+    corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
+    bodySizeLimit: parseBodySizeLimit(process.env.BODY_SIZE_LIMIT),
+    maxImportFileSizeMB: parsePositiveNumber(
+      'MAX_IMPORT_FILE_SIZE_MB',
+      process.env.MAX_IMPORT_FILE_SIZE_MB,
+      2,
+    ),
+    logLevel: parseLogLevel(process.env.LOG_LEVEL, nodeEnv),
+  };
+
+  cached = env;
+  return env;
+}
+
+export function validateEnvOnStartup(): AppEnv {
+  const logger = new Logger('Env');
+  const env = getEnv();
+  logger.log(
+    `Environment OK (NODE_ENV=${env.nodeEnv}, PORT=${env.port}, CORS=${env.corsOrigins.join(', ')}, BODY_SIZE_LIMIT=${env.bodySizeLimit})`,
+  );
+  return env;
+}

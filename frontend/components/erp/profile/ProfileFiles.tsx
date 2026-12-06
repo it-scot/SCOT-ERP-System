@@ -6,7 +6,7 @@ import { useRef, type ChangeEvent } from "react";
 import { toast } from "sonner";
 import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
-import { cvFileToDataUrl, downloadFromUrl, downloadNamedFile } from "@/lib/profile";
+import { cvFileToDataUrl, downloadFromUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { formatProfileDate, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
@@ -43,27 +43,12 @@ export function ProfileFiles({
   };
 
   const download = () => {
-    if (user.cvUrl?.startsWith("data:")) {
+    if (user.cvUrl?.startsWith("data:") || user.cvUrl?.startsWith("http")) {
       downloadFromUrl(user.cvUrl, user.cvFileName || "cv.pdf");
       toast.success("Download started");
       return;
     }
-    const name = user.cvFileName || `${user.fullName.replace(/\s+/g, "_")}_CV.txt`;
-    downloadNamedFile(
-      name.replace(/\.pdf$/i, ".txt"),
-      [
-        "SCOT CAMPUS — Curriculum Vitae",
-        "",
-        `Staff: ${user.fullName}`,
-        `Staff ID: ${user.employeeId ?? "—"}`,
-        `Email: ${user.email}`,
-        `Department: ${user.department?.name ?? "—"}`,
-        `File: ${user.cvFileName ?? "CV"}`,
-        "",
-        "This is a simulated CV download for the SCOT ERP prototype.",
-      ].join("\n"),
-    );
-    toast.success("Download started");
+    toast.error("CV file is not available to download");
   };
 
   return (
@@ -78,7 +63,7 @@ export function ProfileFiles({
             My files
           </h2>
           <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
-            Upload a PDF, DOC, or DOCX up to {maxDocumentSizeMB} MB. Storage is simulated for this prototype.
+            Upload a PDF, DOC, or DOCX up to {maxDocumentSizeMB} MB.
           </p>
         </div>
         <input

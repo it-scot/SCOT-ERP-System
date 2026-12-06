@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AssetsModule } from './assets/assets.module';
 import { AttendanceModule } from './attendance/attendance.module';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { DepartmentsController } from './departments/departments.controller';
 import { DesignationsController } from './designations/designations.controller';
+import { HealthModule } from './health/health.module';
 import { LeaveModule } from './leave/leave.module';
 import { LetterModule } from './letters/letter.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -24,6 +26,7 @@ import { HolidaysModule } from './holidays/holidays.module';
 import { ShiftsModule } from './shifts/shifts.module';
 import {
   isChatMessageRequest,
+  isStrictRateLimitedRequest,
   WriteThrottlerGuard,
 } from './throttler/write-throttler.guard';
 
@@ -46,9 +49,27 @@ import {
             return !isChatMessageRequest(req.method, req.originalUrl ?? req.url);
           },
         },
+        {
+          name: 'upload',
+          ttl: 60_000,
+          limit: 10,
+          skipIf: (context) => {
+            if (context.getType() !== 'http') return true;
+            const req = context.switchToHttp().getRequest<{
+              method?: string;
+              originalUrl?: string;
+              url?: string;
+            }>();
+            return !isStrictRateLimitedRequest(
+              req.method,
+              req.originalUrl ?? req.url,
+            );
+          },
+        },
       ],
     }),
     PrismaModule,
+    HealthModule,
     UserModule,
     LetterModule,
     SettingsModule,
@@ -70,6 +91,7 @@ import {
   providers: [
     AppService,
     { provide: APP_GUARD, useClass: WriteThrottlerGuard },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })
 export class AppModule {}

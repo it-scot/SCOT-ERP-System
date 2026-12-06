@@ -8,6 +8,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { getEnv } from '../config/env';
 import { JoinNotificationsDto } from './dto/join-notifications.dto';
 import { userRoom } from './notifications.realtime';
 
@@ -17,10 +18,18 @@ export type LiveNotification = {
   createdAt: Date | string;
 };
 
+function notificationCorsOrigins(): string[] {
+  try {
+    return getEnv().corsOrigins;
+  } catch {
+    return ['http://localhost:3000'];
+  }
+}
+
 @WebSocketGateway({
   namespace: '/notifications',
   cors: {
-    origin: ['http://localhost:3000'],
+    origin: notificationCorsOrigins(),
     credentials: true,
   },
 })

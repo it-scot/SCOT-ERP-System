@@ -465,9 +465,15 @@ export class BookingsService {
           'A facility linked to a classroom booking cannot repeat on its own',
         );
       }
+      const linkedReason = dto.reason?.trim() ?? '';
+      if (linkedReason.length < 3) {
+        throw new BadRequestException(
+          'A reason of at least 3 characters is required when linking a facility',
+        );
+      }
       return this.addLinkedFacilities(linkedId, {
         userId: dto.userId,
-        reason: dto.reason,
+        reason: linkedReason,
         facilities: [
           {
             facilityTypeId: dto.facilityTypeId as string,
