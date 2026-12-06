@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   useBuildings,
@@ -108,6 +109,7 @@ export function ClassroomsWorkspace() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [activeTab, setActiveTab] = useState<"classrooms" | "buildings">("classrooms");
   const [creatingBuilding, setCreatingBuilding] = useState(false);
   const [newBuildingName, setNewBuildingName] = useState("");
   const [buildingError, setBuildingError] = useState<string | null>(null);
@@ -322,216 +324,252 @@ export function ClassroomsWorkspace() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-      <PageHeader eyebrow={actor.workspace.eyebrow} title="Classrooms">
-        <WriteButton
-          pending={busy}
-          onClick={openNew}
-          className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
-        >
-          <Plus className="size-4" />
-          Add classroom
-        </WriteButton>
-      </PageHeader>
-      <p className="-mt-3 font-sans text-sm text-slate-500 dark:text-slate-400">
-        Manage rooms for Bookings. Inactive classrooms stay off the booking calendar. Built-in
-        facilities show as badges when staff book. Buildings with classrooms assigned cannot be
-        deleted.
-      </p>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Buildings
-          </h2>
-        </div>
-        {buildingsQuery.isLoading ? (
-          <div className="h-20 animate-pulse rounded-2xl bg-muted" />
-        ) : buildingsQuery.isError ? (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-4 text-center dark:border-rose-900 dark:bg-rose-950/30">
-            <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
-              Could not load buildings.
-            </p>
-            <button
-              type="button"
-              onClick={() => void buildingsQuery.refetch()}
-              className="mt-2 h-8 cursor-pointer rounded-lg border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+    <div className="mx-auto flex h-[calc(100dvh-7rem)] max-w-5xl flex-col overflow-hidden lg:h-[calc(100dvh-8rem)]">
+      <div className="shrink-0 space-y-2">
+        <PageHeader eyebrow={actor.workspace.eyebrow} title="Classrooms">
+          {activeTab === "classrooms" ? (
+            <WriteButton
+              pending={busy}
+              onClick={openNew}
+              className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
             >
-              Try again
-            </button>
-          </div>
-        ) : buildings.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-6 text-center dark:border-slate-600">
-            <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-              No buildings yet. Create one when adding a classroom.
-            </p>
-          </div>
-        ) : (
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {buildings.map((building) => {
-              const roomCount = roomCountByBuilding.get(building.name) ?? 0;
-              return (
-                <li
-                  key={building.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-3 py-2.5 dark:border-slate-700/80 dark:bg-slate-900/75"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
-                      {building.name}
-                    </p>
-                    <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                      {roomCount === 0
-                        ? "No classrooms"
-                        : `${roomCount} classroom${roomCount === 1 ? "" : "s"}`}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setPendingBuildingDelete(building)}
-                    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-                  >
-                    <Trash2 className="size-3.5" />
-                    Delete
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Label className="sr-only">Status filter</Label>
-        <Select
-          value={statusFilter}
-          onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}
-        >
-          <SelectTrigger className="h-9 w-40 dark:border-slate-600 dark:bg-slate-950">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="inactive">Inactive</SelectItem>
-          </SelectContent>
-        </Select>
+              <Plus className="size-4" />
+              Add classroom
+            </WriteButton>
+          ) : null}
+        </PageHeader>
+        <p className="font-sans text-sm text-slate-500 dark:text-slate-400">
+          Manage rooms for Bookings. Inactive classrooms stay off the booking calendar. Built-in
+          facilities show as badges when staff book. Buildings with classrooms assigned cannot be
+          deleted.
+        </p>
       </div>
 
-      {classroomsQuery.isLoading ? (
-        <div className="h-48 animate-pulse rounded-2xl bg-muted" />
-      ) : classroomsQuery.isError ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-8 text-center dark:border-rose-900 dark:bg-rose-950/30">
-          <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
-            Could not load classrooms.
-          </p>
-          <button
-            type="button"
-            onClick={() => void classroomsQuery.refetch()}
-            className="mt-3 h-9 cursor-pointer rounded-lg border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as typeof activeTab)}
+        className="mt-4 flex min-h-0 flex-1 flex-col"
+      >
+        <TabsList className="h-auto w-full shrink-0 justify-start gap-6 rounded-none bg-transparent p-0">
+          <TabsTrigger
+            value="classrooms"
+            className="rounded-none border-b-2 border-transparent px-0 pb-2 text-sm font-bold text-slate-500 shadow-none data-[state=active]:border-gold data-[state=active]:bg-transparent data-[state=active]:text-slate-900 data-[state=active]:shadow-none dark:text-slate-400 dark:data-[state=active]:text-slate-100"
           >
-            Try again
-          </button>
-        </div>
-      ) : rooms.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-600">
-          <Building2 className="size-8 text-slate-400 dark:text-slate-500" />
-          <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-            No classrooms match
-          </p>
-          <p className="max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
-            Add a classroom or clear the status filter.
-          </p>
-        </div>
-      ) : (
-        <ul className="space-y-3">
-          {rooms.map((room) => (
-            <li
-              key={room.id}
-              className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75"
+            Classrooms
+          </TabsTrigger>
+          <TabsTrigger
+            value="buildings"
+            className="rounded-none border-b-2 border-transparent px-0 pb-2 text-sm font-bold text-slate-500 shadow-none data-[state=active]:border-gold data-[state=active]:bg-transparent data-[state=active]:text-slate-900 data-[state=active]:shadow-none dark:text-slate-400 dark:data-[state=active]:text-slate-100"
+          >
+            Buildings
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent
+          value="classrooms"
+          className="mt-3 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
+        >
+          <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
+            <Label className="sr-only">Status filter</Label>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                      {room.name}
-                    </h2>
-                    <span
-                      className={cn(
-                        "rounded-full border px-2.5 py-0.5 text-[10px] font-medium",
-                        room.isActive
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                          : "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300",
-                      )}
-                    >
-                      {room.isActive ? "Active" : "Inactive"}
-                    </span>
-                  </div>
-                  <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                    {room.location} · {classroomSeatLabel(room.seats, room.maxSeats)}
-                  </p>
-                  {room.builtInFacilities.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {room.builtInFacilities.map((facility) => (
-                        <span
-                          key={facility.id}
+              <SelectTrigger className="h-9 w-40 dark:border-slate-600 dark:bg-slate-950">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
+            {classroomsQuery.isLoading ? (
+              <div className="h-48 animate-pulse rounded-2xl bg-muted" />
+            ) : classroomsQuery.isError ? (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-8 text-center dark:border-rose-900 dark:bg-rose-950/30">
+                <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
+                  Could not load classrooms.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void classroomsQuery.refetch()}
+                  className="mt-3 h-9 cursor-pointer rounded-lg border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : rooms.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-600">
+                <Building2 className="size-8 text-slate-400 dark:text-slate-500" />
+                <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+                  No classrooms match
+                </p>
+                <p className="max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
+                  Add a classroom or clear the status filter.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-3 pb-2">
+                {rooms.map((room) => (
+                  <li
+                    key={room.id}
+                    className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                            {room.name}
+                          </h2>
+                          <span
+                            className={cn(
+                              "rounded-full border px-2.5 py-0.5 text-[10px] font-medium",
+                              room.isActive
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                : "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                            )}
+                          >
+                            {room.isActive ? "Active" : "Inactive"}
+                          </span>
+                        </div>
+                        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                          {room.location} · {classroomSeatLabel(room.seats, room.maxSeats)}
+                        </p>
+                        {room.builtInFacilities.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {room.builtInFacilities.map((facility) => (
+                              <span
+                                key={facility.id}
+                                className={cn(
+                                  "rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                                  facility.name === "Projector"
+                                    ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                                    : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                                )}
+                              >
+                                {facility.name === "Projector" ? "🖥️ " : ""}
+                                {facility.name}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="font-sans text-[11px] text-slate-400 dark:text-slate-500">
+                            No built-in facilities
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => openEdit(room)}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+                        >
+                          <Pencil className="size-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void setActive(room, !room.isActive)}
                           className={cn(
-                            "rounded-full border px-2 py-0.5 text-[10px] font-medium",
-                            facility.name === "Projector"
-                              ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
-                              : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                            "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50",
+                            room.isActive
+                              ? "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+                              : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200",
                           )}
                         >
-                          {facility.name === "Projector" ? "🖥️ " : ""}
-                          {facility.name}
-                        </span>
-                      ))}
+                          <Power className="size-3.5" />
+                          {room.isActive ? "Disable" : "Enable"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setPendingClassroomDelete(room)}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                        >
+                          <Trash2 className="size-3.5" />
+                          Delete
+                        </button>
+                      </div>
                     </div>
-                  ) : (
-                    <p className="font-sans text-[11px] text-slate-400 dark:text-slate-500">
-                      No built-in facilities
-                    </p>
-                  )}
-                </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => openEdit(room)}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
-                  >
-                    <Pencil className="size-3.5" />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void setActive(room, !room.isActive)}
-                    className={cn(
-                      "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50",
-                      room.isActive
-                        ? "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
-                        : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200",
-                    )}
-                  >
-                    <Power className="size-3.5" />
-                    {room.isActive ? "Disable" : "Enable"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setPendingClassroomDelete(room)}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-                  >
-                    <Trash2 className="size-3.5" />
-                    Delete
-                  </button>
-                </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent
+          value="buildings"
+          className="mt-3 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
+        >
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
+            {buildingsQuery.isLoading ? (
+              <div className="h-20 animate-pulse rounded-2xl bg-muted" />
+            ) : buildingsQuery.isError ? (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-4 text-center dark:border-rose-900 dark:bg-rose-950/30">
+                <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
+                  Could not load buildings.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void buildingsQuery.refetch()}
+                  className="mt-2 h-8 cursor-pointer rounded-lg border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  Try again
+                </button>
               </div>
-            </li>
-          ))}
-        </ul>
-      )}
+            ) : buildings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-600">
+                <Building2 className="mx-auto size-8 text-slate-400 dark:text-slate-500" />
+                <p className="mt-2 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+                  No buildings yet
+                </p>
+                <p className="mx-auto mt-1 max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
+                  Create one when adding a classroom.
+                </p>
+              </div>
+            ) : (
+              <ul className="grid gap-2 pb-2 sm:grid-cols-2">
+                {buildings.map((building) => {
+                  const roomCount = roomCountByBuilding.get(building.name) ?? 0;
+                  return (
+                    <li
+                      key={building.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-3 py-2.5 dark:border-slate-700/80 dark:bg-slate-900/75"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
+                          {building.name}
+                        </p>
+                        <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                          {roomCount === 0
+                            ? "No classrooms"
+                            : `${roomCount} classroom${roomCount === 1 ? "" : "s"}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setPendingBuildingDelete(building)}
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Delete
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
 
       <Dialog
         open={draft !== null}
