@@ -29,6 +29,8 @@ import { cn } from "@/lib/utils";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const PREVIEW_LIMIT = 3;
 const PREVIEW_LIMIT_WITH_HOLIDAY = 2;
+const COMPACT_PREVIEW_LIMIT = 2;
+const COMPACT_PREVIEW_LIMIT_WITH_HOLIDAY = 1;
 
 function bookingLabel(booking: BookingRecord) {
   if (booking.type === "CLASSROOM") {
@@ -56,6 +58,8 @@ export function BookingMonthCalendar({
   leadHoursList,
   managedHolidays = [],
   now = Date.now(),
+  /** Smaller cells for Overview embeds; Bookings page keeps the default density. */
+  compact = false,
   onRetry,
   onOpenDay,
   onOpenBooking,
@@ -75,6 +79,7 @@ export function BookingMonthCalendar({
   managedHolidays?: ManagedHoliday[];
   /** Clock used for lead-time / past checks (ms). */
   now?: number;
+  compact?: boolean;
   onRetry?: () => void;
   /** Switch to Day view for this date so the user can book a slot. */
   onOpenDay: (date: string) => void;
@@ -105,11 +110,16 @@ export function BookingMonthCalendar({
 
   if (loading) {
     return (
-      <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+      <div className={cn("grid grid-cols-7", compact ? "gap-1" : "gap-1.5 sm:gap-2")}>
         {Array.from({ length: 35 }).map((_, index) => (
           <div
             key={index}
-            className="min-h-[4.5rem] animate-pulse rounded-xl bg-muted sm:min-h-[6.5rem]"
+            className={cn(
+              "animate-pulse rounded-xl bg-muted",
+              compact
+                ? "min-h-[3rem] sm:min-h-[4.25rem]"
+                : "min-h-[4.5rem] sm:min-h-[6.5rem]",
+            )}
           />
         ))}
       </div>
@@ -172,8 +182,13 @@ export function BookingMonthCalendar({
             const hasBookings = rows.length > 0;
             /** Open day sheet to view bookings and/or book; empty unavailable days stay inert. */
             const canOpenDaySheet = cell.inMonth && (bookable || hasBookings);
-            const previewCap =
-              isHoliday || inactive ? PREVIEW_LIMIT_WITH_HOLIDAY : PREVIEW_LIMIT;
+            const previewCap = compact
+              ? isHoliday || inactive
+                ? COMPACT_PREVIEW_LIMIT_WITH_HOLIDAY
+                : COMPACT_PREVIEW_LIMIT
+              : isHoliday || inactive
+                ? PREVIEW_LIMIT_WITH_HOLIDAY
+                : PREVIEW_LIMIT;
             const preview = rows.slice(0, previewCap);
             const extra = Math.max(0, rows.length - preview.length);
             const titleBits = [
@@ -207,7 +222,10 @@ export function BookingMonthCalendar({
                   }
                 }}
                 className={cn(
-                  "flex min-h-[4.75rem] min-w-0 flex-col gap-1 border-r border-b border-slate-100 p-1.5 text-left transition-colors sm:min-h-[7rem] sm:gap-1.5 sm:p-2 dark:border-slate-800",
+                  "flex min-w-0 flex-col border-r border-b border-slate-100 text-left transition-colors dark:border-slate-800",
+                  compact
+                    ? "min-h-[3.25rem] gap-0.5 p-1 sm:min-h-[4.5rem] sm:p-1.5"
+                    : "min-h-[4.75rem] gap-1 p-1.5 sm:min-h-[7rem] sm:gap-1.5 sm:p-2",
                   !cell.inMonth && "cursor-default bg-slate-50/40 dark:bg-slate-950/30",
                   cell.inMonth &&
                     bookable &&
@@ -253,7 +271,10 @@ export function BookingMonthCalendar({
               >
                 <span
                   className={cn(
-                    "inline-flex size-6 items-center justify-center rounded-full font-sans text-[11px] font-semibold sm:size-7 sm:text-xs",
+                    "inline-flex items-center justify-center rounded-full font-sans font-semibold",
+                    compact
+                      ? "size-5 text-[10px] sm:size-6 sm:text-[11px]"
+                      : "size-6 text-[11px] sm:size-7 sm:text-xs",
                     !cell.inMonth && "text-slate-300 dark:text-slate-600",
                     cell.inMonth && !isToday && bookable && !isHoliday && "text-slate-700 dark:text-slate-200",
                     cell.inMonth &&
@@ -325,7 +346,7 @@ export function BookingMonthCalendar({
                         +{extra} more
                       </span>
                     )}
-                    {rows.length === 0 && !publicLabel && !campusLabel && !inactive && (
+                    {rows.length === 0 && !publicLabel && !campusLabel && !inactive && !compact && (
                       <span className="hidden px-1 font-sans text-[10px] text-slate-300 sm:block dark:text-slate-600">
                         Free
                       </span>
