@@ -122,17 +122,22 @@ export function BookingDetailHeader({ booking }: { booking: BookingRecord }) {
   );
 }
 
-/** Scrollable fields + optional cancel action (no header). */
+/** Scrollable fields + optional add-facilities / cancel actions (no header). */
 export function BookingDetailContent({
   booking,
   canCancel = false,
   onCancel,
+  canAddFacilities = false,
+  onAddFacilities,
   /** When embedded in a drawer that already shows title/status. */
   embedded = false,
 }: {
   booking: BookingRecord;
   canCancel?: boolean;
   onCancel?: () => void;
+  /** Own upcoming classroom bookings can open the link-facilities flow. */
+  canAddFacilities?: boolean;
+  onAddFacilities?: () => void;
   embedded?: boolean;
 }) {
   const isClassroom = booking.type === "CLASSROOM";
@@ -202,17 +207,28 @@ export function BookingDetailContent({
         </div>
       )}
 
-      {canCancel && onCancel && (
-        <div className="border-t border-slate-200/80 pt-3 dark:border-slate-700">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="h-9 w-full cursor-pointer rounded-lg bg-rose-700 px-4 text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto"
-          >
-            Cancel booking
-          </button>
+      {(canAddFacilities && onAddFacilities) || (canCancel && onCancel) ? (
+        <div className="space-y-2 border-t border-slate-200/80 pt-3 dark:border-slate-700">
+          {canAddFacilities && onAddFacilities && (
+            <button
+              type="button"
+              onClick={onAddFacilities}
+              className="h-9 w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-800 transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+            >
+              Add facilities
+            </button>
+          )}
+          {canCancel && onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="h-9 w-full cursor-pointer rounded-lg bg-rose-700 px-4 text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto"
+            >
+              Cancel booking
+            </button>
+          )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -223,11 +239,15 @@ export function BookingDetailDialog({
   canCancel,
   onClose,
   onCancel,
+  canAddFacilities = false,
+  onAddFacilities,
 }: {
   booking: BookingRecord | null;
   canCancel: boolean;
   onClose: () => void;
   onCancel: (booking: BookingRecord) => void;
+  canAddFacilities?: boolean;
+  onAddFacilities?: (booking: BookingRecord) => void;
 }) {
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(open) => !open && onClose()}>
@@ -251,6 +271,10 @@ export function BookingDetailDialog({
                 embedded
                 canCancel={canCancel}
                 onCancel={() => onCancel(booking)}
+                canAddFacilities={canAddFacilities}
+                onAddFacilities={
+                  onAddFacilities ? () => onAddFacilities(booking) : undefined
+                }
               />
             </div>
           </>

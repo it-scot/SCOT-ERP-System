@@ -157,6 +157,8 @@ export function BookingsWorkspace() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
   const [facilityMode, setFacilityMode] = useState<FacilityMode>("choose");
+  /** When opening link flow from a booking detail, keep that classroom booking selected. */
+  const [linkPrefill, setLinkPrefill] = useState<BookingRecord | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const monthFrom = monthStartKey(date);
@@ -211,9 +213,27 @@ export function BookingsWorkspace() {
   }, [classroomDay.data, facilityDay.data, userQuery, usersQuery.data]);
 
   const classroomLead = settingsQuery.isSuccess ? classroomLeadHours : null;
-  const linkableBookings = useMemo(
-    () => upcomingClassroomBookings(mineQuery.data ?? [], nowMs),
-    [mineQuery.data, nowMs],
+  const linkableBookings = useMemo(() => {
+    const rows = upcomingClassroomBookings(mineQuery.data ?? [], nowMs);
+    if (!linkPrefill) return rows;
+    if (rows.some((booking) => booking.id === linkPrefill.id)) return rows;
+    if (
+      linkPrefill.type === "CLASSROOM" &&
+      linkPrefill.status === "CONFIRMED" &&
+      new Date(linkPrefill.endDateTime).getTime() > nowMs
+    ) {
+      return [linkPrefill, ...rows];
+    }
+    return rows;
+  }, [linkPrefill, mineQuery.data, nowMs]);
+
+  const canAddFacilitiesFocus = Boolean(
+    focus &&
+      focus.type === "CLASSROOM" &&
+      focus.status === "CONFIRMED" &&
+      userId &&
+      focus.userId === userId &&
+      new Date(focus.endDateTime).getTime() > nowMs,
   );
 
   useEffect(() => {
@@ -252,6 +272,20 @@ export function BookingsWorkspace() {
     setFacilitySelection(null);
     setBookOpen(false);
     setFacilityMode(mode);
+    if (mode !== "link") setLinkPrefill(null);
+  };
+
+  const openAddFacilities = (booking: BookingRecord) => {
+    setFocus(null);
+    setCancelTarget(null);
+    setCancelReason("");
+    setClassroomSelection(null);
+    setFacilitySelection(null);
+    setBookOpen(false);
+    setLinkPrefill(booking);
+    setSection("booking");
+    setTab("facilities");
+    setFacilityMode("link");
   };
 
   const openBooking = (id: string, rows: BookingRecord[]) => {
@@ -625,11 +659,13 @@ export function BookingsWorkspace() {
                 )}
                 {facilityMode === "link" && (
                   <FacilityLinkPanel
+                    key={linkPrefill?.id ?? "link"}
                     facilities={facilities}
                     classroomBookings={linkableBookings}
                     loading={mineQuery.isLoading}
                     error={mineQuery.isError}
                     userId={userId}
+                    initialPickedId={linkPrefill?.id ?? null}
                     onRetry={() => {
                       void mineQuery.refetch();
                     }}
@@ -737,6 +773,7 @@ export function BookingsWorkspace() {
       <BookingDetailDialog
         booking={cancelTarget ? null : focus}
         canCancel={canCancelFocus}
+        canAddFacilities={canAddFacilitiesFocus}
         onClose={() => {
           if (!cancel.isPending) setFocus(null);
         }}
@@ -744,6 +781,7 @@ export function BookingsWorkspace() {
           setCancelTarget(booking);
           setCancelReason("");
         }}
+        onAddFacilities={openAddFacilities}
       />
       <CancelBookingDialog
         booking={cancelTarget}

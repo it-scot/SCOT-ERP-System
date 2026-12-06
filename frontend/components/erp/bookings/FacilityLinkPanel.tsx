@@ -105,6 +105,8 @@ export function FacilityLinkPanel({
   loading,
   error,
   userId,
+  /** When opening from a booking detail, pre-select that classroom booking. */
+  initialPickedId = null,
   onRetry,
   onBack,
   onLinked,
@@ -114,12 +116,13 @@ export function FacilityLinkPanel({
   loading: boolean;
   error: boolean;
   userId: string | null;
+  initialPickedId?: string | null;
   onRetry: () => void;
   onBack: () => void;
   onLinked: () => void;
 }) {
   const add = useAddLinkedFacilities();
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(initialPickedId ?? null);
   /** Chosen facility id → quantity as typed. */
   const [chosen, setChosen] = useState<Record<string, string>>({});
   /** Null means "use the classroom booking's reason". */
@@ -422,15 +425,27 @@ export function FacilityLinkPanel({
           {rows.map(({ facility, problem, free }) => {
             const checked = facility.id in chosen;
             const disabled = Boolean(problem);
+            const isBuiltIn = classroomBuiltIns.some(
+              (builtIn) => builtIn.id === facility.id || builtIn.name === facility.name,
+            );
             const quantity = quantities.find((item) => item.id === facility.id);
             return (
               <li
                 key={facility.id}
                 className={cn(
                   "rounded-xl border px-3 py-2",
-                  checked
-                    ? "border-gold bg-gold/10 dark:border-gold/60"
-                    : "border-slate-200/80 bg-white dark:border-slate-700 dark:bg-slate-950/40",
+                  checked &&
+                    isBuiltIn &&
+                    "border-gold bg-amber-50 dark:border-gold/60 dark:bg-amber-950/45",
+                  checked &&
+                    !isBuiltIn &&
+                    "border-gold bg-gold/10 dark:border-gold/60",
+                  !checked &&
+                    isBuiltIn &&
+                    "border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40",
+                  !checked &&
+                    !isBuiltIn &&
+                    "border-slate-200/80 bg-white dark:border-slate-700 dark:bg-slate-950/40",
                   disabled && "opacity-60",
                 )}
               >
@@ -454,15 +469,11 @@ export function FacilityLinkPanel({
                     {problem && (
                       <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">{problem}</span>
                     )}
-                    {!problem &&
-                      classroomBuiltIns.some(
-                        (builtIn) =>
-                          builtIn.id === facility.id || builtIn.name === facility.name,
-                      ) && (
-                        <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">
-                          This classroom already has {facility.name} built in.
-                        </span>
-                      )}
+                    {!problem && isBuiltIn && (
+                      <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">
+                        This classroom already has {facility.name} built in.
+                      </span>
+                    )}
                   </label>
                   {checked && (
                     <label className="shrink-0 text-[11px] font-medium text-slate-600 dark:text-slate-300">
