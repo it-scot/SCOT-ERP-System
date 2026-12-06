@@ -5,23 +5,15 @@ import { createPortal } from "react-dom";
 import {
   ArrowDown,
   ArrowUp,
-  Building2,
-  CalendarClock,
   DoorOpen,
-  FileText,
-  Layers,
-  Repeat,
   Search,
-  StickyNote,
-  Users,
-  UserRound,
   Wrench,
-  type LucideIcon,
 } from "lucide-react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { BookingDetailContent } from "@/components/erp/bookings/BookingDetailView";
 import { BookingStatusPill } from "@/components/erp/bookings/BookingStatusPill";
 import { CancelBookingDialog } from "@/components/erp/bookings/MyBookings";
-import { DrawerDarkHeader, DrawerMetaRow, DrawerSection } from "@/components/erp/tasks/DrawerMeta";
+import { DrawerDarkHeader } from "@/components/erp/tasks/DrawerMeta";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAllBookings, useCancelBooking } from "@/hooks/use-bookings";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -30,10 +22,8 @@ import { ApiError } from "@/lib/api";
 import {
   BOOKING_LIST_STATUS_OPTIONS,
   bookingDisplayStatus,
-  bookingReasonText,
   bookingWindowOnDate,
   colomboDateKey,
-  extraSeatsNote,
   formatDateHeading,
   formatMinutes,
   type BookingListStatus,
@@ -613,41 +603,19 @@ function BookingDetailDrawer({
   if (!display || typeof document === "undefined") return null;
 
   const status = bookingDisplayStatus(display);
-  const facilities = facilityLabels(display);
-  const reason = bookingReasonText(display);
-  const people = (display.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ");
-  const extra = extraSeatsNote(display.seatCount, display.classroom?.seats);
   const isClassroom = display.type === "CLASSROOM";
-  const title = isClassroom ? (display.classroom?.name ?? "Classroom") : (display.facilityType?.name ?? "Facility");
-
-  const rows: Array<{ icon: LucideIcon; label: string; value: string }> = [
-    { icon: CalendarClock, label: "Date", value: dateText(display) },
-    { icon: CalendarClock, label: "Time", value: timeText(display) },
-    ...(isClassroom
-      ? [
-          { icon: Building2, label: "Building", value: buildingLabel(display) || "—" },
-          { icon: DoorOpen, label: "Room", value: roomLabel(display) },
-        ]
-      : [{ icon: Wrench, label: "Facility", value: facilities.join(", ") || "—" }]),
-    { icon: UserRound, label: "Booked by", value: display.user.fullName },
-    { icon: Layers, label: "Department", value: display.department?.name ?? "—" },
-    ...(people ? [{ icon: Users, label: "Booked for", value: people }] : []),
-    ...(display.seatCount != null ? [{ icon: Users, label: "Seats", value: String(display.seatCount) }] : []),
-    ...(reason ? [{ icon: FileText, label: "Reason", value: reason }] : []),
-    ...(display.isRecurring
-      ? [
-          {
-            icon: Repeat,
-            label: "Repeats",
-            value: display.recurrenceRule === "BIWEEKLY" ? "Every two weeks" : "Weekly",
-          },
-        ]
-      : []),
-  ];
+  const title = isClassroom
+    ? (display.classroom?.name ?? "Classroom")
+    : (display.facilityType?.name ?? "Facility");
 
   // Rendered into document.body: the page cards use backdrop-blur, which would otherwise trap a fixed drawer inside the card.
   return createPortal(
-    <ViewDrawerChrome open={Boolean(booking)} onClose={onClose} labelledBy="booking-detail-title" panelClassName="max-w-md sm:max-w-lg">
+    <ViewDrawerChrome
+      open={Boolean(booking)}
+      onClose={onClose}
+      labelledBy="booking-detail-title"
+      panelClassName="max-w-md sm:max-w-lg"
+    >
       <DrawerDarkHeader
         eyebrow={isClassroom ? "Classroom booking" : "Facility booking"}
         title={title}
@@ -656,56 +624,14 @@ function BookingDetailDrawer({
         onClose={onClose}
         badges={<BookingStatusPill status={status} />}
       />
-      <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
-        {extra && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 font-sans text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            {extra}
-          </p>
-        )}
-        <DrawerSection title="Booking" icon={CalendarClock} delay={0.04}>
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            {rows.map((row) => (
-              <DrawerMetaRow key={row.label} icon={row.icon} label={row.label} value={row.value} />
-            ))}
-          </div>
-        </DrawerSection>
-        {isClassroom && (
-          <DrawerSection title="Facilities" icon={Wrench} delay={0.08}>
-            {facilities.length ? (
-              <ul className="list-inside list-disc text-sm text-slate-700 dark:text-slate-200">
-                {facilities.map((facility) => (
-                  <li key={facility}>{facility}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-slate-500 dark:text-slate-400">No facilities linked.</p>
-            )}
-          </DrawerSection>
-        )}
-        {display.specialNote && (
-          <DrawerSection title="Special note" icon={StickyNote} delay={0.12}>
-            <p className="text-sm text-slate-700 dark:text-slate-200">{display.specialNote}</p>
-          </DrawerSection>
-        )}
-        {status === "Cancelled" && (
-          <DrawerSection title="Cancellation" icon={StickyNote} delay={0.12}>
-            <p className="text-sm text-rose-700 dark:text-rose-300">
-              {display.cancelledReason || "No reason was recorded."}
-            </p>
-          </DrawerSection>
-        )}
+      <div className="custom-scrollbar flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <BookingDetailContent
+          booking={display}
+          embedded
+          canCancel={canCancelBooking(display)}
+          onCancel={() => onCancel(display)}
+        />
       </div>
-      {canCancelBooking(display) && (
-        <div className="border-t border-slate-200/80 px-4 py-3 sm:px-5 dark:border-border">
-          <button
-            type="button"
-            onClick={() => onCancel(display)}
-            className="h-9 w-full cursor-pointer rounded-lg bg-rose-700 px-4 text-sm font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto"
-          >
-            Cancel booking
-          </button>
-        </div>
-      )}
     </ViewDrawerChrome>,
     document.body,
   );

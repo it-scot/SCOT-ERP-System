@@ -38,7 +38,8 @@ import {
 } from "@/components/erp/bookings/FacilityLinkPanel";
 import { FacilityBookingDialog } from "@/components/erp/bookings/FacilityBookingDialog";
 import { AllBookings } from "@/components/erp/bookings/AllBookings";
-import { BookingDetailLines, CancelBookingDialog, MyBookings } from "@/components/erp/bookings/MyBookings";
+import { BookingDetailDialog } from "@/components/erp/bookings/BookingDetailView";
+import { CancelBookingDialog, MyBookings } from "@/components/erp/bookings/MyBookings";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -60,7 +61,6 @@ import {
   extraSeatsNote,
   formatDateHeading,
   formatMinutes,
-  formatWhen,
   leadTimeLabel,
   slotMissesLeadTime,
   type BookingRecord,
@@ -136,6 +136,7 @@ export function BookingsWorkspace() {
   const [classroomSelection, setClassroomSelection] = useState<TimeSelection | null>(null);
   const [facilitySelection, setFacilitySelection] = useState<TimeSelection | null>(null);
   const [focus, setFocus] = useState<BookingRecord | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<BookingRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
@@ -214,20 +215,22 @@ export function BookingsWorkspace() {
 
   const openBooking = (id: string, rows: BookingRecord[]) => {
     setFocus(rows.find((row) => row.id === id) ?? null);
+    setCancelTarget(null);
     setCancelReason("");
   };
 
   const confirmCancel = async () => {
-    if (!focus || !userId || cancelReason.trim().length < 3) return;
+    if (!cancelTarget || !userId || cancelReason.trim().length < 3) return;
     try {
       await cancel.mutateAsync({
-        id: focus.id,
+        id: cancelTarget.id,
         payload: {
           actorUserId: userId,
           actorRole: view,
           cancelledReason: cancelReason.trim(),
         },
       });
+      setCancelTarget(null);
       setFocus(null);
       setCancelReason("");
     } catch (error) {
@@ -236,7 +239,10 @@ export function BookingsWorkspace() {
   };
 
   const canCancelFocus = Boolean(
-    focus && focus.status === "CONFIRMED" && (isAdmin || focus.userId === userId),
+    focus &&
+      focus.status === "CONFIRMED" &&
+      new Date(focus.endDateTime).getTime() > Date.now() &&
+      (isAdmin || focus.userId === userId),
   );
 
   const clearClassrooms = () => {
@@ -401,7 +407,7 @@ export function BookingsWorkspace() {
               onBook={() => setBookOpen(true)}
               onClear={clearClassrooms}
             />
-            <div className="mt-3 h-[38rem] overflow-y-auto">
+            <div className="mt-3">
               <ScheduleStatus
                 loading={classroomsQuery.isLoading || classroomDay.isLoading}
                 error={classroomsQuery.isError || classroomDay.isError}
@@ -412,6 +418,7 @@ export function BookingsWorkspace() {
               />
               {!classroomsQuery.isLoading && !classroomsQuery.isError && (
                 <DayTimeline
+                  className="h-[38rem]"
                   date={date}
                   now={nowMs}
                   rows={roomsByBuilding(classrooms).map((room) => classroomRow(room, classroomLead))}
@@ -495,7 +502,7 @@ export function BookingsWorkspace() {
                   onBook={() => setBookOpen(true)}
                   onClear={clearFacilities}
                 />
-                <div className="mt-3 h-[38rem] overflow-y-auto">
+                <div className="mt-3">
                   <ScheduleStatus
                     loading={facilitiesQuery.isLoading || facilityDay.isLoading}
                     error={facilitiesQuery.isError || facilityDay.isError}
@@ -506,6 +513,7 @@ export function BookingsWorkspace() {
                   />
                   {!facilitiesQuery.isLoading && !facilitiesQuery.isError && (
                     <DayTimeline
+                      className="h-[38rem]"
                       date={date}
                       now={nowMs}
                       rows={facilities.map((facility) => facilityRow(facility, facilityDay.data ?? [], date))}
@@ -560,14 +568,25 @@ export function BookingsWorkspace() {
       </section>
     </div>
 
+      <BookingDetailDialog
+        booking={cancelTarget ? null : focus}
+        canCancel={canCancelFocus}
+        onClose={() => {
+          if (!cancel.isPending) setFocus(null);
+        }}
+        onCancel={(booking) => {
+          setCancelTarget(booking);
+          setCancelReason("");
+        }}
+      />
       <CancelBookingDialog
-        booking={canCancelFocus ? focus : null}
+        booking={cancelTarget}
         pending={cancel.isPending}
         reason={cancelReason}
         onReason={setCancelReason}
         onClose={() => {
           if (!cancel.isPending) {
-            setFocus(null);
+            setCancelTarget(null);
             setCancelReason("");
           }
         }}
@@ -606,24 +625,6 @@ export function BookingsWorkspace() {
             onClear={clearFacilities}
           />
         )}
-      <Dialog open={Boolean(focus) && !canCancelFocus} onOpenChange={(open) => !open && setFocus(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{focus ? bookingLabel(focus) : "Booking"}</DialogTitle>
-            <DialogDescription>
-              {focus
-                ? `${focus.user.fullName} · ${formatWhen(focus.startDateTime)} – ${formatWhen(focus.endDateTime)}`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {focus && <BookingDetailLines booking={focus} />}
-          {focus?.status === "CANCELLED" && (
-            <p className="text-sm text-rose-700 dark:text-rose-300">
-              Cancelled{focus.cancelledReason ? `: ${focus.cancelledReason}` : ""}
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
@@ -689,11 +690,6 @@ function BookingGuideDialog({ open, onClose }: { open: boolean; onClose: () => v
       </DialogContent>
     </Dialog>
   );
-}
-
-function bookingLabel(booking: BookingRecord) {
-  if (booking.classroom) return `${booking.classroom.name} · ${booking.classroom.location}`;
-  return booking.facilityType?.name ?? "Facility";
 }
 
 function classroomRow(room: ClassroomSummary, leadHours: number | null) {

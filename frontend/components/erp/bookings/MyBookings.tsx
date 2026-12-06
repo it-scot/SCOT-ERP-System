@@ -1,5 +1,13 @@
 "use client";
 
+import { motion } from "framer-motion";
+import {
+  CalendarClock,
+  CalendarOff,
+  DoorOpen,
+  Repeat,
+  Wrench,
+} from "lucide-react";
 import { useState } from "react";
 import {
   Dialog,
@@ -10,10 +18,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { BookingStatusPill } from "@/components/erp/bookings/BookingStatusPill";
 import { useCancelBooking } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
-import { bookingReasonText, extraSeatsNote, formatWhen, type BookingRecord } from "@/lib/bookings";
+import {
+  bookingDisplayStatus,
+  bookingReasonText,
+  extraSeatsNote,
+  formatWhen,
+  type BookingRecord,
+} from "@/lib/bookings";
 import type { Role } from "@/lib/users";
+import { cn } from "@/lib/utils";
 
 function bookingTitle(booking: BookingRecord) {
   if (booking.type === "CLASSROOM" && booking.classroom) {
@@ -27,39 +43,103 @@ export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
   const facilities = (booking.linkedFacilities ?? [])
     .filter((facility) => facility.status === "CONFIRMED" && facility.facilityType)
     .map((facility) =>
-      facility.quantity > 1 ? `${facility.facilityType?.name} ×${facility.quantity}` : facility.facilityType?.name,
+      facility.quantity > 1
+        ? `${facility.facilityType?.name} ×${facility.quantity}`
+        : facility.facilityType?.name,
     )
     .join(", ");
   const reason = bookingReasonText(booking);
   const people = (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ");
   const extra = extraSeatsNote(booking.seatCount, booking.classroom?.seats);
-  const line = "mt-1 text-xs text-slate-600 dark:text-slate-300";
+  const chips = [
+    reason ? `Reason: ${reason}` : null,
+    booking.department ? `Dept: ${booking.department.name}` : null,
+    people ? `For: ${people}` : null,
+    booking.seatCount != null ? `Seats: ${booking.seatCount}` : null,
+    booking.type === "FACILITY" && booking.quantity > 1
+      ? `Qty: ${booking.quantity}`
+      : null,
+    facilities ? `Facilities: ${facilities}` : null,
+  ].filter(Boolean) as string[];
 
   return (
-    <>
-      {reason && <p className={line}>Reason: {reason}</p>}
-      {booking.department && <p className={line}>Department: {booking.department.name}</p>}
-      {people && <p className={line}>For: {people}</p>}
-      {booking.seatCount != null && <p className={line}>Seats: {booking.seatCount}</p>}
-      {extra && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">{extra}</p>}
-      {facilities && <p className={line}>Facilities: {facilities}</p>}
-      {booking.specialNote && <p className={line}>Note: {booking.specialNote}</p>}
-    </>
+    <div className="mt-2 space-y-1.5">
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {chips.map((chip) => (
+            <span
+              key={chip}
+              className="inline-flex max-w-full truncate rounded-full border border-slate-200/80 bg-slate-50 px-2.5 py-0.5 font-sans text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-300"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      )}
+      {extra && (
+        <p className="font-sans text-[11px] text-amber-800 dark:text-amber-200">{extra}</p>
+      )}
+      {booking.specialNote && (
+        <p className="font-sans text-xs text-slate-600 dark:text-slate-300">
+          Note: {booking.specialNote}
+        </p>
+      )}
+    </div>
   );
 }
 
-function StatusPill({ status }: { status: BookingRecord["status"] }) {
-  const confirmed = status === "CONFIRMED";
+function BookingsEmptyState({
+  variant,
+  message,
+}: {
+  variant: "upcoming" | "past";
+  message: string;
+}) {
+  const Icon = variant === "upcoming" ? CalendarClock : CalendarOff;
+
   return (
-    <span
-      className={
-        confirmed
-          ? "rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-          : "rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-      }
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+      className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200/90 bg-slate-50/70 px-4 py-8 text-center dark:border-slate-700 dark:bg-slate-950/40"
     >
-      {confirmed ? "Confirmed" : "Cancelled"}
-    </span>
+      <div className="relative mb-3 grid size-24 place-items-center">
+        <motion.div
+          aria-hidden
+          className="absolute inset-2 rounded-full bg-gold/25 blur-xl dark:bg-gold/15"
+          animate={{ opacity: [0.4, 0.85, 0.4], scale: [0.92, 1.08, 0.92] }}
+          transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.span
+          className="relative grid size-14 place-items-center rounded-2xl border border-slate-200/80 bg-white text-steel shadow-sm dark:border-slate-600 dark:bg-slate-900 dark:text-gold"
+          animate={{ y: [0, -5, 0] }}
+          transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+        >
+          <Icon className="size-7" aria-hidden />
+        </motion.span>
+        <motion.span
+          aria-hidden
+          className="absolute top-2 right-3 size-2 rounded-full bg-gold"
+          animate={{ opacity: [0.2, 1, 0.2], y: [0, -6, 0] }}
+          transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut", delay: 0.3 }}
+        />
+        <motion.span
+          aria-hidden
+          className="absolute bottom-3 left-2 size-1.5 rounded-full bg-steel/70 dark:bg-primary/80"
+          animate={{ opacity: [0.2, 1, 0.2], y: [0, 5, 0] }}
+          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut", delay: 0.6 }}
+        />
+      </div>
+      <p className="max-w-[14rem] font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+        {message}
+      </p>
+      <p className="mt-1 max-w-[16rem] font-sans text-xs text-slate-500 dark:text-slate-400">
+        {variant === "upcoming"
+          ? "Book a classroom or facility from the Booking tab."
+          : "Finished and cancelled bookings will show up here."}
+      </p>
+    </motion.div>
   );
 }
 
@@ -88,9 +168,20 @@ export function MyBookings({
   const now = Date.now();
   const visibleBookings = bookings.filter((booking) => !booking.linkedClassroomBookingId);
   const upcoming = visibleBookings
-    .filter((booking) => booking.status === "CONFIRMED" && new Date(booking.endDateTime).getTime() > now)
-    .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime());
-  const past = visibleBookings.filter((booking) => !upcoming.some((item) => item.id === booking.id));
+    .filter(
+      (booking) =>
+        booking.status === "CONFIRMED" && new Date(booking.endDateTime).getTime() > now,
+    )
+    .sort(
+      (a, b) =>
+        new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime(),
+    );
+  const past = visibleBookings
+    .filter((booking) => !upcoming.some((item) => item.id === booking.id))
+    .sort(
+      (a, b) =>
+        new Date(b.startDateTime).getTime() - new Date(a.startDateTime).getTime(),
+    );
 
   const submitCancel = async () => {
     if (!target || !userId || reason.trim().length < 3) return;
@@ -113,38 +204,62 @@ export function MyBookings({
   };
 
   return (
-    <section className={embedded ? "" : "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md sm:p-5 dark:border-slate-700/80 dark:bg-slate-900/75"}>
+    <section
+      className={
+        embedded
+          ? ""
+          : "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md sm:p-5 dark:border-slate-700/80 dark:bg-slate-900/75"
+      }
+    >
       {!embedded && (
-        <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">My bookings</h2>
+        <div className="mb-1">
+          <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            My bookings
+          </h2>
+          <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+            Upcoming plans and your booking history
+          </p>
+        </div>
       )}
-      {loading && <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Loading your bookings…</p>}
+      {loading && (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          Loading your bookings…
+        </p>
+      )}
       {error && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-rose-700 dark:text-rose-300">
           <span>Your bookings could not be loaded.</span>
-          <button type="button" onClick={onRetry} className="cursor-pointer font-medium underline">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="cursor-pointer font-medium underline"
+          >
             Retry
           </button>
         </div>
       )}
-      {!loading && !error && visibleBookings.length === 0 && (
-        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">You have no bookings yet.</p>
-      )}
-      {!loading && !error && visibleBookings.length > 0 && (
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      {!loading && !error && (
+        <div className="mt-4 grid gap-5 lg:grid-cols-2">
           <BookingColumn
             title="Upcoming"
+            count={upcoming.length}
             rows={upcoming}
-            empty="No upcoming bookings."
+            emptyVariant="upcoming"
+            emptyMessage="No upcoming bookings"
             userId={userId}
             isAdmin={isAdmin}
+            allowCancel
             onCancel={setTarget}
           />
           <BookingColumn
             title="Past"
+            count={past.length}
             rows={past}
-            empty="No past bookings."
+            emptyVariant="past"
+            emptyMessage="No past bookings"
             userId={userId}
             isAdmin={isAdmin}
+            allowCancel={false}
             onCancel={setTarget}
           />
         </div>
@@ -184,31 +299,69 @@ export function CancelBookingDialog({
   onReason: (value: string) => void;
   onConfirm: () => void;
 }) {
+  const summary = booking
+    ? [bookingTitle(booking), formatWhen(booking.startDateTime), booking.user.fullName].join(
+        " · ",
+      )
+    : "";
+
   return (
     <Dialog open={Boolean(booking)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Cancel booking</DialogTitle>
-          <DialogDescription>
-            {booking
-              ? `${booking.user.fullName} · ${bookingTitle(booking)} · ${formatWhen(booking.startDateTime)}`
-              : "A reason is required."}
-          </DialogDescription>
-        </DialogHeader>
-        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-          Reason
-          <textarea
-            value={reason}
-            onChange={(event) => onReason(event.target.value)}
-            rows={3}
-            maxLength={500}
-            className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-950"
-          />
-        </label>
-        {reason.trim().length > 0 && reason.trim().length < 3 && (
-          <p className="text-xs text-rose-700 dark:text-rose-300">Enter at least 3 characters.</p>
-        )}
-        <DialogFooter>
+      <DialogContent className="z-[120] gap-0 overflow-hidden p-0 sm:max-w-md dark:border-slate-700 dark:bg-slate-900">
+        <div className="border-b border-slate-200/80 px-6 py-4 pr-12 dark:border-slate-700">
+          <DialogHeader className="space-y-1.5 text-left">
+            <DialogTitle className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Cancel booking
+            </DialogTitle>
+            <DialogDescription className="text-slate-500 dark:text-slate-400">
+              This cannot be undone. Enter a short reason to continue.
+            </DialogDescription>
+          </DialogHeader>
+        </div>
+
+        <div className="space-y-4 px-6 py-4">
+          {booking && (
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/90 px-3.5 py-3 dark:border-slate-700 dark:bg-slate-950/50">
+              <p className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Booking
+              </p>
+              <p className="mt-1 font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
+                {summary}
+              </p>
+              <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+                {booking.type === "CLASSROOM" ? "Classroom" : "Facility"}
+                {booking.department?.name ? ` · ${booking.department.name}` : ""}
+              </p>
+            </div>
+          )}
+
+          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Reason
+            <textarea
+              value={reason}
+              onChange={(event) => onReason(event.target.value)}
+              rows={3}
+              maxLength={500}
+              placeholder="Why are you cancelling?"
+              className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-steel dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </label>
+          {reason.trim().length > 0 && reason.trim().length < 3 && (
+            <p className="text-xs text-rose-700 dark:text-rose-300">
+              Enter at least 3 characters.
+            </p>
+          )}
+        </div>
+
+        <DialogFooter className="gap-2 border-t border-slate-200/80 px-6 py-3 sm:justify-end dark:border-slate-700">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onClose}
+            className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+          >
+            Keep booking
+          </button>
           <WriteButton
             type="button"
             pending={pending}
@@ -226,65 +379,127 @@ export function CancelBookingDialog({
 
 function BookingColumn({
   title,
+  count,
   rows,
-  empty,
+  emptyVariant,
+  emptyMessage,
   userId,
   isAdmin,
+  allowCancel,
   onCancel,
 }: {
   title: string;
+  count: number;
   rows: BookingRecord[];
-  empty: string;
+  emptyVariant: "upcoming" | "past";
+  emptyMessage: string;
   userId: string | null;
   isAdmin: boolean;
+  allowCancel: boolean;
   onCancel: (booking: BookingRecord) => void;
 }) {
   return (
-    <div>
-      <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">{title}</h3>
+    <section className="rounded-2xl border border-slate-200/80 bg-white/70 p-3 shadow-sm sm:p-4 dark:border-slate-700/80 dark:bg-slate-950/30">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="font-sans text-xs font-semibold tracking-wide text-slate-600 uppercase dark:text-slate-300">
+          {title}
+        </h3>
+        <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          {count}
+        </span>
+      </div>
       {rows.length === 0 ? (
-        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{empty}</p>
+        <BookingsEmptyState variant={emptyVariant} message={emptyMessage} />
       ) : (
-        <ul className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
-          {rows.map((booking) => {
-            const canCancel = booking.status === "CONFIRMED" && (isAdmin || booking.userId === userId);
-            return (
-              <li
-                key={booking.id}
-                className="rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950/40"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {bookingTitle(booking)}
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
-                      {booking.isRecurring ? ` · ${booking.recurrenceRule === "BIWEEKLY" ? "Biweekly" : "Weekly"}` : ""}
-                    </p>
-                    <BookingDetailLines booking={booking} />
-                    {booking.cancelledReason && (
-                      <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
-                        Cancellation: {booking.cancelledReason}
-                      </p>
-                    )}
-                  </div>
-                  <StatusPill status={booking.status} />
-                </div>
-                {canCancel && (
-                  <button
-                    type="button"
-                    onClick={() => onCancel(booking)}
-                    className="mt-2 cursor-pointer text-xs font-medium text-rose-700 hover:underline dark:text-rose-300"
-                  >
-                    Cancel
-                  </button>
-                )}
-              </li>
-            );
-          })}
+        <ul className="custom-scrollbar max-h-[28rem] space-y-2.5 overflow-y-auto pr-1">
+          {rows.map((booking, index) => (
+            <BookingCard
+              key={booking.id}
+              booking={booking}
+              index={index}
+              canCancel={
+                allowCancel &&
+                booking.status === "CONFIRMED" &&
+                new Date(booking.endDateTime).getTime() > Date.now() &&
+                (isAdmin || booking.userId === userId)
+              }
+              onCancel={onCancel}
+            />
+          ))}
         </ul>
       )}
-    </div>
+    </section>
+  );
+}
+
+function BookingCard({
+  booking,
+  index,
+  canCancel,
+  onCancel,
+}: {
+  booking: BookingRecord;
+  index: number;
+  canCancel: boolean;
+  onCancel: (booking: BookingRecord) => void;
+}) {
+  const isClassroom = booking.type === "CLASSROOM";
+  const TypeIcon = isClassroom ? DoorOpen : Wrench;
+  const status = bookingDisplayStatus(booking);
+
+  return (
+    <motion.li
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(index * 0.04, 0.24), duration: 0.25 }}
+      className={cn(
+        "rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm transition-shadow hover:shadow-md dark:border-slate-700 dark:bg-slate-900/70",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold">
+          <TypeIcon className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {bookingTitle(booking)}
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <CalendarClock className="size-3 shrink-0" aria-hidden />
+                  {formatWhen(booking.startDateTime)} – {formatWhen(booking.endDateTime)}
+                </span>
+                {booking.isRecurring && (
+                  <span className="inline-flex items-center gap-1">
+                    <Repeat className="size-3 shrink-0" aria-hidden />
+                    {booking.recurrenceRule === "BIWEEKLY" ? "Biweekly" : "Weekly"}
+                  </span>
+                )}
+              </p>
+            </div>
+            <BookingStatusPill status={status} />
+          </div>
+          <BookingDetailLines booking={booking} />
+          {booking.cancelledReason && (
+            <p className="mt-2 font-sans text-xs text-rose-700 dark:text-rose-300">
+              Cancellation: {booking.cancelledReason}
+            </p>
+          )}
+          {canCancel && (
+            <div className="mt-3 flex justify-end border-t border-slate-100 pt-2.5 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => onCancel(booking)}
+                className="h-8 cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                Cancel booking
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.li>
   );
 }

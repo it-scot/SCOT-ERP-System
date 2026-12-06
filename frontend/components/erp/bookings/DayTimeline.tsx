@@ -147,6 +147,7 @@ export function DayTimeline({
   onClear,
   onBlockClick,
   emptyLabel,
+  className,
 }: {
   date: string;
   now: number;
@@ -158,6 +159,7 @@ export function DayTimeline({
   onClear: () => void;
   onBlockClick: (blockId: string) => void;
   emptyLabel: string;
+  className?: string;
 }) {
   const closed = (row: TimelineRow, slotStart: number) =>
     Boolean(row.disabled) ||
@@ -198,26 +200,41 @@ export function DayTimeline({
   let tintIndex = 0;
 
   return (
-    <div className="overflow-x-auto">
+    <div
+      className={cn(
+        "custom-scrollbar overflow-auto",
+        className,
+      )}
+    >
+      {/* One scrollport for x + y so sticky time labels stay aligned with columns. */}
       <div className="min-w-[760px] select-none">
-        <div className={cn("grid grid-cols-[10.5rem_minmax(0,1fr)]", grouped && "px-2")}>
-          <div />
-          <div
-            className="grid"
-            style={{ gridTemplateColumns: `repeat(${HOURS.length}, minmax(0, 1fr))` }}
-          >
-            {HOURS.map((hour) => (
-              <div
-                key={hour}
-                className="border-l border-slate-200/80 px-1 pb-1 text-[10px] font-medium text-slate-500 dark:border-slate-700 dark:text-slate-400"
-              >
-                {formatMinutes(hour * 60).replace(":00", "")}
-              </div>
-            ))}
+        <div
+          className={cn(
+            "sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 pb-1 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95",
+            grouped && "px-2",
+          )}
+        >
+          <div className="grid grid-cols-[10.5rem_minmax(0,1fr)] gap-2">
+            <div aria-hidden className="px-1 pt-1 text-[10px] font-medium text-slate-400 dark:text-slate-500">
+              Room
+            </div>
+            <div
+              className="grid"
+              style={{ gridTemplateColumns: `repeat(${HOURS.length}, minmax(0, 1fr))` }}
+            >
+              {HOURS.map((hour) => (
+                <div
+                  key={hour}
+                  className="border-l border-slate-200/80 px-1 pb-1 pt-1 text-[10px] font-medium text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                >
+                  {formatMinutes(hour * 60).replace(":00", "")}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
-        <div className="space-y-3">
+        <div className={cn("space-y-3 pt-2", grouped && "px-0")}>
           {groups.map((group) => {
             const tint = group.label ? GROUP_TINTS[tintIndex++ % GROUP_TINTS.length] : null;
             return (
