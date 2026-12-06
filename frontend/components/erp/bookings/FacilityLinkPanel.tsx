@@ -225,6 +225,12 @@ export function FacilityLinkPanel({
     })
     .join(", ");
   const classroomBuiltIns = picked?.classroom?.builtInFacilities ?? [];
+  const isClassroomBuiltIn = (facility: FacilitySummary) =>
+    classroomBuiltIns.some(
+      (builtIn) => builtIn.id === facility.id || builtIn.name === facility.name,
+    );
+  const builtInRows = rows.filter(({ facility }) => isClassroomBuiltIn(facility));
+  const otherRows = rows.filter(({ facility }) => !isClassroomBuiltIn(facility));
   const duplicateFacilityNames = [
     ...new Set(
       quantities
@@ -421,84 +427,36 @@ export function FacilityLinkPanel({
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">No facilities are set up yet.</p>
       )}
       {picked && facilities.length > 0 && (
-        <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-          {rows.map(({ facility, problem, free }) => {
-            const checked = facility.id in chosen;
-            const disabled = Boolean(problem);
-            const isBuiltIn = classroomBuiltIns.some(
-              (builtIn) => builtIn.id === facility.id || builtIn.name === facility.name,
-            );
-            const quantity = quantities.find((item) => item.id === facility.id);
-            return (
-              <li
-                key={facility.id}
-                className={cn(
-                  "rounded-xl border px-3 py-2",
-                  checked &&
-                    isBuiltIn &&
-                    "border-gold bg-amber-50 dark:border-gold/60 dark:bg-amber-950/45",
-                  checked &&
-                    !isBuiltIn &&
-                    "border-gold bg-gold/10 dark:border-gold/60",
-                  !checked &&
-                    isBuiltIn &&
-                    "border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40",
-                  !checked &&
-                    !isBuiltIn &&
-                    "border-slate-200/80 bg-white dark:border-slate-700 dark:bg-slate-950/40",
-                  disabled && "opacity-60",
-                )}
-              >
-                <div className="flex items-start gap-2">
-                  <input
-                    id={`link-facility-${facility.id}`}
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled || dayQuery.isLoading || dayQuery.isError}
-                    onChange={(event) => toggle(facility.id, event.target.checked)}
-                    className="mt-1 size-4 cursor-pointer accent-navy disabled:cursor-not-allowed"
-                  />
-                  <label htmlFor={`link-facility-${facility.id}`} className="min-w-0 flex-1 cursor-pointer">
-                    <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {facility.name}
-                    </span>
-                    <span className="block text-xs text-slate-500 dark:text-slate-400">
-                      {free === null ? "Checking…" : `${free} of ${facility.availableQuantity} free`} ·{" "}
-                      {leadTimeLabel(facility.leadTimeHours)}
-                    </span>
-                    {problem && (
-                      <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">{problem}</span>
-                    )}
-                    {!problem && isBuiltIn && (
-                      <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">
-                        This classroom already has {facility.name} built in.
-                      </span>
-                    )}
-                  </label>
-                  {checked && (
-                    <label className="shrink-0 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                      Qty
-                      <input
-                        type="number"
-                        min={1}
-                        max={free ?? undefined}
-                        value={chosen[facility.id] ?? ""}
-                        onChange={(event) => setChosen((current) => ({ ...current, [facility.id]: event.target.value }))}
-                        aria-label={`${facility.name} quantity`}
-                        className="mt-0.5 block h-8 w-16 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                      />
-                    </label>
-                  )}
-                </div>
-                {checked && quantity && !quantity.valid && (
-                  <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
-                    {free !== null ? `Enter 1 to ${free}.` : "Enter a whole number."}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="mt-2 space-y-3">
+          {builtInRows.length > 0 && (
+            <FacilityGroup
+              title="Already in this classroom"
+              rows={builtInRows}
+              isBuiltIn
+              chosen={chosen}
+              quantities={quantities}
+              dayBusy={dayQuery.isLoading || dayQuery.isError}
+              onToggle={toggle}
+              onQuantity={(id, value) =>
+                setChosen((current) => ({ ...current, [id]: value }))
+              }
+            />
+          )}
+          {otherRows.length > 0 && (
+            <FacilityGroup
+              title="Other facilities"
+              rows={otherRows}
+              isBuiltIn={false}
+              chosen={chosen}
+              quantities={quantities}
+              dayBusy={dayQuery.isLoading || dayQuery.isError}
+              onToggle={toggle}
+              onQuantity={(id, value) =>
+                setChosen((current) => ({ ...current, [id]: value }))
+              }
+            />
+          )}
+        </div>
       )}
 
       <label className="mt-5 block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -593,6 +551,118 @@ function duplicateFacilityMessage(names: string[]) {
     return `This classroom already has a ${names[0]}. Are you sure you want to book another?`;
   }
   return `This classroom already has: ${names.join(", ")}. Are you sure you want to book these again?`;
+}
+
+type FacilityLinkRow = {
+  facility: FacilitySummary;
+  problem: string | null;
+  free: number | null;
+};
+
+function FacilityGroup({
+  title,
+  rows,
+  isBuiltIn,
+  chosen,
+  quantities,
+  dayBusy,
+  onToggle,
+  onQuantity,
+}: {
+  title: string;
+  rows: FacilityLinkRow[];
+  isBuiltIn: boolean;
+  chosen: Record<string, string>;
+  quantities: Array<{ id: string; value: number | null; valid: boolean }>;
+  dayBusy: boolean;
+  onToggle: (id: string, on: boolean) => void;
+  onQuantity: (id: string, value: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <h5 className="font-sans text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+        {title}
+      </h5>
+      <ul className="grid gap-1.5 sm:grid-cols-2">
+        {rows.map(({ facility, problem, free }) => {
+          const checked = facility.id in chosen;
+          const disabled = Boolean(problem);
+          const quantity = quantities.find((item) => item.id === facility.id);
+          return (
+            <li
+              key={facility.id}
+              className={cn(
+                "rounded-lg border px-2.5 py-1.5",
+                checked &&
+                  isBuiltIn &&
+                  "border-gold bg-amber-50 dark:border-gold/60 dark:bg-amber-950/45",
+                checked && !isBuiltIn && "border-gold bg-gold/10 dark:border-gold/60",
+                !checked &&
+                  isBuiltIn &&
+                  "border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40",
+                !checked &&
+                  !isBuiltIn &&
+                  "border-slate-200/80 bg-white dark:border-slate-700 dark:bg-slate-950/40",
+                disabled && "opacity-60",
+              )}
+            >
+              <div className="flex items-start gap-1.5">
+                <input
+                  id={`link-facility-${facility.id}`}
+                  type="checkbox"
+                  checked={checked}
+                  disabled={disabled || dayBusy}
+                  onChange={(event) => onToggle(facility.id, event.target.checked)}
+                  className="mt-0.5 size-3.5 cursor-pointer accent-navy disabled:cursor-not-allowed"
+                />
+                <label
+                  htmlFor={`link-facility-${facility.id}`}
+                  className="min-w-0 flex-1 cursor-pointer"
+                >
+                  <span className="block text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                    {facility.name}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    {free === null ? "Checking…" : `${free} of ${facility.availableQuantity} free`} ·{" "}
+                    {leadTimeLabel(facility.leadTimeHours)}
+                  </span>
+                  {problem && (
+                    <span className="mt-0.5 block text-[11px] text-amber-800 dark:text-amber-200">
+                      {problem}
+                    </span>
+                  )}
+                  {!problem && isBuiltIn && (
+                    <span className="mt-0.5 block text-[11px] text-amber-800 dark:text-amber-200">
+                      This classroom already has {facility.name} built in.
+                    </span>
+                  )}
+                </label>
+                {checked && (
+                  <label className="shrink-0 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                    Qty
+                    <input
+                      type="number"
+                      min={1}
+                      max={free ?? undefined}
+                      value={chosen[facility.id] ?? ""}
+                      onChange={(event) => onQuantity(facility.id, event.target.value)}
+                      aria-label={`${facility.name} quantity`}
+                      className="mt-0.5 block h-7 w-14 rounded-md border border-slate-200 bg-white px-1.5 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </label>
+                )}
+              </div>
+              {checked && quantity && !quantity.valid && (
+                <p className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
+                  {free !== null ? `Enter 1 to ${free}.` : "Enter a whole number."}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 function ChoiceCard({
