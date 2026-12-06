@@ -8,6 +8,7 @@ import {
   Armchair,
   BarChart3,
   Boxes,
+  Building2,
   CalendarCheck,
   CalendarDays,
   CalendarRange,
@@ -43,6 +44,7 @@ import {
   canAccessBookings,
   canAccessEmployeeSelfService,
   canManageCampusHolidays,
+  canManageClassrooms,
   canSeeEvaluation,
   isAdminDashboard,
   isStaffDashboard,
@@ -102,6 +104,11 @@ function navFor(
     label: "Bookings",
     icon: CalendarRange,
   };
+  const classroomsNav: NavItem = {
+    to: "/classrooms",
+    label: "Classrooms",
+    icon: Building2,
+  };
   const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
   const library: NavItem = { to: "/library", label: "Library", icon: Library };
 
@@ -128,6 +135,7 @@ function navFor(
       itAssets,
       approvals,
       bookings,
+      classroomsNav,
       workLog,
       reports,
       manage,
@@ -147,6 +155,7 @@ function navFor(
       nonItAssets,
       approvals,
       bookings,
+      classroomsNav,
       reports,
       helpdesk,
       policies,
@@ -496,6 +505,9 @@ function StaffShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path.startsWith("/holidays") && !canManageCampusHolidays(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/classrooms") && !canManageClassrooms(view)) {
       router.replace("/");
     }
   }, [actor.user?.department?.name, path, ready, router, view]);

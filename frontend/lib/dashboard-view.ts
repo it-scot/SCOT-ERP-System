@@ -249,6 +249,11 @@ export function canManageBookingLeadTimes(view: DashboardView) {
   return view === "DI";
 }
 
+/** Classroom catalog (name, building, seats, built-in facilities, active) — DI and Admin & Logistics. */
+export function canManageClassrooms(view: DashboardView) {
+  return view === "DI" || view === "ADMIN_LOGISTICS";
+}
+
 /** Whether Settings has any editable sections for this dashboard. */
 export function hasSettingsSections(view: DashboardView) {
   return (

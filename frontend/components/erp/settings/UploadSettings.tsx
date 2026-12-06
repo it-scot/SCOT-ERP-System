@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -8,7 +9,6 @@ import { PageHeader } from "@/components/erp/AppShell";
 import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
-import { ClassroomSettings } from "@/components/erp/settings/ClassroomSettings";
 import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
 import { WorkingShiftsSettings } from "@/components/erp/settings/WorkingShiftsSettings";
@@ -232,7 +232,22 @@ export function UploadSettings() {
 
       {showWorkingShifts && <WorkingShiftsSettings />}
 
-      {showLeadTimes && <ClassroomSettings actorView={view} />}
+      {showLeadTimes && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/75">
+          <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Classrooms
+          </h2>
+          <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+            Add, edit, enable/disable rooms and built-in facilities from the Classrooms page.
+          </p>
+          <Link
+            href="/classrooms"
+            className="mt-3 inline-flex h-9 cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+          >
+            Open Classrooms
+          </Link>
+        </section>
+      )}
 
       {showLeadTimes && (
         <BookingLeadTimesSettings

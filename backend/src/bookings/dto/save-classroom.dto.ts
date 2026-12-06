@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
@@ -56,4 +58,11 @@ export class SaveClassroomDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /** Built-in facility type ids shown as badges on the booking schedule. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  builtInFacilityIds?: string[];
 }

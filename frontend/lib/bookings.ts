@@ -131,6 +131,8 @@ export type SaveClassroomPayload = {
   seats: number;
   maxSeats: number;
   isActive?: boolean;
+  /** Built-in facility type ids (Projector, Monitor, etc.). */
+  builtInFacilityIds?: string[];
 };
 
 export type AddLinkedFacilitiesPayload = {

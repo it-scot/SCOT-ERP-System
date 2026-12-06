@@ -540,7 +540,9 @@ export function BookingsWorkspace() {
                       date={date}
                       now={nowMs}
                       bookingClosed={dayBookingClosed}
-                      rows={roomsByBuilding(classrooms).map((room) => classroomRow(room, classroomLead))}
+                      rows={roomsByBuilding(classrooms.filter((room) => room.isActive)).map(
+                        (room) => classroomRow(room, classroomLead),
+                      )}
                       blocks={toBlocks(classroomDay.data ?? [], date, userId, userFilter)}
                       selection={classroomSelection}
                       emptyLabel="No classrooms are set up yet."

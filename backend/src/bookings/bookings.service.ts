@@ -225,11 +225,25 @@ export class BookingsService {
   }
 
   async saveClassroom(id: string | null, dto: SaveClassroomDto) {
-    if (dto.actorRole !== Role.DI) {
-      throw new ForbiddenException('Only DI can change classrooms');
+    if (dto.actorRole !== Role.DI && dto.actorRole !== Role.ADMIN_LOGISTICS) {
+      throw new ForbiddenException(
+        'Only DI or Admin & Logistics can change classrooms',
+      );
     }
     if (dto.maxSeats < dto.seats) {
       throw new BadRequestException('Maximum seats must be at least the fixed seats');
+    }
+
+    const facilityIds = dto.builtInFacilityIds
+      ? [...new Set(dto.builtInFacilityIds.map((value) => value.trim()).filter(Boolean))]
+      : null;
+    if (facilityIds) {
+      const found = await this.prisma.facilityType.count({
+        where: { id: { in: facilityIds } },
+      });
+      if (found !== facilityIds.length) {
+        throw new BadRequestException('One or more facilities were not found');
+      }
     }
 
     const data = {
@@ -238,12 +252,28 @@ export class BookingsService {
       seats: dto.seats,
       maxSeats: dto.maxSeats,
       ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
+      ...(facilityIds
+        ? { builtInFacilities: { set: facilityIds.map((facilityId) => ({ id: facilityId })) } }
+        : {}),
     };
 
     try {
       if (!id) {
         return await this.prisma.classroom.create({
-          data: { ...data, isActive: dto.isActive ?? true },
+          data: {
+            name: data.name,
+            location: data.location,
+            seats: data.seats,
+            maxSeats: data.maxSeats,
+            isActive: dto.isActive ?? true,
+            ...(facilityIds
+              ? {
+                  builtInFacilities: {
+                    connect: facilityIds.map((facilityId) => ({ id: facilityId })),
+                  },
+                }
+              : {}),
+          },
           select: classroomSelect,
         });
       }

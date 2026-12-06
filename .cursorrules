@@ -138,6 +138,23 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 
 ---
 
+## 🌱 DEFAULT SEED DATA RULES (Mandatory)
+
+When seeding a fresh system, always include essential default data required for the system to work.
+
+Examples:
+- Departments
+- Roles
+- Buildings
+- Default settings
+- Any lookup values used in dropdowns
+
+Do not leave required dropdowns empty on a fresh install.
+Seed only what is necessary for normal use.
+Document seeded defaults in `CHANGELOG_STATE.md`.
+
+---
+
 ## 🔒 SECURITY RULES (Mandatory)
 
 ### Input Validation
