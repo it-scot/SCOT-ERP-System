@@ -83,7 +83,7 @@ export function DatePicker({
           aria-label={ariaLabel ?? placeholder}
           className={cn(
             "flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white/90 px-3 text-left text-sm text-slate-700 outline-none transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:border-border dark:bg-card/90 dark:text-slate-200 dark:hover:bg-card",
-            !value && "text-slate-500 dark:text-slate-400",
+            !value && "text-slate-400 dark:text-slate-500",
             className,
           )}
         >

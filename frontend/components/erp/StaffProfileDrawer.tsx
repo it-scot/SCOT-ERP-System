@@ -43,6 +43,7 @@ import {
   TITLE_LABELS,
   WEEKDAY_LABELS,
   formatStaffHeaderName,
+  formatYearsOfService,
   getDesignation,
   initials,
   isInactiveStaff,
@@ -178,6 +179,10 @@ export function StaffProfileDrawer({
                   <Field label="User role" value={ROLE_LABELS[profile.role]} />
                   <Field label="Status" value={STATUS_LABELS[profile.status]} />
                   <Field label="Date joined" value={formatDate(profile.joinedAt)} />
+                  <Field
+                    label="Years of service"
+                    value={formatYearsOfService(profile.joinedAt) ?? "Not provided"}
+                  />
                   <Field label="Supervisor" value={detail?.supervisor?.fullName ?? "Not assigned"} />
                   <Field label="Department" value={profile.department?.name ?? "Unassigned"} />
                   {canViewFull && detail?.probationEndDate && (

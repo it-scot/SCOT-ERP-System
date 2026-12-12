@@ -19,9 +19,28 @@ export type EmploymentStatus =
   | "ON_LEAVE"
   | "RESIGNED"
   | "TERMINATED";
-export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF";
+export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF" | "REV";
 export type MaritalStatus = "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | "OTHER";
 export type Gender = "MALE" | "FEMALE" | "OTHER";
+
+/** Statuses offered on the staff Add/Edit form (ACTIVE / ON_LEAVE remain in DB for legacy rows). */
+export const STAFF_FORM_STATUS_OPTIONS: EmploymentStatus[] = [
+  "PERMANENT",
+  "PROBATION",
+  "CONTRACT",
+  "RESIGNED",
+  "TERMINATED",
+];
+
+/** Marital options on the staff form (OTHER remains in DB for legacy rows). */
+export const STAFF_FORM_MARITAL_OPTIONS: MaritalStatus[] = [
+  "SINGLE",
+  "MARRIED",
+  "DIVORCED",
+  "WIDOWED",
+];
+
+export const PHONE_PLACEHOLDER = "+94701234567";
 
 export type WorkSchedule = {
   id: string;
@@ -59,13 +78,17 @@ export type EmployeePersonalInfo = {
 export type SpouseInfo = {
   id: string;
   userId: string;
+  title: Title | null;
   name: string | null;
   nic: string | null;
   dateOfBirth: string | null;
   workplace: string | null;
   designation: string | null;
+  address: string | null;
   workplaceAddress: string | null;
   mobile: string | null;
+  mobile2: string | null;
+  landline: string | null;
   relationship: string | null;
 };
 
@@ -173,13 +196,17 @@ export type PersonalInfoPayload = {
 };
 
 export type SpousePayload = {
+  title?: Title;
   name?: string;
   nic?: string;
   dateOfBirth?: string;
   workplace?: string;
   designation?: string;
+  address?: string;
   workplaceAddress?: string;
   mobile?: string;
+  mobile2?: string;
+  landline?: string;
   relationship?: string;
 };
 
@@ -293,6 +320,7 @@ export const TITLE_LABELS: Record<Title, string> = {
   MISS: "Miss",
   DR: "Dr",
   PROF: "Prof",
+  REV: "Rev",
 };
 
 export const MARITAL_LABELS: Record<MaritalStatus, string> = {
@@ -366,6 +394,41 @@ export function yearsOfService(joinedAt?: string | null) {
   const joined = new Date(joinedAt);
   if (Number.isNaN(joined.getTime())) return 0;
   return Math.max(0, (Date.now() - joined.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+}
+
+/** Calendar years / months / days since date joined (display only; not stored). */
+export function yearsOfServiceParts(
+  joinedAt?: string | null,
+  asOf: Date = new Date(),
+): { years: number; months: number; days: number } | null {
+  if (!joinedAt) return null;
+  const start = new Date(joinedAt);
+  if (Number.isNaN(start.getTime())) return null;
+  if (start > asOf) return { years: 0, months: 0, days: 0 };
+
+  let years = asOf.getFullYear() - start.getFullYear();
+  let months = asOf.getMonth() - start.getMonth();
+  let days = asOf.getDate() - start.getDate();
+
+  if (days < 0) {
+    months -= 1;
+    const prevMonthLastDay = new Date(asOf.getFullYear(), asOf.getMonth(), 0).getDate();
+    days += prevMonthLastDay;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+
+  return { years, months, days };
+}
+
+export function formatYearsOfService(joinedAt?: string | null) {
+  const parts = yearsOfServiceParts(joinedAt);
+  if (!parts) return null;
+  const unit = (n: number, singular: string, plural: string) =>
+    `${n} ${n === 1 ? singular : plural}`;
+  return `${unit(parts.years, "year", "years")}, ${unit(parts.months, "month", "months")}, ${unit(parts.days, "day", "days")}`;
 }
 
 export function formatProfileDate(value?: string | null) {

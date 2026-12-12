@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { BankNameSelect } from "@/components/erp/staff/BankNameSelect";
 import { buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -47,7 +48,10 @@ import { cn } from "@/lib/utils";
 import {
   GENDER_LABELS,
   MARITAL_LABELS,
+  PHONE_PLACEHOLDER,
   ROLE_LABELS,
+  STAFF_FORM_MARITAL_OPTIONS,
+  STAFF_FORM_STATUS_OPTIONS,
   STAFF_TYPE_LABELS,
   STATUS_LABELS,
   TITLE_LABELS,
@@ -123,6 +127,7 @@ const emptyForm = {
   status: "PERMANENT" as EmploymentStatus,
   shiftId: "",
   joinedAt: "",
+  probationEndDate: "",
   dateOfBirth: "",
   gender: "" as Gender | "",
   maritalStatus: "" as MaritalStatus | "",
@@ -146,13 +151,17 @@ const emptyForm = {
   bankName: "",
   bankAccountNumber: "",
   bankBranch: "",
+  spouseTitle: "" as Title | "",
   spouseName: "",
   spouseNic: "",
   spouseDateOfBirth: "",
   spouseWorkplace: "",
   spouseDesignation: "",
+  spouseAddress: "",
   spouseWorkplaceAddress: "",
   spouseMobile: "",
+  spouseMobile2: "",
+  spouseLandline: "",
   spouseRelationship: "",
   children: [emptyChild()] as ChildFormRow[],
   secondaryRoles: [emptySecondaryRole()] as SecondaryRoleFormRow[],
@@ -275,7 +284,8 @@ export function StaffFormDialog({
       firstName: editing.firstName ?? "",
       lastName: editing.lastName ?? "",
       email: editing.email,
-      personalEmail: editing.personalEmail ?? "",
+      personalEmail:
+        editing.personalEmail ?? editing.personalInfo?.personalEmail ?? "",
       phone: editing.phone ?? "",
       departmentId: editing.departmentId ?? "",
       role: editing.role,
@@ -283,6 +293,7 @@ export function StaffFormDialog({
       status: editing.status,
       shiftId: editing.shiftId ?? "",
       joinedAt: toDateInput(editing.joinedAt),
+      probationEndDate: toDateInput(editing.probationEndDate),
       dateOfBirth: toDateInput(editing.dateOfBirth),
       gender: editing.gender ?? "",
       maritalStatus: editing.maritalStatus ?? "",
@@ -298,7 +309,10 @@ export function StaffFormDialog({
       permanentAddress: editing.personalInfo?.permanentAddress ?? "",
       temporaryAddress: editing.personalInfo?.temporaryAddress ?? "",
       landline: editing.personalInfo?.landline ?? "",
-      personalMobile2: editing.personalInfo?.personalMobile2 ?? "",
+      personalMobile2:
+        editing.personalInfo?.personalMobile2 ??
+        editing.personalInfo?.personalMobile1 ??
+        "",
       medicalConditions: editing.personalInfo?.medicalConditions ?? "",
       allergies: editing.personalInfo?.allergies ?? "",
       doctorName: editing.personalInfo?.doctorName ?? "",
@@ -306,13 +320,17 @@ export function StaffFormDialog({
       bankName: editing.personalInfo?.bankName ?? "",
       bankAccountNumber: editing.personalInfo?.bankAccountNumber ?? "",
       bankBranch: editing.personalInfo?.bankBranch ?? "",
+      spouseTitle: editing.spouse?.title ?? "",
       spouseName: editing.spouse?.name ?? "",
       spouseNic: editing.spouse?.nic ?? "",
       spouseDateOfBirth: toDateInput(editing.spouse?.dateOfBirth),
       spouseWorkplace: editing.spouse?.workplace ?? "",
       spouseDesignation: editing.spouse?.designation ?? "",
+      spouseAddress: editing.spouse?.address ?? "",
       spouseWorkplaceAddress: editing.spouse?.workplaceAddress ?? "",
       spouseMobile: editing.spouse?.mobile ?? "",
+      spouseMobile2: editing.spouse?.mobile2 ?? "",
+      spouseLandline: editing.spouse?.landline ?? "",
       spouseRelationship: editing.spouse?.relationship ?? "",
       children,
       secondaryRoles,
@@ -408,6 +426,11 @@ export function StaffFormDialog({
     }
     if (!form.shiftId.trim()) {
       toast.error("Working shift is required");
+      goToStep(STEP_INDEX.basic);
+      return false;
+    }
+    if (!form.joinedAt.trim()) {
+      toast.error("Date joined is required");
       goToStep(STEP_INDEX.basic);
       return false;
     }
@@ -518,7 +541,8 @@ export function StaffFormDialog({
       staffType: form.staffType,
       status: form.status,
       shiftId: form.shiftId.trim(),
-      joinedAt: opt(form.joinedAt),
+      joinedAt: form.joinedAt.trim(),
+      probationEndDate: opt(form.probationEndDate),
       dateOfBirth: opt(form.dateOfBirth),
       gender: form.gender as Gender,
       maritalStatus: form.maritalStatus || undefined,
@@ -536,6 +560,7 @@ export function StaffFormDialog({
         temporaryAddress: opt(form.temporaryAddress),
         landline: opt(form.landline),
         personalMobile2: opt(form.personalMobile2),
+        personalEmail: opt(form.personalEmail),
         medicalConditions: opt(form.medicalConditions),
         allergies: opt(form.allergies),
         doctorName: opt(form.doctorName),
@@ -545,13 +570,17 @@ export function StaffFormDialog({
         bankBranch: opt(form.bankBranch),
       },
       spouse: {
+        title: (form.spouseTitle as Title) || undefined,
         name: opt(form.spouseName),
         nic: opt(form.spouseNic),
         dateOfBirth: opt(form.spouseDateOfBirth),
         workplace: opt(form.spouseWorkplace),
         designation: opt(form.spouseDesignation),
+        address: opt(form.spouseAddress),
         workplaceAddress: opt(form.spouseWorkplaceAddress),
         mobile: opt(form.spouseMobile),
+        mobile2: opt(form.spouseMobile2),
+        landline: opt(form.spouseLandline),
         relationship: opt(form.spouseRelationship),
       },
       children,
@@ -741,22 +770,27 @@ export function StaffFormDialog({
                   placeholder="Auto from full name if blank"
                 />
               </Field>
+              <Field label="NIC">
+                <Input
+                  value={form.nic}
+                  onChange={(event) => set("nic", event.target.value)}
+                  placeholder="e.g. 199012345678"
+                />
+              </Field>
               <Field label="Official email" required>
                 <Input
                   type="email"
                   value={form.email}
                   onChange={(event) => set("email", event.target.value)}
+                  placeholder="name@scot.lk"
                 />
               </Field>
-              <Field label="Personal email">
+              <Field label="Official Phone">
                 <Input
-                  type="email"
-                  value={form.personalEmail}
-                  onChange={(event) => set("personalEmail", event.target.value)}
+                  value={form.phone}
+                  onChange={(event) => set("phone", event.target.value)}
+                  placeholder={PHONE_PLACEHOLDER}
                 />
-              </Field>
-              <Field label="Phone">
-                <Input value={form.phone} onChange={(event) => set("phone", event.target.value)} />
               </Field>
               <div className="space-y-2 sm:col-span-2">
                 <div className="flex flex-wrap items-end gap-2">
@@ -842,6 +876,7 @@ export function StaffFormDialog({
                 <Input
                   value={form.epfName}
                   onChange={(event) => set("epfName", event.target.value)}
+                  placeholder="Name as on EPF records"
                 />
               </Field>
               <Field label="Department" required>
@@ -955,7 +990,10 @@ export function StaffFormDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(Object.keys(STATUS_LABELS) as EmploymentStatus[]).map((option) => (
+                    {(STAFF_FORM_STATUS_OPTIONS.includes(form.status)
+                      ? STAFF_FORM_STATUS_OPTIONS
+                      : [form.status, ...STAFF_FORM_STATUS_OPTIONS]
+                    ).map((option) => (
                       <SelectItem key={option} value={option}>
                         {STATUS_LABELS[option]}
                       </SelectItem>
@@ -963,14 +1001,21 @@ export function StaffFormDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Date joined">
+              <Field label="Date joined" required>
                 <DatePicker
                   value={form.joinedAt}
                   onChange={(value) => set("joinedAt", value)}
                   className="h-9 rounded-md"
                 />
               </Field>
-              <Field label="Resigned date (optional)">
+              <Field label="Probation Completion date">
+                <DatePicker
+                  value={form.probationEndDate}
+                  onChange={(value) => set("probationEndDate", value)}
+                  className="h-9 rounded-md"
+                />
+              </Field>
+              <Field label="Resigned/Terminated date">
                 <DatePicker
                   value={form.resignedAt}
                   onChange={(value) => set("resignedAt", value)}
@@ -1018,7 +1063,11 @@ export function StaffFormDialog({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Not provided</SelectItem>
-                    {(Object.keys(MARITAL_LABELS) as MaritalStatus[]).map((option) => (
+                    {(form.maritalStatus &&
+                    !STAFF_FORM_MARITAL_OPTIONS.includes(form.maritalStatus)
+                      ? [form.maritalStatus, ...STAFF_FORM_MARITAL_OPTIONS]
+                      : STAFF_FORM_MARITAL_OPTIONS
+                    ).map((option) => (
                       <SelectItem key={option} value={option}>
                         {MARITAL_LABELS[option]}
                       </SelectItem>
@@ -1026,29 +1075,31 @@ export function StaffFormDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="NIC">
-                <Input value={form.nic} onChange={(event) => set("nic", event.target.value)} />
-              </Field>
-              <Field label="Emergency contact">
-                <Input
-                  value={form.emergencyContactName}
-                  onChange={(event) => set("emergencyContactName", event.target.value)}
-                />
-              </Field>
-              <Field label="Relationship">
-                <Input
-                  value={form.emergencyContactRelationship}
-                  onChange={(event) =>
-                    set("emergencyContactRelationship", event.target.value)
-                  }
-                />
-              </Field>
-              <Field label="Emergency phone">
-                <Input
-                  value={form.emergencyContactPhone}
-                  onChange={(event) => set("emergencyContactPhone", event.target.value)}
-                />
-              </Field>
+              <FormSection title="Emergency contact">
+                <Field label="Emergency contact">
+                  <Input
+                    value={form.emergencyContactName}
+                    onChange={(event) => set("emergencyContactName", event.target.value)}
+                    placeholder="e.g. Nimal Perera"
+                  />
+                </Field>
+                <Field label="Relationship">
+                  <Input
+                    value={form.emergencyContactRelationship}
+                    onChange={(event) =>
+                      set("emergencyContactRelationship", event.target.value)
+                    }
+                    placeholder="e.g. Spouse, Parent"
+                  />
+                </Field>
+                <Field label="Emergency phone">
+                  <Input
+                    value={form.emergencyContactPhone}
+                    onChange={(event) => set("emergencyContactPhone", event.target.value)}
+                    placeholder={PHONE_PLACEHOLDER}
+                  />
+                </Field>
+              </FormSection>
               <div className="sm:col-span-2">
                 <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
                   Address
@@ -1057,6 +1108,7 @@ export function StaffFormDialog({
                   className="mt-1.5 min-h-20"
                   value={form.address}
                   onChange={(event) => set("address", event.target.value)}
+                  placeholder="e.g. 123 Galle Road, Colombo 03"
                 />
               </div>
             </div>
@@ -1064,22 +1116,33 @@ export function StaffFormDialog({
 
             {currentStep.id === "personal" && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Passport number">
+              <Field label="Personal Email">
+                <Input
+                  type="email"
+                  value={form.personalEmail}
+                  onChange={(event) => set("personalEmail", event.target.value)}
+                  placeholder="name@gmail.com"
+                />
+              </Field>
+              <Field label="Passport number (if applicable)">
                 <Input
                   value={form.passportNumber}
                   onChange={(event) => set("passportNumber", event.target.value)}
+                  placeholder="e.g. N1234567"
                 />
               </Field>
-              <Field label="Landline">
+              <Field label="Landline (Permeant Residence)">
                 <Input
                   value={form.landline}
                   onChange={(event) => set("landline", event.target.value)}
+                  placeholder={PHONE_PLACEHOLDER}
                 />
               </Field>
-              <Field label="Personal mobile 2">
+              <Field label="Personal Mobile">
                 <Input
                   value={form.personalMobile2}
                   onChange={(event) => set("personalMobile2", event.target.value)}
+                  placeholder={PHONE_PLACEHOLDER}
                 />
               </Field>
               <div className="sm:col-span-2">
@@ -1090,83 +1153,122 @@ export function StaffFormDialog({
                   className="mt-1.5 min-h-16"
                   value={form.permanentAddress}
                   onChange={(event) => set("permanentAddress", event.target.value)}
+                  placeholder="e.g. 45 Temple Road, Kandy"
                 />
               </div>
               <div className="sm:col-span-2">
                 <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Temporary address
+                  Temporary address (if different from above)
                 </Label>
                 <Textarea
                   className="mt-1.5 min-h-16"
                   value={form.temporaryAddress}
                   onChange={(event) => set("temporaryAddress", event.target.value)}
+                  placeholder="e.g. Staff quarters, Colombo campus"
                 />
               </div>
-              <div className="sm:col-span-2">
-                <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Medical conditions
-                </Label>
-                <Textarea
-                  className="mt-1.5 min-h-16"
-                  value={form.medicalConditions}
-                  onChange={(event) => set("medicalConditions", event.target.value)}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Allergies
-                </Label>
-                <Textarea
-                  className="mt-1.5 min-h-16"
-                  value={form.allergies}
-                  onChange={(event) => set("allergies", event.target.value)}
-                />
-              </div>
-              <Field label="Doctor name">
-                <Input
-                  value={form.doctorName}
-                  onChange={(event) => set("doctorName", event.target.value)}
-                />
-              </Field>
-              <Field label="Doctor phone">
-                <Input
-                  value={form.doctorPhone}
-                  onChange={(event) => set("doctorPhone", event.target.value)}
-                />
-              </Field>
-              <Field label="Bank name">
-                <Input
-                  value={form.bankName}
-                  onChange={(event) => set("bankName", event.target.value)}
-                />
-              </Field>
-              <Field label="Bank account number">
-                <Input
-                  value={form.bankAccountNumber}
-                  onChange={(event) => set("bankAccountNumber", event.target.value)}
-                />
-              </Field>
-              <Field label="Bank branch">
-                <Input
-                  value={form.bankBranch}
-                  onChange={(event) => set("bankBranch", event.target.value)}
-                />
-              </Field>
+              <FormSection title="Medical">
+                <div className="sm:col-span-2">
+                  <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                    Medical conditions
+                  </Label>
+                  <Textarea
+                    className="mt-1.5 min-h-16"
+                    value={form.medicalConditions}
+                    onChange={(event) => set("medicalConditions", event.target.value)}
+                    placeholder="e.g. Asthma, diabetes — or leave blank"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                    Allergies
+                  </Label>
+                  <Textarea
+                    className="mt-1.5 min-h-16"
+                    value={form.allergies}
+                    onChange={(event) => set("allergies", event.target.value)}
+                    placeholder="e.g. Penicillin, peanuts"
+                  />
+                </div>
+                <Field label="Doctor name">
+                  <Input
+                    value={form.doctorName}
+                    onChange={(event) => set("doctorName", event.target.value)}
+                    placeholder="e.g. Dr. Silva"
+                  />
+                </Field>
+                <Field label="Doctor phone">
+                  <Input
+                    value={form.doctorPhone}
+                    onChange={(event) => set("doctorPhone", event.target.value)}
+                    placeholder={PHONE_PLACEHOLDER}
+                  />
+                </Field>
+              </FormSection>
+              <FormSection title="Bank">
+                <Field label="Bank name">
+                  <BankNameSelect
+                    value={form.bankName}
+                    onChange={(value) => set("bankName", value)}
+                    placeholder="Search Sri Lankan bank…"
+                  />
+                </Field>
+                <Field label="Bank account number">
+                  <Input
+                    value={form.bankAccountNumber}
+                    onChange={(event) => set("bankAccountNumber", event.target.value)}
+                    placeholder="e.g. 8001234567"
+                  />
+                </Field>
+                <Field label="Bank branch">
+                  <Input
+                    value={form.bankBranch}
+                    onChange={(event) => set("bankBranch", event.target.value)}
+                    placeholder="e.g. Colombo Main"
+                  />
+                </Field>
+              </FormSection>
             </div>
             )}
 
             {currentStep.id === "spouse" && (
             <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Title">
+                <Select
+                  value={form.spouseTitle || "none"}
+                  onValueChange={(value) =>
+                    set("spouseTitle", value === "none" ? "" : value)
+                  }
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select title" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not provided</SelectItem>
+                    {(Object.keys(TITLE_LABELS) as Title[])
+                      .filter((option) =>
+                        ["MR", "MRS", "MS", "MISS", "DR", "REV"].includes(option),
+                      )
+                      .map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {TITLE_LABELS[option]}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label="Name">
                 <Input
                   value={form.spouseName}
                   onChange={(event) => set("spouseName", event.target.value)}
+                  placeholder="e.g. Chamari Fernando"
                 />
               </Field>
               <Field label="NIC">
                 <Input
                   value={form.spouseNic}
                   onChange={(event) => set("spouseNic", event.target.value)}
+                  placeholder="e.g. 199012345678"
                 />
               </Field>
               <Field label="Date of birth">
@@ -1176,22 +1278,39 @@ export function StaffFormDialog({
                   className="h-9 rounded-md"
                 />
               </Field>
-              <Field label="Mobile">
+              <Field label="Mobile 1">
                 <Input
                   value={form.spouseMobile}
                   onChange={(event) => set("spouseMobile", event.target.value)}
+                  placeholder={PHONE_PLACEHOLDER}
                 />
               </Field>
-              <Field label="Workplace">
+              <Field label="Mobile 2">
+                <Input
+                  value={form.spouseMobile2}
+                  onChange={(event) => set("spouseMobile2", event.target.value)}
+                  placeholder={PHONE_PLACEHOLDER}
+                />
+              </Field>
+              <Field label="Landline">
+                <Input
+                  value={form.spouseLandline}
+                  onChange={(event) => set("spouseLandline", event.target.value)}
+                  placeholder={PHONE_PLACEHOLDER}
+                />
+              </Field>
+              <Field label="Workplace (If employed)">
                 <Input
                   value={form.spouseWorkplace}
                   onChange={(event) => set("spouseWorkplace", event.target.value)}
+                  placeholder="e.g. ABC Company"
                 />
               </Field>
-              <Field label="Designation">
+              <Field label="Designation (If employed)">
                 <Input
                   value={form.spouseDesignation}
                   onChange={(event) => set("spouseDesignation", event.target.value)}
+                  placeholder="e.g. Accountant"
                 />
               </Field>
               <Field label="Relationship">
@@ -1203,12 +1322,24 @@ export function StaffFormDialog({
               </Field>
               <div className="sm:col-span-2">
                 <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Workplace address
+                  Spouse Address
+                </Label>
+                <Textarea
+                  className="mt-1.5 min-h-16"
+                  value={form.spouseAddress}
+                  onChange={(event) => set("spouseAddress", event.target.value)}
+                  placeholder="Residential address"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <Label className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                  Workplace address (If employed)
                 </Label>
                 <Textarea
                   className="mt-1.5 min-h-16"
                   value={form.spouseWorkplaceAddress}
                   onChange={(event) => set("spouseWorkplaceAddress", event.target.value)}
+                  placeholder="Office / workplace address"
                 />
               </div>
             </div>
@@ -1464,6 +1595,17 @@ export function StaffFormDialog({
       </AlertDialogContent>
     </AlertDialog>
     </>
+  );
+}
+
+function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="sm:col-span-2 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-border dark:bg-muted/20">
+      <p className="font-sans text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+        {title}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+    </div>
   );
 }
 

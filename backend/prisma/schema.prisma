@@ -55,6 +55,7 @@ enum Title {
   MISS
   DR
   PROF
+  REV
 }
 
 enum MaritalStatus {
@@ -463,13 +464,19 @@ model Spouse {
   id               String    @id @default(cuid())
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId           String    @unique
+  title            Title?
   name             String?
   nic              String?
   dateOfBirth      DateTime?
   workplace        String?
   designation      String?
+  /// Home / residential address (separate from workplaceAddress).
+  address          String?
   workplaceAddress String?
+  /// Mobile 1
   mobile           String?
+  mobile2          String?
+  landline         String?
   relationship     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

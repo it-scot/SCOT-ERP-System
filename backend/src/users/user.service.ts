@@ -1177,13 +1177,17 @@ export class UserService {
 
   private spouseData(dto: SpouseDto) {
     return {
+      title: dto.title ?? null,
       name: this.emptyToNull(dto.name),
       nic: this.emptyToNull(dto.nic),
       dateOfBirth: this.toDate(dto.dateOfBirth) ?? null,
       workplace: this.emptyToNull(dto.workplace),
       designation: this.emptyToNull(dto.designation),
+      address: this.emptyToNull(dto.address),
       workplaceAddress: this.emptyToNull(dto.workplaceAddress),
       mobile: this.emptyToNull(dto.mobile),
+      mobile2: this.emptyToNull(dto.mobile2),
+      landline: this.emptyToNull(dto.landline),
       relationship: this.emptyToNull(dto.relationship),
     };
   }
@@ -1199,11 +1203,15 @@ export class UserService {
         data.nic,
         data.workplace,
         data.designation,
+        data.address,
         data.workplaceAddress,
         data.mobile,
+        data.mobile2,
+        data.landline,
         data.relationship,
       ]) &&
-      !data.dateOfBirth
+      !data.dateOfBirth &&
+      !data.title
     ) {
       return undefined;
     }
