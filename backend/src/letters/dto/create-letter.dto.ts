@@ -4,13 +4,20 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import { LetterType, Role } from '@prisma/client';
+import {
+  DOCUMENT_DATA_MIMES,
+  IsAllowedDataUrl,
+} from '../../common/validators/request-constraints';
 
 export class CreateLetterDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId!: string;
 
   @IsEnum(LetterType)
@@ -27,6 +34,7 @@ export class CreateLetterDto {
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(DOCUMENT_DATA_MIMES)
   fileUrl?: string;
 
   @IsString()
@@ -41,6 +49,8 @@ export class CreateLetterDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   uploadedById!: string;
 
   @IsEnum(Role)

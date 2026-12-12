@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -14,11 +15,15 @@ export class AssignAssetDto {
   @ValidateIf((dto: AssignAssetDto) => !dto.departmentId)
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId?: string;
 
   @ValidateIf((dto: AssignAssetDto) => !dto.userId)
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   departmentId?: string;
 
   @IsOptional()
@@ -28,6 +33,8 @@ export class AssignAssetDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   repairRecordId?: string;
 
   /** Condition recorded at handover / assign time. */
@@ -42,6 +49,8 @@ export class AssignAssetDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 
   @IsEnum(Role)

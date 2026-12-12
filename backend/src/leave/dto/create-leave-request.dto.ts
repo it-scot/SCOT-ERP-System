@@ -6,15 +6,22 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
   ValidateIf,
 } from 'class-validator';
 import { LeaveType, ShortLeaveDuration } from '@prisma/client';
+import {
+  IsAllowedDataUrl,
+  TICKET_DATA_MIMES,
+} from '../../common/validators/request-constraints';
 
 export class CreateLeaveRequestDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId!: string;
 
   @IsEnum(LeaveType)
@@ -45,5 +52,6 @@ export class CreateLeaveRequestDto {
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(TICKET_DATA_MIMES)
   attachmentUrl?: string;
 }

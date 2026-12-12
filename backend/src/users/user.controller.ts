@@ -14,9 +14,9 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Role } from '@prisma/client';
 import { getEnv } from '../config/env';
 import { CreateUserDto } from './dto/create-user.dto';
+import { ImportUsersDto } from './dto/import-users.dto';
 import { FindMeQueryDto } from './dto/find-me-query.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
 import { ReactivateUserDto } from './dto/reactivate-user.dto';
@@ -81,7 +81,7 @@ export class UserController {
   )
   importFile(
     @UploadedFile() file: UploadedCsv | undefined,
-    @Body('actorRole') actorRole?: Role,
+    @Body() body: ImportUsersDto,
   ) {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Import file is required');
@@ -103,7 +103,7 @@ export class UserController {
     return this.userService.importFromFile(
       file.buffer,
       file.originalname ?? (looksXlsx ? 'import.xlsx' : 'import.csv'),
-      actorRole,
+      body.actorRole,
     );
   }
 

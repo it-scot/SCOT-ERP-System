@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AssetsModule } from './assets/assets.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { ParamConstraintInterceptor } from './common/interceptors/param-constraint.interceptor';
 import { DepartmentsController } from './departments/departments.controller';
 import { DesignationsController } from './designations/designations.controller';
 import { HealthModule } from './health/health.module';
@@ -92,6 +93,7 @@ import {
     AppService,
     { provide: APP_GUARD, useClass: WriteThrottlerGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_INTERCEPTOR, useClass: ParamConstraintInterceptor },
   ],
 })
 export class AppModule {}

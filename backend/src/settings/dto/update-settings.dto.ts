@@ -11,6 +11,11 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Role } from '@prisma/client';
+import {
+  IsAllowedDataUrl,
+  PDF_DATA_MIMES,
+  PHOTO_DATA_MIMES,
+} from '../../common/validators/request-constraints';
 
 /**
  * PATCH /api/settings body.
@@ -38,6 +43,7 @@ export class UpdateSettingsDto {
   @ValidateIf((_, value) => typeof value === 'string')
   @IsString()
   @MaxLength(16_000_000)
+  @IsAllowedDataUrl(PDF_DATA_MIMES)
   leavePolicyPdfUrl?: string | null;
 
   @Allow()
@@ -53,6 +59,7 @@ export class UpdateSettingsDto {
   @ValidateIf((_, value) => typeof value === 'string')
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(PHOTO_DATA_MIMES)
   campusLogoUrl?: string | null;
 
   @IsEnum(Role)

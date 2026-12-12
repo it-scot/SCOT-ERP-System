@@ -6,6 +6,8 @@ import {
   IsEnum,
   IsNotEmpty,
   IsString,
+  Matches,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { HolidayItemDto } from './holiday-item.dto';
@@ -17,6 +19,8 @@ export class CreateHolidayDto extends HolidayItemDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 }
 
@@ -27,6 +31,8 @@ export class CreateHolidaysBulkDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 
   @IsArray()

@@ -3,12 +3,13 @@ import {
   IsDateString,
   IsEnum,
   IsNotEmpty,
-  IsObject,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import { AssetCategory, AssetCondition, AssetStatus, Role } from '@prisma/client';
+import { IsBoundedRecord } from '../../common/validators/request-constraints';
 
 export class UpdateAssetDto {
   @IsOptional()
@@ -52,8 +53,8 @@ export class UpdateAssetDto {
   serialNumber?: string;
 
   @IsOptional()
-  @IsObject()
-  specifications?: Record<string, unknown> | null;
+  @IsBoundedRecord()
+  specifications?: Record<string, string | number | boolean | null> | null;
 
   @IsOptional()
   @IsEnum(AssetCondition)
@@ -111,6 +112,8 @@ export class UpdateAssetDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 
   @IsEnum(Role)

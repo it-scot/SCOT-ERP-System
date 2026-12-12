@@ -15,6 +15,7 @@ import {
   Role,
   ShortLeaveDuration,
 } from '@prisma/client';
+import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -111,6 +112,19 @@ export class LeaveRequestsService {
   ) {}
 
   async create(dto: CreateLeaveRequestDto) {
+    if (dto.attachmentUrl?.trim()) {
+      const settings = await this.prisma.systemSettings.findUnique({
+        where: { id: 'default' },
+        select: { maxPhotoSizeMB: true, maxDocumentSizeMB: true },
+      });
+      assertTicketAttachment({
+        dataUrl: dto.attachmentUrl,
+        maxSizeMB: Math.max(
+          settings?.maxPhotoSizeMB ?? 2,
+          settings?.maxDocumentSizeMB ?? 5,
+        ),
+      });
+    }
     const applicant = await this.loadApplicant(dto.userId);
     const parsed = this.parseCreateInput(dto, applicant);
 

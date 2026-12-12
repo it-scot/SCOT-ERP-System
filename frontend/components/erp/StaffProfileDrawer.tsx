@@ -166,7 +166,7 @@ export function StaffProfileDrawer({
               <Section icon={Phone} title="Contact">
                 <FieldGrid>
                   <Field label="Official email" value={profile.email} />
-                  <Field label="Contact number" value={profile.phone ?? "Not provided"} />
+                  <Field label="Official Phone" value={profile.phone ?? "Not provided"} />
                   {canViewFull && (
                     <Field label="Personal email" value={detail?.personalEmail ?? "Not provided"} wide />
                   )}

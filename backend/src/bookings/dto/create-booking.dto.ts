@@ -11,6 +11,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -35,6 +36,8 @@ export const MAX_BOOKED_FOR = 50;
 export class CreateBookingDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId!: string;
 
   @IsEnum(BookingType)
@@ -43,11 +46,15 @@ export class CreateBookingDto {
   @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   classroomId?: string;
 
   @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.FACILITY)
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   facilityTypeId?: string;
 
   /**
@@ -58,6 +65,8 @@ export class CreateBookingDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   linkedClassroomBookingId?: string;
 
   @ValidateIf((dto: CreateBookingDto) => !dto.linkedClassroomBookingId)
@@ -90,6 +99,8 @@ export class CreateBookingDto {
   @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   departmentId?: string;
 
   /** Required for a classroom booking. Who the booking is made for. */
@@ -100,6 +111,8 @@ export class CreateBookingDto {
   @ArrayUnique()
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
+  @MaxLength(64, { each: true })
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/, { each: true })
   bookedForUserIds?: string[];
 
   /** Classroom bookings only. */

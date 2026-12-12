@@ -1,16 +1,24 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 import { RepairStatus, RepairType, Role } from '@prisma/client';
+import { RepairPartDto } from './repair-part.dto';
 
 export class UpdateRepairDto {
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   linkedTicketId?: string | null;
 
   @IsOptional()
@@ -33,7 +41,11 @@ export class UpdateRepairDto {
   status?: RepairStatus;
 
   @IsOptional()
-  partsReplaced?: unknown;
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => RepairPartDto)
+  partsReplaced?: RepairPartDto[];
 
   @IsOptional()
   @IsDateString()
@@ -70,6 +82,8 @@ export class UpdateRepairDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 
   @IsEnum(Role)

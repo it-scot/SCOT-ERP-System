@@ -12,6 +12,7 @@ import {
   Role,
   TicketStatus,
 } from '@prisma/client';
+import { assertUpload, parseDataUrl } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddQuotationDto } from './dto/add-quotation.dto';
@@ -334,6 +335,7 @@ export class ProcurementService {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
+    await this.assertQuotationFile(dto.fileUrl, dto.fileName);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.create({
@@ -367,6 +369,9 @@ export class ProcurementService {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
+    for (const quote of dto.quotations) {
+      await this.assertQuotationFile(quote.fileUrl, quote.fileName);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.createMany({
@@ -405,6 +410,9 @@ export class ProcurementService {
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
     await this.requireQuotation(requestId, quotationId);
+    if (dto.fileUrl !== undefined) {
+      await this.assertQuotationFile(dto.fileUrl, dto.fileName);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.update({
@@ -1032,6 +1040,28 @@ export class ProcurementService {
           handedOverAt: null,
         },
       });
+    }
+  }
+
+  private async assertQuotationFile(
+    fileUrl?: string | null,
+    fileName?: string | null,
+  ) {
+    const url = fileUrl?.trim();
+    if (!url) return;
+    const settings = await this.prisma.systemSettings.findUnique({
+      where: { id: 'default' },
+      select: { maxDocumentSizeMB: true },
+    });
+    assertUpload({
+      kind: 'document',
+      fileName: fileName?.trim() || 'quotation.pdf',
+      dataUrl: url,
+      maxSizeMB: settings?.maxDocumentSizeMB ?? 5,
+    });
+    const parsed = parseDataUrl(url);
+    if (parsed?.mime && parsed.mime !== 'application/pdf') {
+      throw new BadRequestException('Quotation file must be a PDF');
     }
   }
 

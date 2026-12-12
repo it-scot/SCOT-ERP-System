@@ -21,6 +21,11 @@ import {
   Title,
 } from '@prisma/client';
 import {
+  DOCUMENT_DATA_MIMES,
+  IsAllowedDataUrl,
+  PHOTO_DATA_MIMES,
+} from '../../common/validators/request-constraints';
+import {
   ChildDto,
   EmployeePersonalInfoDto,
   SecondaryRoleDto,
@@ -147,19 +152,26 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   departmentId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   supervisorId?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Working shift is required' })
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   shiftId!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(DOCUMENT_DATA_MIMES)
   cvUrl?: string;
 
   @IsOptional()
@@ -175,11 +187,13 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(PHOTO_DATA_MIMES)
   profileImageUrl?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(PHOTO_DATA_MIMES)
   bannerImageUrl?: string;
 
   @IsOptional()

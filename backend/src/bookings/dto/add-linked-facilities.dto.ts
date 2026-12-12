@@ -6,6 +6,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -20,6 +21,8 @@ export const MAX_LINKED_FACILITIES = 20;
 export class LinkedFacilityItemDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   facilityTypeId!: string;
 
   @Type(() => Number)
@@ -33,6 +36,8 @@ export class LinkedFacilityItemDto {
 export class AddLinkedFacilitiesDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId!: string;
 
   /** Required reason stored on each facility row. The client may pre-fill it from the classroom booking. */

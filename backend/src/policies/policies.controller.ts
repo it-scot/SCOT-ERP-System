@@ -7,7 +7,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { ActorQueryDto } from './dto/actor-query.dto';
 import { ApprovePolicyDto } from './dto/approve-policy.dto';
 import { CreatePolicyDto } from './dto/create-policy.dto';
 import { CreatePolicyTypeDto } from './dto/create-policy-type.dto';
@@ -30,11 +30,8 @@ export class PoliciesController {
   }
 
   @Get('pending')
-  findPending(
-    @Query('actorUserId') actorUserId: string,
-    @Query('actorRole') actorRole: Role,
-  ) {
-    return this.policies.findPending(actorUserId, actorRole);
+  findPending(@Query() query: ActorQueryDto) {
+    return this.policies.findPending(query.actorUserId, query.actorRole);
   }
 
   @Get()
@@ -43,21 +40,13 @@ export class PoliciesController {
   }
 
   @Get('by-type/:typeId')
-  findVersions(
-    @Param('typeId') typeId: string,
-    @Query('actorUserId') actorUserId: string,
-    @Query('actorRole') actorRole: Role,
-  ) {
-    return this.policies.findVersions(typeId, actorUserId, actorRole);
+  findVersions(@Param('typeId') typeId: string, @Query() query: ActorQueryDto) {
+    return this.policies.findVersions(typeId, query.actorUserId, query.actorRole);
   }
 
   @Get(':id')
-  findOne(
-    @Param('id') id: string,
-    @Query('actorUserId') actorUserId: string,
-    @Query('actorRole') actorRole: Role,
-  ) {
-    return this.policies.findOne(id, actorUserId, actorRole);
+  findOne(@Param('id') id: string, @Query() query: ActorQueryDto) {
+    return this.policies.findOne(id, query.actorUserId, query.actorRole);
   }
 
   @Post()
