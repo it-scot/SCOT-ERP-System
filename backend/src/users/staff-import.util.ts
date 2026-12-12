@@ -20,26 +20,27 @@ export const STAFF_IMPORT_REQUIRED_HEADERS = [
   'designation',
   'staffType',
   'employmentStatus',
+  'dateJoined',
 ] as const;
 
 export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   'firstName',
   'lastName',
+  'nic',
   'phone',
-  'personalEmail',
   'epfName',
-  'dateJoined',
+  'probationEndDate',
   'resignedDate',
   'dateOfBirth',
-  'nic',
-  'address',
   'maritalStatus',
+  'address',
   'emergencyContact',
   'emergencyRelationship',
   'emergencyPhone',
+  'personalEmail',
   'passportNumber',
   'landline',
-  'personalMobile2',
+  'personalMobile',
   'permanentAddress',
   'temporaryAddress',
   'medicalConditions',
@@ -49,13 +50,17 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   'bankName',
   'bankAccountNumber',
   'bankBranch',
+  'spouseTitle',
   'spouseName',
   'spouseNic',
   'spouseDateOfBirth',
   'spouseMobile',
+  'spouseMobile2',
+  'spouseLandline',
   'spouseWorkplace',
   'spouseDesignation',
   'spouseRelationship',
+  'spouseAddress',
   'spouseWorkplaceAddress',
   'child1Name',
   'child1DateOfBirth',
@@ -126,7 +131,8 @@ export type ParsedStaffImportRow = {
   designation: string;
   epfName?: string;
   gender: Gender;
-  dateJoined?: string;
+  dateJoined: string;
+  probationEndDate?: string;
   resignedDate?: string;
   dateOfBirth?: string;
   nic?: string;
@@ -137,7 +143,7 @@ export type ParsedStaffImportRow = {
   emergencyPhone?: string;
   passportNumber?: string;
   landline?: string;
-  personalMobile2?: string;
+  personalMobile?: string;
   permanentAddress?: string;
   temporaryAddress?: string;
   medicalConditions?: string;
@@ -147,13 +153,17 @@ export type ParsedStaffImportRow = {
   bankName?: string;
   bankAccountNumber?: string;
   bankBranch?: string;
+  spouseTitle?: Title;
   spouseName?: string;
   spouseNic?: string;
   spouseDateOfBirth?: string;
   spouseMobile?: string;
+  spouseMobile2?: string;
+  spouseLandline?: string;
   spouseWorkplace?: string;
   spouseDesignation?: string;
   spouseRelationship?: string;
+  spouseAddress?: string;
   spouseWorkplaceAddress?: string;
   children: ParsedStaffImportChild[];
   secondaryRoles: ParsedStaffImportSecondaryRole[];
@@ -172,9 +182,47 @@ export const ROLE_VALUES: Role[] = [
 const ADMIN_ROLE_VALUES = new Set<string>(['HR', 'DI', 'ADMIN_LOGISTICS']);
 export const STAFF_TYPE_VALUES = Object.values(StaffType);
 export const GENDER_VALUES = Object.values(Gender);
-export const MARITAL_VALUES = Object.values(MaritalStatus);
-export const EMPLOYMENT_STATUS_VALUES = Object.values(EmploymentStatus);
+/** Matches staff form — no OTHER. */
+export const MARITAL_VALUES: MaritalStatus[] = [
+  MaritalStatus.SINGLE,
+  MaritalStatus.MARRIED,
+  MaritalStatus.DIVORCED,
+  MaritalStatus.WIDOWED,
+];
+/** Matches staff form — no ACTIVE / ON_LEAVE. */
+export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [
+  EmploymentStatus.PERMANENT,
+  EmploymentStatus.PROBATION,
+  EmploymentStatus.CONTRACT,
+  EmploymentStatus.RESIGNED,
+  EmploymentStatus.TERMINATED,
+];
 export const TITLE_VALUES = Object.values(Title);
+export const SPOUSE_TITLE_VALUES: Title[] = [
+  Title.MR,
+  Title.MRS,
+  Title.MS,
+  Title.MISS,
+  Title.DR,
+  Title.REV,
+];
+/** Sri Lankan banks (A–Z) — keep in sync with frontend/lib/sri-lanka-banks.ts */
+export const BANK_VALUES = [
+  'Amana Bank',
+  'Bank of Ceylon',
+  'Cargills Bank',
+  'Commercial Bank',
+  'DFCC Bank',
+  'Hatton National Bank',
+  'National Development Bank',
+  'National Savings Bank',
+  'Nations Trust Bank',
+  'Pan Asia Bank',
+  "People's Bank",
+  'Sampath Bank',
+  'Seylan Bank',
+  'Union Bank',
+] as const;
 
 const ROLE_SET = new Set<string>(ROLE_VALUES);
 const STAFF_TYPE_SET = new Set<string>(STAFF_TYPE_VALUES);
@@ -182,6 +230,10 @@ const GENDER_SET = new Set<string>(GENDER_VALUES);
 const MARITAL_SET = new Set<string>(MARITAL_VALUES);
 const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
 const TITLE_SET = new Set<string>(TITLE_VALUES);
+const SPOUSE_TITLE_SET = new Set<string>(SPOUSE_TITLE_VALUES);
+const BANK_LOOKUP = new Map(
+  BANK_VALUES.map((name) => [name.toLowerCase(), name] as const),
+);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -190,8 +242,12 @@ const HEADER_ALIASES: Record<string, StaffImportHeader> = {
   emergencyName: 'emergencyContact',
   emergencyRelation: 'emergencyRelationship',
   resignedAt: 'resignedDate',
+  resignedTerminatedDate: 'resignedDate',
   employmentStatus: 'employmentStatus',
+  officialPhone: 'phone',
+  personalMobile2: 'personalMobile',
   spousePhone: 'spouseMobile',
+  spouseMobile1: 'spouseMobile',
 };
 
 /** Google Form / Sheet export columns that must never map or error. */
@@ -566,10 +622,25 @@ export function parseAndValidateStaffTable(
       rowNum,
       errors,
     );
+    const spouseTitle = optionalEnum<Title>(
+      getCell(line, 'spouseTitle'),
+      SPOUSE_TITLE_SET,
+      SPOUSE_TITLE_VALUES,
+      'spouseTitle',
+      rowNum,
+      errors,
+    );
 
     const dateJoined = requireDate(
       getCell(line, 'dateJoined'),
       'dateJoined',
+      rowNum,
+      errors,
+      true,
+    );
+    const probationEndDate = requireDate(
+      getCell(line, 'probationEndDate'),
+      'probationEndDate',
       rowNum,
       errors,
       false,
@@ -603,6 +674,21 @@ export function parseAndValidateStaffTable(
         field: 'personalEmail',
         message: 'personalEmail is invalid',
       });
+    }
+
+    const bankNameRaw = getCell(line, 'bankName');
+    let bankName: string | undefined;
+    if (bankNameRaw) {
+      const matchedBank = BANK_LOOKUP.get(bankNameRaw.toLowerCase());
+      if (!matchedBank) {
+        errors.push({
+          row: rowNum,
+          field: 'bankName',
+          message: invalidEnumMessage('bankName', bankNameRaw, [...BANK_VALUES]),
+        });
+      } else {
+        bankName = matchedBank;
+      }
     }
 
     const children: ParsedStaffImportChild[] = [];
@@ -681,7 +767,7 @@ export function parseAndValidateStaffTable(
     if (emailRaw && EMAIL_RE.test(emailRaw)) seenEmails.add(emailRaw);
 
     const rowHadErrors = errors.some((e) => e.row === rowNum);
-    if (rowHadErrors) continue;
+    if (rowHadErrors || !dateJoined) continue;
 
     rows.push({
       row: rowNum,
@@ -701,6 +787,7 @@ export function parseAndValidateStaffTable(
       epfName: getCell(line, 'epfName') || undefined,
       gender: gender!,
       dateJoined,
+      probationEndDate,
       resignedDate,
       dateOfBirth,
       nic: getCell(line, 'nic') || undefined,
@@ -711,23 +798,27 @@ export function parseAndValidateStaffTable(
       emergencyPhone: getCell(line, 'emergencyPhone') || undefined,
       passportNumber: getCell(line, 'passportNumber') || undefined,
       landline: getCell(line, 'landline') || undefined,
-      personalMobile2: getCell(line, 'personalMobile2') || undefined,
+      personalMobile: getCell(line, 'personalMobile') || undefined,
       permanentAddress: getCell(line, 'permanentAddress') || undefined,
       temporaryAddress: getCell(line, 'temporaryAddress') || undefined,
       medicalConditions: getCell(line, 'medicalConditions') || undefined,
       allergies: getCell(line, 'allergies') || undefined,
       doctorName: getCell(line, 'doctorName') || undefined,
       doctorPhone: getCell(line, 'doctorPhone') || undefined,
-      bankName: getCell(line, 'bankName') || undefined,
+      bankName,
       bankAccountNumber: getCell(line, 'bankAccountNumber') || undefined,
       bankBranch: getCell(line, 'bankBranch') || undefined,
+      spouseTitle,
       spouseName: getCell(line, 'spouseName') || undefined,
       spouseNic: getCell(line, 'spouseNic') || undefined,
       spouseDateOfBirth,
       spouseMobile: getCell(line, 'spouseMobile') || undefined,
+      spouseMobile2: getCell(line, 'spouseMobile2') || undefined,
+      spouseLandline: getCell(line, 'spouseLandline') || undefined,
       spouseWorkplace: getCell(line, 'spouseWorkplace') || undefined,
       spouseDesignation: getCell(line, 'spouseDesignation') || undefined,
       spouseRelationship: getCell(line, 'spouseRelationship') || undefined,
+      spouseAddress: getCell(line, 'spouseAddress') || undefined,
       spouseWorkplaceAddress: getCell(line, 'spouseWorkplaceAddress') || undefined,
       children,
       secondaryRoles,

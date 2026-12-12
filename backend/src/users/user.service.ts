@@ -344,7 +344,7 @@ export class UserService {
         const hasPersonalInfo = Boolean(
           row.passportNumber ||
             row.landline ||
-            row.personalMobile2 ||
+            row.personalMobile ||
             row.permanentAddress ||
             row.temporaryAddress ||
             row.medicalConditions ||
@@ -357,13 +357,17 @@ export class UserService {
             row.personalEmail,
         );
         const hasSpouse = Boolean(
-          row.spouseName ||
+          row.spouseTitle ||
+            row.spouseName ||
             row.spouseNic ||
             row.spouseDateOfBirth ||
             row.spouseMobile ||
+            row.spouseMobile2 ||
+            row.spouseLandline ||
             row.spouseWorkplace ||
             row.spouseDesignation ||
             row.spouseRelationship ||
+            row.spouseAddress ||
             row.spouseWorkplaceAddress,
         );
         const shiftId =
@@ -386,6 +390,7 @@ export class UserService {
           staffType: row.staffType,
           status: row.status,
           joinedAt: row.dateJoined,
+          probationEndDate: row.probationEndDate,
           resignedAt: row.resignedDate,
           designation: row.designation,
           epfName: row.epfName,
@@ -404,7 +409,7 @@ export class UserService {
             ? {
                 passportNumber: row.passportNumber,
                 landline: row.landline,
-                personalMobile2: row.personalMobile2,
+                personalMobile2: row.personalMobile,
                 permanentAddress: row.permanentAddress,
                 temporaryAddress: row.temporaryAddress,
                 medicalConditions: row.medicalConditions,
@@ -419,13 +424,17 @@ export class UserService {
             : undefined,
           spouse: hasSpouse
             ? {
+                title: row.spouseTitle,
                 name: row.spouseName,
                 nic: row.spouseNic,
                 dateOfBirth: row.spouseDateOfBirth,
                 mobile: row.spouseMobile,
+                mobile2: row.spouseMobile2,
+                landline: row.spouseLandline,
                 workplace: row.spouseWorkplace,
                 designation: row.spouseDesignation,
                 relationship: row.spouseRelationship,
+                address: row.spouseAddress,
                 workplaceAddress: row.spouseWorkplaceAddress,
               }
             : undefined,

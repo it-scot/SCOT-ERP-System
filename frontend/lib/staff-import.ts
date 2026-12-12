@@ -1,3 +1,4 @@
+import { SRI_LANKA_BANKS } from "@/lib/sri-lanka-banks";
 import { SYSTEM_ADMIN_EMAIL_SET } from "@/lib/system-admins";
 import type {
   EmploymentStatus,
@@ -7,7 +8,9 @@ import type {
   StaffType,
   Title,
 } from "@/lib/users";
+import { STAFF_FORM_MARITAL_OPTIONS, STAFF_FORM_STATUS_OPTIONS } from "@/lib/users";
 
+/** Required columns (amber in template). `employeeId` may be blank (auto-assign). */
 export const STAFF_IMPORT_REQUIRED_HEADERS = [
   "employeeId",
   "title",
@@ -19,26 +22,29 @@ export const STAFF_IMPORT_REQUIRED_HEADERS = [
   "designation",
   "staffType",
   "employmentStatus",
+  "dateJoined",
 ] as const;
 
 export const STAFF_IMPORT_OPTIONAL_HEADERS = [
+  // Basic
   "firstName",
   "lastName",
+  "nic",
   "phone",
-  "personalEmail",
   "epfName",
-  "dateJoined",
+  "probationEndDate",
   "resignedDate",
   "dateOfBirth",
-  "nic",
-  "address",
   "maritalStatus",
+  "address",
   "emergencyContact",
   "emergencyRelationship",
   "emergencyPhone",
+  // Personal
+  "personalEmail",
   "passportNumber",
   "landline",
-  "personalMobile2",
+  "personalMobile",
   "permanentAddress",
   "temporaryAddress",
   "medicalConditions",
@@ -48,14 +54,20 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   "bankName",
   "bankAccountNumber",
   "bankBranch",
+  // Spouse
+  "spouseTitle",
   "spouseName",
   "spouseNic",
   "spouseDateOfBirth",
   "spouseMobile",
+  "spouseMobile2",
+  "spouseLandline",
   "spouseWorkplace",
   "spouseDesignation",
   "spouseRelationship",
+  "spouseAddress",
   "spouseWorkplaceAddress",
+  // Children
   "child1Name",
   "child1DateOfBirth",
   "child1Gender",
@@ -71,6 +83,7 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   "child5Name",
   "child5DateOfBirth",
   "child5Gender",
+  // Secondary roles
   "secondaryRole1",
   "secondaryRole1EffectiveDate",
   "secondaryRole1EndDate",
@@ -118,23 +131,12 @@ export const ROLE_VALUES: Role[] = ["CEO", "COO", "CFO", "CAO", "HOD", "EMPLOYEE
 const ADMIN_ROLE_VALUES = new Set(["HR", "DI", "ADMIN_LOGISTICS"]);
 export const STAFF_TYPE_VALUES: StaffType[] = ["ACADEMIC", "NON_ACADEMIC"];
 export const GENDER_VALUES: Gender[] = ["MALE", "FEMALE", "OTHER"];
-export const MARITAL_VALUES: MaritalStatus[] = [
-  "SINGLE",
-  "MARRIED",
-  "DIVORCED",
-  "WIDOWED",
-  "OTHER",
-];
-export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [
-  "PERMANENT",
-  "PROBATION",
-  "CONTRACT",
-  "ACTIVE",
-  "ON_LEAVE",
-  "RESIGNED",
-  "TERMINATED",
-];
-export const TITLE_VALUES: Title[] = ["MR", "MRS", "MS", "MISS", "DR", "PROF"];
+export const MARITAL_VALUES: MaritalStatus[] = [...STAFF_FORM_MARITAL_OPTIONS];
+export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [...STAFF_FORM_STATUS_OPTIONS];
+export const TITLE_VALUES: Title[] = ["MR", "MRS", "MS", "MISS", "DR", "PROF", "REV"];
+/** Spouse title dropdown (matches Add Staff spouse step). */
+export const SPOUSE_TITLE_VALUES: Title[] = ["MR", "MRS", "MS", "MISS", "DR", "REV"];
+export const BANK_VALUES = [...SRI_LANKA_BANKS];
 
 const ROLE_SET = new Set<string>(ROLE_VALUES);
 const STAFF_TYPE_SET = new Set<string>(STAFF_TYPE_VALUES);
@@ -142,6 +144,9 @@ const GENDER_SET = new Set<string>(GENDER_VALUES);
 const MARITAL_SET = new Set<string>(MARITAL_VALUES);
 const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
 const TITLE_SET = new Set<string>(TITLE_VALUES);
+const SPOUSE_TITLE_SET = new Set<string>(SPOUSE_TITLE_VALUES);
+const BANK_LOOKUP = new Map(BANK_VALUES.map((name) => [name.toLowerCase(), name]));
+const REQUIRED_SET = new Set<string>(STAFF_IMPORT_REQUIRED_HEADERS);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -149,7 +154,11 @@ const HEADER_ALIASES: Record<string, string> = {
   emergencyName: "emergencyContact",
   emergencyRelation: "emergencyRelationship",
   resignedAt: "resignedDate",
+  resignedTerminatedDate: "resignedDate",
+  officialPhone: "phone",
+  personalMobile2: "personalMobile",
   spousePhone: "spouseMobile",
+  spouseMobile1: "spouseMobile",
 };
 
 /** Google Form / Sheet export columns that must never map or error. */
@@ -159,6 +168,17 @@ function isIgnoredImportHeader(name: string) {
 
 function invalidEnumMessage(field: string, value: string, allowed: string[]) {
   return `Invalid ${field} "${value}". Allowed values: ${allowed.join(", ")}`;
+}
+
+function colLetter(index1Based: number): string {
+  let n = index1Based;
+  let s = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
 }
 
 function splitCsvLine(line: string): string[] {
@@ -240,6 +260,164 @@ function resolveHeaderName(raw: string): string {
   return HEADER_ALIASES[trimmed] ?? trimmed;
 }
 
+/**
+ * Download .xlsx template with all Add Staff fields + dropdowns.
+ * Amber headers = required columns; gray = optional (`employeeId` gray — blank auto-assigns).
+ */
+export async function downloadStaffImportTemplate(options: {
+  departmentNames: string[];
+  designationNames: string[];
+}) {
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "SCOT Campus ERP";
+
+  const sheet = workbook.addWorksheet("Staff", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+
+  const headerRow = sheet.addRow([...STAFF_IMPORT_TEMPLATE_HEADERS]);
+  headerRow.height = 24;
+  headerRow.alignment = { vertical: "middle", wrapText: true };
+
+  STAFF_IMPORT_TEMPLATE_HEADERS.forEach((header, index) => {
+    const cell = headerRow.getCell(index + 1);
+    cell.font = { bold: true, color: { argb: "FF0F172A" } };
+    const amberRequired = REQUIRED_SET.has(header) && header !== "employeeId";
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: amberRequired ? "FFFDE68A" : "FFE2E8F0" },
+    };
+    cell.border = {
+      bottom: { style: "thin", color: { argb: "FF94A3B8" } },
+    };
+  });
+
+  const depts =
+    options.departmentNames.length > 0
+      ? [...options.departmentNames].sort((a, b) => a.localeCompare(b))
+      : ["HR", "ME"];
+  const designations =
+    options.designationNames.length > 0
+      ? [...options.designationNames].sort((a, b) => a.localeCompare(b))
+      : ["Lecturer - Grade II"];
+  const sampleDept = depts.includes("ME") ? "ME" : depts[0]!;
+  const sampleDesignation = designations.includes("Lecturer - Grade II")
+    ? "Lecturer - Grade II"
+    : designations[0]!;
+
+  const sample: Record<string, string> = {
+    employeeId: "",
+    title: "MR",
+    gender: "MALE",
+    fullName: "Kasun Chamara Lakmal Rathnayake",
+    email: "sample.staff@scot.lk",
+    department: sampleDept,
+    role: "EMPLOYEE",
+    designation: sampleDesignation,
+    staffType: "ACADEMIC",
+    employmentStatus: "PERMANENT",
+    dateJoined: "2024-01-15",
+    firstName: "Kasun",
+    lastName: "Rathnayake",
+    nic: "199012345678",
+    phone: "+94770000000",
+    dateOfBirth: "1994-06-09",
+    maritalStatus: "SINGLE",
+    personalEmail: "kasun.personal@gmail.com",
+    personalMobile: "+94771234567",
+    bankName: "Bank of Ceylon",
+  };
+  sheet.addRow(STAFF_IMPORT_TEMPLATE_HEADERS.map((h) => sample[h] ?? ""));
+
+  for (let r = 3; r <= 40; r += 1) {
+    sheet.addRow(STAFF_IMPORT_TEMPLATE_HEADERS.map(() => ""));
+  }
+
+  const lists = workbook.addWorksheet("_DropdownLists");
+  lists.state = "veryHidden";
+
+  const writeListColumn = (col: number, values: string[]) => {
+    values.forEach((value, index) => {
+      lists.getCell(index + 1, col).value = value;
+    });
+  };
+
+  writeListColumn(1, depts);
+  writeListColumn(2, ROLE_VALUES);
+  writeListColumn(3, STAFF_TYPE_VALUES);
+  writeListColumn(4, GENDER_VALUES);
+  writeListColumn(5, MARITAL_VALUES);
+  writeListColumn(6, EMPLOYMENT_STATUS_VALUES);
+  writeListColumn(7, TITLE_VALUES);
+  writeListColumn(8, designations);
+  writeListColumn(9, BANK_VALUES);
+  writeListColumn(10, SPOUSE_TITLE_VALUES);
+
+  const headerIndex = Object.fromEntries(
+    STAFF_IMPORT_TEMPLATE_HEADERS.map((h, i) => [h, i + 1]),
+  ) as Record<string, number>;
+
+  const addListValidation = (
+    field: string,
+    listCol: number,
+    listLen: number,
+    allowBlank: boolean,
+  ) => {
+    const col = headerIndex[field];
+    if (!col || listLen < 1) return;
+    const letter = colLetter(col);
+    const listLetter = colLetter(listCol);
+    const formula = `'${lists.name}'!$${listLetter}$1:$${listLetter}$${listLen}`;
+    sheet.dataValidations.add(`${letter}2:${letter}500`, {
+      type: "list",
+      allowBlank,
+      formulae: [formula],
+      showErrorMessage: true,
+      errorStyle: "error",
+      errorTitle: "Invalid value",
+      error: `Please select a valid ${field} from the dropdown.`,
+      showInputMessage: true,
+      promptTitle: field,
+      prompt: allowBlank ? `Select a ${field} (optional)` : `Select a ${field}`,
+    });
+  };
+
+  addListValidation("department", 1, depts.length, false);
+  addListValidation("role", 2, ROLE_VALUES.length, false);
+  addListValidation("staffType", 3, STAFF_TYPE_VALUES.length, false);
+  addListValidation("gender", 4, GENDER_VALUES.length, false);
+  addListValidation("maritalStatus", 5, MARITAL_VALUES.length, true);
+  addListValidation("employmentStatus", 6, EMPLOYMENT_STATUS_VALUES.length, false);
+  addListValidation("title", 7, TITLE_VALUES.length, false);
+  addListValidation("designation", 8, designations.length, false);
+  addListValidation("bankName", 9, BANK_VALUES.length, true);
+  addListValidation("spouseTitle", 10, SPOUSE_TITLE_VALUES.length, true);
+  for (let n = 1; n <= 5; n += 1) {
+    addListValidation(`child${n}Gender`, 4, GENDER_VALUES.length, true);
+  }
+
+  STAFF_IMPORT_TEMPLATE_HEADERS.forEach((header, index) => {
+    sheet.getColumn(index + 1).width = Math.min(28, Math.max(12, header.length + 2));
+  });
+
+  workbook.views = [
+    { x: 0, y: 0, width: 12000, height: 8000, firstSheet: 0, activeTab: 0 },
+  ];
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "scot-staff-import-template.xlsx";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export function previewStaffImportTable(
   table: string[][],
   options: {
@@ -308,6 +486,8 @@ export function previewStaffImportTable(
     const designation = get(line, "designation").replace(/\s+/g, " ").trim();
     const maritalStatus = get(line, "maritalStatus").toUpperCase();
     const personalEmail = get(line, "personalEmail").toLowerCase();
+    const spouseTitle = get(line, "spouseTitle").toUpperCase();
+    const bankName = get(line, "bankName");
 
     if (!title) {
       rowErrors.push({ row: rowNum, field: "title", message: "title is required" });
@@ -433,6 +613,13 @@ export function previewStaffImportTable(
         message: invalidEnumMessage("maritalStatus", maritalStatus, MARITAL_VALUES),
       });
     }
+    if (spouseTitle && !SPOUSE_TITLE_SET.has(spouseTitle)) {
+      rowErrors.push({
+        row: rowNum,
+        field: "spouseTitle",
+        message: invalidEnumMessage("spouseTitle", spouseTitle, SPOUSE_TITLE_VALUES),
+      });
+    }
     if (personalEmail && !EMAIL_RE.test(personalEmail)) {
       rowErrors.push({
         row: rowNum,
@@ -440,10 +627,31 @@ export function previewStaffImportTable(
         message: "personalEmail is invalid",
       });
     }
+    if (bankName && !BANK_LOOKUP.has(bankName.toLowerCase())) {
+      rowErrors.push({
+        row: rowNum,
+        field: "bankName",
+        message: invalidEnumMessage("bankName", bankName, BANK_VALUES),
+      });
+    }
+
+    if (!dateJoined) {
+      rowErrors.push({
+        row: rowNum,
+        field: "dateJoined",
+        message: "dateJoined is required (YYYY-MM-DD)",
+      });
+    } else if (!DATE_RE.test(dateJoined)) {
+      rowErrors.push({
+        row: rowNum,
+        field: "dateJoined",
+        message: "dateJoined must be YYYY-MM-DD",
+      });
+    }
 
     for (const field of [
-      "dateJoined",
       "resignedDate",
+      "probationEndDate",
       "dateOfBirth",
       "spouseDateOfBirth",
     ] as const) {
