@@ -145,12 +145,12 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
                       const role = actor.user?.role ?? null;
                       if (isLeaveApprovalsNotification(item.type)) {
-                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        router.push(leaveApprovalsHref(item.leaveRequestId, role));
                         return;
                       }
                       if (role === "HR" && isLeaveHrInfoNotification(item.type)) {
                         setView("HR");
-                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        router.push(leaveApprovalsHref(item.leaveRequestId, role));
                         return;
                       }
                       router.push(leaveRequestHref(item.leaveRequestId));

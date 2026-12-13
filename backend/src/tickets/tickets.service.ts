@@ -13,6 +13,7 @@ import {
   TicketStatus,
 } from '@prisma/client';
 import { findActiveDepartmentHodId } from '../common/department-hod';
+import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -59,6 +60,8 @@ const PRIORITY_RANK: Record<TicketPriority, number> = {
 const personSelect = {
   id: true,
   fullName: true,
+  firstName: true,
+  lastName: true,
   email: true,
   employeeId: true,
   role: true,
@@ -107,7 +110,9 @@ const ticketListSelect = {
       body: true,
       createdAt: true,
       senderId: true,
-      sender: { select: { id: true, fullName: true } },
+      sender: {
+        select: { id: true, fullName: true, firstName: true, lastName: true },
+      },
     },
   },
 } satisfies Prisma.TicketSelect;
@@ -203,6 +208,8 @@ export class TicketsService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         role: true,
         supervisorId: true,
         departmentId: true,
@@ -264,7 +271,7 @@ export class TicketsService {
           userId: supervisorId,
           type: NotificationType.TICKET_OPENED,
           title: 'IT ticket opened',
-          message: `${opener.fullName} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
+          message: `${formatPersonName(opener)} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
           ticketId: ticket.id,
         });
       }
@@ -572,7 +579,14 @@ export class TicketsService {
     if (uniqueIds.length > 0) {
       const staff = await this.prisma.user.findMany({
         where: { id: { in: uniqueIds } },
-        select: { id: true, departmentId: true, status: true, fullName: true },
+        select: {
+          id: true,
+          departmentId: true,
+          status: true,
+          fullName: true,
+          firstName: true,
+          lastName: true,
+        },
       });
       if (staff.length !== uniqueIds.length) {
         throw new BadRequestException('One or more staff members were not found');
@@ -580,7 +594,7 @@ export class TicketsService {
       for (const person of staff) {
         if (person.departmentId !== departmentId) {
           throw new BadRequestException(
-            `${person.fullName} is not in the Digital Infrastructure department`,
+            `${formatPersonName(person)} is not in the Digital Infrastructure department`,
           );
         }
         if (
@@ -588,7 +602,9 @@ export class TicketsService {
           person.status === 'TERMINATED' ||
           person.status === 'DISMISSED'
         ) {
-          throw new BadRequestException(`${person.fullName} is not an active staff member`);
+          throw new BadRequestException(
+            `${formatPersonName(person)} is not an active staff member`,
+          );
         }
       }
     }
@@ -706,6 +722,8 @@ export class TicketsService {
           select: {
             id: true,
             fullName: true,
+            firstName: true,
+            lastName: true,
             role: true,
             supervisorId: true,
             departmentId: true,
@@ -764,7 +782,7 @@ export class TicketsService {
           userId: supervisorId,
           type: NotificationType.TICKET_CLOSED,
           title: 'IT ticket closed',
-          message: `${ticket.createdBy.fullName}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
+          message: `${formatPersonName(ticket.createdBy)}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
           ticketId: ticket.id,
         });
       }
@@ -777,7 +795,7 @@ export class TicketsService {
           userId: assignee.userId,
           type: NotificationType.TICKET_REOPENED,
           title: 'IT ticket reopened',
-          message: `${ticket.createdBy.fullName} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
+          message: `${formatPersonName(ticket.createdBy)} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
           ticketId: ticket.id,
         });
       }
@@ -849,7 +867,12 @@ export class TicketsService {
       body: string;
       createdAt: Date;
       senderId: string;
-      sender: { id: string; fullName: string };
+      sender: {
+        id: string;
+        fullName: string;
+        firstName?: string | null;
+        lastName?: string | null;
+      };
     }>,
   ) {
     const last = [...messages].sort(
@@ -861,7 +884,7 @@ export class TicketsService {
       body: last.body,
       createdAt: last.createdAt,
       senderId: last.senderId,
-      senderName: last.sender.fullName,
+      senderName: formatPersonName(last.sender),
     };
   }
 
@@ -1090,7 +1113,13 @@ export class TicketsService {
   private async requireActor(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, role: true, fullName: true },
+      select: {
+        id: true,
+        role: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!user) {
       throw new BadRequestException('Signed-in staff member not found');

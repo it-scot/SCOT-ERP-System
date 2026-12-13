@@ -32,6 +32,7 @@ import {
   projectorReasonText,
   type BookingRecord,
 } from "@/lib/bookings";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function bookingDetailTitle(booking: BookingRecord) {
@@ -143,7 +144,7 @@ export function BookingDetailContent({
   const isClassroom = booking.type === "CLASSROOM";
   const status = bookingDisplayStatus(booking);
   const people =
-    (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ") || "—";
+    (booking.bookedFor ?? []).map((entry) => formatStaffCardName(entry.user)).join(", ") || "—";
   const reason = bookingReasonText(booking) || "—";
   const projectorReason = projectorReasonText(booking);
   const seats =
@@ -168,7 +169,7 @@ export function BookingDetailContent({
       <div className="grid gap-2.5 sm:grid-cols-2">
         <DetailRow icon={CalendarClock} label="Date" value={dateLabel(booking)} />
         <DetailRow icon={CalendarClock} label="Time" value={timeLabel(booking)} />
-        <DetailRow icon={UserRound} label="Booked by" value={booking.user.fullName} />
+        <DetailRow icon={UserRound} label="Booked by" value={formatStaffCardName(booking.user)} />
         <DetailRow icon={Layers} label="Department" value={booking.department?.name ?? "—"} />
         <DetailRow icon={Users} label="Booked for" value={people} wide />
         <DetailRow

@@ -110,7 +110,14 @@ const detailSelect = {
     orderBy: { createdAt: 'asc' as const },
   },
   supervisor: {
-    select: { id: true, fullName: true, email: true, employeeId: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      employeeId: true,
+    },
   },
   shift: {
     select: {

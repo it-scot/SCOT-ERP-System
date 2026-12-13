@@ -30,7 +30,7 @@ import {
   type BookingRecord,
 } from "@/lib/bookings";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 function bookingTitle(booking: BookingRecord) {
@@ -61,7 +61,7 @@ export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
     .join(", ");
   const reason = bookingReasonText(booking);
   const projectorReason = projectorReasonText(booking);
-  const people = (booking.bookedFor ?? []).map((entry) => entry.user.fullName).join(", ");
+  const people = (booking.bookedFor ?? []).map((entry) => formatStaffCardName(entry.user)).join(", ");
   const extra = extraSeatsNote(booking.seatCount, booking.classroom?.seats);
   const seats =
     booking.seatCount != null
@@ -345,7 +345,7 @@ export function CancelBookingDialog({
                 <>
                   <span aria-hidden>·</span>
                   <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                    {booking.user.fullName}
+                    {formatStaffCardName(booking.user)}
                   </span>
                 </>
               </div>

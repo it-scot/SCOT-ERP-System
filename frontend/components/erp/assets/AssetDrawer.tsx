@@ -77,6 +77,7 @@ import {
   type AssetMovementType,
   type RepairStatus,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import type { ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 
@@ -391,7 +392,7 @@ export function AssetDrawer({
                         </p>
                         {index === 0 && row.assignedBy?.fullName && (
                           <p className="mt-1 font-sans text-[11px] text-slate-400">
-                            Issued by {row.assignedBy.fullName}
+                            Issued by {formatStaffCardName(row.assignedBy)}
                           </p>
                         )}
                       </div>

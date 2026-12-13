@@ -270,6 +270,16 @@ export function isStaffDashboard(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD";
 }
 
+/** Leave Approvals (supervisor queue) or HR Leave register. */
+export function canAccessLeaveApprovals(view: DashboardView) {
+  return (
+    view === "EMPLOYEE" ||
+    view === "HOD" ||
+    view === "COO" ||
+    view === "HR"
+  );
+}
+
 /** Personal employee modules (profile, attendance, leaves, tasks, my assets) — staff + COO. */
 export function canAccessEmployeeSelfService(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD" || view === "COO";

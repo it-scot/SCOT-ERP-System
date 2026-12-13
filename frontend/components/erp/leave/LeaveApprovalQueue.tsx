@@ -7,6 +7,7 @@ import {
   formatLeaveDateRange,
   formatLeaveDateTime,
   formatLeaveDuration,
+  formatLeaveStaffName,
   LEAVE_TYPE_LABELS,
   type LeaveRequest,
 } from "@/lib/leave";
@@ -61,7 +62,7 @@ export function LeaveApprovalQueue({
         </p>
         <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
           {mode === "hod"
-            ? "Team applications will appear here for HOD review."
+            ? "Applications from staff who report to you will appear here."
             : "Campus leave requests will appear here for HR to view."}
         </p>
       </div>
@@ -101,7 +102,7 @@ export function LeaveApprovalQueue({
                 >
                   <td className="px-4 py-3">
                     <p className="font-medium text-slate-900 dark:text-slate-100">
-                      {row.user?.fullName ?? "Staff"}
+                      {formatLeaveStaffName(row.user)}
                     </p>
                     <p className="font-sans text-xs text-slate-500">
                       {row.user?.employeeId ? `Staff ID ${row.user.employeeId}` : ""}
@@ -154,7 +155,7 @@ export function LeaveApprovalQueue({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {row.user?.fullName ?? "Staff"}
+                {formatLeaveStaffName(row.user)}
               </p>
               <p className="mt-0.5 font-sans text-xs text-slate-500">
                 {row.user?.employeeId ? `Staff ID ${row.user.employeeId}` : ""}
@@ -177,7 +178,7 @@ export function LeaveApprovalQueue({
 
           {mode === "hr" && row.hodApprovedBy && (
             <p className="mt-3 font-sans text-xs text-slate-500">
-              HOD {row.hodApprovedBy.fullName}
+              Supervisor {formatLeaveStaffName(row.hodApprovedBy)}
               {row.hodApprovedAt ? ` · ${formatLeaveDateTime(row.hodApprovedAt)}` : ""}
             </p>
           )}

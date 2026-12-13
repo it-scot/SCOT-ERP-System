@@ -21,6 +21,8 @@ export type AttendanceRecord = {
 export type AttendanceStaff = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
   department: { id: string; name: string } | null;
 };
@@ -176,6 +178,8 @@ export function toAttendanceRegisterRecords(
   const user: AttendanceStaff = {
     id: data.user.id,
     fullName: data.user.fullName,
+    firstName: data.user.firstName,
+    lastName: data.user.lastName,
     employeeId: data.user.employeeId,
     department: data.user.department
       ? { id: data.user.department.id, name: data.user.department.name }

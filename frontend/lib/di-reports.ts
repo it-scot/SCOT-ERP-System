@@ -32,6 +32,8 @@ export type TicketsOverTimePoint = {
 export type StaffPerformanceRow = {
   userId: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
   ticketsSolved: number;
   avgResolutionHours: number;

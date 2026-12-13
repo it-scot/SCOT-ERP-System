@@ -16,7 +16,7 @@ import { useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
 import { useImportStaff, useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 import {
   downloadStaffImportTemplate,
   previewStaffImportFile,
@@ -246,9 +246,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
                         >
                           <td className="px-3 py-2 text-xs">{row.row}</td>
                           <td className="px-3 py-2">
-                            {row.fullName ||
-                              [row.firstName, row.lastName].filter(Boolean).join(" ") ||
-                              "—"}
+                            {formatStaffCardName(row)}
                           </td>
                           <td className="px-3 py-2">{row.email || "—"}</td>
                           <td className="px-3 py-2">{row.department || "—"}</td>

@@ -20,6 +20,7 @@ import {
   type Asset,
   type ScotWarrantySeal,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 function warrantyStatusLabel(asset: Asset) {
@@ -161,7 +162,7 @@ function SealCard({
       <p className="mt-1 font-sans text-xs text-slate-500">
         Applied {formatAssetDate(seal.appliedDate)} · Valid until{" "}
         {formatAssetDate(seal.validUntil)}
-        {seal.appliedBy?.fullName ? ` · ${seal.appliedBy.fullName}` : ""}
+        {seal.appliedBy ? ` · ${formatStaffCardName(seal.appliedBy)}` : ""}
       </p>
       {seal.notes && (
         <p className="mt-1 font-sans text-xs text-slate-600 dark:text-slate-300">

@@ -50,7 +50,7 @@ import {
   type RecurrenceRule,
 } from "@/lib/bookings";
 import { cn } from "@/lib/utils";
-import type { UserListItem } from "@/lib/users";
+import { formatStaffCardName, type UserListItem } from "@/lib/users";
 
 const fieldClass =
   "mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-steel dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
@@ -204,12 +204,12 @@ function ClassroomBookingForm({
   const people = useMemo<PersonOption[]>(() => {
     const map = new Map<string, PersonOption>();
     for (const user of usersQuery.data ?? []) {
-      map.set(user.id, { id: user.id, name: user.fullName, hint: user.employeeId ?? user.department?.name ?? "" });
+      map.set(user.id, { id: user.id, name: formatStaffCardName(user), hint: user.employeeId ?? user.department?.name ?? "" });
     }
     if (currentUser && !map.has(currentUser.id)) {
       map.set(currentUser.id, {
         id: currentUser.id,
-        name: currentUser.fullName,
+        name: formatStaffCardName(currentUser),
         hint: currentUser.employeeId ?? currentUser.department?.name ?? "",
       });
     }

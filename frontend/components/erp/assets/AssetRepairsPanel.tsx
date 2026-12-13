@@ -13,6 +13,7 @@ import {
   type RepairRecord,
   type RepairStatus,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 
 const NEXT: Partial<Record<RepairStatus, RepairStatus>> = {
   PENDING: "IN_PROGRESS",
@@ -110,7 +111,7 @@ export function AssetRepairsPanel({
                       {repair.faultDescription}
                     </h3>
                     <p className="mt-1 font-sans text-xs text-slate-500">
-                      {repair.asset?.name} · reported by {repair.reportedBy.fullName}
+                      {repair.asset?.name} · reported by {formatStaffCardName(repair.reportedBy)}
                       {repair.linkedTicket ? ` · ${repair.linkedTicket.ticketNo}` : ""}
                     </p>
                   </div>

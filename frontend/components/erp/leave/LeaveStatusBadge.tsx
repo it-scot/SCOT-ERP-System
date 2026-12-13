@@ -1,11 +1,13 @@
 import { LEAVE_STATUS_LABELS, type LeaveStatus } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 
+const PENDING_TONE =
+  "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800";
+
 const TONE: Record<LeaveStatus, string> = {
-  PENDING_HOD:
-    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
-  PENDING_HR:
-    "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
+  PENDING_SUPERVISOR: PENDING_TONE,
+  PENDING_HOD: PENDING_TONE,
+  PENDING_HR: PENDING_TONE,
   APPROVED:
     "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
   REJECTED:

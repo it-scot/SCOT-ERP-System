@@ -12,6 +12,7 @@ import {
   TaskPriority,
   TaskStatus,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { todayInColombo } from '../leave/leave-rules';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -52,6 +53,7 @@ const personSelect = {
   id: true,
   fullName: true,
   firstName: true,
+  lastName: true,
   employeeId: true,
   email: true,
   role: true,
@@ -69,6 +71,7 @@ const commentSelect = {
       id: true,
       fullName: true,
       firstName: true,
+      lastName: true,
       employeeId: true,
       role: true,
     },
@@ -155,6 +158,8 @@ export class TasksService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         departmentId: true,
         status: true,
       },
@@ -171,7 +176,9 @@ export class TasksService {
         throw new ForbiddenException('You can only assign tasks to staff in your department');
       }
       if (INACTIVE_STATUSES.includes(assignee.status)) {
-        throw new BadRequestException(`${assignee.fullName} is no longer active`);
+        throw new BadRequestException(
+          `${formatPersonName(assignee)} is no longer active`,
+        );
       }
     }
 
@@ -210,7 +217,7 @@ export class TasksService {
         userId: task.assignedToId,
         type: NotificationType.TASK_ASSIGNED,
         title: 'New team task',
-        message: `${hod.fullName} assigned you “${task.title}”.`,
+        message: `${formatPersonName(hod)} assigned you “${task.title}”.`,
         taskId: task.id,
       });
     }
@@ -271,6 +278,8 @@ export class TasksService {
           select: {
             id: true,
             fullName: true,
+            firstName: true,
+            lastName: true,
             employeeId: true,
           },
         },
@@ -389,7 +398,7 @@ export class TasksService {
         userId: updated.assignedToId,
         type: NotificationType.TASK_UPDATED,
         title: 'Task updated',
-        message: `${hod.fullName} updated “${updated.title}”.`,
+        message: `${formatPersonName(hod)} updated “${updated.title}”.`,
         taskId: updated.id,
       });
     }
@@ -432,7 +441,7 @@ export class TasksService {
         userId: updated.assignedById,
         type: NotificationType.TASK_COMPLETED,
         title: 'Task ready for review',
-        message: `${actor.fullName} marked “${updated.title}” as completed.`,
+        message: `${formatPersonName(actor)} marked “${updated.title}” as completed.`,
         taskId: updated.id,
       });
     }
@@ -459,7 +468,7 @@ export class TasksService {
         userId: updated.assignedToId,
         type: NotificationType.TASK_REVIEWED,
         title: 'Task reviewed',
-        message: `${hod.fullName} reviewed “${updated.title}”.`,
+        message: `${formatPersonName(hod)} reviewed “${updated.title}”.`,
         taskId: updated.id,
       });
     }
@@ -492,7 +501,7 @@ export class TasksService {
         userId: updated.assignedToId,
         type: NotificationType.TASK_CANCELLED,
         title: 'Task cancelled',
-        message: `${hod.fullName} cancelled “${updated.title}”.`,
+        message: `${formatPersonName(hod)} cancelled “${updated.title}”.`,
         taskId: updated.id,
       });
     }
@@ -521,6 +530,8 @@ export class TasksService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         departmentId: true,
         status: true,
       },
@@ -539,13 +550,15 @@ export class TasksService {
         throw new ForbiddenException('You can only reassign tasks within your department');
       }
       if (INACTIVE_STATUSES.includes(assignee.status)) {
-        throw new BadRequestException(`${assignee.fullName} is no longer active`);
+        throw new BadRequestException(
+          `${formatPersonName(assignee)} is no longer active`,
+        );
       }
     }
 
     const groupId = task.groupId || task.id;
     const previousAssigneeId = task.assignedToId;
-    const previousName = task.assignedTo.fullName;
+    const previousName = formatPersonName(task.assignedTo);
     const [primaryId, ...extraIds] = assigneeIds;
     const primary = assigneeById.get(primaryId)!;
 
@@ -595,13 +608,13 @@ export class TasksService {
     if (previousAssigneeId !== primary.id && previousAssigneeId !== hod.id) {
       const names =
         assigneeIds.length === 1
-          ? primary.fullName
+          ? formatPersonName(primary)
           : `${assigneeIds.length} employees`;
       await this.notifications.create({
         userId: previousAssigneeId,
         type: NotificationType.TASK_REASSIGNED,
         title: 'Task reassigned',
-        message: `${hod.fullName} reassigned “${updated.primaryTask.title}” to ${names}.`,
+        message: `${formatPersonName(hod)} reassigned “${updated.primaryTask.title}” to ${names}.`,
         taskId: updated.primaryTask.id,
       });
     }
@@ -611,7 +624,7 @@ export class TasksService {
         userId: primary.id,
         type: NotificationType.TASK_REASSIGNED,
         title: 'Task assigned to you',
-        message: `${hod.fullName} reassigned “${updated.primaryTask.title}” from ${previousName} to you.`,
+        message: `${formatPersonName(hod)} reassigned “${updated.primaryTask.title}” from ${previousName} to you.`,
         taskId: updated.primaryTask.id,
       });
     }
@@ -621,7 +634,7 @@ export class TasksService {
         userId: createdTask.assignedToId,
         type: NotificationType.TASK_REASSIGNED,
         title: 'Task assigned to you',
-        message: `${hod.fullName} assigned you “${createdTask.title}”.`,
+        message: `${formatPersonName(hod)} assigned you “${createdTask.title}”.`,
         taskId: createdTask.id,
       });
     }
@@ -659,7 +672,7 @@ export class TasksService {
         userId,
         type: NotificationType.TASK_COMMENT,
         title: 'New task comment',
-        message: `${actor.fullName} commented on “${task.title}”.`,
+        message: `${formatPersonName(actor)} commented on “${task.title}”.`,
         taskId: task.id,
       });
     }
@@ -699,7 +712,7 @@ export class TasksService {
         userId: updated.assignedById,
         type: NotificationType.TASK_COMMENT,
         title: 'Task attachment added',
-        message: `${actor.fullName} added a file to “${updated.title}”.`,
+        message: `${formatPersonName(actor)} added a file to “${updated.title}”.`,
         taskId: updated.id,
       });
     }
@@ -713,6 +726,8 @@ export class TasksService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         role: true,
         departmentId: true,
         department: { select: { id: true, name: true, code: true } },

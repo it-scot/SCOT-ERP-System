@@ -99,6 +99,8 @@ export class AttendanceService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         employeeId: true,
         department: { select: { id: true, name: true } },
       },
@@ -132,6 +134,8 @@ export class AttendanceService {
           select: {
             id: true,
             fullName: true,
+            firstName: true,
+            lastName: true,
             employeeId: true,
             department: { select: { id: true, name: true } },
           },

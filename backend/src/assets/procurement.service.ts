@@ -12,6 +12,7 @@ import {
   Role,
   TicketStatus,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { assertUpload, parseDataUrl } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -52,6 +53,8 @@ const STATUS_LABEL: Record<ProcurementStatus, string> = {
 const staffSelect = {
   id: true,
   fullName: true,
+  firstName: true,
+  lastName: true,
   employeeId: true,
   email: true,
   role: true,
@@ -227,7 +230,7 @@ export class ProcurementService {
       procurementRequestId: request.id,
       actorId: actor.id,
       action: 'CREATED',
-      message: `${actor.fullName} created the ${
+      message: `${formatPersonName(actor)} created the ${
         category === AssetCategory.NON_IT ? 'Non-IT' : 'IT'
       } request`,
     });
@@ -236,7 +239,7 @@ export class ProcurementService {
       await this.notifyAdmins({
         type: NotificationType.PROCUREMENT_CREATED,
         title: 'New procurement request',
-        message: `${actor.fullName} created “${request.title}” (${STATUS_LABEL.PENDING}).`,
+        message: `${formatPersonName(actor)} created “${request.title}” (${STATUS_LABEL.PENDING}).`,
         procurementRequestId: request.id,
         excludeUserId: actor.id,
       });
@@ -302,7 +305,7 @@ export class ProcurementService {
       procurementRequestId: requestId,
       actorId: actor.id,
       action: 'COMMENT',
-      message: `${actor.fullName} added a note`,
+      message: `${formatPersonName(actor)} added a note`,
       metadata: { commentId: comment.id },
     });
 
@@ -313,7 +316,7 @@ export class ProcurementService {
       await this.notifyAdmins({
         type: NotificationType.PROCUREMENT_COMMENT,
         title: 'Procurement comment',
-        message: `${actor.fullName} on “${request.title}”: ${preview}`,
+        message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
         procurementRequestId: requestId,
         excludeUserId: actor.id,
       });
@@ -322,7 +325,7 @@ export class ProcurementService {
         userId: request.requestedById,
         type: NotificationType.PROCUREMENT_COMMENT,
         title: 'Procurement comment',
-        message: `${actor.fullName} on “${request.title}”: ${preview}`,
+        message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
         procurementRequestId: requestId,
       });
     }
@@ -354,7 +357,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_ADDED',
-        message: `${actor.fullName} added a quotation from ${dto.supplierName.trim()}`,
+        message: `${formatPersonName(actor)} added a quotation from ${dto.supplierName.trim()}`,
       });
 
       return tx.procurementRequest.findUniqueOrThrow({
@@ -390,7 +393,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_ADDED',
-        message: `${actor.fullName} added ${dto.quotations.length} quotation(s)`,
+        message: `${formatPersonName(actor)} added ${dto.quotations.length} quotation(s)`,
       });
 
       return tx.procurementRequest.findUniqueOrThrow({
@@ -439,7 +442,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_UPDATED',
-        message: `${actor.fullName} updated a quotation`,
+        message: `${formatPersonName(actor)} updated a quotation`,
         metadata: { quotationId },
       });
 
@@ -491,7 +494,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_REMOVED',
-        message: `${actor.fullName} removed a quotation`,
+        message: `${formatPersonName(actor)} removed a quotation`,
         metadata: { quotationId },
       });
 
@@ -550,7 +553,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_SELECTED',
-        message: `${actor.fullName} selected a quotation`,
+        message: `${formatPersonName(actor)} selected a quotation`,
         metadata: { quotationId },
       });
       return tx.procurementRequest.findUniqueOrThrow({
@@ -731,7 +734,7 @@ export class ProcurementService {
       procurementRequestId: id,
       actorId: actor.id,
       action: 'STATUS_CHANGE',
-      message: `${actor.fullName} set status to ${statusLabel}${
+      message: `${formatPersonName(actor)} set status to ${statusLabel}${
         dto.rejectionReason?.trim()
           ? ` — ${dto.rejectionReason.trim()}`
           : ''
@@ -747,7 +750,7 @@ export class ProcurementService {
     await this.notifyStatusChange({
       request: updated,
       status: dto.status,
-      actorName: actor.fullName,
+      actorName: formatPersonName(actor),
       actorId: actor.id,
       rejectionReason: dto.rejectionReason?.trim(),
       isCooReject,
@@ -1160,7 +1163,13 @@ export class ProcurementService {
   private async requireUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, fullName: true, role: true },
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+      },
     });
     if (!user) {
       throw new BadRequestException('Staff member not found');

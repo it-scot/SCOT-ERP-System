@@ -71,7 +71,7 @@ function syncLeaveCaches(
     );
   }
 
-  patchPendingQueue(queryClient, "pending-hod", request, "PENDING_HOD");
+  patchPendingQueue(queryClient, "pending-hod", request);
   patchHrRegister(queryClient, request);
 }
 
@@ -79,11 +79,12 @@ function patchPendingQueue(
   queryClient: ReturnType<typeof useQueryClient>,
   bucket: "pending-hod",
   request: LeaveRequest,
-  keepStatus: LeaveRequest["status"],
 ) {
+  const keepPending =
+    request.status === "PENDING_SUPERVISOR" || request.status === "PENDING_HOD";
   queryClient.setQueriesData<PendingLeavesResponse>({ queryKey: ["leave", bucket] }, (current) => {
     if (!current?.items) return current;
-    if (request.status !== keepStatus) {
+    if (!keepPending) {
       return { ...current, items: current.items.filter((row) => row.id !== request.id) };
     }
     const exists = current.items.some((row) => row.id === request.id);
@@ -302,7 +303,11 @@ export function useLeaveRequest(id: string | null, userId: string | null) {
     staleTime: 0,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status === "PENDING_HOD" || status === "PENDING_HR" ? 4_000 : false;
+      return status === "PENDING_SUPERVISOR" ||
+        status === "PENDING_HOD" ||
+        status === "PENDING_HR"
+        ? 4_000
+        : false;
     },
   });
 }

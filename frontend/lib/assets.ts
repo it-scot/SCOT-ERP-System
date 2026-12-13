@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 
 export type AssetCategory = "IT" | "NON_IT";
 export type AssetCondition = "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED";
@@ -30,6 +30,8 @@ export type AssetMovementType =
 export type AssetStaff = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
   email: string;
   role: Role;
@@ -806,7 +808,7 @@ export function assignmentLabel(assignment: AssetAssignment | null | undefined) 
   if (assignment.department?.name) {
     return `${assignment.department.name} (Dept)`;
   }
-  return assignment.user?.fullName ?? "—";
+  return assignment.user ? formatStaffCardName(assignment.user) : "—";
 }
 
 /** Department id for list filtering: direct dept assignment or assignee’s department. */
@@ -1096,6 +1098,8 @@ export type AssetDocument = {
   employee: {
     id: string;
     fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     employeeId: string | null;
     email: string;
     department: { id: string; name: string; code: string | null } | null;
@@ -1103,6 +1107,8 @@ export type AssetDocument = {
   issuedBy: {
     id: string;
     fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     employeeId: string | null;
     email: string;
     role: Role;

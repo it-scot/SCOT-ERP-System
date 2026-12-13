@@ -9,6 +9,7 @@ import { StatusPill } from "@/components/erp/StatusPill";
 import {
   ROLE_LABELS,
   STATUS_LABELS,
+  formatStaffCardName,
   formatStaffHeaderName,
   getDesignation,
   initials,
@@ -108,12 +109,12 @@ export function ProfileHero({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={user.profileImageUrl}
-                    alt={user.fullName}
+                    alt={formatStaffCardName(user)}
                     className="size-full object-cover"
                   />
                 ) : (
                   <div className="grid size-full place-items-center bg-gradient-to-br from-[#071b3c] to-[#224c94] font-sans text-2xl font-bold text-[#f4b700] sm:text-3xl">
-                    {initials(user.fullName)}
+                    {initials(formatStaffCardName(user))}
                   </div>
                 )}
               </div>

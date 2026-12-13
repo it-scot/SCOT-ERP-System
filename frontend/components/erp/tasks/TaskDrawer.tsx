@@ -70,6 +70,7 @@ import {
   TASK_PRIORITY_LABELS,
   type TeamTask,
 } from "@/lib/tasks";
+import { formatStaffCardName } from "@/lib/users";
 
 export function TaskDrawer({
   task,
@@ -250,7 +251,7 @@ export function TaskDrawer({
                 <DrawerMetaRow
                   icon={UserRound}
                   label="From"
-                  value={detail.assignedBy.fullName}
+                  value={formatStaffCardName(detail.assignedBy)}
                 />
                 <DrawerMetaRow
                   icon={Building2}
@@ -358,7 +359,7 @@ export function TaskDrawer({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <p className="font-sans text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        {row.author.fullName}
+                        {formatStaffCardName(row.author)}
                       </p>
                       <p className="shrink-0 font-sans text-[11px] text-slate-500">
                         {formatTaskDateTime(row.createdAt)}
@@ -445,7 +446,7 @@ export function TaskDrawer({
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel this task?</AlertDialogTitle>
             <AlertDialogDescription>
-              {detail.assignedTo.fullName} will be notified. This cannot be undone.
+              {formatStaffCardName(detail.assignedTo)} will be notified. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

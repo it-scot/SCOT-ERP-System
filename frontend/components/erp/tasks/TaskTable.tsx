@@ -20,6 +20,7 @@ import {
   type TeamTask,
   type TeamTasksSort,
 } from "@/lib/tasks";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
@@ -300,9 +301,9 @@ export function TaskTable({
                           ) : (
                             <div className="flex items-center gap-2">
                               <span className="grid size-7 place-items-center rounded-full border-2 border-white bg-navy text-[10px] font-semibold text-white dark:border-card">
-                                {initials(row.assignedTo.fullName)}
+                                {initials(formatStaffCardName(row.assignedTo))}
                               </span>
-                              <span>{row.assignedTo.fullName}</span>
+                              <span>{formatStaffCardName(row.assignedTo)}</span>
                             </div>
                           )}
                         </td>
@@ -389,7 +390,7 @@ export function TaskTable({
                       Due {formatTaskDate(row.dueDate)}
                       {showRelativeDue ? ` · ${formatTaskDueRelative(row.dueDate)}` : ""}
                       {showAssignee && resolveGroupAssignees(row).length <= 1
-                        ? ` · ${row.assignedTo.fullName}`
+                        ? ` · ${formatStaffCardName(row.assignedTo)}`
                         : ""}
                     </p>
                     <TaskAssigneesPreview
@@ -467,9 +468,9 @@ function AssigneeCell({ group }: { group: TaskGroup }) {
     return (
       <div className="flex items-center gap-2">
         <span className="grid size-7 place-items-center rounded-full border-2 border-white bg-navy text-[10px] font-semibold text-white dark:border-card">
-          {initials(person.fullName)}
+          {initials(formatStaffCardName(person))}
         </span>
-        <span className="font-sans text-sm text-slate-700 dark:text-slate-300">{person.fullName}</span>
+        <span className="font-sans text-sm text-slate-700 dark:text-slate-300">{formatStaffCardName(person)}</span>
       </div>
     );
   }
@@ -499,7 +500,9 @@ function initials(name: string) {
 function compareTasks(a: TeamTask, b: TeamTask, sortKey: SortKey, sortDir: "asc" | "desc") {
   const dir = sortDir === "asc" ? 1 : -1;
   if (sortKey === "assignee") {
-    return a.assignedTo.fullName.localeCompare(b.assignedTo.fullName) * dir;
+    return (
+      formatStaffCardName(a.assignedTo).localeCompare(formatStaffCardName(b.assignedTo)) * dir
+    );
   }
   if (sortKey === "title" || sortKey === "status" || sortKey === "priority") {
     return a[sortKey].localeCompare(b[sortKey]) * dir;

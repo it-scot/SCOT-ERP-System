@@ -10,7 +10,7 @@ import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect"
 import { useReassignTask } from "@/hooks/use-tasks";
 import { useUsers } from "@/hooks/use-users";
 import { resolveGroupAssignees, type TeamTask } from "@/lib/tasks";
-import { isInactiveStaff } from "@/lib/users";
+import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
 
 export function ReassignTaskDialog({
   open,
@@ -92,7 +92,7 @@ export function ReassignTaskDialog({
                   Reassign task
                 </h2>
                 <p className="mt-0.5 font-sans text-xs text-slate-500">
-                  Currently: {task.assignedTo.fullName}
+                  Currently: {formatStaffCardName(task.assignedTo)}
                 </p>
               </div>
               <button

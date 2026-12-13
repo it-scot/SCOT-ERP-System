@@ -44,6 +44,7 @@ import { NotificationBell } from "@/components/erp/notifications/NotificationBel
 import {
   canAccessBookings,
   canAccessEmployeeSelfService,
+  canAccessLeaveApprovals,
   canManageCampusHolidays,
   canManageClassrooms,
   canSeeEvaluation,
@@ -83,6 +84,7 @@ function navFor(
   const attendance = { to: "/attendance", label: "My Attendance", icon: Clock };
   const myLeaves = { to: "/leaves", label: "My Leaves", icon: CalendarCheck };
   const leaveApprovals = { to: "/leaves/approvals", label: "Leave Approvals", icon: ClipboardCheck };
+  const leaveRegister = { to: "/leaves/approvals", label: "Leave", icon: ClipboardCheck };
   const staffAttendance = { to: "/attendance", label: "Attendance", icon: Clock };
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
@@ -119,7 +121,7 @@ function navFor(
     return [
       overview,
       manage,
-      leaveApprovals,
+      leaveRegister,
       staffAttendance,
       holidays,
       helpdesk,
@@ -169,11 +171,13 @@ function navFor(
 
   if (view === "EMPLOYEE") {
     // My Assets lives under My Profile → Assets (not a sidebar item).
+    // Leave Approvals only when this staff member has direct reports.
     return [
       overview,
       attendance,
       myLeaves,
       myTasks,
+      ...(options?.hasTeam ? [leaveApprovals] : []),
       staff,
       helpdesk,
       bookings,
@@ -186,7 +190,7 @@ function navFor(
   }
 
   if (view === "COO") {
-    // COO-specific tools first, then the same personal modules as Employee.
+    // Leave for direct reports lives under Approvals → Leave (not a separate nav item).
     return withComingSoon(
       [
         overview,
@@ -417,7 +421,11 @@ function StaffShell({ children }: { children: ReactNode }) {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const staffDashboard = isStaffDashboard(view);
-  const hodPending = useHodPendingLeaves(staffDashboard ? actor.user?.id ?? null : null);
+  const canSuperviseLeaves =
+    view === "EMPLOYEE" || view === "HOD" || view === "COO";
+  const hodPending = useHodPendingLeaves(
+    canSuperviseLeaves ? actor.user?.id ?? null : null,
+  );
   const hasTeam = (hodPending.data?.subordinateCount ?? 0) > 0;
   const isFinanceHod =
     view === "HOD" &&
@@ -501,7 +509,7 @@ function StaffShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path === "/leaves/approvals") {
-      if (!isStaffDashboard(view) && view !== "HR") router.replace("/");
+      if (!canAccessLeaveApprovals(view)) router.replace("/");
     } else if (
       (path === "/leaves" || path.startsWith("/leaves/")) &&
       !canAccessEmployeeSelfService(view)

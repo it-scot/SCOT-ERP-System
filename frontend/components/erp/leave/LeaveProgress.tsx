@@ -11,12 +11,12 @@ const STEPS: Array<{
   Icon: LucideIcon;
 }> = [
   { key: "submitted", label: "Submitted", Icon: FilePenLine },
-  { key: "hod", label: "HOD approved", Icon: ThumbsUp },
+  { key: "supervisor", label: "Supervisor approved", Icon: ThumbsUp },
 ];
 
-export function leaveRejectedBy(status: LeaveStatus): "HOD" | null {
+export function leaveRejectedBy(status: LeaveStatus): "Supervisor" | null {
   if (status !== "REJECTED") return null;
-  return "HOD";
+  return "Supervisor";
 }
 
 export function LeaveProgress({
@@ -55,7 +55,7 @@ export function LeaveProgress({
           const label = rejectedHere
             ? status === "CANCELLED"
               ? "Cancelled"
-              : "HOD rejected"
+              : "Supervisor rejected"
             : step.label;
           return (
             <li key={step.key} className="relative z-10 flex flex-col items-center gap-1.5 text-center">
@@ -124,6 +124,6 @@ function stepIndex(status: LeaveStatus) {
   if (status === "APPROVED") return 1;
   if (status === "REJECTED") return 1;
   if (status === "CANCELLED") return 0;
-  // PENDING_HOD / legacy PENDING_HR
+  // PENDING_SUPERVISOR / legacy PENDING_HOD / PENDING_HR
   return 0;
 }

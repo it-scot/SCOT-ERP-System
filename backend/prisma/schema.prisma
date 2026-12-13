@@ -108,6 +108,8 @@ enum LeaveType {
 }
 
 enum LeaveStatus {
+  PENDING_SUPERVISOR
+  /// Legacy — migrated to PENDING_SUPERVISOR on read
   PENDING_HOD
   PENDING_HR
   APPROVED
@@ -617,7 +619,7 @@ model LeaveRequest {
   isHalfDay          Boolean             @default(false)
   reason             String              @db.Text
   attachmentUrl      String?             @db.Text
-  status             LeaveStatus         @default(PENDING_HOD)
+  status             LeaveStatus         @default(PENDING_SUPERVISOR)
   hodApprovedAt      DateTime?
   hodApprovedBy      User?               @relation("LeaveHodApprover", fields: [hodApprovedById], references: [id])
   hodApprovedById    String?

@@ -36,6 +36,7 @@ import {
   TICKET_STATUS_LABELS,
   type TicketListItem,
 } from "@/lib/tickets";
+import { formatStaffCardName } from "@/lib/users";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -195,7 +196,7 @@ export function TicketDrawer({
               <div>
                 <dt className="text-slate-500">Opened by</dt>
                 <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-100">
-                  {(detail?.createdBy ?? row.createdBy).fullName}
+                  {formatStaffCardName(detail?.createdBy ?? row.createdBy)}
                 </dd>
               </div>
               <div>

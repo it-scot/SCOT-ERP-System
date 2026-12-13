@@ -187,7 +187,14 @@ export type UserDetail = UserListItem & {
   spouse: SpouseInfo | null;
   children: ChildInfo[];
   secondaryRoles: SecondaryRoleInfo[];
-  supervisor: { id: string; fullName: string; email: string; employeeId: string | null } | null;
+  supervisor: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email: string;
+    employeeId: string | null;
+  } | null;
   shift: {
     id: string;
     name: string;
@@ -304,14 +311,14 @@ export function isInactiveStaff(user: { status: EmploymentStatus }) {
   return INACTIVE_EMPLOYMENT_STATUSES.includes(user.status);
 }
 
-/** Card / table list: firstName + lastName (falls back to fullName). */
+/** Card / table list: firstName + lastName (falls back to fullName, then "Staff"). */
 export function formatStaffCardName(user: {
   firstName?: string | null;
   lastName?: string | null;
-  fullName: string;
+  fullName?: string | null;
 }) {
   const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
-  return short || user.fullName;
+  return short || user.fullName?.trim() || "Staff";
 }
 
 /** Header / short display: Title + firstName + lastName (falls back to fullName). */
@@ -319,11 +326,10 @@ export function formatStaffHeaderName(user: {
   title?: Title | null;
   firstName?: string | null;
   lastName?: string | null;
-  fullName: string;
+  fullName?: string | null;
 }) {
   const title = user.title ? `${TITLE_LABELS[user.title]}. ` : "";
-  const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
-  return `${title}${short || user.fullName}`;
+  return `${title}${formatStaffCardName(user)}`;
 }
 
 export type UsersFilters = {

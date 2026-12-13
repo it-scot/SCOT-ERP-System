@@ -5,6 +5,7 @@ import type { Socket } from "socket.io-client";
 import { toast } from "sonner";
 import { ticketKeys } from "@/hooks/use-tickets";
 import type { TicketDetail, TicketListItem, TicketMessage, TicketStatus } from "@/lib/tickets";
+import { formatStaffCardName } from "@/lib/users";
 
 type TicketLivePayload = {
   ticketId: string;
@@ -97,7 +98,7 @@ function appendMessage(queryClient: QueryClient, userId: string, payload: Ticket
         body: message.body,
         createdAt: message.createdAt,
         senderId: message.senderId,
-        senderName: message.sender.fullName,
+        senderName: formatStaffCardName(message.sender),
       },
       _count: { messages: current._count.messages + 1 },
     };
@@ -126,7 +127,7 @@ function appendMessage(queryClient: QueryClient, userId: string, payload: Ticket
             body: message.body,
             createdAt: message.createdAt,
             senderId: message.senderId,
-            senderName: message.sender.fullName,
+            senderName: formatStaffCardName(message.sender),
           },
           unreadCount: item.unreadCount + (fromOther ? 1 : 0),
           _count: { messages: item._count.messages + 1 },

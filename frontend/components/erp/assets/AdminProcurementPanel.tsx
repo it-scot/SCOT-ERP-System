@@ -19,6 +19,7 @@ import {
   type ProcurementRequest,
   type Quotation,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -247,7 +248,7 @@ export function AdminProcurementPanel({
                       <ProcurementCategoryBadge category={request.category ?? "IT"} />
                     </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
-                      Qty {request.quantity} · requested by {request.requestedBy.fullName}
+                      Qty {request.quantity} · requested by {formatStaffCardName(request.requestedBy)}
                       {request.linkedTicket
                         ? ` · ${request.linkedTicket.ticketNo} · ${request.linkedTicket.title}`
                         : ""}

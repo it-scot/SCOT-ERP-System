@@ -11,7 +11,7 @@ import {
   isMessageReadByCounterpart,
   type TicketMessage,
 } from "@/lib/tickets";
-import { initials, type Role } from "@/lib/users";
+import { formatStaffCardName, initials, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 function ChatAvatar({
@@ -139,9 +139,14 @@ export function TicketChat({
             const lastRead = mine && isMessageReadByCounterpart(last.createdAt, counterpartLastReadAt);
             return (
               <div key={first.id} className={cn("flex gap-2", mine && "flex-row-reverse")}>
-                <ChatAvatar name={first.sender.fullName} photoUrl={first.sender.profileImageUrl} />
+                <ChatAvatar
+                  name={formatStaffCardName(first.sender)}
+                  photoUrl={first.sender.profileImageUrl}
+                />
                 <div className={cn("max-w-[80%] space-y-1", mine && "text-right")}>
-                  <p className="font-sans text-[11px] text-slate-500">{first.sender.fullName}</p>
+                  <p className="font-sans text-[11px] text-slate-500">
+                    {formatStaffCardName(first.sender)}
+                  </p>
                   {group.map((message) => (
                     <div
                       key={message.id}

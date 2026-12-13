@@ -19,6 +19,7 @@ import {
   formatMinutes,
   type BookingRecord,
 } from "@/lib/bookings";
+import { formatStaffCardName } from "@/lib/users";
 import {
   managedHolidaysOnDate,
   type ManagedHoliday,
@@ -466,7 +467,7 @@ export function BookingMonthCalendar({
                           ? `${formatMinutes(window.startMin)} – ${formatMinutes(window.endMin)}`
                           : "—"}
                         {" · "}
-                        {booking.user.fullName}
+                        {formatStaffCardName(booking.user)}
                       </span>
                     </span>
                   </button>

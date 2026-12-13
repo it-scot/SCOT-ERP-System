@@ -14,6 +14,7 @@ import {
   STATUS_LABELS,
   TITLE_LABELS,
   formatProfileDate,
+  formatStaffCardName,
   type UserDetail,
 } from "@/lib/users";
 
@@ -129,7 +130,10 @@ export function ProfileOverview({
             <Field label="Role" value={ROLE_LABELS[user.role]} />
             <Field label="Staff type" value={STAFF_TYPE_LABELS[user.staffType]} />
             <Field label="Status" value={STATUS_LABELS[user.status]} />
-            <Field label="Supervisor" value={user.supervisor?.fullName} />
+            <Field
+              label="Supervisor"
+              value={user.supervisor ? formatStaffCardName(user.supervisor) : undefined}
+            />
             {user.probationEndDate && (
               <Field label="Probation ends" value={formatProfileDate(user.probationEndDate)} />
             )}

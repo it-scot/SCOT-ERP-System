@@ -6,7 +6,7 @@ import {
   type TaskGroupAssignee,
   type TeamTask,
 } from "@/lib/tasks";
-import { ROLE_LABELS, type Role } from "@/lib/users";
+import { formatStaffCardName, ROLE_LABELS, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 function roleLabel(role: string) {
@@ -45,11 +45,11 @@ export function TaskAssigneesList({
           const content = (
             <div className="flex min-w-0 items-center gap-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy text-[11px] font-semibold text-white ring-2 ring-white dark:ring-card">
-                {initials(row.assignedTo.fullName)}
+                {initials(formatStaffCardName(row.assignedTo))}
               </span>
               <span className="min-w-0">
                 <span className="block truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {row.assignedTo.fullName}
+                  {formatStaffCardName(row.assignedTo)}
                 </span>
                 <span className="block truncate font-sans text-[11px] text-slate-500 dark:text-slate-400">
                   {roleLabel(row.assignedTo.role)}
@@ -117,10 +117,10 @@ export function TaskAssigneesPreview({
         {preview.map((row) => (
           <span
             key={row.taskId}
-            title={row.assignedTo.fullName}
+            title={formatStaffCardName(row.assignedTo)}
             className="grid size-7 place-items-center rounded-full border-2 border-white bg-navy text-[10px] font-semibold text-white dark:border-card"
           >
-            {initials(row.assignedTo.fullName)}
+            {initials(formatStaffCardName(row.assignedTo))}
           </span>
         ))}
         {overflow > 0 && (

@@ -1,5 +1,12 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { Gender, MaritalStatus, StaffType, UserDepartment, WorkSchedule } from "@/lib/users";
+import {
+  formatStaffCardName,
+  type Gender,
+  type MaritalStatus,
+  type StaffType,
+  type UserDepartment,
+  type WorkSchedule,
+} from "@/lib/users";
 
 export type LeaveType =
   | "ANNUAL"
@@ -13,6 +20,7 @@ export type LeaveType =
   | "HALF_DAY";
 
 export type LeaveStatus =
+  | "PENDING_SUPERVISOR"
   | "PENDING_HOD"
   | "PENDING_HR"
   | "APPROVED"
@@ -85,6 +93,8 @@ export type LeaveRequestUser = {
 export type LeaveApprover = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
 } | null;
 
@@ -146,8 +156,17 @@ export const SHORT_LEAVE_LABELS: Record<ShortLeaveDuration, string> = {
 
 export const SHORT_LEAVE_OPTIONS: ShortLeaveDuration[] = ["MIN_30", "HOUR_1", "HOUR_1_5"];
 
-export const ACTIVE_LEAVE_STATUSES: LeaveStatus[] = ["PENDING_HOD", "PENDING_HR", "APPROVED"];
-export const PENDING_LEAVE_STATUSES: LeaveStatus[] = ["PENDING_HOD", "PENDING_HR"];
+export const ACTIVE_LEAVE_STATUSES: LeaveStatus[] = [
+  "PENDING_SUPERVISOR",
+  "PENDING_HOD",
+  "PENDING_HR",
+  "APPROVED",
+];
+export const PENDING_LEAVE_STATUSES: LeaveStatus[] = [
+  "PENDING_SUPERVISOR",
+  "PENDING_HOD",
+  "PENDING_HR",
+];
 
 export const APPLY_LEAVE_TYPES: LeaveType[] = [
   "CASUAL",
@@ -174,12 +193,24 @@ export const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
 };
 
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
-  PENDING_HOD: "Pending HOD",
-  PENDING_HR: "Pending HR",
+  PENDING_SUPERVISOR: "Pending Supervisor",
+  PENDING_HOD: "Pending Supervisor",
+  PENDING_HR: "Pending Supervisor",
   APPROVED: "Approved",
   REJECTED: "Rejected",
   CANCELLED: "Cancelled",
 };
+
+/** First + last name in leave lists (delegates to formatStaffCardName). */
+export function formatLeaveStaffName(
+  user?: {
+    firstName?: string | null;
+    lastName?: string | null;
+    fullName?: string | null;
+  } | null,
+) {
+  return formatStaffCardName(user ?? {});
+}
 
 export const PRIMARY_LEAVE_TYPES: LeaveType[] = ["ANNUAL", "CASUAL"];
 
@@ -348,7 +379,11 @@ export function formatLeaveDuration(row: Pick<LeaveRequest, "type" | "shortLeave
 }
 
 export function isPendingLeave(status: LeaveStatus) {
-  return status === "PENDING_HOD" || status === "PENDING_HR";
+  return (
+    status === "PENDING_SUPERVISOR" ||
+    status === "PENDING_HOD" ||
+    status === "PENDING_HR"
+  );
 }
 
 /** @deprecated HOD-only approval; always false. */

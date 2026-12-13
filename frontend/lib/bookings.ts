@@ -103,7 +103,9 @@ export type BookingRecord = {
   projectorReason: string | null;
   specialNote: string | null;
   department: { id: string; name: string } | null;
-  bookedFor: Array<{ user: { id: string; fullName: string } }>;
+  bookedFor: Array<{
+    user: { id: string; fullName: string; firstName?: string | null; lastName?: string | null };
+  }>;
   status: BookingStatus;
   cancelledReason: string | null;
   isRecurring: boolean;
@@ -116,7 +118,14 @@ export type BookingRecord = {
     quantity: number;
     facilityType: { id: string; name: string } | null;
   }>;
-  user: { id: string; fullName: string; employeeId: string | null; role: Role };
+  user: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    employeeId: string | null;
+    role: Role;
+  };
   classroom: {
     id: string;
     name: string;

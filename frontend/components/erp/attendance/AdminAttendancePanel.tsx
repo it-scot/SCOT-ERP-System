@@ -21,7 +21,7 @@ import { useDepartments } from "@/hooks/use-departments";
 import { useLeaveBalances } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
-import { isInactiveStaff } from "@/lib/users";
+import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
 import { downloadAttendancePdf } from "@/lib/attendance-report";
 import { MONTH_LABELS, toAttendanceRegisterRecords } from "@/lib/attendance";
 
@@ -59,7 +59,9 @@ export function AdminAttendancePanel({
       departmentId === ALL
         ? allStaff
         : allStaff.filter((user) => user.departmentId === departmentId);
-    return [...scoped].sort((a, b) => a.fullName.localeCompare(b.fullName));
+    return [...scoped].sort((a, b) =>
+      formatStaffCardName(a).localeCompare(formatStaffCardName(b)),
+    );
   }, [allStaff, departmentId]);
 
   useEffect(() => {
@@ -86,7 +88,10 @@ export function AdminAttendancePanel({
   const employeeLabel =
     employeeId === ALL
       ? "All employees"
-      : (employees.find((user) => user.id === employeeId)?.fullName ?? "All employees");
+      : (() => {
+          const picked = employees.find((user) => user.id === employeeId);
+          return picked ? formatStaffCardName(picked) : "All employees";
+        })();
 
   const registerRows = viewingAll
     ? (registerQuery.data?.records ?? [])
@@ -199,7 +204,7 @@ export function AdminAttendancePanel({
                 <SelectItem value={ALL}>All employees</SelectItem>
                 {employees.map((user) => (
                   <SelectItem key={user.id} value={user.id}>
-                    {user.fullName}
+                    {formatStaffCardName(user)}
                     {user.employeeId ? ` (${user.employeeId})` : ""}
                   </SelectItem>
                 ))}

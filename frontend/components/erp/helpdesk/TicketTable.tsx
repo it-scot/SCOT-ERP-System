@@ -24,6 +24,7 @@ import {
   type TicketListItem,
   type TicketPriority,
 } from "@/lib/tickets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 8;
@@ -256,7 +257,7 @@ export function TicketTable({
                         </p>
                       )}
                     </td>
-                    {isDi && <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{ticket.createdBy.fullName}</td>}
+                    {isDi && <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{formatStaffCardName(ticket.createdBy)}</td>}
                     <td className="px-4 py-3 text-xs text-slate-500">{raiserDepartment(ticket)}</td>
                     <td className="px-4 py-3 text-xs text-slate-500">{TICKET_CATEGORY_LABELS[ticket.category]}</td>
                     {isDi && (

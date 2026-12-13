@@ -41,6 +41,7 @@ import {
   type AssetAssignment,
   type AssetCategory,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
@@ -125,7 +126,11 @@ export function AssetAssignmentsPanel({
       const staff = usersQuery.data?.find((user) => user.id === row.userId);
       byUser.set(row.userId, {
         userId: row.userId,
-        fullName: row.user?.fullName ?? staff?.fullName ?? "Unknown staff",
+        fullName: formatStaffCardName({
+          fullName: row.user?.fullName ?? staff?.fullName ?? "Unknown staff",
+          firstName: row.user?.firstName ?? staff?.firstName,
+          lastName: row.user?.lastName ?? staff?.lastName,
+        }),
         employeeId: row.user?.employeeId ?? staff?.employeeId ?? null,
         email: row.user?.email ?? staff?.email ?? null,
         departmentName:

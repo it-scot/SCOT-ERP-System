@@ -23,6 +23,7 @@ import {
   policyStatusBadgeClass,
   type PolicyDocument,
 } from "@/lib/policies";
+import { formatStaffCardName } from "@/lib/users";
 import { usePolicyVersions } from "@/hooks/use-policies";
 import type { Role } from "@/lib/users";
 import { PolicyVersionTimeline } from "@/components/erp/policies/PolicyVersionTimeline";
@@ -215,7 +216,7 @@ export function PolicyDrawer({
                   <MetaRow
                     icon={UserRound}
                     label="Uploaded by"
-                    value={doc.uploadedBy.fullName}
+                    value={formatStaffCardName(doc.uploadedBy)}
                   />
                   <MetaRow
                     icon={CalendarDays}
@@ -226,7 +227,7 @@ export function PolicyDrawer({
                     <MetaRow
                       icon={UserCheck}
                       label="Reviewed by"
-                      value={doc.reviewedBy.fullName}
+                      value={formatStaffCardName(doc.reviewedBy)}
                       tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
                     />
                   )}

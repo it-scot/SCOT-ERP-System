@@ -29,7 +29,14 @@ const letterSelect = {
   createdAt: true,
   updatedAt: true,
   uploadedBy: {
-    select: { id: true, fullName: true, email: true, role: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+    },
   },
 } satisfies Prisma.LetterSelect;
 

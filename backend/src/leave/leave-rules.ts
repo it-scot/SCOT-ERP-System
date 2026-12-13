@@ -21,6 +21,7 @@ export const SHORT_LEAVE_HOURS: Record<ShortLeaveDuration, number> = {
 };
 
 export const ACTIVE_LEAVE_STATUSES = [
+  'PENDING_SUPERVISOR',
   'PENDING_HOD',
   'PENDING_HR',
   'APPROVED',

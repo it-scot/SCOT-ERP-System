@@ -19,7 +19,7 @@ import {
   findActiveDepartmentHodId,
   reportsToDepartmentHod,
 } from '../common/department-hod';
-import { ACTIVE_EMPLOYMENT_STATUSES } from '../common/role-limits';
+import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -80,10 +80,22 @@ const requestInclude = {
     },
   },
   hodApprovedBy: {
-    select: { id: true, fullName: true, employeeId: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      employeeId: true,
+    },
   },
   hrApprovedBy: {
-    select: { id: true, fullName: true, employeeId: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      employeeId: true,
+    },
   },
 } satisfies Prisma.LeaveRequestInclude;
 
@@ -148,7 +160,7 @@ export class LeaveRequestsService {
         isHalfDay: parsed.isHalfDay,
         reason: parsed.reason,
         attachmentUrl: parsed.attachmentUrl,
-        status: LeaveStatus.PENDING_HOD,
+        status: LeaveStatus.PENDING_SUPERVISOR,
       },
       include: requestInclude,
     });
@@ -161,7 +173,7 @@ export class LeaveRequestsService {
 
   async findMine(userId: string, year?: number) {
     await this.loadApplicant(userId);
-    await this.migrateLegacyPendingHr();
+    await this.migrateLegacyPendingStatuses();
 
     const where: Prisma.LeaveRequestWhereInput = { userId };
     if (year) {
@@ -204,6 +216,7 @@ export class LeaveRequestsService {
       throw new ForbiddenException('You can only cancel your own leave requests');
     }
     if (
+      row.status !== LeaveStatus.PENDING_SUPERVISOR &&
       row.status !== LeaveStatus.PENDING_HOD &&
       row.status !== LeaveStatus.PENDING_HR
     ) {
@@ -305,16 +318,18 @@ export class LeaveRequestsService {
   }
 
   async findPendingForHod(hodUserId: string) {
-    const hod = await this.loadActor(hodUserId);
-    await this.migrateLegacyPendingHr();
+    await this.loadActor(hodUserId);
+    await this.migrateLegacyPendingStatuses();
 
-    const reportFilter = await this.hodReportFilter(hod);
+    const reportFilter: Prisma.UserWhereInput = { supervisorId: hodUserId };
 
     const [subordinateCount, rows] = await this.prisma.$transaction([
       this.prisma.user.count({ where: reportFilter }),
       this.prisma.leaveRequest.findMany({
         where: {
-          status: LeaveStatus.PENDING_HOD,
+          status: {
+            in: [LeaveStatus.PENDING_SUPERVISOR, LeaveStatus.PENDING_HOD],
+          },
           userId: { not: hodUserId },
           user: reportFilter,
         },
@@ -338,7 +353,7 @@ export class LeaveRequestsService {
     if (actor.role !== Role.HR) {
       throw new ForbiddenException('Only HR can view the leave register');
     }
-    await this.migrateLegacyPendingHr();
+    await this.migrateLegacyPendingStatuses();
 
     const rows = await this.prisma.leaveRequest.findMany({
       where: {
@@ -357,7 +372,7 @@ export class LeaveRequestsService {
   }
 
   async approveByHod(id: string, actorUserId: string) {
-    const row = await this.requirePendingForHod(id, actorUserId);
+    const row = await this.requirePendingForSupervisor(id, actorUserId);
     const actor = await this.loadActor(actorUserId);
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -379,20 +394,21 @@ export class LeaveRequestsService {
 
     const leaveLabel = LEAVE_TYPE_LABELS[updated.type];
     const span = formatLeaveSpan(updated.startDate, updated.endDate);
+    const applicantName = formatPersonName(updated.user);
 
     await this.notifyLeave(
       updated.userId,
       NotificationType.LEAVE_HOD_APPROVED,
       'Leave approved',
-      `${actor.fullName} approved your ${leaveLabel} (${span}). Remember to set Google Calendar to Out of Office.`,
+      `${formatPersonName(actor)} approved your ${leaveLabel} (${span}). Remember to set Google Calendar to Out of Office.`,
       updated.id,
     );
 
     await this.notifyActiveHrUsers(
       updated.userId,
       NotificationType.LEAVE_HOD_APPROVED,
-      'Leave approved by HOD',
-      `${updated.user.fullName}'s ${leaveLabel} (${span}) was approved by ${actor.fullName}.`,
+      'Leave approved by supervisor',
+      `${applicantName}'s ${leaveLabel} (${span}) was approved by ${formatPersonName(actor)}.`,
       updated.id,
     );
 
@@ -401,26 +417,27 @@ export class LeaveRequestsService {
   }
 
   async rejectByHod(id: string, actorUserId: string, reason: string) {
-    const row = await this.requirePendingForHod(id, actorUserId);
+    const row = await this.requirePendingForSupervisor(id, actorUserId);
     const rejectionReason = reason.trim();
     const updated = await this.rejectPending(row.id, row, rejectionReason, actorUserId);
     const actor = await this.loadActor(actorUserId);
     const leaveLabel = LEAVE_TYPE_LABELS[updated.type];
     const span = formatLeaveSpan(updated.startDate, updated.endDate);
+    const applicantName = formatPersonName(updated.user);
 
     await this.notifyLeave(
       updated.userId,
       NotificationType.LEAVE_REJECTED,
-      'Leave declined by HOD',
-      `${actor.fullName} declined your ${leaveLabel} (${span}): ${rejectionReason}`,
+      'Leave declined by supervisor',
+      `${formatPersonName(actor)} declined your ${leaveLabel} (${span}): ${rejectionReason}`,
       updated.id,
     );
 
     await this.notifyActiveHrUsers(
       updated.userId,
       NotificationType.LEAVE_REJECTED,
-      'Leave declined by HOD',
-      `${updated.user.fullName}'s ${leaveLabel} (${span}) was declined by ${actor.fullName}: ${rejectionReason}`,
+      'Leave declined by supervisor',
+      `${applicantName}'s ${leaveLabel} (${span}) was declined by ${formatPersonName(actor)}: ${rejectionReason}`,
       updated.id,
     );
 
@@ -711,7 +728,13 @@ export class LeaveRequestsService {
     const rows = await this.prisma.leaveRequest.findMany({
       where: {
         userId,
-        status: { in: [LeaveStatus.PENDING_HOD, LeaveStatus.PENDING_HR] },
+        status: {
+          in: [
+            LeaveStatus.PENDING_SUPERVISOR,
+            LeaveStatus.PENDING_HOD,
+            LeaveStatus.PENDING_HR,
+          ],
+        },
         startDate: { lte: yearEnd },
         endDate: { gte: yearStart },
       },
@@ -842,8 +865,8 @@ export class LeaveRequestsService {
     }
   }
 
-  private async requirePendingForHod(id: string, actorUserId: string) {
-    const actor = await this.loadActor(actorUserId);
+  private async requirePendingForSupervisor(id: string, actorUserId: string) {
+    await this.loadActor(actorUserId);
     const row = await this.prisma.leaveRequest.findUnique({
       where: { id },
       include: {
@@ -863,12 +886,18 @@ export class LeaveRequestsService {
     if (row.userId === actorUserId) {
       throw new ForbiddenException('You cannot approve your own leave');
     }
-    const canAct = await this.isHodOfApplicant(actor, row.user);
-    if (!canAct) {
-      throw new ForbiddenException('You can only act on leave from your direct reports');
+    if (row.user.supervisorId !== actorUserId) {
+      throw new ForbiddenException(
+        'You can only act on leave from staff who report to you',
+      );
     }
-    if (row.status !== LeaveStatus.PENDING_HOD) {
-      throw new BadRequestException('This leave is not waiting for HOD approval');
+    if (
+      row.status !== LeaveStatus.PENDING_SUPERVISOR &&
+      row.status !== LeaveStatus.PENDING_HOD
+    ) {
+      throw new BadRequestException(
+        'This leave is not waiting for supervisor approval',
+      );
     }
     return row;
   }
@@ -879,6 +908,8 @@ export class LeaveRequestsService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         role: true,
         departmentId: true,
       },
@@ -887,47 +918,6 @@ export class LeaveRequestsService {
       throw new NotFoundException(`User ${userId} not found`);
     }
     return user;
-  }
-
-  /** Direct reports, plus same-department staff still missing a supervisor link. */
-  private async hodReportFilter(hod: {
-    id: string;
-    role: Role;
-    departmentId: string | null;
-  }): Promise<Prisma.UserWhereInput> {
-    const or: Prisma.UserWhereInput[] = [{ supervisorId: hod.id }];
-    if (hod.role === Role.HOD && hod.departmentId) {
-      or.push({
-        supervisorId: null,
-        departmentId: hod.departmentId,
-        role: { notIn: [Role.HOD, Role.COO] },
-        isSystemAdmin: false,
-        status: { in: ACTIVE_EMPLOYMENT_STATUSES },
-      });
-    }
-    return { OR: or };
-  }
-
-  private async isHodOfApplicant(
-    actor: { id: string; role: Role; departmentId: string | null },
-    applicant: {
-      id: string;
-      role: Role;
-      supervisorId: string | null;
-      departmentId: string | null;
-    },
-  ) {
-    if (applicant.supervisorId === actor.id) return true;
-    if (
-      actor.role === Role.HOD &&
-      actor.departmentId &&
-      !applicant.supervisorId &&
-      applicant.departmentId === actor.departmentId &&
-      reportsToDepartmentHod(applicant.role)
-    ) {
-      return true;
-    }
-    return false;
   }
 
   /**
@@ -1051,22 +1041,10 @@ export class LeaveRequestsService {
   }
 
   private async notifyApproversOnSubmit(row: LeaveRequestWithUser) {
-    const applicantName = row.user.fullName;
+    const applicantName = formatPersonName(row.user);
     const leaveLabel = LEAVE_TYPE_LABELS[row.type];
     const span = formatLeaveSpan(row.startDate, row.endDate);
     const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
-
-    // HOD applicants skip self-approval: notify HR (register), not themselves.
-    if (row.user.role === Role.HOD) {
-      await this.notifyActiveHrUsers(
-        row.userId,
-        NotificationType.LEAVE_SUBMITTED,
-        'New leave request (HOD)',
-        message,
-        row.id,
-      );
-      return;
-    }
 
     let supervisorId = row.user.supervisorId;
     if (!supervisorId || supervisorId === row.userId) {
@@ -1076,20 +1054,19 @@ export class LeaveRequestsService {
         row.userId,
       );
     }
-    if (!supervisorId || supervisorId === row.userId) {
-      // No department HOD yet — still surface to HR so the request is not lost.
-      await this.notifyActiveHrUsers(
-        row.userId,
+    if (supervisorId && supervisorId !== row.userId) {
+      await this.notifyLeave(
+        supervisorId,
         NotificationType.LEAVE_SUBMITTED,
         'New leave request',
         message,
         row.id,
       );
-      return;
     }
 
-    await this.notifyLeave(
-      supervisorId,
+    // HR always gets a copy (view-only register).
+    await this.notifyActiveHrUsers(
+      row.userId,
       NotificationType.LEAVE_SUBMITTED,
       'New leave request',
       message,
@@ -1140,12 +1117,17 @@ export class LeaveRequestsService {
   }
 
   /**
-   * Legacy two-step flow cleanup (safe for balances/history):
+   * Legacy cleanup (safe for balances/history):
    * - PENDING_HR with HOD stamp → APPROVED + deduct once
-   * - PENDING_HR without HOD stamp → PENDING_HOD for the supervisor
+   * - PENDING_HR without stamp / PENDING_HOD → PENDING_SUPERVISOR
    */
-  private async migrateLegacyPendingHr() {
-    const legacy = await this.prisma.leaveRequest.findMany({
+  private async migrateLegacyPendingStatuses() {
+    await this.prisma.leaveRequest.updateMany({
+      where: { status: LeaveStatus.PENDING_HOD },
+      data: { status: LeaveStatus.PENDING_SUPERVISOR },
+    });
+
+    const legacyHr = await this.prisma.leaveRequest.findMany({
       where: { status: LeaveStatus.PENDING_HR },
       select: {
         id: true,
@@ -1161,7 +1143,7 @@ export class LeaveRequestsService {
       },
     });
 
-    for (const row of legacy) {
+    for (const row of legacyHr) {
       if (row.hodApprovedAt) {
         await this.prisma.$transaction(async (tx) => {
           if (!row.balanceDeducted) {
@@ -1181,7 +1163,7 @@ export class LeaveRequestsService {
 
       await this.prisma.leaveRequest.update({
         where: { id: row.id },
-        data: { status: LeaveStatus.PENDING_HOD },
+        data: { status: LeaveStatus.PENDING_SUPERVISOR },
       });
     }
   }
@@ -1207,3 +1189,4 @@ function formatLeaveSpan(start: Date, end: Date) {
   const to = end.toISOString().slice(0, 10);
   return from === to ? from : `${from} → ${to}`;
 }
+

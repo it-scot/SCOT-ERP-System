@@ -12,6 +12,7 @@ import {
   Prisma,
   Role,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import {
   assertUpload,
   fileExtension,
@@ -59,6 +60,8 @@ const policySelect = {
     select: {
       id: true,
       fullName: true,
+      firstName: true,
+      lastName: true,
       email: true,
       employeeId: true,
       role: true,
@@ -68,6 +71,8 @@ const policySelect = {
     select: {
       id: true,
       fullName: true,
+      firstName: true,
+      lastName: true,
       email: true,
       employeeId: true,
       role: true,
@@ -245,7 +250,7 @@ export class PoliciesService {
         userId: coo.id,
         type: NotificationType.POLICY_UPLOADED,
         title: 'Policy awaiting approval',
-        message: `${uploader.fullName} uploaded "${policy.title}" (${type.name})${amendmentLabel}.`,
+        message: `${formatPersonName(uploader)} uploaded "${policy.title}" (${type.name})${amendmentLabel}.`,
         policyDocumentId: policy.id,
       });
     }
@@ -281,7 +286,7 @@ export class PoliciesService {
       userId: policy.uploadedById,
       type: NotificationType.POLICY_APPROVED,
       title: 'Policy approved',
-      message: `"${policy.title}" (v${policy.version}) was approved by ${coo.fullName}.`,
+      message: `"${policy.title}" (v${policy.version}) was approved by ${formatPersonName(coo)}.`,
       policyDocumentId: policy.id,
     });
 
@@ -317,7 +322,7 @@ export class PoliciesService {
       userId: policy.uploadedById,
       type: NotificationType.POLICY_REJECTED,
       title: 'Policy rejected',
-      message: `"${policy.title}" (v${policy.version}) was rejected by ${coo.fullName}: ${reason}`,
+      message: `"${policy.title}" (v${policy.version}) was rejected by ${formatPersonName(coo)}: ${reason}`,
       policyDocumentId: policy.id,
     });
 
@@ -402,6 +407,8 @@ export class PoliciesService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         email: true,
         role: true,
         status: true,

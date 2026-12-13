@@ -34,7 +34,7 @@ import {
   formatWorkingDays,
   parseTimeToMinutes,
 } from "@/lib/shifts";
-import { STAFF_TYPE_LABELS, type UserDetail } from "@/lib/users";
+import { formatStaffCardName, STAFF_TYPE_LABELS, type UserDetail } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const OT_CYCLE_MINUTES = 30;
@@ -205,7 +205,7 @@ export function Dashboard() {
           {
             label: "Leave Approvals",
             icon: ClipboardCheck,
-            desc: "Review team leave requests",
+            desc: "Review leave from your reports",
             href: "/leaves/approvals",
           },
         ]
@@ -222,8 +222,8 @@ export function Dashboard() {
           {
             label: "Approvals",
             icon: ClipboardCheck,
-            desc: "Policy and procurement approvals",
-            href: "/approvals",
+            desc: "Leave, policy, and procurement approvals",
+            href: "/approvals?tab=leave",
           },
         ]
       : []),
@@ -458,7 +458,7 @@ export function Dashboard() {
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{task.title}</span>
                   <span className="mt-0.5 block text-xs text-slate-500">
-                    {view === "HOD" ? task.assignedTo.fullName : "Due"} · {formatTaskDate(task.dueDate)}
+                    {view === "HOD" ? formatStaffCardName(task.assignedTo) : "Due"} · {formatTaskDate(task.dueDate)}
                   </span>
                 </span>
                 <StatusPill status={TASK_STATUS_LABELS[task.status]} />

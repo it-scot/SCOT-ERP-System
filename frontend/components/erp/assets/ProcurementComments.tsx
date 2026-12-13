@@ -11,6 +11,7 @@ import {
   useProcurementComments,
 } from "@/hooks/use-assets";
 import { formatAssetDateTime, type ProcurementComment } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -123,7 +124,7 @@ export function ProcurementComments({
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <p className="font-sans text-xs font-semibold text-slate-800 dark:text-slate-100">
-                      {comment.author.fullName}
+                      {formatStaffCardName(comment.author)}
                     </p>
                     <p className="font-sans text-[10px] text-slate-400">
                       {formatAssetDateTime(comment.createdAt)}

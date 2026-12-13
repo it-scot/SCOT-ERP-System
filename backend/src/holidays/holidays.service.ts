@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ManagedHolidayType, Prisma, Role } from '@prisma/client';
 import { colomboDayBounds } from '../bookings/booking-rules';
+import { formatPersonName } from '../common/person-name';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateHolidayDto, CreateHolidaysBulkDto } from './dto/create-holiday.dto';
 import type { FindHolidaysQueryDto } from './dto/find-holidays-query.dto';
@@ -22,7 +23,9 @@ const holidaySelect = {
   createdById: true,
   createdAt: true,
   updatedAt: true,
-  createdBy: { select: { id: true, fullName: true } },
+  createdBy: {
+    select: { id: true, fullName: true, firstName: true, lastName: true },
+  },
 } satisfies Prisma.ManagedHolidaySelect;
 
 @Injectable()
@@ -234,7 +237,7 @@ export class HolidaysService {
       disableBooking: row.disableBooking,
       note: row.note,
       createdById: row.createdById,
-      createdByName: row.createdBy.fullName,
+      createdByName: formatPersonName(row.createdBy),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

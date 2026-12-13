@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { formatStaffCardName } from "@/lib/users";
 import {
   formatAssetDateTime,
   formatMoney,
@@ -89,7 +90,7 @@ function StageDetails({
     return (
       <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
         <p>
-          Requested by <span className="font-medium">{request.requestedBy.fullName}</span>
+          Requested by <span className="font-medium">{formatStaffCardName(request.requestedBy)}</span>
         </p>
         <p>Created {formatAssetDateTime(request.createdAt)}</p>
         <p>Qty {request.quantity}</p>
@@ -153,7 +154,7 @@ function StageDetails({
         {stepKey === "PENDING_COO" && isNonIt && request.verifiedAt && (
           <p className="text-slate-500">
             Sent to COO {formatAssetDateTime(request.verifiedAt)}
-            {request.verifiedBy ? ` by ${request.verifiedBy.fullName}` : ""}
+            {request.verifiedBy ? ` by ${formatStaffCardName(request.verifiedBy)}` : ""}
           </p>
         )}
       </div>
@@ -170,7 +171,9 @@ function StageDetails({
       <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
         <p>
           Verified by{" "}
-          <span className="font-medium">{request.verifiedBy?.fullName ?? "DI"}</span>
+          <span className="font-medium">
+            {request.verifiedBy ? formatStaffCardName(request.verifiedBy) : "DI"}
+          </span>
         </p>
         {request.verifiedAt && <p>{formatAssetDateTime(request.verifiedAt)}</p>}
         {selected && (
@@ -195,7 +198,9 @@ function StageDetails({
         <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
           <p>
             Approved by{" "}
-            <span className="font-medium">{request.cooApprovedBy?.fullName ?? "COO"}</span>
+            <span className="font-medium">
+              {request.cooApprovedBy ? formatStaffCardName(request.cooApprovedBy) : "COO"}
+            </span>
           </p>
           {request.cooApprovedAt && <p>{formatAssetDateTime(request.cooApprovedAt)}</p>}
         </div>

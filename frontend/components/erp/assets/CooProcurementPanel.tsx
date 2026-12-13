@@ -13,6 +13,7 @@ import {
   ProcurementStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
 import { formatMoney, isNonItProcurement, type ProcurementRequest } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -130,7 +131,7 @@ export function CooProcurementPanel({
                       <ProcurementCategoryBadge category={request.category ?? "IT"} />
                     </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
-                      Qty {request.quantity} · {request.requestedBy.fullName}
+                      Qty {request.quantity} · {formatStaffCardName(request.requestedBy)}
                       {request.linkedTicket ? ` · ${request.linkedTicket.ticketNo}` : ""}
                       {isNonItProcurement(request) ? " · Admin-led Non-IT" : ""}
                     </p>

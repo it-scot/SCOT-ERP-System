@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 
 export type TicketCategory = "NETWORK" | "HARDWARE" | "SOFTWARE" | "ACCOUNT" | "OTHER";
 export type TicketPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -9,6 +9,8 @@ export type TicketSolvingType = "ONSITE" | "REMOTE";
 export type TicketPerson = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   email: string;
   employeeId: string | null;
   role: Role;
@@ -222,7 +224,7 @@ export function raiserDepartment(ticket: Pick<TicketListItem, "createdBy">) {
 }
 
 export function formatAssignees(assignees: TicketPerson[] | undefined) {
-  const names = (assignees ?? []).map((person) => person.fullName);
+  const names = (assignees ?? []).map((person) => formatStaffCardName(person));
   if (names.length === 0) return "Unassigned";
   if (names.length === 1) return names[0] ?? "Unassigned";
   return `${names[0]} +${names.length - 1}`;

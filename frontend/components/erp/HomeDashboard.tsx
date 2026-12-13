@@ -84,7 +84,7 @@ function HrDashboard() {
           href="/leaves/approvals"
           className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
-          Leave Approvals
+          Leave
         </Link>
         <Link
           href="/policies"

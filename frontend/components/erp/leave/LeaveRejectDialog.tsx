@@ -7,6 +7,7 @@ import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { WriteButton } from "@/components/erp/WriteButton";
 import {
   formatLeaveDateRange,
+  formatLeaveStaffName,
   LEAVE_TYPE_LABELS,
   type LeaveRequest,
 } from "@/lib/leave";
@@ -58,7 +59,7 @@ export function LeaveRejectDialog({
                   Decline leave
                 </h2>
                 <p className="mt-1 break-words font-sans text-xs text-slate-500 [overflow-wrap:anywhere]">
-                  {request.user?.fullName ?? "Staff"} · {LEAVE_TYPE_LABELS[request.type]} ·{" "}
+                  {formatLeaveStaffName(request.user)} · {LEAVE_TYPE_LABELS[request.type]} ·{" "}
                   {formatLeaveDateRange(request.startDate, request.endDate)}
                 </p>
               </div>

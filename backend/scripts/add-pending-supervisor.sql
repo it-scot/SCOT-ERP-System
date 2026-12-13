@@ -1,0 +1,3 @@
+ALTER TYPE "LeaveStatus" ADD VALUE IF NOT EXISTS 'PENDING_SUPERVISOR';
+UPDATE "leave_requests" SET status = 'PENDING_SUPERVISOR' WHERE status = 'PENDING_HOD';
+UPDATE "leave_requests" SET status = 'PENDING_SUPERVISOR' WHERE status = 'PENDING_HR' AND "hodApprovedAt" IS NULL;

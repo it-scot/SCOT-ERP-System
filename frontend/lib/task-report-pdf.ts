@@ -7,6 +7,7 @@ import {
 } from "@/lib/pdf-letterhead";
 import { buildPdfFilename } from "@/lib/pdf-filename";
 import { monthLabel, type TaskSummary } from "@/lib/tasks";
+import { formatStaffCardName } from "@/lib/users";
 
 export async function downloadTaskSummaryPdf(input: {
   summary: TaskSummary;
@@ -56,7 +57,7 @@ export async function downloadTaskSummaryPdf(input: {
     body:
       rows.length > 0
         ? rows.map((row) => [
-            row.fullName,
+            formatStaffCardName(row),
             row.employeeId ?? "—",
             String(row.total),
             String(row.completed),

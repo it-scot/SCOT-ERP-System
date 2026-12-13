@@ -19,7 +19,7 @@ import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
-import { isInactiveStaff } from "@/lib/users";
+import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
 import { downloadTaskSummaryPdf } from "@/lib/task-report-pdf";
 import {
   groupTeamTasks,
@@ -281,7 +281,7 @@ export function TasksWorkspace() {
                   <option value="ALL">All employees</option>
                   {employees.map((user) => (
                     <option key={user.id} value={user.id}>
-                      {user.fullName}
+                      {formatStaffCardName(user)}
                     </option>
                   ))}
                 </select>

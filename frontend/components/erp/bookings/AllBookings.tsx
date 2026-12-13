@@ -30,7 +30,7 @@ import {
   type BookingRecord,
   type ClassroomSummary,
 } from "@/lib/bookings";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 import { toast } from "sonner";
 
 const PAGE_SIZES = [10, 20, 50] as const;
@@ -404,7 +404,7 @@ export function AllBookings({
                           <p className="text-xs text-slate-500 dark:text-slate-400">{buildingLabel(booking)}</p>
                         )}
                       </TableCell>
-                      <TableCell>{booking.user.fullName}</TableCell>
+                      <TableCell>{formatStaffCardName(booking.user)}</TableCell>
                       <TableCell>{booking.department?.name ?? "—"}</TableCell>
                       <TableCell className="max-w-[14rem]">{facilities.length ? facilities.join(", ") : "—"}</TableCell>
                       <TableCell>
@@ -481,7 +481,7 @@ export function AllBookings({
                   </div>
                   <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
                     <dt className="text-slate-500">Booked by</dt>
-                    <dd>{booking.user.fullName}</dd>
+                    <dd>{formatStaffCardName(booking.user)}</dd>
                     <dt className="text-slate-500">Department</dt>
                     <dd>{booking.department?.name ?? "—"}</dd>
                     {booking.type === "CLASSROOM" && (

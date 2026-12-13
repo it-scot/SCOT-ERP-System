@@ -7,6 +7,7 @@ import {
 } from "@/lib/pdf-letterhead";
 import { buildPdfFilename } from "@/lib/pdf-filename";
 import { formatLogDate, WORK_LOG_TYPE_LABELS } from "@/lib/work-logs";
+import { formatStaffCardName } from "@/lib/users";
 
 export async function downloadDepartmentReportPdf(
   report: DepartmentReport,
@@ -89,7 +90,7 @@ export async function downloadDepartmentReportPdf(
       startY: cursor,
       head: [["Staff", "ID", "Solved", "Avg hours", "Reopen %", "Avg rating"]],
       body: report.staff.map((row) => [
-        row.fullName,
+        formatStaffCardName(row),
         row.employeeId ?? "—",
         String(row.ticketsSolved),
         row.avgResolutionHours.toFixed(1),

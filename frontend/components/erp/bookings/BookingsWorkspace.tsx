@@ -76,6 +76,7 @@ import {
   type ClassroomSummary,
   type FacilitySummary,
 } from "@/lib/bookings";
+import { formatStaffCardName } from "@/lib/users";
 import { canAccessBookings, canManageBookingOps } from "@/lib/dashboard-view";
 import { bookingBlockedDateSet } from "@/lib/managed-holidays";
 import { cn } from "@/lib/utils";
@@ -121,7 +122,7 @@ function toBlocks(rows: BookingRecord[], date: string, actorId: string | null, u
         rowId,
         startMin: window.startMin,
         endMin: window.endMin,
-        label: booking.user.fullName,
+        label: formatStaffCardName(booking.user),
         detail: [
           `${formatMinutes(window.startMin)}–${formatMinutes(window.endMin)}`,
           extraSeatsNote(booking.seatCount, booking.classroom?.seats),
@@ -201,9 +202,9 @@ export function BookingsWorkspace() {
 
   const userOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const user of usersQuery.data ?? []) map.set(user.id, user.fullName);
+    for (const user of usersQuery.data ?? []) map.set(user.id, formatStaffCardName(user));
     for (const booking of [...(classroomDay.data ?? []), ...(facilityDay.data ?? [])]) {
-      map.set(booking.userId, booking.user.fullName);
+      map.set(booking.userId, formatStaffCardName(booking.user));
     }
     const needle = userQuery.trim().toLowerCase();
     return [...map.entries()]

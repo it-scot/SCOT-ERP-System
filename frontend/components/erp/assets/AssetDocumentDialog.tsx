@@ -26,6 +26,7 @@ import {
   type AssetDocument,
   type AssetDocumentType,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const KIND_META: Record<
@@ -253,11 +254,13 @@ export function AssetDocumentDialog({
           logoUrl: settingsQuery.data?.campusLogoUrl,
           employee: {
             fullName: document.employee.fullName,
+            firstName: document.employee.firstName,
+            lastName: document.employee.lastName,
             employeeId: document.employee.employeeId,
             email: document.employee.email,
             departmentName: document.employee.department?.name,
           },
-          issuedByName: document.issuedBy.fullName,
+          issuedByName: formatStaffCardName(document.issuedBy),
           assets: pdfAssets,
           notes: document.notes,
           categoryLabel: noun,

@@ -17,6 +17,7 @@ import {
   RecurrenceRule,
   Role,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { isSystemAdminRole } from '../common/system-admins';
 import { HolidaysService } from '../holidays/holidays.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -89,7 +90,14 @@ type FacilityUnitsSource = {
 
 const bookingInclude = {
   user: {
-    select: { id: true, fullName: true, employeeId: true, role: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      employeeId: true,
+      role: true,
+    },
   },
   classroom: {
     select: {
@@ -129,7 +137,16 @@ const bookingInclude = {
   },
   department: { select: { id: true, name: true } },
   bookedFor: {
-    select: { user: { select: { id: true, fullName: true } } },
+    select: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          firstName: true,
+          lastName: true,
+        },
+      },
+    },
     orderBy: { user: { fullName: 'asc' as const } },
   },
 } satisfies Prisma.BookingInclude;
@@ -639,7 +656,15 @@ export class BookingsService {
           classroom: { select: { name: true, location: true } },
           department: { select: { name: true } },
           bookedFor: {
-            select: { user: { select: { fullName: true } } },
+            select: {
+              user: {
+                select: {
+                  fullName: true,
+                  firstName: true,
+                  lastName: true,
+                },
+              },
+            },
             orderBy: { user: { fullName: 'asc' } },
           },
           linkedFacilities: {
@@ -672,7 +697,7 @@ export class BookingsService {
           room: row.classroom?.name ?? '',
           building: row.classroom?.location ?? '',
           department: row.department?.name ?? null,
-          bookFor: row.bookedFor.map((entry) => entry.user.fullName),
+          bookFor: row.bookedFor.map((entry) => formatPersonName(entry.user)),
           reason: publicReasonText(row.reasonType, row.reason),
           seats: row.seatCount,
           facilities: row.linkedFacilities
@@ -875,7 +900,13 @@ export class BookingsService {
     }
     const bookedForUsers = await tx.user.findMany({
       where: { id: { in: bookedForUserIds } },
-      select: { id: true, fullName: true, status: true },
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+        status: true,
+      },
     });
     if (bookedForUsers.length !== bookedForUserIds.length) {
       throw new NotFoundException('One or more people were not found');
@@ -885,7 +916,7 @@ export class BookingsService {
     );
     if (blockedPerson) {
       throw new BadRequestException(
-        `${blockedPerson.fullName} can no longer be booked for`,
+        `${formatPersonName(blockedPerson)} can no longer be booked for`,
       );
     }
 

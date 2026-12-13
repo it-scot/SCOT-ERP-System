@@ -16,6 +16,7 @@ type LeaveLivePayload = {
 };
 
 const STATUSES = new Set<LeaveStatus>([
+  "PENDING_SUPERVISOR",
   "PENDING_HOD",
   "PENDING_HR",
   "APPROVED",
@@ -54,7 +55,10 @@ function patchLeaveViews(queryClient: QueryClient, payload: LeaveLivePayload) {
 
   queryClient.setQueriesData<PendingLeavesResponse>({ queryKey: ["leave", "pending-hod"] }, (current) => {
     if (!current?.items) return current;
-    if (payload.status !== "PENDING_HOD") {
+    if (
+      payload.status !== "PENDING_SUPERVISOR" &&
+      payload.status !== "PENDING_HOD"
+    ) {
       return { ...current, items: current.items.filter((row) => row.id !== payload.leaveRequestId) };
     }
     return current;

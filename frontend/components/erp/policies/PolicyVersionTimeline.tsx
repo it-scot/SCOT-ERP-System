@@ -9,6 +9,7 @@ import {
   policyStatusBadgeClass,
   type PolicyDocument,
 } from "@/lib/policies";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function PolicyVersionTimeline({
@@ -135,7 +136,7 @@ export function PolicyVersionTimeline({
               </p>
               <p className="mt-1 font-sans text-xs text-slate-500">
                 {formatPolicyRelativeTime(version.createdAt)} ·{" "}
-                {version.uploadedBy.fullName}
+                {formatStaffCardName(version.uploadedBy)}
               </p>
 
               <span

@@ -42,6 +42,7 @@ import {
   STATUS_LABELS,
   TITLE_LABELS,
   WEEKDAY_LABELS,
+  formatStaffCardName,
   formatStaffHeaderName,
   formatYearsOfService,
   getDesignation,
@@ -183,7 +184,14 @@ export function StaffProfileDrawer({
                     label="Years of service"
                     value={formatYearsOfService(profile.joinedAt) ?? "Not provided"}
                   />
-                  <Field label="Supervisor" value={detail?.supervisor?.fullName ?? "Not assigned"} />
+                  <Field
+                    label="Supervisor"
+                    value={
+                      detail?.supervisor
+                        ? formatStaffCardName(detail.supervisor)
+                        : "Not assigned"
+                    }
+                  />
                   <Field label="Department" value={profile.department?.name ?? "Unassigned"} />
                   {canViewFull && detail?.probationEndDate && (
                     <Field label="Probation ends" value={formatDate(detail.probationEndDate)} />
@@ -349,7 +357,7 @@ export function StaffProfileDrawer({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this staff member?</AlertDialogTitle>
             <AlertDialogDescription>
-              {profile.fullName} will be marked as resigned and hidden from the active directory.
+              {formatStaffCardName(profile)} will be marked as resigned and hidden from the active directory.
               This does not permanently erase their record.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -463,19 +471,19 @@ function DrawerHero({
             transition={{ duration: 0.35, ease: "easeOut" }}
             onClick={onPreviewPhoto}
             className="relative size-16 shrink-0 sm:size-20 cursor-pointer"
-            aria-label={`Preview photo of ${profile.fullName}`}
+            aria-label={`Preview photo of ${formatStaffCardName(profile)}`}
           >
             <div className="size-full overflow-hidden rounded-2xl border-2 border-white/90 bg-navy shadow-lg ring-2 ring-gold transition-transform hover:scale-[1.03] dark:border-white/80">
               {photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={photoUrl}
-                  alt={profile.fullName}
+                  alt={formatStaffCardName(profile)}
                   className="size-full object-cover"
                 />
               ) : (
                 <div className="grid size-full place-items-center bg-gradient-navy font-sans text-lg font-bold text-gold sm:text-xl">
-                  {initials(profile.fullName)}
+                  {initials(formatStaffCardName(profile))}
                 </div>
               )}
             </div>

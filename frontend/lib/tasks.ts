@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { formatStaffCardName } from "@/lib/users";
 import {
   assertTicketAttachmentFile,
   readFileAsDataUrl,
@@ -19,7 +20,8 @@ export type TaskStatus =
 export type TaskPerson = {
   id: string;
   fullName: string;
-  firstName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
   email: string;
   role: string;
@@ -40,7 +42,8 @@ export type TaskComment = {
   author: {
     id: string;
     fullName: string;
-    firstName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     employeeId: string | null;
     role: string;
   };
@@ -94,6 +97,8 @@ export type TaskGroup = {
 export type TaskEmployeeSummary = {
   userId: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
   total: number;
   completed: number;
@@ -222,7 +227,7 @@ export function groupTeamTasks(tasks: TeamTask[]): TaskGroup[] {
 
   return [...map.entries()].map(([key, members]) => {
     const sorted = [...members].sort((a, b) =>
-      a.assignedTo.fullName.localeCompare(b.assignedTo.fullName),
+      formatStaffCardName(a.assignedTo).localeCompare(formatStaffCardName(b.assignedTo)),
     );
     const representative = sorted[0]!;
     const assignees = sorted.map((task) => ({
@@ -390,14 +395,14 @@ export function sortTeamTasks(tasks: TeamTask[], sort: TeamTasksSort) {
         priority: a.priority,
         status: a.status,
         title: a.title,
-        assigneeName: a.assignedTo.fullName,
+        assigneeName: formatStaffCardName(a.assignedTo),
       },
       {
         dueDate: b.dueDate,
         priority: b.priority,
         status: b.status,
         title: b.title,
-        assigneeName: b.assignedTo.fullName,
+        assigneeName: formatStaffCardName(b.assignedTo),
       },
     ),
   );
@@ -414,14 +419,18 @@ export function sortTeamTaskGroups(groups: TaskGroup[], sort: TeamTasksSort) {
         priority: a.priority,
         status: a.status,
         title: a.title,
-        assigneeName: a.assignees[0]?.assignedTo.fullName ?? a.title,
+        assigneeName: a.assignees[0]
+          ? formatStaffCardName(a.assignees[0].assignedTo)
+          : a.title,
       },
       {
         dueDate: b.dueDate,
         priority: b.priority,
         status: b.status,
         title: b.title,
-        assigneeName: b.assignees[0]?.assignedTo.fullName ?? b.title,
+        assigneeName: b.assignees[0]
+          ? formatStaffCardName(b.assignees[0].assignedTo)
+          : b.title,
       },
     ),
   );

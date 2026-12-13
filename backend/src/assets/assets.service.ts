@@ -15,6 +15,7 @@ import {
   RepairStatus,
   Role,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   builtinShortCode,
@@ -45,6 +46,8 @@ import { UpdateRepairDto } from './dto/update-repair.dto';
 const staffSelect = {
   id: true,
   fullName: true,
+  firstName: true,
+  lastName: true,
   employeeId: true,
   email: true,
   role: true,
@@ -770,7 +773,9 @@ export class AssetsService {
 
     const targetLabel = assignment.department?.name
       ? `department ${assignment.department.name}`
-      : assignment.user?.fullName ?? 'staff';
+      : assignment.user
+        ? formatPersonName(assignment.user)
+        : 'staff';
 
     await this.recordMovement({
       assetId,
@@ -1558,7 +1563,13 @@ export class AssetsService {
   private async requireUserWithDepartment(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, departmentId: true, fullName: true },
+      select: {
+        id: true,
+        departmentId: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!user) {
       throw new BadRequestException('Staff member not found');

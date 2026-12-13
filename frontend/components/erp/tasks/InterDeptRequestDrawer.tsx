@@ -62,7 +62,7 @@ import {
   formatTaskDueRelative,
   TASK_PRIORITY_LABELS,
 } from "@/lib/tasks";
-import { ROLE_LABELS, type Role } from "@/lib/users";
+import { formatStaffCardName, ROLE_LABELS, type Role } from "@/lib/users";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -197,12 +197,12 @@ export function InterDeptRequestDrawer({
                 <DrawerMetaRow
                   icon={UserRound}
                   label="From"
-                  value={`${detail.fromHod.fullName} · ${detail.fromDepartment.name}`}
+                  value={`${formatStaffCardName(detail.fromHod)} · ${detail.fromDepartment.name}`}
                 />
                 <DrawerMetaRow
                   icon={Building2}
                   label="To"
-                  value={`${detail.toHod.fullName} · ${detail.toDepartment.name}`}
+                  value={`${formatStaffCardName(detail.toHod)} · ${detail.toDepartment.name}`}
                 />
               </div>
               {(detail.deliveredAt || detail.cancelledAt) && (
@@ -246,11 +246,11 @@ export function InterDeptRequestDrawer({
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy text-[11px] font-semibold text-white ring-2 ring-white dark:ring-card">
-                        {initials(row.assignedTo.fullName)}
+                        {initials(formatStaffCardName(row.assignedTo))}
                       </span>
                       <div className="min-w-0">
                         <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                          {row.assignedTo.fullName}
+                          {formatStaffCardName(row.assignedTo)}
                         </p>
                         <p className="truncate font-sans text-[11px] text-slate-500 dark:text-slate-400">
                           {ROLE_LABELS[row.assignedTo.role as Role] ?? row.assignedTo.role}
@@ -339,7 +339,7 @@ export function InterDeptRequestDrawer({
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel this request?</AlertDialogTitle>
             <AlertDialogDescription>
-              {detail.toHod.fullName} will be notified. You can only cancel before delivery.
+              {formatStaffCardName(detail.toHod)} will be notified. You can only cancel before delivery.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

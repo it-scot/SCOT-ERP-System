@@ -34,6 +34,7 @@ import {
   type BookingRecord,
   type FacilitySummary,
 } from "@/lib/bookings";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 /** The signed-in user's confirmed classroom bookings that have not ended yet, soonest first. */
@@ -248,7 +249,7 @@ export function FacilityLinkPanel({
     ? `${picked.classroom.name} · ${picked.classroom.location}`
     : "Classroom booking";
   const bookedForNames =
-    picked?.bookedFor?.map((entry) => entry.user.fullName).filter(Boolean).join(", ") || "—";
+    picked?.bookedFor?.map((entry) => formatStaffCardName(entry.user)).filter(Boolean).join(", ") || "—";
 
   const goToSummary = () => setStep("summary");
 

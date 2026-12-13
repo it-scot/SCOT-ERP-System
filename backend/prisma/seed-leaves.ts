@@ -141,7 +141,7 @@ export async function seedLeaveRequests(
       startDate: d(2026, 11, 5),
       endDate: d(2026, 11, 5),
       reason: 'Family matter in Kandy — need one day of casual leave.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_SUPERVISOR,
     },
     {
       email: 'kasun.rathnayake@scot.lk',
@@ -150,7 +150,7 @@ export async function seedLeaveRequests(
       endDate: d(2026, 11, 6),
       shortLeaveDuration: ShortLeaveDuration.HOUR_1,
       reason: 'Bank appointment after the morning lecture.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_SUPERVISOR,
     },
     {
       email: 'kasun.rathnayake@scot.lk',
@@ -199,7 +199,7 @@ export async function seedLeaveRequests(
       startDate: d(2026, 11, 13),
       endDate: d(2026, 11, 13),
       reason: 'Taking lieu leave earned from weekend workshop coverage.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_SUPERVISOR,
     },
     {
       email: 'tharushi.gunasekara@scot.lk',
@@ -207,7 +207,7 @@ export async function seedLeaveRequests(
       startDate: d(2026, 12, 1),
       endDate: d(2027, 2, 28),
       reason: 'Maternity leave for expected live birth.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_SUPERVISOR,
     },
     {
       email: 'hod.test@scot.lk',
@@ -224,7 +224,7 @@ export async function seedLeaveRequests(
       endDate: d(2026, 11, 4),
       isHalfDay: true,
       reason: 'Half-day leave for a visa appointment.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_SUPERVISOR,
     },
     {
       email: 'sanduni.wijesinghe@scot.lk',
@@ -232,7 +232,7 @@ export async function seedLeaveRequests(
       startDate: d(2026, 11, 9),
       endDate: d(2026, 11, 9),
       reason: 'Casual leave for a family ceremony.',
-      status: LeaveStatus.PENDING_HOD,
+      status: LeaveStatus.PENDING_SUPERVISOR,
     },
   ];
 

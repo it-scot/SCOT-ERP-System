@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { LeaveApprovalsWorkspace } from "@/components/erp/leave/LeaveApprovalsWorkspace";
 
 export const metadata: Metadata = {
-  title: "Leave Approvals",
-  description: "Review and approve pending leave requests.",
+  title: "Leave",
+  description: "Supervisor leave approvals and the HR leave register.",
 };
 
 export default function LeaveApprovalsPage() {

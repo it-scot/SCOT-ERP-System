@@ -45,7 +45,7 @@ import {
 import { downloadFromUrl } from "@/lib/profile";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
-import { formatProfileDate, type UserDetail } from "@/lib/users";
+import { formatProfileDate, formatStaffCardName, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
 import { cn } from "@/lib/utils";
 
@@ -171,7 +171,7 @@ export function ProfileLetters({
                     {letter.title}
                   </p>
                   <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                    Uploaded by {letter.uploadedBy.fullName} · {letter.fileName}
+                    Uploaded by {formatStaffCardName(letter.uploadedBy)} · {letter.fileName}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -335,7 +335,8 @@ function UploadLetterDialog({
         <DialogHeader>
           <DialogTitle>Upload official letter</DialogTitle>
           <DialogDescription>
-            Adds a private letter to {user.fullName}'s profile. Employees can only download it.
+            Adds a private letter to {formatStaffCardName(user)}'s profile. Employees can only
+            download it.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 py-2">

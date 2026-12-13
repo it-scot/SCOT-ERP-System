@@ -13,6 +13,7 @@ import {
   Role,
   TaskPriority,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,6 +44,7 @@ const personSelect = {
   id: true,
   fullName: true,
   firstName: true,
+  lastName: true,
   employeeId: true,
   email: true,
   role: true,
@@ -153,7 +155,7 @@ export class InterDeptRequestsService {
       userId: toHod.id,
       type: NotificationType.INTER_DEPT_REQUESTED,
       title: 'Inter-department request',
-      message: `${fromHod.fullName} (${fromHod.department?.name ?? 'Department'}) sent “${created.title}”.`,
+      message: `${formatPersonName(fromHod)} (${fromHod.department?.name ?? 'Department'}) sent “${created.title}”.`,
       interDeptRequestId: created.id,
     });
 
@@ -231,6 +233,8 @@ export class InterDeptRequestsService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         departmentId: true,
         status: true,
       },
@@ -247,7 +251,7 @@ export class InterDeptRequestsService {
         throw new ForbiddenException('You can only assign staff in your department');
       }
       if (INACTIVE_STATUSES.includes(assignee.status)) {
-        throw new BadRequestException(`${assignee.fullName} is no longer active`);
+        throw new BadRequestException(`${formatPersonName(assignee)} is no longer active`);
       }
     }
 
@@ -286,7 +290,7 @@ export class InterDeptRequestsService {
         userId: assignee.id,
         type: NotificationType.INTER_DEPT_ASSIGNED,
         title: 'Inter-department assignment',
-        message: `${hod.fullName} assigned you to “${updated.title}” from ${updated.fromDepartment.name}.`,
+        message: `${formatPersonName(hod)} assigned you to “${updated.title}” from ${updated.fromDepartment.name}.`,
         interDeptRequestId: updated.id,
       });
     }
@@ -367,7 +371,7 @@ export class InterDeptRequestsService {
         title: allCompleted ? 'Request ready to deliver' : 'Assignment completed',
         message: allCompleted
           ? `All assignees completed “${updated.title}”. You can send the result.`
-          : `${actor.fullName} completed their part of “${updated.title}”.`,
+          : `${formatPersonName(actor)} completed their part of “${updated.title}”.`,
         interDeptRequestId: updated.id,
       });
     }
@@ -405,7 +409,7 @@ export class InterDeptRequestsService {
       userId: updated.fromHodId,
       type: NotificationType.INTER_DEPT_DELIVERED,
       title: 'Request result delivered',
-      message: `${hod.fullName} delivered results for “${updated.title}”.`,
+      message: `${formatPersonName(hod)} delivered results for “${updated.title}”.`,
       interDeptRequestId: updated.id,
     });
 
@@ -438,7 +442,7 @@ export class InterDeptRequestsService {
       userId: updated.toHodId,
       type: NotificationType.INTER_DEPT_CANCELLED,
       title: 'Inter-department request cancelled',
-      message: `${hod.fullName} cancelled “${updated.title}”.`,
+      message: `${formatPersonName(hod)} cancelled “${updated.title}”.`,
       interDeptRequestId: updated.id,
     });
 
@@ -451,6 +455,8 @@ export class InterDeptRequestsService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         role: true,
         departmentId: true,
         department: { select: departmentSelect },

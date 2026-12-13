@@ -190,7 +190,15 @@ export function leaveRequestHref(leaveRequestId: string | null | undefined) {
   return `/leaves?id=${leaveRequestId}`;
 }
 
-export function leaveApprovalsHref(leaveRequestId: string | null | undefined) {
+export function leaveApprovalsHref(
+  leaveRequestId: string | null | undefined,
+  role?: string | null,
+) {
+  // COO reviews leave under Approvals → Leave.
+  if (role === "COO") {
+    if (!leaveRequestId) return "/approvals?tab=leave";
+    return `/approvals?tab=leave&id=${leaveRequestId}`;
+  }
   if (!leaveRequestId) return "/leaves/approvals";
   return `/leaves/approvals?id=${leaveRequestId}`;
 }

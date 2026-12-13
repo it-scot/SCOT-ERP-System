@@ -10,6 +10,7 @@ import {
   ProcurementStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
 import { formatMoney, type ProcurementRequest } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 /** View-only procurement list for Finance HOD. */
@@ -88,7 +89,7 @@ export function FinanceProcurementPanel({
                       <ProcurementCategoryBadge category={request.category ?? "IT"} />
                     </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
-                      Qty {request.quantity} · {request.requestedBy.fullName}
+                      Qty {request.quantity} · {formatStaffCardName(request.requestedBy)}
                       {request.linkedTicket ? ` · ${request.linkedTicket.ticketNo}` : ""}
                     </p>
                   </div>

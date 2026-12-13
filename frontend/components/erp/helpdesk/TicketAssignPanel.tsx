@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { useAssignTicket, useAvailableTicketStaff } from "@/hooks/use-tickets";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function TicketAssignPanel({
@@ -66,7 +66,7 @@ export function TicketAssignPanel({
                 )}
               >
                 <span>
-                  <span className="block font-medium text-slate-800 dark:text-slate-100">{person.fullName}</span>
+                  <span className="block font-medium text-slate-800 dark:text-slate-100">{formatStaffCardName(person)}</span>
                   <span className="block text-[11px] text-slate-500">
                     {person.employeeId ? `Staff ${person.employeeId}` : person.email}
                     {checked ? " · assigned" : " · available"}

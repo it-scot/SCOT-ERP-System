@@ -19,6 +19,7 @@ import {
 } from "@/lib/inter-dept-requests";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, type TaskPriority } from "@/lib/tasks";
+import { formatStaffCardName } from "@/lib/users";
 import { DatePicker } from "@/components/ui/date-picker";
 
 const field =
@@ -146,7 +147,7 @@ export function SendInterDeptRequestDialog({
                   <option value="">Select HOD</option>
                   {hods.map((hod) => (
                     <option key={hod.id} value={hod.id}>
-                      {hod.department?.name ?? "Department"} · {hod.fullName}
+                      {hod.department?.name ?? "Department"} · {formatStaffCardName(hod)}
                     </option>
                   ))}
                 </select>

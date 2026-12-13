@@ -7,7 +7,7 @@ import {
   drawPdfLetterhead,
 } from "@/lib/pdf-letterhead";
 import { buildPdfFilename } from "@/lib/pdf-filename";
-import { formatProfileDate } from "@/lib/users";
+import { formatProfileDate, formatStaffCardName } from "@/lib/users";
 
 export type LeaveReportRow = {
   id: string;
@@ -27,7 +27,7 @@ export function toLeaveReportRows(rows: LeaveOverviewRow[]): LeaveReportRow[] {
     const comp = pickBalance(row.balances, "COMP_OFF");
     return {
       id: row.user.id,
-      name: row.user.fullName,
+      name: formatStaffCardName(row.user),
       staffId: row.user.employeeId ?? "—",
       department: row.user.department?.name ?? "Unassigned",
       joined: formatProfileDate(row.user.joinedAt),

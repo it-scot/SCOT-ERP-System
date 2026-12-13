@@ -11,7 +11,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { isInactiveStaff, type UserListItem } from "@/lib/users";
+import { formatStaffCardName, isInactiveStaff, type UserListItem } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function SearchableStaffSelect({
@@ -60,7 +60,7 @@ export function SearchableStaffSelect({
           <span className={cn("min-w-0 truncate", !selected && "text-muted-foreground")}>
             {selected ? (
               <>
-                {selected.fullName}
+                {formatStaffCardName(selected)}
                 {selected.department?.name ? (
                   <span className="text-muted-foreground"> · {selected.department.name}</span>
                 ) : null}
@@ -103,7 +103,7 @@ export function SearchableStaffSelect({
               {activeStaff.map((user) => (
                 <CommandItem
                   key={user.id}
-                  value={`${user.fullName} ${user.email} ${user.employeeId ?? ""} ${user.department?.name ?? ""}`}
+                  value={`${formatStaffCardName(user)} ${user.fullName} ${user.email} ${user.employeeId ?? ""} ${user.department?.name ?? ""}`}
                   onSelect={() => {
                     onChange(user.id);
                     setOpen(false);
@@ -116,7 +116,7 @@ export function SearchableStaffSelect({
                     )}
                   />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{user.fullName}</span>
+                    <span className="block truncate font-medium">{formatStaffCardName(user)}</span>
                     <span className="block truncate text-[11px] text-muted-foreground">
                       {user.department?.name ?? "No department"}
                       {user.employeeId ? ` · ID ${user.employeeId}` : ""}

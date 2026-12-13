@@ -187,14 +187,16 @@ export function useDashboardActor() {
     },
     displayName: isSystemAdminView(view)
       ? workspace.shortLabel
-      : (user?.fullName ?? ""),
+      : user
+        ? formatStaffCardName(user)
+        : "",
     firstName: isSystemAdminView(view)
       ? workspace.shortLabel
       : (user?.firstName ?? shortName),
     initials: isSystemAdminView(view)
       ? workspace.shortLabel.slice(0, 2).toUpperCase()
-      : user?.fullName
-        ? initials(user.fullName)
+      : user
+        ? initials(formatStaffCardName(user))
         : workspace.shortLabel.slice(0, 2).toUpperCase(),
     title: isSystemAdminView(view)
       ? workspace.eyebrow

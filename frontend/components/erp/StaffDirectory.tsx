@@ -131,7 +131,7 @@ export function StaffDirectory() {
 
   const openPreview = (user: UserListItem) => {
     setPreview({
-      name: user.fullName,
+      name: formatStaffCardName(user),
       imageUrl: user.profileImageUrl ?? detailQuery.data?.profileImageUrl,
     });
   };
@@ -413,7 +413,7 @@ export function StaffDirectory() {
         onPreviewPhoto={() => {
           if (!selected) return;
           setPreview({
-            name: selected.fullName,
+            name: formatStaffCardName(selected),
             imageUrl:
               detailQuery.data?.profileImageUrl ?? selected.profileImageUrl,
           });
