@@ -176,6 +176,7 @@ export const ROLE_VALUES: Role[] = [
   Role.CFO,
   Role.CAO,
   Role.HOD,
+  Role.DEPUTY_HOD,
   Role.EMPLOYEE,
 ];
 
@@ -189,14 +190,77 @@ export const MARITAL_VALUES: MaritalStatus[] = [
   MaritalStatus.DIVORCED,
   MaritalStatus.WIDOWED,
 ];
-/** Matches staff form — no ACTIVE / ON_LEAVE. */
+/** Matches staff form — no ACTIVE / ON_LEAVE. PROBATION displays as Probationary. */
 export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [
   EmploymentStatus.PERMANENT,
   EmploymentStatus.PROBATION,
   EmploymentStatus.CONTRACT,
+  EmploymentStatus.INTERN,
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
+  EmploymentStatus.DISMISSED,
 ];
+
+/** Display labels for Excel dropdowns (keep in sync with frontend STATUS_LABELS). */
+export const EMPLOYMENT_STATUS_LABELS: Record<EmploymentStatus, string> = {
+  [EmploymentStatus.PERMANENT]: 'Permanent',
+  [EmploymentStatus.PROBATION]: 'Probationary',
+  [EmploymentStatus.CONTRACT]: 'Contract',
+  [EmploymentStatus.INTERN]: 'Intern',
+  [EmploymentStatus.ACTIVE]: 'Active',
+  [EmploymentStatus.ON_LEAVE]: 'On Leave',
+  [EmploymentStatus.RESIGNED]: 'Resigned',
+  [EmploymentStatus.TERMINATED]: 'Terminated',
+  [EmploymentStatus.DISMISSED]: 'Dismissed',
+};
+
+/** Legacy department names accepted on import. */
+const DEPARTMENT_ALIASES: Record<string, string> = {
+  business: 'School of Business Management',
+  'business management': 'School of Business Management',
+};
+
+/** Legacy designation names accepted on import. */
+const DESIGNATION_ALIASES: Record<string, string> = {
+  'intern-front office': 'Front Office (Intern)',
+  'junior front office executive': 'Front Office Junior Executive',
+  'junior qa executive': 'QA Junior Executive',
+  'junior student support executive': 'Student Support Junior Executive',
+  'head of': 'Manager',
+  'head of business management': 'Manager',
+  'head of business studies': 'Manager',
+  'head of mechanical engineering': 'Manager',
+  'lecturer — mechanical engineering': 'Lecturer - Grade II',
+  'lecturer - mechanical engineering': 'Lecturer - Grade II',
+  'front office executive': 'Front Office Executive',
+};
+
+/**
+ * Map import text to EmploymentStatus.
+ * Accepts enum codes and labels (Probation / Probationary → PROBATION).
+ */
+export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
+  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const aliases: Record<string, EmploymentStatus> = {
+    PERMANENT: EmploymentStatus.PERMANENT,
+    PROBATION: EmploymentStatus.PROBATION,
+    PROBATIONARY: EmploymentStatus.PROBATION,
+    CONTRACT: EmploymentStatus.CONTRACT,
+    INTERN: EmploymentStatus.INTERN,
+    ACTIVE: EmploymentStatus.ACTIVE,
+    ON_LEAVE: EmploymentStatus.ON_LEAVE,
+    ONLEAVE: EmploymentStatus.ON_LEAVE,
+    RESIGNED: EmploymentStatus.RESIGNED,
+    TERMINATED: EmploymentStatus.TERMINATED,
+    DISMISSED: EmploymentStatus.DISMISSED,
+  };
+  return aliases[key] ?? null;
+}
+
+function normalizeRoleToken(raw: string) {
+  return raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+}
+
 export const TITLE_VALUES = Object.values(Title);
 export const SPOUSE_TITLE_VALUES: Title[] = [
   Title.MR,
@@ -224,11 +288,10 @@ export const BANK_VALUES = [
   'Union Bank',
 ] as const;
 
-const ROLE_SET = new Set<string>(ROLE_VALUES);
+const ROLE_SET = new Set<string>(ROLE_VALUES.map(String));
 const STAFF_TYPE_SET = new Set<string>(STAFF_TYPE_VALUES);
 const GENDER_SET = new Set<string>(GENDER_VALUES);
 const MARITAL_SET = new Set<string>(MARITAL_VALUES);
-const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
 const TITLE_SET = new Set<string>(TITLE_VALUES);
 const SPOUSE_TITLE_SET = new Set<string>(SPOUSE_TITLE_VALUES);
 const BANK_LOOKUP = new Map(
@@ -454,9 +517,9 @@ export function parseAndValidateStaffTable(
     const fullName = getCell(line, 'fullName');
     const emailRaw = getCell(line, 'email').toLowerCase();
     const departmentRaw = getCell(line, 'department');
-    const roleRaw = getCell(line, 'role').toUpperCase();
+    const roleRaw = normalizeRoleToken(getCell(line, 'role'));
     const staffTypeRaw = getCell(line, 'staffType').toUpperCase();
-    const employmentRaw = getCell(line, 'employmentStatus').toUpperCase();
+    const employmentRaw = getCell(line, 'employmentStatus');
     const genderRaw = getCell(line, 'gender').toUpperCase();
     const employeeIdRaw = getCell(line, 'employeeId');
     const firstName = getCell(line, 'firstName');
@@ -503,7 +566,11 @@ export function parseAndValidateStaffTable(
       });
     }
 
-    const matchedDept = deptLookup.get(departmentRaw.toLowerCase());
+    const deptKey = departmentRaw.toLowerCase();
+    const aliasedDept = DEPARTMENT_ALIASES[deptKey];
+    const matchedDept =
+      deptLookup.get(deptKey) ??
+      (aliasedDept ? deptLookup.get(aliasedDept.toLowerCase()) : undefined);
     if (!departmentRaw) {
       errors.push({ row: rowNum, field: 'department', message: 'department is required' });
     } else if (!matchedDept) {
@@ -535,7 +602,11 @@ export function parseAndValidateStaffTable(
     if (!designationRaw) {
       errors.push({ row: rowNum, field: 'designation', message: 'designation is required' });
     } else {
-      const matched = designationLookup.get(designationRaw.toLowerCase());
+      const designationKey = designationRaw.toLowerCase();
+      const aliased = DESIGNATION_ALIASES[designationKey];
+      const matched =
+        designationLookup.get(designationKey) ??
+        (aliased ? designationLookup.get(aliased.toLowerCase()) : undefined);
       if (!matched) {
         errors.push({
           row: rowNum,
@@ -558,24 +629,25 @@ export function parseAndValidateStaffTable(
     }
 
     let status: EmploymentStatus | undefined;
+    const parsedStatus = parseEmploymentStatus(employmentRaw);
     if (!employmentRaw) {
       errors.push({
         row: rowNum,
         field: 'employmentStatus',
         message: 'employmentStatus is required',
       });
-    } else if (!EMPLOYMENT_SET.has(employmentRaw)) {
+    } else if (!parsedStatus || !EMPLOYMENT_STATUS_VALUES.includes(parsedStatus)) {
       errors.push({
         row: rowNum,
         field: 'employmentStatus',
         message: invalidEnumMessage(
           'employmentStatus',
           employmentRaw,
-          EMPLOYMENT_STATUS_VALUES,
+          EMPLOYMENT_STATUS_VALUES.map((value) => EMPLOYMENT_STATUS_LABELS[value]),
         ),
       });
     } else {
-      status = employmentRaw as EmploymentStatus;
+      status = parsedStatus;
     }
 
     let gender: Gender | undefined;

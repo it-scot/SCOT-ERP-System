@@ -26,6 +26,7 @@ import { UpdateAssignmentStatusDto } from './dto/update-assignment-status.dto';
 const INACTIVE_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
+  EmploymentStatus.DISMISSED,
 ];
 
 const ASSIGNABLE_REQUEST_STATUSES: InterDeptRequestStatus[] = [

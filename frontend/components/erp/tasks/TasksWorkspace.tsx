@@ -19,6 +19,7 @@ import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
+import { isInactiveStaff } from "@/lib/users";
 import { downloadTaskSummaryPdf } from "@/lib/task-report-pdf";
 import {
   groupTeamTasks,
@@ -114,7 +115,7 @@ export function TasksWorkspace() {
     [selectedId, tasks],
   );
   const employees = (teamMembers.data ?? []).filter(
-    (user) => user.id !== userId && user.status !== "RESIGNED" && user.status !== "TERMINATED",
+    (user) => user.id !== userId && !isInactiveStaff(user),
   );
 
   useEffect(() => {

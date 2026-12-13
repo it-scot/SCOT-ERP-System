@@ -31,6 +31,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
+import { isInactiveStaff } from "@/lib/users";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
 import {
   ASSET_CONDITION_LABELS,
@@ -137,9 +138,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   }, [assets]);
 
   const employeeOptions = useMemo(() => {
-    const staff = (usersQuery.data ?? []).filter(
-      (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-    );
+    const staff = (usersQuery.data ?? []).filter((user) => !isInactiveStaff(user));
     return staff
       .map((user) => ({
         id: user.id,

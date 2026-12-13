@@ -294,7 +294,7 @@ export async function seedTestUsers(
       role: Role.HOD,
       staffType: StaffType.NON_ACADEMIC,
       status: EmploymentStatus.PERMANENT,
-      departmentName: 'Business Management',
+      departmentName: 'School of Business Management',
       supervisorEmail: 'coo@scot.lk',
       joinedAt: new Date('2023-01-09'),
       cvUrl: 'https://scot.lk/files/cv/201.pdf',
@@ -771,7 +771,11 @@ export async function seedTestUsers(
         role: Role.COO,
         id: { not: cooId },
         status: {
-          notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED],
+          notIn: [
+            EmploymentStatus.RESIGNED,
+            EmploymentStatus.TERMINATED,
+            EmploymentStatus.DISMISSED,
+          ],
         },
       },
       data: { status: EmploymentStatus.RESIGNED },

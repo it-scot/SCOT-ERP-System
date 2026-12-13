@@ -899,7 +899,7 @@ export class ProcurementService {
     const admins = await this.prisma.user.findMany({
       where: {
         role: Role.ADMIN_LOGISTICS,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: { id: true },
     });
@@ -926,7 +926,7 @@ export class ProcurementService {
     const coos = await this.prisma.user.findMany({
       where: {
         role: Role.COO,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: { id: true },
     });
@@ -952,7 +952,7 @@ export class ProcurementService {
   }) {
     const recipients = await this.prisma.user.findMany({
       where: {
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
         OR: [
           { role: Role.CFO },
           {

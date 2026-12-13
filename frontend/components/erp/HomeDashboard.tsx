@@ -12,6 +12,7 @@ import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
 import { useHrPendingLeaves } from "@/hooks/use-leave";
 import { isStaffDashboard } from "@/lib/dashboard-view";
+import { isInactiveStaff } from "@/lib/users";
 
 export function HomeDashboard() {
   const { view } = useDashboardView();
@@ -29,7 +30,7 @@ function HrDashboard() {
   const departmentsQuery = useDepartments();
   const hrLeaves = useHrPendingLeaves(actor.user?.id ?? null);
   const staffCount = (usersQuery.data ?? []).filter(
-    (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
+    (user) => !isInactiveStaff(user),
   ).length;
 
   const cards = [

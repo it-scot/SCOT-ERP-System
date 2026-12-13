@@ -11,7 +11,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { UserListItem } from "@/lib/users";
+import { isInactiveStaff, type UserListItem } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function SearchableStaffSelect({
@@ -34,9 +34,7 @@ export function SearchableStaffSelect({
   const [open, setOpen] = useState(false);
   const activeStaff = useMemo(
     () =>
-      staff.filter(
-        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-      ),
+      staff.filter((user) => !isInactiveStaff(user)),
     [staff],
   );
   const selected = activeStaff.find((user) => user.id === value) ?? null;

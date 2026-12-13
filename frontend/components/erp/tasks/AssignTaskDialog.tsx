@@ -20,6 +20,7 @@ import {
   type TaskPriority,
 } from "@/lib/tasks";
 import { DatePicker } from "@/components/ui/date-picker";
+import { isInactiveStaff } from "@/lib/users";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -41,10 +42,7 @@ export function AssignTaskDialog({
   const team = useMemo(
     () =>
       (teamQuery.data ?? []).filter(
-        (user) =>
-          user.id !== hodUserId &&
-          user.status !== "RESIGNED" &&
-          user.status !== "TERMINATED",
+        (user) => user.id !== hodUserId && !isInactiveStaff(user),
       ),
     [hodUserId, teamQuery.data],
   );

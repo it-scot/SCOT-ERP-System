@@ -325,6 +325,7 @@ export class UserService {
                   EmploymentStatus.PERMANENT,
                   EmploymentStatus.PROBATION,
                   EmploymentStatus.CONTRACT,
+                  EmploymentStatus.INTERN,
                   EmploymentStatus.ACTIVE,
                   EmploymentStatus.ON_LEAVE,
                 ],
@@ -516,7 +517,16 @@ export class UserService {
   /** Administrator login accounts for the dashboard switcher (not staff). */
   async findSystemAdmins() {
     return this.prisma.user.findMany({
-      where: { isSystemAdmin: true, status: { notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED] } },
+      where: {
+        isSystemAdmin: true,
+        status: {
+          notIn: [
+            EmploymentStatus.RESIGNED,
+            EmploymentStatus.TERMINATED,
+            EmploymentStatus.DISMISSED,
+          ],
+        },
+      },
       select: listSelect,
       orderBy: { email: 'asc' },
     });
@@ -1078,10 +1088,23 @@ export class UserService {
 
   private async assertDesignation(raw: string) {
     const name = raw.trim().replace(/\s+/g, ' ');
+    const aliases: Record<string, string> = {
+      'intern-front office': 'Front Office (Intern)',
+      'junior front office executive': 'Front Office Junior Executive',
+      'junior qa executive': 'QA Junior Executive',
+      'junior student support executive': 'Student Support Junior Executive',
+      'head of': 'Manager',
+      'head of business management': 'Manager',
+      'head of business studies': 'Manager',
+      'head of mechanical engineering': 'Manager',
+      'lecturer — mechanical engineering': 'Lecturer - Grade II',
+      'lecturer - mechanical engineering': 'Lecturer - Grade II',
+    };
+    const canonical = aliases[name.toLowerCase()] ?? name;
     const found = await this.prisma.designation.findFirst({
       where: {
         isActive: true,
-        name: { equals: name, mode: 'insensitive' },
+        name: { equals: canonical, mode: 'insensitive' },
       },
       select: { name: true },
     });

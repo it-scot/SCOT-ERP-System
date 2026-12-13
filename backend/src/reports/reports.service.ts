@@ -240,7 +240,7 @@ export class ReportsService {
     const staff = await this.prisma.user.findMany({
       where: {
         role: Role.DI,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: {
         id: true,

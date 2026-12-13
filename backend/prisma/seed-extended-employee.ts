@@ -48,7 +48,7 @@ const EXTENDED_PROFILES: ExtendedSeed[] = [
   {
     email: 'kasun.rathnayake@scot.lk',
     epfName: 'RATHNAYAKE Mudiyanselage Kasun',
-    designation: 'Lecturer — Mechanical Engineering',
+    designation: 'Lecturer - Grade II',
     personalInfo: {
       passportNumber: 'N7123456',
       permanentAddress: '19 Peradeniya Road, Kandy',
@@ -74,7 +74,7 @@ const EXTENDED_PROFILES: ExtendedSeed[] = [
   {
     email: 'hod.test@scot.lk',
     epfName: 'SENANAYAKE Nimal',
-    designation: 'Head of Mechanical Engineering',
+    designation: 'Manager',
     personalInfo: {
       passportNumber: 'N1987456',
       permanentAddress: '12 Gregory Road, Colombo 07',
@@ -124,7 +124,7 @@ const EXTENDED_PROFILES: ExtendedSeed[] = [
   {
     email: 'tharushi.gunasekara@scot.lk',
     epfName: 'GUNASEKARA Tharushi',
-    designation: 'Head of Business Studies',
+    designation: 'Manager',
     personalInfo: {
       passportNumber: 'N1991567',
       permanentAddress: '5A Nawala Road, Rajagiriya',

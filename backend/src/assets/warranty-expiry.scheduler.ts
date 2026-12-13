@@ -86,7 +86,13 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     const diUsers = await this.prisma.user.findMany({
       where: {
         role: Role.DI,
-        status: { notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED] },
+        status: {
+          notIn: [
+            EmploymentStatus.RESIGNED,
+            EmploymentStatus.TERMINATED,
+            EmploymentStatus.DISMISSED,
+          ],
+        },
       },
       select: { id: true },
     });

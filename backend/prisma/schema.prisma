@@ -11,6 +11,7 @@ datasource db {
 enum Role {
   EMPLOYEE
   HOD
+  DEPUTY_HOD
   HR
   ADMIN_LOGISTICS
   DI
@@ -42,10 +43,12 @@ enum EmploymentStatus {
   PERMANENT
   PROBATION
   CONTRACT
+  INTERN
   ACTIVE
   ON_LEAVE
   RESIGNED
   TERMINATED
+  DISMISSED
 }
 
 enum Title {

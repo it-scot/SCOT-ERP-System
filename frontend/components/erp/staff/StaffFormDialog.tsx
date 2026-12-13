@@ -69,7 +69,15 @@ import {
 } from "@/lib/users";
 
 /** Staff-assignable roles only (HR / DI / Admin are system admins). */
-const STAFF_FORM_ROLES: Role[] = ["CEO", "COO", "CFO", "CAO", "HOD", "EMPLOYEE"];
+const STAFF_FORM_ROLES: Role[] = [
+  "CEO",
+  "COO",
+  "CFO",
+  "CAO",
+  "HOD",
+  "DEPUTY_HOD",
+  "EMPLOYEE",
+];
 
 const WIZARD_STEPS = [
   { id: "basic", label: "Basic", emoji: "👤", optional: false },
@@ -1015,7 +1023,7 @@ export function StaffFormDialog({
                   className="h-9 rounded-md"
                 />
               </Field>
-              <Field label="Resigned/Terminated date">
+              <Field label="Resigned/Terminated/Dismissed date">
                 <DatePicker
                   value={form.resignedAt}
                   onChange={(value) => set("resignedAt", value)}

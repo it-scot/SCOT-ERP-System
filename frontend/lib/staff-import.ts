@@ -8,7 +8,33 @@ import type {
   StaffType,
   Title,
 } from "@/lib/users";
-import { STAFF_FORM_MARITAL_OPTIONS, STAFF_FORM_STATUS_OPTIONS } from "@/lib/users";
+import {
+  parseEmploymentStatus,
+  STAFF_FORM_MARITAL_OPTIONS,
+  STAFF_FORM_STATUS_OPTIONS,
+  STATUS_LABELS,
+} from "@/lib/users";
+
+/** Legacy department names accepted on import (mapped to current catalog names). */
+const DEPARTMENT_ALIASES: Record<string, string> = {
+  business: "School of Business Management",
+  "business management": "School of Business Management",
+};
+
+/** Legacy designation names accepted on import (mapped to current catalog names). */
+const DESIGNATION_ALIASES: Record<string, string> = {
+  "intern-front office": "Front Office (Intern)",
+  "junior front office executive": "Front Office Junior Executive",
+  "junior qa executive": "QA Junior Executive",
+  "junior student support executive": "Student Support Junior Executive",
+  "head of": "Manager",
+  "head of business management": "Manager",
+  "head of business studies": "Manager",
+  "head of mechanical engineering": "Manager",
+  "lecturer — mechanical engineering": "Lecturer - Grade II",
+  "lecturer - mechanical engineering": "Lecturer - Grade II",
+  "front office executive": "Front Office Executive",
+};
 
 /** Required columns (amber in template). `employeeId` may be blank (auto-assign). */
 export const STAFF_IMPORT_REQUIRED_HEADERS = [
@@ -127,12 +153,24 @@ export type StaffImportPreviewRow = {
 };
 
 /** Staff-assignable roles only. */
-export const ROLE_VALUES: Role[] = ["CEO", "COO", "CFO", "CAO", "HOD", "EMPLOYEE"];
+export const ROLE_VALUES: Role[] = [
+  "CEO",
+  "COO",
+  "CFO",
+  "CAO",
+  "HOD",
+  "DEPUTY_HOD",
+  "EMPLOYEE",
+];
 const ADMIN_ROLE_VALUES = new Set(["HR", "DI", "ADMIN_LOGISTICS"]);
 export const STAFF_TYPE_VALUES: StaffType[] = ["ACADEMIC", "NON_ACADEMIC"];
 export const GENDER_VALUES: Gender[] = ["MALE", "FEMALE", "OTHER"];
 export const MARITAL_VALUES: MaritalStatus[] = [...STAFF_FORM_MARITAL_OPTIONS];
 export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [...STAFF_FORM_STATUS_OPTIONS];
+/** Human labels shown in the Excel employmentStatus dropdown. */
+export const EMPLOYMENT_STATUS_LABELS = EMPLOYMENT_STATUS_VALUES.map(
+  (status) => STATUS_LABELS[status],
+);
 export const TITLE_VALUES: Title[] = ["MR", "MRS", "MS", "MISS", "DR", "PROF", "REV"];
 /** Spouse title dropdown (matches Add Staff spouse step). */
 export const SPOUSE_TITLE_VALUES: Title[] = ["MR", "MRS", "MS", "MISS", "DR", "REV"];
@@ -142,8 +180,11 @@ const ROLE_SET = new Set<string>(ROLE_VALUES);
 const STAFF_TYPE_SET = new Set<string>(STAFF_TYPE_VALUES);
 const GENDER_SET = new Set<string>(GENDER_VALUES);
 const MARITAL_SET = new Set<string>(MARITAL_VALUES);
-const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
 const TITLE_SET = new Set<string>(TITLE_VALUES);
+
+function normalizeRoleToken(raw: string) {
+  return raw.trim().toUpperCase().replace(/[\s-]+/g, "_");
+}
 const SPOUSE_TITLE_SET = new Set<string>(SPOUSE_TITLE_VALUES);
 const BANK_LOOKUP = new Map(BANK_VALUES.map((name) => [name.toLowerCase(), name]));
 const REQUIRED_SET = new Set<string>(STAFF_IMPORT_REQUIRED_HEADERS);
@@ -317,7 +358,7 @@ export async function downloadStaffImportTemplate(options: {
     role: "EMPLOYEE",
     designation: sampleDesignation,
     staffType: "ACADEMIC",
-    employmentStatus: "PERMANENT",
+    employmentStatus: STATUS_LABELS.PERMANENT,
     dateJoined: "2024-01-15",
     firstName: "Kasun",
     lastName: "Rathnayake",
@@ -349,7 +390,7 @@ export async function downloadStaffImportTemplate(options: {
   writeListColumn(3, STAFF_TYPE_VALUES);
   writeListColumn(4, GENDER_VALUES);
   writeListColumn(5, MARITAL_VALUES);
-  writeListColumn(6, EMPLOYMENT_STATUS_VALUES);
+  writeListColumn(6, EMPLOYMENT_STATUS_LABELS);
   writeListColumn(7, TITLE_VALUES);
   writeListColumn(8, designations);
   writeListColumn(9, BANK_VALUES);
@@ -389,7 +430,7 @@ export async function downloadStaffImportTemplate(options: {
   addListValidation("staffType", 3, STAFF_TYPE_VALUES.length, false);
   addListValidation("gender", 4, GENDER_VALUES.length, false);
   addListValidation("maritalStatus", 5, MARITAL_VALUES.length, true);
-  addListValidation("employmentStatus", 6, EMPLOYMENT_STATUS_VALUES.length, false);
+  addListValidation("employmentStatus", 6, EMPLOYMENT_STATUS_LABELS.length, false);
   addListValidation("title", 7, TITLE_VALUES.length, false);
   addListValidation("designation", 8, designations.length, false);
   addListValidation("bankName", 9, BANK_VALUES.length, true);
@@ -474,9 +515,10 @@ export function previewStaffImportTable(
     const fullName = get(line, "fullName");
     const email = get(line, "email").toLowerCase();
     const department = get(line, "department");
-    const role = get(line, "role").toUpperCase();
+    const role = normalizeRoleToken(get(line, "role"));
     const staffType = get(line, "staffType").toUpperCase();
-    const employmentStatus = get(line, "employmentStatus").toUpperCase();
+    const employmentStatusRaw = get(line, "employmentStatus");
+    const employmentStatus = parseEmploymentStatus(employmentStatusRaw);
     const gender = get(line, "gender").toUpperCase();
     const employeeId = get(line, "employeeId");
     const firstName = get(line, "firstName");
@@ -505,12 +547,19 @@ export function previewStaffImportTable(
         field: "designation",
         message: "designation is required",
       });
-    } else if (!designationLookup.has(designation.toLowerCase())) {
-      rowErrors.push({
-        row: rowNum,
-        field: "designation",
-        message: `Unknown designation "${designation}". Use a value from the designation dropdown.`,
-      });
+    } else {
+      const designationKey = designation.toLowerCase();
+      const aliased = DESIGNATION_ALIASES[designationKey];
+      const matched =
+        designationLookup.get(designationKey) ??
+        (aliased ? designationLookup.get(aliased.toLowerCase()) : undefined);
+      if (!matched) {
+        rowErrors.push({
+          row: rowNum,
+          field: "designation",
+          message: `Unknown designation "${designation}". Use a value from the designation dropdown.`,
+        });
+      }
     }
 
     if (!fullName) {
@@ -546,12 +595,19 @@ export function previewStaffImportTable(
         field: "department",
         message: "department is required",
       });
-    } else if (!deptLookup.has(department.toLowerCase())) {
-      rowErrors.push({
-        row: rowNum,
-        field: "department",
-        message: `Unknown department "${department}". Use a name from the department dropdown.`,
-      });
+    } else {
+      const deptKey = department.toLowerCase();
+      const aliased = DEPARTMENT_ALIASES[deptKey];
+      const matchedDept =
+        deptLookup.get(deptKey) ??
+        (aliased ? deptLookup.get(aliased.toLowerCase()) : undefined);
+      if (!matchedDept) {
+        rowErrors.push({
+          row: rowNum,
+          field: "department",
+          message: `Unknown department "${department}". Use a name from the department dropdown.`,
+        });
+      }
     }
 
     if (!role) rowErrors.push({ row: rowNum, field: "role", message: "role is required" });
@@ -579,20 +635,20 @@ export function previewStaffImportTable(
       });
     }
 
-    if (!employmentStatus) {
+    if (!employmentStatusRaw) {
       rowErrors.push({
         row: rowNum,
         field: "employmentStatus",
         message: "employmentStatus is required",
       });
-    } else if (!EMPLOYMENT_SET.has(employmentStatus)) {
+    } else if (!employmentStatus) {
       rowErrors.push({
         row: rowNum,
         field: "employmentStatus",
         message: invalidEnumMessage(
           "employmentStatus",
-          employmentStatus,
-          EMPLOYMENT_STATUS_VALUES,
+          employmentStatusRaw,
+          EMPLOYMENT_STATUS_LABELS,
         ),
       });
     }
@@ -760,7 +816,7 @@ export function previewStaffImportTable(
       department,
       role,
       staffType,
-      employmentStatus,
+      employmentStatus: employmentStatus ?? employmentStatusRaw,
       gender,
       firstName,
       lastName,

@@ -10,6 +10,7 @@ import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect"
 import { useReassignTask } from "@/hooks/use-tasks";
 import { useUsers } from "@/hooks/use-users";
 import { resolveGroupAssignees, type TeamTask } from "@/lib/tasks";
+import { isInactiveStaff } from "@/lib/users";
 
 export function ReassignTaskDialog({
   open,
@@ -36,8 +37,7 @@ export function ReassignTaskDialog({
         (user) =>
           user.id !== actorUserId &&
           !groupMemberIds.has(user.id) &&
-          user.status !== "RESIGNED" &&
-          user.status !== "TERMINATED",
+          !isInactiveStaff(user),
       ),
     [actorUserId, groupMemberIds, teamQuery.data],
   );

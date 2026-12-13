@@ -365,7 +365,7 @@ export class TicketsService {
     const staff = await this.prisma.user.findMany({
       where: {
         departmentId,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: personSelect,
       orderBy: { fullName: 'asc' },
@@ -570,7 +570,11 @@ export class TicketsService {
             `${person.fullName} is not in the Digital Infrastructure department`,
           );
         }
-        if (person.status === 'RESIGNED' || person.status === 'TERMINATED') {
+        if (
+          person.status === 'RESIGNED' ||
+          person.status === 'TERMINATED' ||
+          person.status === 'DISMISSED'
+        ) {
           throw new BadRequestException(`${person.fullName} is not an active staff member`);
         }
       }
@@ -1003,7 +1007,7 @@ export class TicketsService {
     const rows = await this.prisma.user.findMany({
       where: {
         role: Role.DI,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: { id: true },
     });

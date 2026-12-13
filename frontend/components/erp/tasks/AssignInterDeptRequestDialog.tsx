@@ -10,6 +10,7 @@ import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect"
 import { useAssignInterDeptRequest } from "@/hooks/use-inter-dept-requests";
 import { useUsers } from "@/hooks/use-users";
 import type { InterDeptRequest } from "@/lib/inter-dept-requests";
+import { isInactiveStaff } from "@/lib/users";
 
 export function AssignInterDeptRequestDialog({
   open,
@@ -36,8 +37,7 @@ export function AssignInterDeptRequestDialog({
         (user) =>
           user.id !== actorUserId &&
           !already.has(user.id) &&
-          user.status !== "RESIGNED" &&
-          user.status !== "TERMINATED",
+          !isInactiveStaff(user),
       ),
     [actorUserId, already, teamQuery.data],
   );

@@ -32,6 +32,7 @@ import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 const INACTIVE_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
+  EmploymentStatus.DISMISSED,
 ];
 
 const CLOSED_STATUSES: TaskStatus[] = [

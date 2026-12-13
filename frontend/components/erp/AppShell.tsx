@@ -175,6 +175,7 @@ function navFor(
       helpdesk,
       bookings,
       policies,
+      evaluation,
       library,
       profile,
     ];

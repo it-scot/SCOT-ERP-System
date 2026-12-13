@@ -3,6 +3,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData } from "@/lib/api
 export type Role =
   | "EMPLOYEE"
   | "HOD"
+  | "DEPUTY_HOD"
   | "HR"
   | "ADMIN_LOGISTICS"
   | "DI"
@@ -15,21 +16,32 @@ export type EmploymentStatus =
   | "PERMANENT"
   | "PROBATION"
   | "CONTRACT"
+  | "INTERN"
   | "ACTIVE"
   | "ON_LEAVE"
   | "RESIGNED"
-  | "TERMINATED";
+  | "TERMINATED"
+  | "DISMISSED";
 export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF" | "REV";
 export type MaritalStatus = "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | "OTHER";
 export type Gender = "MALE" | "FEMALE" | "OTHER";
+
+/** Soft-deleted / exited statuses (hidden from default directory and pickers). */
+export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
+  "RESIGNED",
+  "TERMINATED",
+  "DISMISSED",
+];
 
 /** Statuses offered on the staff Add/Edit form (ACTIVE / ON_LEAVE remain in DB for legacy rows). */
 export const STAFF_FORM_STATUS_OPTIONS: EmploymentStatus[] = [
   "PERMANENT",
   "PROBATION",
   "CONTRACT",
+  "INTERN",
   "RESIGNED",
   "TERMINATED",
+  "DISMISSED",
 ];
 
 /** Marital options on the staff form (OTHER remains in DB for legacy rows). */
@@ -270,7 +282,7 @@ export type CreateStaffPayload = StaffWritePayload & {
 
 /** Soft-deleted / inactive staff (hidden from default directory). */
 export function isInactiveStaff(user: { status: EmploymentStatus }) {
-  return user.status === "RESIGNED" || user.status === "TERMINATED";
+  return INACTIVE_EMPLOYMENT_STATUSES.includes(user.status);
 }
 
 /** Card / table list: firstName + lastName (falls back to fullName). */
@@ -304,6 +316,7 @@ export type UsersFilters = {
 export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: "Employee",
   HOD: "HOD",
+  DEPUTY_HOD: "Deputy HOD",
   HR: "HR",
   ADMIN_LOGISTICS: "Admin & Logistics",
   DI: "DI",
@@ -365,7 +378,13 @@ export function getDesignation(
   if (user.staffType === "ACADEMIC") {
     return user.department?.name ? `Lecturer, ${user.department.name}` : "Lecturer";
   }
-  if (user.department?.name === "Business") return "Programme Coordinator";
+  if (
+    user.department?.name === "Business" ||
+    user.department?.name === "Business Management" ||
+    user.department?.name === "School of Business Management"
+  ) {
+    return "Programme Coordinator";
+  }
   if (user.department?.name === "Finance") return "Junior Accountant";
   return user.department?.name ? `${user.department.name} Officer` : "Staff";
 }
@@ -381,13 +400,37 @@ export function initials(name: string) {
 
 export const STATUS_LABELS: Record<EmploymentStatus, string> = {
   PERMANENT: "Permanent",
-  PROBATION: "Probation",
+  PROBATION: "Probationary",
   CONTRACT: "Contract",
+  INTERN: "Intern",
   ACTIVE: "Active",
   ON_LEAVE: "On Leave",
   RESIGNED: "Resigned",
   TERMINATED: "Terminated",
+  DISMISSED: "Dismissed",
 };
+
+/**
+ * Map import/form text to EmploymentStatus.
+ * Accepts enum codes and display labels (e.g. Probation / Probationary → PROBATION).
+ */
+export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
+  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  const aliases: Record<string, EmploymentStatus> = {
+    PERMANENT: "PERMANENT",
+    PROBATION: "PROBATION",
+    PROBATIONARY: "PROBATION",
+    CONTRACT: "CONTRACT",
+    INTERN: "INTERN",
+    ACTIVE: "ACTIVE",
+    ON_LEAVE: "ON_LEAVE",
+    ONLEAVE: "ON_LEAVE",
+    RESIGNED: "RESIGNED",
+    TERMINATED: "TERMINATED",
+    DISMISSED: "DISMISSED",
+  };
+  return aliases[key] ?? null;
+}
 
 export function yearsOfService(joinedAt?: string | null) {
   if (!joinedAt) return 0;

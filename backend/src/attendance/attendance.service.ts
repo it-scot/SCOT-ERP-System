@@ -92,7 +92,7 @@ export class AttendanceService {
 
     const users = await this.prisma.user.findMany({
       where: {
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
         ...(userId ? { id: userId } : {}),
         ...(departmentId && !userId ? { departmentId } : {}),
       },

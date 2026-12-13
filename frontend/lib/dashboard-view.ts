@@ -295,9 +295,9 @@ export function canManageBookingOps(view: DashboardView) {
   return view === "ADMIN_LOGISTICS" || view === "HR" || view === "DI";
 }
 
-/** Evaluation placeholder — HOD plus admin workspaces (HR, Admin & Logistics, DI). */
+/** Evaluation placeholder — visible on every dashboard (role-based content later). */
 export function canSeeEvaluation(view: DashboardView) {
-  return view === "HOD" || view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI";
+  return DASHBOARD_VIEWS.includes(view);
 }
 
 export function isDashboardView(value: string | null): value is DashboardView {

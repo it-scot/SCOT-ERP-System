@@ -11,11 +11,6 @@ export const DEPARTMENTS: Array<{
     description: 'Campus administration and logistics operations',
   },
   {
-    name: 'Business Management',
-    code: 'BUS',
-    description: 'Business studies and management',
-  },
-  {
     name: 'C&C',
     code: 'CIV',
     description: 'Civil and construction',
@@ -71,6 +66,11 @@ export const DEPARTMENTS: Array<{
     description: 'Research and development',
   },
   {
+    name: 'School of Business Management',
+    code: 'BUS',
+    description: 'School of Business Management',
+  },
+  {
     name: 'School of Engineering',
     code: 'SOE',
     description: 'School of Engineering academic administration',
@@ -85,7 +85,8 @@ export const DEPARTMENTS: Array<{
 /** Rename legacy department display names before upsert (preserves FKs). */
 const DEPARTMENT_RENAMES: Array<{ from: string; to: string }> = [
   { from: 'Admin & Logistic', to: 'Admin & Logistics' },
-  { from: 'Business', to: 'Business Management' },
+  { from: 'Business', to: 'School of Business Management' },
+  { from: 'Business Management', to: 'School of Business Management' },
   { from: 'Civil & Construction', to: 'C&C' },
   {
     from: 'Industry Relations, Affiliations & Student Support (coo office)',

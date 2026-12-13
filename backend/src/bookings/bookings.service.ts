@@ -137,6 +137,7 @@ const bookingInclude = {
 const BLOCKED_BOOKER_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
+  EmploymentStatus.DISMISSED,
 ];
 
 function classroomHasProjector(

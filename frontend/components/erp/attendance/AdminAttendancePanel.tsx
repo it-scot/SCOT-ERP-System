@@ -21,6 +21,7 @@ import { useDepartments } from "@/hooks/use-departments";
 import { useLeaveBalances } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
+import { isInactiveStaff } from "@/lib/users";
 import { downloadAttendancePdf } from "@/lib/attendance-report";
 import { MONTH_LABELS, toAttendanceRegisterRecords } from "@/lib/attendance";
 
@@ -49,9 +50,7 @@ export function AdminAttendancePanel({
   const departments = departmentsQuery.data ?? [];
   const allStaff = useMemo(
     () =>
-      (usersQuery.data ?? []).filter(
-        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-      ),
+      (usersQuery.data ?? []).filter((user) => !isInactiveStaff(user)),
     [usersQuery.data],
   );
 

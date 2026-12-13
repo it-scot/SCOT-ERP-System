@@ -130,7 +130,7 @@ export class SettingsService {
 
   /**
    * Enforce max active users for a staff role.
-   * Soft-deleted (RESIGNED / TERMINATED) and system admins do not count.
+   * Soft-deleted (RESIGNED / TERMINATED / DISMISSED) and system admins do not count.
    */
   async assertRoleCapacity(role: Role, excludeUserId?: string) {
     if (!isStaffLimitRole(role)) return;

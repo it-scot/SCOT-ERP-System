@@ -963,7 +963,7 @@ export class LeaveRequestsService {
     const hrs = await this.prisma.user.findMany({
       where: {
         role: Role.HR,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
         id: { not: excludeUserId },
       },
       select: { id: true },
