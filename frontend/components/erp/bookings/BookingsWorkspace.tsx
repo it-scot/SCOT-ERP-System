@@ -22,9 +22,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/erp/AppShell";
 import { ClassroomBookingDialog } from "@/components/erp/bookings/ClassroomBookingDialog";
 import {
@@ -137,11 +136,13 @@ function toBlocks(rows: BookingRecord[], date: string, actorId: string | null, u
 
 export function BookingsWorkspace() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const isAdmin = view === "ADMIN_LOGISTICS";
   const canOps = canManageBookingOps(view);
   const userId = actor.user?.id ?? null;
+  const dateFromQuery = searchParams.get("date");
   const [date, setDate] = useState(() => colomboDateKey());
   const [calendarView, setCalendarView] = useState<CalendarViewMode>("day");
   const [section, setSection] = useState("booking");
@@ -161,6 +162,13 @@ export function BookingsWorkspace() {
   /** When opening link flow from a booking detail, keep that classroom booking selected. */
   const [linkPrefill, setLinkPrefill] = useState<BookingRecord | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Overview “Make Booking” deep-links with ?date=YYYY-MM-DD (day view).
+  useEffect(() => {
+    if (!dateFromQuery || !/^\d{4}-\d{2}-\d{2}$/.test(dateFromQuery)) return;
+    setDate(dateFromQuery);
+    setCalendarView("day");
+  }, [dateFromQuery]);
 
   const monthFrom = monthStartKey(date);
   const monthTo = monthEndKey(date);

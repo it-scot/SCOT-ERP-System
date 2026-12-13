@@ -1,4 +1,4 @@
-import { pickBalance, type LeaveOverviewRow } from "@/lib/leave";
+import { formatCasualBalance, pickBalance, type LeaveOverviewRow } from "@/lib/leave";
 import {
   PDF_MUTED,
   PDF_NAVY,
@@ -32,7 +32,7 @@ export function toLeaveReportRows(rows: LeaveOverviewRow[]): LeaveReportRow[] {
       department: row.user.department?.name ?? "Unassigned",
       joined: formatProfileDate(row.user.joinedAt),
       annual: formatBalance(annual),
-      casual: formatBalance(casual),
+      casual: formatCasualReportBalance(casual),
       compOff: formatBalance(comp),
     };
   });
@@ -40,6 +40,12 @@ export function toLeaveReportRows(rows: LeaveOverviewRow[]): LeaveReportRow[] {
 
 function formatBalance(balance?: { remaining: number; entitled: number }) {
   return `${Math.max(0, balance?.remaining ?? 0)}/${balance?.entitled ?? 0}`;
+}
+
+function formatCasualReportBalance(balance?: { remaining: number; entitled: number }) {
+  const remaining = formatCasualBalance(Math.max(0, balance?.remaining ?? 0));
+  const entitled = balance?.entitled ?? 0;
+  return `${remaining} / ${entitled}d`;
 }
 
 export async function downloadLeaveBalancesPdf(input: {

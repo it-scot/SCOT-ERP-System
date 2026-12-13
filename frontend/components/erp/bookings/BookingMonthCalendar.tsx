@@ -24,6 +24,7 @@ import {
   managedHolidaysOnDate,
   type ManagedHoliday,
 } from "@/lib/managed-holidays";
+import { dateKeyToScheduleDay } from "@/lib/shifts";
 import { getSriLankaHolidays, holidayLabelForDate } from "@/lib/sri-lanka-holidays";
 import { cn } from "@/lib/utils";
 
@@ -58,9 +59,16 @@ export function BookingMonthCalendar({
   userFilter = "",
   leadHoursList,
   managedHolidays = [],
+  /** Weekly off days from the employee’s shift/work schedule (1=Mon…7=Sun). */
+  offDays = [],
   now = Date.now(),
   /** Smaller cells for Overview embeds; Bookings page keeps the default density. */
   compact = false,
+  /**
+   * Personal Overview calendar: own bookings + holidays + off days only.
+   * Skips campus lead-time “unavailable” styling and booking CTAs.
+   */
+  personal = false,
   onRetry,
   onOpenDay,
   onOpenBooking,
@@ -74,13 +82,16 @@ export function BookingMonthCalendar({
   /**
    * Lead times used by Day view for this section (classroom setting, or each facility).
    * A day is disabled when none of these still have an open 08:00–18:00 slot.
+   * Ignored when `personal` is true.
    */
   leadHoursList: Array<number | null | undefined>;
-  /** HR-managed holidays overlapping this month. */
+  /** HR-managed holidays overlapping this month (company / campus). */
   managedHolidays?: ManagedHoliday[];
+  offDays?: number[];
   /** Clock used for lead-time / past checks (ms). */
   now?: number;
   compact?: boolean;
+  personal?: boolean;
   onRetry?: () => void;
   /** Switch to Day view for this date so the user can book a slot. */
   onOpenDay: (date: string) => void;
@@ -88,6 +99,7 @@ export function BookingMonthCalendar({
 }) {
   const today = colomboDateKey();
   const nowDate = useMemo(() => new Date(now), [now]);
+  const offDaySet = useMemo(() => new Set(offDays), [offDays]);
   const cells = useMemo(() => buildMonthGrid(monthDate), [monthDate]);
   const byDay = useMemo(() => {
     const map = new Map<string, BookingRecord[]>();
@@ -102,12 +114,17 @@ export function BookingMonthCalendar({
   const popupRows = popupDate ? (byDay.get(popupDate) ?? []) : [];
   const popupPublicLabel = popupDate ? holidayLabelForDate(popupDate) : null;
   const popupManaged = popupDate ? managedHolidaysOnDate(managedHolidays, popupDate) : [];
-  const popupBookingDisabled = popupManaged.some((holiday) => holiday.disableBooking);
-  const popupBookable = popupDate
-    ? dayIsBookable(popupDate, leadHoursList, nowDate, {
-        bookingDisabled: popupBookingDisabled,
-      })
+  const popupIsOffDay = popupDate
+    ? offDaySet.has(dateKeyToScheduleDay(popupDate))
     : false;
+  const popupBookingDisabled = popupManaged.some((holiday) => holiday.disableBooking);
+  const popupBookable = personal
+    ? false
+    : popupDate
+      ? dayIsBookable(popupDate, leadHoursList, nowDate, {
+          bookingDisabled: popupBookingDisabled,
+        })
+      : false;
 
   if (loading) {
     return (
@@ -131,7 +148,9 @@ export function BookingMonthCalendar({
     return (
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-10 text-center dark:border-rose-900 dark:bg-rose-950/30">
         <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
-          Could not load this month’s bookings.
+          {personal
+            ? "Could not load your personal calendar."
+            : "Could not load this month’s bookings."}
         </p>
         {onRetry && (
           <button
@@ -176,18 +195,25 @@ export function BookingMonthCalendar({
             const isPublicHoliday = Boolean(publicLabel);
             const isCampusHoliday = Boolean(campusLabel);
             const isHoliday = isPublicHoliday || isCampusHoliday;
-            const bookable = cell.inMonth
-              ? dayIsBookable(cell.date, leadHoursList, nowDate, { bookingDisabled })
-              : false;
-            const inactive = cell.inMonth && !bookable;
+            const isOffDay =
+              cell.inMonth && personal && offDaySet.has(dateKeyToScheduleDay(cell.date));
+            const bookable = personal
+              ? false
+              : cell.inMonth
+                ? dayIsBookable(cell.date, leadHoursList, nowDate, { bookingDisabled })
+                : false;
+            const inactive = !personal && cell.inMonth && !bookable;
             const hasBookings = rows.length > 0;
-            /** Open day sheet to view bookings and/or book; empty unavailable days stay inert. */
-            const canOpenDaySheet = cell.inMonth && (bookable || hasBookings);
+            /** Personal: any in-month day; Bookings: bookable or has bookings. */
+            const canOpenDaySheet = personal
+              ? cell.inMonth
+              : cell.inMonth && (bookable || hasBookings);
+            const crowded = isHoliday || inactive || isOffDay;
             const previewCap = compact
-              ? isHoliday || inactive
+              ? crowded
                 ? COMPACT_PREVIEW_LIMIT_WITH_HOLIDAY
                 : COMPACT_PREVIEW_LIMIT
-              : isHoliday || inactive
+              : crowded
                 ? PREVIEW_LIMIT_WITH_HOLIDAY
                 : PREVIEW_LIMIT;
             const preview = rows.slice(0, previewCap);
@@ -195,7 +221,8 @@ export function BookingMonthCalendar({
             const titleBits = [
               publicLabel,
               campusLabel,
-              inactive
+              isOffDay ? "Regular off day" : null,
+              !personal && inactive
                 ? hasBookings
                   ? "View only — not available to book"
                   : bookingDisabled
@@ -209,7 +236,7 @@ export function BookingMonthCalendar({
                 key={cell.date}
                 role={canOpenDaySheet ? "button" : undefined}
                 tabIndex={canOpenDaySheet ? 0 : undefined}
-                aria-disabled={inactive && !hasBookings ? true : undefined}
+                aria-disabled={!personal && inactive && !hasBookings ? true : undefined}
                 title={titleBits.length ? titleBits.join(" · ") : undefined}
                 onClick={() => {
                   if (!canOpenDaySheet) return;
@@ -228,19 +255,29 @@ export function BookingMonthCalendar({
                     ? "min-h-[3.25rem] gap-0.5 p-1 sm:min-h-[4.5rem] sm:p-1.5"
                     : "min-h-[4.75rem] gap-1 p-1.5 sm:min-h-[7rem] sm:gap-1.5 sm:p-2",
                   !cell.inMonth && "cursor-default bg-slate-50/40 dark:bg-slate-950/30",
+                  // Personal / bookable working day
                   cell.inMonth &&
-                    bookable &&
                     !isHoliday &&
+                    !isOffDay &&
+                    (personal || bookable) &&
                     "cursor-pointer hover:bg-slate-50/90 focus-visible:bg-slate-50 dark:hover:bg-slate-800/50 dark:focus-visible:bg-slate-800/50",
+                  // Company holiday (purple)
                   cell.inMonth &&
-                    bookable &&
                     isCampusHoliday &&
+                    (personal || bookable || hasBookings) &&
                     "cursor-pointer border-l-[3px] border-l-violet-500 bg-violet-100 hover:bg-violet-200/80 focus-visible:bg-violet-100 dark:border-l-violet-400 dark:bg-violet-950/55 dark:hover:bg-violet-950/70 dark:focus-visible:bg-violet-950/70",
+                  // Public holiday (amber)
                   cell.inMonth &&
-                    bookable &&
                     isPublicHoliday &&
                     !isCampusHoliday &&
+                    (personal || bookable || hasBookings) &&
                     "cursor-pointer border-l-[3px] border-l-amber-500 bg-amber-100 hover:bg-amber-200/80 focus-visible:bg-amber-100 dark:border-l-amber-400 dark:bg-amber-950/55 dark:hover:bg-amber-950/70 dark:focus-visible:bg-amber-950/70",
+                  // Regular off day (gray) — personal only; holidays win visually
+                  cell.inMonth &&
+                    isOffDay &&
+                    !isHoliday &&
+                    "cursor-pointer border-l-[3px] border-l-slate-400 bg-slate-200/80 hover:bg-slate-200 focus-visible:bg-slate-200 dark:border-l-slate-500 dark:bg-slate-800/70 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800",
+                  // Bookings-page lead-time inactive (non-personal)
                   inactive &&
                     hasBookings &&
                     !isHoliday &&
@@ -277,7 +314,12 @@ export function BookingMonthCalendar({
                       ? "size-5 text-[10px] sm:size-6 sm:text-[11px]"
                       : "size-6 text-[11px] sm:size-7 sm:text-xs",
                     !cell.inMonth && "text-slate-300 dark:text-slate-600",
-                    cell.inMonth && !isToday && bookable && !isHoliday && "text-slate-700 dark:text-slate-200",
+                    cell.inMonth &&
+                      !isToday &&
+                      !isHoliday &&
+                      !isOffDay &&
+                      (personal || bookable) &&
+                      "text-slate-700 dark:text-slate-200",
                     cell.inMonth &&
                       !isToday &&
                       isCampusHoliday &&
@@ -287,9 +329,19 @@ export function BookingMonthCalendar({
                       isPublicHoliday &&
                       !isCampusHoliday &&
                       "bg-amber-600/15 font-bold text-amber-950 dark:bg-amber-400/20 dark:text-amber-100",
+                    cell.inMonth &&
+                      !isToday &&
+                      isOffDay &&
+                      !isHoliday &&
+                      "bg-slate-400/20 font-bold text-slate-600 dark:bg-slate-500/25 dark:text-slate-300",
                     inactive && !isToday && !isHoliday && "text-slate-400 dark:text-slate-500",
-                    isToday && bookable && "bg-navy text-gold dark:bg-gold dark:text-navy",
-                    isToday && inactive && "bg-slate-400 text-white dark:bg-slate-600 dark:text-slate-200",
+                    isToday &&
+                      (personal || bookable) &&
+                      "bg-navy text-gold dark:bg-gold dark:text-navy",
+                    isToday &&
+                      !personal &&
+                      inactive &&
+                      "bg-slate-400 text-white dark:bg-slate-600 dark:text-slate-200",
                   )}
                 >
                   {Number(cell.date.slice(-2))}
@@ -313,7 +365,12 @@ export function BookingMonthCalendar({
                         {campusLabel}
                       </span>
                     )}
-                    {inactive && !publicLabel && !campusLabel && (
+                    {isOffDay && !publicLabel && !campusLabel && (
+                      <span className="block truncate rounded-md border border-slate-300/80 bg-slate-300/70 px-1 py-0.5 font-sans text-[9px] leading-tight font-medium text-slate-600 sm:text-[10px] dark:border-slate-600 dark:bg-slate-700/70 dark:text-slate-300">
+                        Off day
+                      </span>
+                    )}
+                    {!personal && inactive && !publicLabel && !campusLabel && (
                       <span className="block truncate rounded-md border border-slate-200/80 bg-slate-200/70 px-1 py-0.5 font-sans text-[9px] leading-tight font-medium text-slate-500 sm:text-[10px] dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400">
                         Unavailable
                       </span>
@@ -321,6 +378,7 @@ export function BookingMonthCalendar({
                     {preview.map((booking) => {
                       const window = bookingWindowOnDate(booking, cell.date);
                       if (!window) return null;
+                      const mine = personal || Boolean(booking.userId);
                       return (
                         <button
                           key={booking.id}
@@ -331,7 +389,7 @@ export function BookingMonthCalendar({
                           }}
                           className={cn(
                             "block w-full truncate rounded-md border px-1 py-0.5 text-left font-sans text-[9px] leading-tight font-medium transition-colors sm:text-[10px]",
-                            booking.userId
+                            mine
                               ? "border-blue-200/80 bg-blue-50 text-blue-900 hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/70 dark:text-blue-100 dark:hover:bg-blue-950"
                               : "border-slate-200/80 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800",
                           )}
@@ -347,7 +405,12 @@ export function BookingMonthCalendar({
                         +{extra} more
                       </span>
                     )}
-                    {rows.length === 0 && !publicLabel && !campusLabel && !inactive && !compact && (
+                    {rows.length === 0 &&
+                      !publicLabel &&
+                      !campusLabel &&
+                      !isOffDay &&
+                      !inactive &&
+                      !compact && (
                       <span className="hidden px-1 font-sans text-[10px] text-slate-300 sm:block dark:text-slate-600">
                         Free
                       </span>
@@ -383,15 +446,17 @@ export function BookingMonthCalendar({
           <div className="shrink-0 border-b border-slate-200/80 px-4 pb-3 pt-1 pr-12 sm:px-6 sm:py-4 dark:border-slate-700">
             <DialogHeader className="space-y-1 text-left">
               <DialogTitle className="font-sans text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
-                {popupDate ? formatDateHeading(popupDate) : "Day bookings"}
+                {popupDate ? formatDateHeading(popupDate) : personal ? "Your day" : "Day bookings"}
               </DialogTitle>
               <DialogDescription className="font-sans text-xs text-slate-500 sm:text-sm dark:text-slate-400">
-                {popupBookable
-                  ? "Confirmed bookings only. Open Day view to book a free slot."
-                  : "Confirmed bookings only. This day is not available for new bookings."}
+                {personal
+                  ? "Your bookings, holidays, and off days for this date."
+                  : popupBookable
+                    ? "Confirmed bookings only. Open Day view to book a free slot."
+                    : "Confirmed bookings only. This day is not available for new bookings."}
               </DialogDescription>
             </DialogHeader>
-            {!popupBookable && (
+            {!personal && !popupBookable && (
               <div
                 className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-950/50"
                 role="status"
@@ -423,10 +488,23 @@ export function BookingMonthCalendar({
                 role="status"
               >
                 <p className="font-sans text-[10px] font-bold tracking-wide text-violet-800 uppercase dark:text-violet-200">
-                  Campus holiday
+                  {personal ? "Company holiday" : "Campus holiday"}
                 </p>
                 <p className="mt-0.5 font-sans text-sm font-semibold text-violet-950 dark:text-violet-50">
                   {popupManaged.map((holiday) => holiday.name).join(" · ")}
+                </p>
+              </div>
+            )}
+            {personal && popupIsOffDay && (
+              <div
+                className="mt-3 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 dark:border-slate-600 dark:bg-slate-800/60"
+                role="status"
+              >
+                <p className="font-sans text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-300">
+                  Regular off day
+                </p>
+                <p className="mt-0.5 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
+                  From your working shift schedule.
                 </p>
               </div>
             )}
@@ -437,12 +515,14 @@ export function BookingMonthCalendar({
               <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-700">
                 <CalendarDays className="size-7 text-slate-400 dark:text-slate-500" />
                 <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-                  No confirmed bookings
+                  {personal ? "No bookings of yours" : "No confirmed bookings"}
                 </p>
                 <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  {popupBookable
-                    ? "This day is clear — open Day view to reserve a slot."
-                    : "No confirmed bookings on this day."}
+                  {personal
+                    ? "Nothing scheduled for you on this day."
+                    : popupBookable
+                      ? "This day is clear — open Day view to reserve a slot."
+                      : "No confirmed bookings on this day."}
                 </p>
               </div>
             ) : (
@@ -453,9 +533,21 @@ export function BookingMonthCalendar({
                     key={booking.id}
                     type="button"
                     onClick={() => onOpenBooking(booking)}
-                    className="flex w-full min-w-0 items-start gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2.5 text-left transition-colors hover:bg-slate-100/90 dark:border-slate-700 dark:bg-slate-950/50 dark:hover:bg-slate-800/60"
+                    className={cn(
+                      "flex w-full min-w-0 items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                      personal
+                        ? "border-blue-200/80 bg-blue-50/80 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"
+                        : "border-slate-200/80 bg-slate-50/80 hover:bg-slate-100/90 dark:border-slate-700 dark:bg-slate-950/50 dark:hover:bg-slate-800/60",
+                    )}
                   >
-                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold">
+                    <span
+                      className={cn(
+                        "mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg",
+                        personal
+                          ? "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-200"
+                          : "bg-navy/5 text-steel dark:bg-gold/10 dark:text-gold",
+                      )}
+                    >
                       <Clock3 className="size-3.5" aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1 space-y-0.5">
@@ -466,8 +558,12 @@ export function BookingMonthCalendar({
                         {window
                           ? `${formatMinutes(window.startMin)} – ${formatMinutes(window.endMin)}`
                           : "—"}
-                        {" · "}
-                        {formatStaffCardName(booking.user)}
+                        {!personal && (
+                          <>
+                            {" · "}
+                            {formatStaffCardName(booking.user)}
+                          </>
+                        )}
                       </span>
                     </span>
                   </button>
@@ -484,7 +580,7 @@ export function BookingMonthCalendar({
             >
               Close
             </button>
-            {popupBookable && (
+            {personal ? (
               <button
                 type="button"
                 onClick={() => {
@@ -495,8 +591,23 @@ export function BookingMonthCalendar({
                 }}
                 className="btn-primary h-11 w-full cursor-pointer rounded-xl px-4 font-sans text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] sm:h-9 sm:w-auto sm:rounded-lg"
               >
-                Open Day view to book
+                Make Booking
               </button>
+            ) : (
+              popupBookable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!popupDate) return;
+                    const day = popupDate;
+                    setPopupDate(null);
+                    onOpenDay(day);
+                  }}
+                  className="btn-primary h-11 w-full cursor-pointer rounded-xl px-4 font-sans text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] sm:h-9 sm:w-auto sm:rounded-lg"
+                >
+                  Open Day view to book
+                </button>
+              )
             )}
           </DialogFooter>
         </DialogContent>

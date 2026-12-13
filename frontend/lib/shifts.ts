@@ -47,6 +47,12 @@ export const DAY_LABELS: Record<number, string> = {
   7: "Sun",
 };
 
+/** Asia/Colombo YYYY-MM-DD → schedule day (1=Mon … 7=Sun). */
+export function dateKeyToScheduleDay(date: string): number {
+  const jsDay = new Date(`${date}T12:00:00+05:30`).getDay(); // 0=Sun
+  return jsDay === 0 ? 7 : jsDay;
+}
+
 export const SHIFT_STAFF_TYPE_LABELS: Record<ShiftStaffType, string> = {
   ACADEMIC: "Academic",
   NON_ACADEMIC: "Non-Academic",

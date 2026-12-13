@@ -168,10 +168,10 @@ export const PENDING_LEAVE_STATUSES: LeaveStatus[] = [
   "PENDING_HR",
 ];
 
+/** Types offered in Apply Leave. Short leave deducts Casual and is not a separate apply type. */
 export const APPLY_LEAVE_TYPES: LeaveType[] = [
   "CASUAL",
   "ANNUAL",
-  "SHORT_LEAVE",
   "HALF_DAY",
   "BEREAVEMENT",
   "MATERNITY",
@@ -368,6 +368,33 @@ export function daysToHoursMinutes(days: number) {
     minutes,
     label: minutes ? `${hours}h ${minutes}m` : `${hours}h`,
   };
+}
+
+/**
+ * Casual remaining as whole days + leftover hours (8h workday).
+ * Examples: "7 days", "3 days 4h", "4h", "0 days".
+ */
+export function formatCasualBalance(days: number) {
+  const totalMinutes = Math.max(0, Math.round(days * HOURS_PER_DAY * 60));
+  const dayMinutes = HOURS_PER_DAY * 60;
+  const wholeDays = Math.floor(totalMinutes / dayMinutes);
+  const remMinutes = totalMinutes % dayMinutes;
+  const remHours = Math.floor(remMinutes / 60);
+  const remMins = remMinutes % 60;
+
+  const dayPart =
+    wholeDays <= 0 ? null : wholeDays === 1 ? "1 day" : `${wholeDays} days`;
+  const hourPart =
+    remHours <= 0 && remMins <= 0
+      ? null
+      : remMins > 0
+        ? `${remHours}h ${remMins}m`
+        : `${remHours}h`;
+
+  if (dayPart && hourPart) return `${dayPart} ${hourPart}`;
+  if (dayPart) return dayPart;
+  if (hourPart) return hourPart;
+  return "0 days";
 }
 
 export function formatLeaveDuration(row: Pick<LeaveRequest, "type" | "shortLeaveDuration" | "isHalfDay" | "billedDays" | "durationHours">) {
@@ -605,7 +632,11 @@ export function validateLeaveDraft(input: {
       bucket === "COMP_OFF" ? (input.compOffRemaining ?? remainingOf(input.balances, "COMP_OFF")) : remainingOf(input.balances, bucket);
     if (remaining + 1e-6 < billed) {
       const label = LEAVE_TYPE_LABELS[bucket].toLowerCase();
-      errors.push(`Insufficient ${label} balance (${formatLeaveDays(Math.max(0, remaining))} remaining)`);
+      const remainingLabel =
+        bucket === "CASUAL"
+          ? formatCasualBalance(Math.max(0, remaining))
+          : formatLeaveDays(Math.max(0, remaining));
+      errors.push(`Insufficient ${label} balance (${remainingLabel} remaining)`);
     }
   }
 

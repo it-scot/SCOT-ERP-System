@@ -33,7 +33,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCreateLetter, useDeleteLetter, useLetters } from "@/hooks/use-letters";
 import { useLeaveBalances } from "@/hooks/use-leave";
-import { pickBalance } from "@/lib/leave";
+import { formatCasualBalance, formatLeaveDays, pickBalance } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 import {
   MARITAL_LABELS,
@@ -270,6 +270,10 @@ export function StaffProfileDrawer({
                         label="Casual leave"
                         used={casual?.used ?? 0}
                         total={casual?.entitled ?? 0}
+                        remainingLabel={formatCasualBalance(
+                          Math.max(0, (casual?.entitled ?? 0) - (casual?.used ?? 0)),
+                        )}
+                        totalLabel={formatLeaveDays(casual?.entitled ?? 0)}
                       />
                     </div>
                   </Section>
@@ -590,15 +594,29 @@ function Field({
   );
 }
 
-function LeaveCard({ label, used, total }: { label: string; used: number; total: number }) {
+function LeaveCard({
+  label,
+  used,
+  total,
+  remainingLabel,
+  totalLabel,
+}: {
+  label: string;
+  used: number;
+  total: number;
+  remainingLabel?: string;
+  totalLabel?: string;
+}) {
   const remaining = Math.max(0, total - used);
   const pct = total > 0 ? Math.min(100, Math.round((remaining / total) * 100)) : 0;
   return (
     <div className="rounded-xl border border-slate-200/80 bg-muted/40 p-3 dark:border-border">
       <div className="font-sans text-xs text-slate-500 dark:text-slate-400">{label}</div>
       <div className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-        {remaining}
-        <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">/ {total} days</span>
+        {remainingLabel ?? remaining}
+        <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+          / {totalLabel ?? `${total} days`}
+        </span>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
         <div className="h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />

@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { CalendarDays, Clock3, TreePalm } from "lucide-react";
 import {
-  daysToHoursMinutes,
+  formatCasualBalance,
   formatLeaveDays,
   pickBalance,
   type MyLeaveBalancesResponse,
@@ -18,7 +18,7 @@ export function LeaveBalanceStrip({
 }) {
   const annual = pickBalance(data?.balances, "ANNUAL");
   const casual = pickBalance(data?.balances, "CASUAL");
-  const casualTime = daysToHoursMinutes(Math.max(0, casual?.remaining ?? 0));
+  const casualLabel = formatCasualBalance(Math.max(0, casual?.remaining ?? 0));
   const compOff = data?.compOff?.remaining ?? pickBalance(data?.balances, "COMP_OFF")?.remaining ?? 0;
 
   const cards = [
@@ -30,7 +30,7 @@ export function LeaveBalanceStrip({
     },
     {
       label: "Casual",
-      value: casualTime.label,
+      value: casualLabel,
       hint: `${formatLeaveDays(casual?.entitled ?? 0)} entitled`,
       icon: Clock3,
     },

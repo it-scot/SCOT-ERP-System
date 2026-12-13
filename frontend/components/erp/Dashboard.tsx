@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import {
   CalendarPlus,
   ClipboardCheck,
-  FileStack,
   Fingerprint,
   ListTodo,
   Package,
@@ -18,7 +17,6 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { PageHeader } from "@/components/erp/AppShell";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -193,68 +191,80 @@ export function Dashboard() {
   const assetsListHref = assetsInProfile ? "/profile?tab=assets" : "/my-assets";
 
   const actions = [
-    { label: "Apply Leave", icon: CalendarPlus, desc: "Submit a leave request", primary: true, href: "/leaves?apply=1" },
+    { label: "Apply Leave", icon: CalendarPlus, primary: true, href: "/leaves?apply=1" },
     ...(view === "HOD"
       ? [
-          {
-            label: "Assign Task",
-            icon: ListTodo,
-            desc: "Create a task for your department",
-            href: "/tasks?assign=1",
-          },
-          {
-            label: "Leave Approvals",
-            icon: ClipboardCheck,
-            desc: "Review leave from your reports",
-            href: "/leaves/approvals",
-          },
+          { label: "Assign Task", icon: ListTodo, href: "/tasks?assign=1" },
+          { label: "Leave Approvals", icon: ClipboardCheck, href: "/leaves/approvals" },
         ]
-      : [
-          {
-            label: "My Tasks",
-            icon: ListTodo,
-            desc: "View and update assigned work",
-            href: "/tasks",
-          },
-        ]),
+      : [{ label: "My Tasks", icon: ListTodo, href: "/tasks" }]),
     ...(view === "COO"
-      ? [
-          {
-            label: "Approvals",
-            icon: ClipboardCheck,
-            desc: "Leave, policy, and procurement approvals",
-            href: "/approvals?tab=leave",
-          },
-        ]
+      ? [{ label: "Approvals", icon: ClipboardCheck, href: "/approvals?tab=leave" }]
       : []),
-    { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
-    { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: assetsListHref },
-    {
-      label: "Policies",
-      icon: FileStack,
-      desc:
-        view === "COO" || view === "DI" || view === "ADMIN_LOGISTICS"
-          ? "Browse campus policies by status"
-          : "View and download approved policies",
-      href: "/policies",
-    },
+    { label: "Raise IT Support Ticket", icon: LifeBuoy, href: "/helpdesk" },
+    { label: "My Assets", icon: Package, href: assetsListHref },
   ];
 
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader
-        eyebrow={now ? now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) : "Today"}
-        title={
-          firstName
-            ? `Good day, ${firstName}`
-            : displayName
-              ? `Good day, ${displayName}`
-              : "Good day"
-        }
-      >
-        <StatusPill status="Active" />
-      </PageHeader>
+      {/* Top: greeting + compact quick actions (stack on mobile) */}
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 shrink">
+          <p className="text-xs font-medium tracking-wider text-steel uppercase dark:text-primary">
+            {now
+              ? now.toLocaleDateString(undefined, {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                })
+              : "Today"}
+          </p>
+          <h1 className="mt-1 font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {firstName
+              ? `Good day, ${firstName}`
+              : displayName
+                ? `Good day, ${displayName}`
+                : "Good day"}
+          </h1>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-1.5 sm:max-w-[min(100%,36rem)] sm:justify-end">
+          {actions.map((a, i) => (
+            <motion.button
+              key={a.label}
+              type="button"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              initial={mounted ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0, transition: { delay: 0.05 + i * 0.03 } }}
+              onClick={() => {
+                if (a.href) router.push(a.href);
+              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition-all duration-200",
+                "hover:scale-[1.02] active:scale-[0.98]",
+                a.primary
+                  ? "border-transparent bg-navy text-navy-foreground shadow-sm hover:opacity-90 dark:bg-gold dark:text-gold-foreground"
+                  : "border-slate-200/80 bg-white/90 text-slate-700 backdrop-blur-md hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-900",
+              )}
+            >
+              <a.icon
+                className={cn(
+                  "size-3.5 shrink-0",
+                  a.primary
+                    ? "text-gold dark:text-gold-foreground"
+                    : "text-steel dark:text-primary",
+                )}
+              />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap sm:text-xs">
+                {a.label}
+              </span>
+            </motion.button>
+          ))}
+        </div>
+      </div>
+
+      {/* Shift / predictor / attendance */}
       <div className="grid gap-5 lg:grid-cols-3">
         <Card dark delay={0}>
           <div className="flex items-center justify-between">
@@ -398,33 +408,7 @@ export function Dashboard() {
         </Card>
       </div>
 
-      <h2 className="mt-8 mb-3 text-sm font-medium text-muted-foreground">Quick actions</h2>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {actions.map((a, i) => (
-          <motion.button
-            key={a.label}
-            whileHover={{ y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            initial={mounted ? { opacity: 0, y: 10 } : false}
-            animate={{ opacity: 1, y: 0, transition: { delay: 0.15 + i * 0.05 } }}
-            onClick={() => {
-              if (a.href) router.push(a.href);
-            }}
-            className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "group btn-primary shadow-md" : "glass glass-hover"}`}
-          >
-            <span
-              className={`grid size-11 place-items-center rounded-xl ${a.primary ? "bg-gold text-gold-foreground transition-colors duration-200 group-hover:bg-black/10 group-hover:text-black" : "bg-accent text-steel dark:text-primary"}`}
-            >
-              <a.icon className="size-5" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold">{a.label}</span>
-              <span className="block text-xs opacity-70">{a.desc}</span>
-            </span>
-          </motion.button>
-        ))}
-      </div>
-
+      {/* Calendar higher up for better visibility */}
       <OverviewBookingCalendar />
 
       <Card className="mt-8" delay={0.16}>
