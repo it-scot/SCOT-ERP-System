@@ -654,28 +654,26 @@ export function procurementStatusLabel(
 export const PROCUREMENT_TIMELINE_STEPS: Array<{
   key: string;
   label: string;
-  emoji: string;
 }> = [
-  { key: "PENDING", label: "Pending", emoji: "📝" },
-  { key: "QUOTATIONS_ADDED", label: "Quotations", emoji: "📄" },
-  { key: "SENT_TO_DI", label: "Sent to DI", emoji: "📤" },
-  { key: "VERIFIED_BY_DI", label: "Verified", emoji: "✅" },
-  { key: "APPROVED_BY_COO", label: "COO Approved", emoji: "🏛️" },
-  { key: "PURCHASED", label: "Purchased", emoji: "🛒" },
-  { key: "HANDED_OVER", label: "Handed over", emoji: "📦" },
+  { key: "PENDING", label: "Pending" },
+  { key: "QUOTATIONS_ADDED", label: "Quotations" },
+  { key: "SENT_TO_DI", label: "Sent to DI" },
+  { key: "VERIFIED_BY_DI", label: "Verified" },
+  { key: "APPROVED_BY_COO", label: "COO Approved" },
+  { key: "PURCHASED", label: "Purchased" },
+  { key: "HANDED_OVER", label: "Handed over" },
 ];
 
 /** Non-IT: Draft → Quotes → Sent to COO → Approved → Purchased */
 export const PROCUREMENT_TIMELINE_STEPS_NON_IT: Array<{
   key: string;
   label: string;
-  emoji: string;
 }> = [
-  { key: "PENDING", label: "Draft", emoji: "📝" },
-  { key: "QUOTATIONS_ADDED", label: "Quotations", emoji: "📄" },
-  { key: "PENDING_COO", label: "Sent to COO", emoji: "📤" },
-  { key: "APPROVED_BY_COO", label: "Approved", emoji: "🏛️" },
-  { key: "PURCHASED", label: "Purchased", emoji: "🛒" },
+  { key: "PENDING", label: "Draft" },
+  { key: "QUOTATIONS_ADDED", label: "Quotations" },
+  { key: "PENDING_COO", label: "Sent to COO" },
+  { key: "APPROVED_BY_COO", label: "Approved" },
+  { key: "PURCHASED", label: "Purchased" },
 ];
 
 export function procurementTimelineSteps(category: AssetCategory = "IT") {

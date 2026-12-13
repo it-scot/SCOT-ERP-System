@@ -47,8 +47,10 @@ export class CreateUserDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : value,
   )
-  @Matches(/^\d+$/, { message: 'Staff ID must contain numbers only' })
-  @MaxLength(10)
+  @Matches(/^(\d+|T\d+)$/, {
+    message: 'Staff ID must be digits (56) or temporary T# (T1)',
+  })
+  @MaxLength(12)
   employeeId?: string;
 
   @IsEnum(Title)

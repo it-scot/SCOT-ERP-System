@@ -20,7 +20,8 @@ const AlertDialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-[80] bg-navy/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 dark:bg-black/70",
+      // Above Dialog (z-100) so confirms nested in edit modals stay interactive.
+      "fixed inset-0 z-[110] bg-navy/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 dark:bg-black/70",
       className,
     )}
     {...props}
@@ -31,10 +32,12 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, children, onEscapeKeyDown, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content> & {
+    overlayClassName?: string;
+  }
+>(({ className, children, onEscapeKeyDown, overlayClassName, ...props }, ref) => (
   <AlertDialogPortal>
-    <AlertDialogOverlay />
+    <AlertDialogOverlay className={overlayClassName} />
     <AlertDialogPrimitive.Content
       ref={ref}
       onEscapeKeyDown={(event) => {
@@ -42,7 +45,7 @@ const AlertDialogContent = React.forwardRef<
         event.preventDefault();
         onEscapeKeyDown?.(event);
       }}
-      className={cn(modalSheetContentClass, "z-[80] gap-4 p-4 sm:p-6", className)}
+      className={cn(modalSheetContentClass, "z-[110] gap-4 p-4 sm:p-6", className)}
       {...props}
     >
       <MobileSheetHandle />

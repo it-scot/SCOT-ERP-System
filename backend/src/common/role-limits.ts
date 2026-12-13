@@ -26,6 +26,7 @@ export const ACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.PROBATION,
   EmploymentStatus.CONTRACT,
   EmploymentStatus.INTERN,
+  EmploymentStatus.TRAINEE,
   EmploymentStatus.ACTIVE,
   EmploymentStatus.ON_LEAVE,
 ];

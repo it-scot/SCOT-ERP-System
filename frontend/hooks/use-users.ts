@@ -15,6 +15,7 @@ import {
   reactivateUser,
   updateUser,
   type CreateStaffPayload,
+  type EmploymentStatus,
   type Role,
   type StaffWritePayload,
   type UpdateProfilePayload,
@@ -28,7 +29,8 @@ export const userKeys = {
   systemAdmins: ["users", "system-admins"] as const,
   detail: (id: string) => ["users", "detail", id] as const,
   me: (email: string) => ["users", "me", email] as const,
-  nextEmployeeId: ["users", "next-employee-id"] as const,
+  nextEmployeeId: (status?: EmploymentStatus) =>
+    ["users", "next-employee-id", status ?? "PERMANENT"] as const,
 };
 
 export function useUsers(filters?: UsersFilters) {
@@ -45,10 +47,10 @@ export function useSystemAdmins() {
   });
 }
 
-export function useNextEmployeeId(enabled: boolean) {
+export function useNextEmployeeId(enabled: boolean, status?: EmploymentStatus) {
   return useQuery({
-    queryKey: userKeys.nextEmployeeId,
-    queryFn: fetchNextEmployeeId,
+    queryKey: userKeys.nextEmployeeId(status),
+    queryFn: () => fetchNextEmployeeId(status),
     enabled,
     staleTime: 0,
     refetchOnMount: "always",
@@ -101,7 +103,9 @@ export function useCreateUser() {
     mutationFn: (payload: CreateStaffPayload) => createUser(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
-      void queryClient.invalidateQueries({ queryKey: userKeys.nextEmployeeId });
+      void queryClient.invalidateQueries({
+        queryKey: ["users", "next-employee-id"],
+      });
       void queryClient.invalidateQueries({ queryKey: leaveKeys.all });
       toast.success("Staff member created");
     },
@@ -119,7 +123,9 @@ export function useImportStaff() {
       importStaffCsv(file, actorRole),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
-      void queryClient.invalidateQueries({ queryKey: userKeys.nextEmployeeId });
+      void queryClient.invalidateQueries({
+        queryKey: ["users", "next-employee-id"],
+      });
       void queryClient.invalidateQueries({ queryKey: leaveKeys.all });
     },
   });
@@ -143,7 +149,9 @@ export function useUpdateUser(userId: string | null) {
       queryClient.setQueryData(userKeys.me(user.email), user);
       bindSwitcherActor(user, context?.previousEmail);
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
-      void queryClient.invalidateQueries({ queryKey: userKeys.nextEmployeeId });
+      void queryClient.invalidateQueries({
+        queryKey: ["users", "next-employee-id"],
+      });
       toast.success("Staff record updated");
     },
     onError: (error) => {

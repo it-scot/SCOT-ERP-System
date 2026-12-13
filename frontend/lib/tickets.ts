@@ -177,12 +177,11 @@ export const TICKET_STATUS_FLOW: TicketStatus[] = [
 export const TICKET_TIMELINE_STEPS: Array<{
   status: Exclude<TicketStatus, "REOPENED">;
   label: string;
-  emoji: string;
 }> = [
-  { status: "OPEN", label: "Open", emoji: "📝" },
-  { status: "IN_PROGRESS", label: "In-Progress", emoji: "🔧" },
-  { status: "RESOLVED", label: "Resolved", emoji: "✅" },
-  { status: "CLOSED", label: "Closed", emoji: "🎉" },
+  { status: "OPEN", label: "Open" },
+  { status: "IN_PROGRESS", label: "In-Progress" },
+  { status: "RESOLVED", label: "Resolved" },
+  { status: "CLOSED", label: "Closed" },
 ];
 
 export function nextTicketStatus(status: TicketStatus): TicketStatus | null {

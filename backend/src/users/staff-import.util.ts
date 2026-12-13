@@ -7,10 +7,16 @@ import {
   Title,
 } from '@prisma/client';
 import ExcelJS from 'exceljs';
+import {
+  allowsEitherStaffIdFormat,
+  staffIdMatchesStatus,
+  usesTemporaryStaffId,
+} from './staff-id.util';
 
 /** Required columns first, then optional — matches Excel template order. */
 export const STAFF_IMPORT_REQUIRED_HEADERS = [
   'employeeId',
+  'employmentStatus',
   'title',
   'gender',
   'fullName',
@@ -19,7 +25,6 @@ export const STAFF_IMPORT_REQUIRED_HEADERS = [
   'role',
   'designation',
   'staffType',
-  'employmentStatus',
   'dateJoined',
 ] as const;
 
@@ -196,6 +201,7 @@ export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [
   EmploymentStatus.PROBATION,
   EmploymentStatus.CONTRACT,
   EmploymentStatus.INTERN,
+  EmploymentStatus.TRAINEE,
   EmploymentStatus.RESIGNED,
   EmploymentStatus.TERMINATED,
   EmploymentStatus.DISMISSED,
@@ -207,6 +213,7 @@ export const EMPLOYMENT_STATUS_LABELS: Record<EmploymentStatus, string> = {
   [EmploymentStatus.PROBATION]: 'Probationary',
   [EmploymentStatus.CONTRACT]: 'Contract',
   [EmploymentStatus.INTERN]: 'Intern',
+  [EmploymentStatus.TRAINEE]: 'Trainee',
   [EmploymentStatus.ACTIVE]: 'Active',
   [EmploymentStatus.ON_LEAVE]: 'On Leave',
   [EmploymentStatus.RESIGNED]: 'Resigned',
@@ -247,6 +254,7 @@ export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
     PROBATIONARY: EmploymentStatus.PROBATION,
     CONTRACT: EmploymentStatus.CONTRACT,
     INTERN: EmploymentStatus.INTERN,
+    TRAINEE: EmploymentStatus.TRAINEE,
     ACTIVE: EmploymentStatus.ACTIVE,
     ON_LEAVE: EmploymentStatus.ON_LEAVE,
     ONLEAVE: EmploymentStatus.ON_LEAVE,
@@ -664,26 +672,36 @@ export function parseAndValidateStaffTable(
     }
 
     if (employeeIdRaw) {
-      if (!/^\d+$/.test(employeeIdRaw)) {
+      const normalizedId = employeeIdRaw.trim().toUpperCase();
+      const idOk =
+        parsedStatus != null
+          ? staffIdMatchesStatus(normalizedId, parsedStatus)
+          : /^(\d+|T\d+)$/.test(normalizedId);
+      if (!idOk) {
         errors.push({
           row: rowNum,
           field: 'employeeId',
-          message: 'employeeId must contain numbers only',
+          message:
+            parsedStatus != null && usesTemporaryStaffId(parsedStatus)
+              ? 'employeeId must look like T1, T2, T11 for Intern / Trainee / Contract'
+              : parsedStatus != null && allowsEitherStaffIdFormat(parsedStatus)
+                ? 'employeeId must be digits (56) or temporary T# (T1) for Resigned / Terminated / Dismissed'
+                : 'employeeId must contain numbers only for this employment status',
         });
-      } else if (options.existingEmployeeIds.has(employeeIdRaw)) {
+      } else if (options.existingEmployeeIds.has(normalizedId)) {
         errors.push({
           row: rowNum,
           field: 'employeeId',
-          message: `Staff ID already exists: ${employeeIdRaw}`,
+          message: `Staff ID already exists: ${normalizedId}`,
         });
-      } else if (seenEmployeeIds.has(employeeIdRaw)) {
+      } else if (seenEmployeeIds.has(normalizedId)) {
         errors.push({
           row: rowNum,
           field: 'employeeId',
-          message: `Duplicate Staff ID in file: ${employeeIdRaw}`,
+          message: `Duplicate Staff ID in file: ${normalizedId}`,
         });
       } else {
-        seenEmployeeIds.add(employeeIdRaw);
+        seenEmployeeIds.add(normalizedId);
       }
     }
     const maritalStatus = optionalEnum<MaritalStatus>(
@@ -843,7 +861,9 @@ export function parseAndValidateStaffTable(
 
     rows.push({
       row: rowNum,
-      employeeId: employeeIdRaw || undefined,
+      employeeId: employeeIdRaw
+        ? employeeIdRaw.trim().toUpperCase()
+        : undefined,
       title: title!,
       fullName,
       firstName: firstName || undefined,

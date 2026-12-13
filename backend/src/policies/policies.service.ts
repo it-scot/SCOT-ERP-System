@@ -31,6 +31,7 @@ const ACTIVE_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.PROBATION,
   EmploymentStatus.CONTRACT,
   EmploymentStatus.INTERN,
+  EmploymentStatus.TRAINEE,
   EmploymentStatus.ACTIVE,
   EmploymentStatus.ON_LEAVE,
 ];

@@ -1,3 +1,4 @@
+import type { DataValidation, Worksheet } from "exceljs";
 import { SRI_LANKA_BANKS } from "@/lib/sri-lanka-banks";
 import { SYSTEM_ADMIN_EMAIL_SET } from "@/lib/system-admins";
 import type {
@@ -9,11 +10,21 @@ import type {
   Title,
 } from "@/lib/users";
 import {
+  allowsEitherStaffIdFormat,
   parseEmploymentStatus,
+  staffIdMatchesStatus,
   STAFF_FORM_MARITAL_OPTIONS,
   STAFF_FORM_STATUS_OPTIONS,
   STATUS_LABELS,
+  usesTemporaryStaffId,
 } from "@/lib/users";
+
+/** ExcelJS ships `dataValidations` at runtime; typings omit it on Worksheet. */
+type WorksheetWithDataValidations = Worksheet & {
+  dataValidations: {
+    add(address: string, validation: DataValidation): void;
+  };
+};
 
 /** Legacy department names accepted on import (mapped to current catalog names). */
 const DEPARTMENT_ALIASES: Record<string, string> = {
@@ -39,6 +50,7 @@ const DESIGNATION_ALIASES: Record<string, string> = {
 /** Required columns (amber in template). `employeeId` may be blank (auto-assign). */
 export const STAFF_IMPORT_REQUIRED_HEADERS = [
   "employeeId",
+  "employmentStatus",
   "title",
   "gender",
   "fullName",
@@ -47,7 +59,6 @@ export const STAFF_IMPORT_REQUIRED_HEADERS = [
   "role",
   "designation",
   "staffType",
-  "employmentStatus",
   "dateJoined",
 ] as const;
 
@@ -315,7 +326,7 @@ export async function downloadStaffImportTemplate(options: {
 
   const sheet = workbook.addWorksheet("Staff", {
     views: [{ state: "frozen", ySplit: 1 }],
-  });
+  }) as WorksheetWithDataValidations;
 
   const headerRow = sheet.addRow([...STAFF_IMPORT_TEMPLATE_HEADERS]);
   headerRow.height = 24;
@@ -444,7 +455,15 @@ export async function downloadStaffImportTemplate(options: {
   });
 
   workbook.views = [
-    { x: 0, y: 0, width: 12000, height: 8000, firstSheet: 0, activeTab: 0 },
+    {
+      x: 0,
+      y: 0,
+      width: 12000,
+      height: 8000,
+      firstSheet: 0,
+      activeTab: 0,
+      visibility: "visible",
+    },
   ];
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -722,25 +741,36 @@ export function previewStaffImportTable(
     }
 
     if (employeeId) {
-      if (!/^\d+$/.test(employeeId)) {
+      const normalizedId = employeeId.trim().toUpperCase();
+      const statusForId = employmentStatus as EmploymentStatus | null;
+      const idMatches =
+        statusForId != null
+          ? staffIdMatchesStatus(normalizedId, statusForId)
+          : /^(\d+|T\d+)$/.test(normalizedId);
+      if (!idMatches) {
         rowErrors.push({
           row: rowNum,
           field: "employeeId",
-          message: "employeeId must contain numbers only",
+          message:
+            statusForId && usesTemporaryStaffId(statusForId)
+              ? "employeeId must look like T1, T2, T11 for Intern / Trainee / Contract"
+              : statusForId && allowsEitherStaffIdFormat(statusForId)
+                ? "employeeId must be digits (56) or temporary T# (T1) for Resigned / Terminated / Dismissed"
+                : "employeeId must contain numbers only for this employment status",
         });
-      } else if (options.existingEmployeeIds.has(employeeId)) {
+      } else if (options.existingEmployeeIds.has(normalizedId)) {
         rowErrors.push({
           row: rowNum,
           field: "employeeId",
-          message: `Staff ID already exists: ${employeeId}`,
+          message: `Staff ID already exists: ${normalizedId}`,
         });
-      } else if (seenEmployeeIds.has(employeeId)) {
+      } else if (seenEmployeeIds.has(normalizedId)) {
         rowErrors.push({
           row: rowNum,
           field: "employeeId",
-          message: `Duplicate Staff ID in file: ${employeeId}`,
+          message: `Duplicate Staff ID in file: ${normalizedId}`,
         });
-      } else seenEmployeeIds.add(employeeId);
+      } else seenEmployeeIds.add(normalizedId);
     }
 
     for (let n = 1; n <= 5; n += 1) {

@@ -17,6 +17,7 @@ export type EmploymentStatus =
   | "PROBATION"
   | "CONTRACT"
   | "INTERN"
+  | "TRAINEE"
   | "ACTIVE"
   | "ON_LEAVE"
   | "RESIGNED"
@@ -33,12 +34,29 @@ export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
   "DISMISSED",
 ];
 
+/** Statuses that use temporary Staff IDs (T1, T2, …). */
+export const TEMPORARY_STAFF_ID_STATUSES: EmploymentStatus[] = [
+  "CONTRACT",
+  "INTERN",
+  "TRAINEE",
+];
+
+export function usesTemporaryStaffId(status: EmploymentStatus) {
+  return TEMPORARY_STAFF_ID_STATUSES.includes(status);
+}
+
+/** Resigned / Terminated / Dismissed may keep either numeric or T# Staff IDs. */
+export function allowsEitherStaffIdFormat(status: EmploymentStatus) {
+  return INACTIVE_EMPLOYMENT_STATUSES.includes(status);
+}
+
 /** Statuses offered on the staff Add/Edit form (ACTIVE / ON_LEAVE remain in DB for legacy rows). */
 export const STAFF_FORM_STATUS_OPTIONS: EmploymentStatus[] = [
   "PERMANENT",
   "PROBATION",
   "CONTRACT",
   "INTERN",
+  "TRAINEE",
   "RESIGNED",
   "TERMINATED",
   "DISMISSED",
@@ -403,6 +421,7 @@ export const STATUS_LABELS: Record<EmploymentStatus, string> = {
   PROBATION: "Probationary",
   CONTRACT: "Contract",
   INTERN: "Intern",
+  TRAINEE: "Trainee",
   ACTIVE: "Active",
   ON_LEAVE: "On Leave",
   RESIGNED: "Resigned",
@@ -422,6 +441,7 @@ export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
     PROBATIONARY: "PROBATION",
     CONTRACT: "CONTRACT",
     INTERN: "INTERN",
+    TRAINEE: "TRAINEE",
     ACTIVE: "ACTIVE",
     ON_LEAVE: "ON_LEAVE",
     ONLEAVE: "ON_LEAVE",
@@ -430,6 +450,26 @@ export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
     DISMISSED: "DISMISSED",
   };
   return aliases[key] ?? null;
+}
+
+export function staffIdMatchesStatus(
+  employeeId: string,
+  status: EmploymentStatus,
+): boolean {
+  const id = employeeId.trim().toUpperCase();
+  if (allowsEitherStaffIdFormat(status)) return /^(\d+|T\d+)$/.test(id);
+  if (usesTemporaryStaffId(status)) return /^T\d+$/.test(id);
+  return /^\d+$/.test(id);
+}
+
+export function staffIdStatusMismatchMessage(status: EmploymentStatus): string {
+  if (usesTemporaryStaffId(status)) {
+    return "Temporary Staff ID must look like T1, T2, T11 for Intern / Trainee / Contract";
+  }
+  if (allowsEitherStaffIdFormat(status)) {
+    return "Staff ID must be digits (56) or temporary T# (T1) for Resigned / Terminated / Dismissed";
+  }
+  return "Staff ID must be numbers only for this employment status";
 }
 
 export function yearsOfService(joinedAt?: string | null) {
@@ -498,8 +538,24 @@ export function fetchSystemAdmins() {
   return apiGet<UserListItem[]>("/users/system-admins");
 }
 
-export function fetchNextEmployeeId() {
-  return apiGet<{ employeeId: string }>("/users/next-employee-id");
+export function fetchNextEmployeeId(status?: EmploymentStatus) {
+  return apiGet<{ employeeId: string }>("/users/next-employee-id", {
+    status: status ?? undefined,
+  });
+}
+
+export function checkEmployeeIdAvailable(
+  employeeId: string,
+  excludeUserId?: string,
+) {
+  return apiGet<{
+    employeeId: string;
+    available: boolean;
+    message?: string;
+  }>("/users/check-employee-id", {
+    employeeId,
+    excludeUserId,
+  });
 }
 
 export function fetchUser(id: string) {

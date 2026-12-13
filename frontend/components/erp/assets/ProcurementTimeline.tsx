@@ -1,7 +1,17 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { FileText } from "lucide-react";
+import {
+  BadgeCheck,
+  FilePenLine,
+  FileText,
+  Landmark,
+  Package,
+  Send,
+  ShoppingCart,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useState } from "react";
 import {
   formatAssetDateTime,
@@ -14,15 +24,26 @@ import {
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
+const PROCUREMENT_STEP_ICONS: Record<string, LucideIcon> = {
+  PENDING: FilePenLine,
+  QUOTATIONS_ADDED: FileText,
+  SENT_TO_DI: Send,
+  PENDING_COO: Send,
+  VERIFIED_BY_DI: BadgeCheck,
+  APPROVED_BY_COO: Landmark,
+  PURCHASED: ShoppingCart,
+  HANDED_OVER: Package,
+};
+
 function StepCircle({
-  emoji,
+  Icon,
   complete,
   current,
   rejectedHere,
   future,
   scale,
 }: {
-  emoji: string;
+  Icon: LucideIcon;
   complete: boolean;
   current: boolean;
   rejectedHere: boolean;
@@ -36,18 +57,19 @@ function StepCircle({
         animate={{ scale }}
         transition={{ type: "spring", stiffness: 420, damping: 24 }}
         className={cn(
-          "grid size-10 place-items-center rounded-full border-2 text-base shadow-sm",
-          complete && "border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950",
+          "grid size-10 place-items-center rounded-full border-2 shadow-sm",
+          complete &&
+            "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-300",
           current &&
-            "border-amber-400 bg-amber-50 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:ring-amber-900/50",
+            "border-amber-400 bg-amber-50 text-amber-800 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900/50",
           rejectedHere &&
-            "border-rose-400 bg-rose-50 ring-4 ring-rose-200/50 dark:border-rose-500 dark:bg-rose-950 dark:ring-rose-900/40",
+            "border-rose-400 bg-rose-50 text-rose-700 ring-4 ring-rose-200/50 dark:border-rose-500 dark:bg-rose-950 dark:text-rose-300 dark:ring-rose-900/40",
           future &&
             "border-slate-200 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500",
         )}
         aria-current={current ? "step" : undefined}
       >
-        <span aria-hidden>{emoji}</span>
+        <Icon className="size-4" aria-hidden />
       </motion.span>
     </span>
   );
@@ -299,6 +321,9 @@ export function ProcurementTimeline({
             {steps.map((step, index) => {
               const { complete, current, rejectedHere, future } = stepState(index);
               const isOpen = expanded === step.key;
+              const Icon = rejectedHere
+                ? X
+                : (PROCUREMENT_STEP_ICONS[step.key] ?? FilePenLine);
 
               return (
                 <li key={step.key} className="flex flex-col items-center text-center">
@@ -314,7 +339,7 @@ export function ProcurementTimeline({
                     )}
                   >
                     <StepCircle
-                      emoji={rejectedHere ? "❌" : step.emoji}
+                      Icon={Icon}
                       complete={complete}
                       current={current}
                       rejectedHere={rejectedHere}
@@ -357,6 +382,9 @@ export function ProcurementTimeline({
             const { complete, current, rejectedHere, future } = stepState(index);
             const isLast = index === lastIndex;
             const isOpen = expanded === step.key;
+            const Icon = rejectedHere
+              ? X
+              : (PROCUREMENT_STEP_ICONS[step.key] ?? FilePenLine);
 
             return (
               <li
@@ -374,7 +402,7 @@ export function ProcurementTimeline({
                   )}
                 >
                   <StepCircle
-                    emoji={rejectedHere ? "❌" : step.emoji}
+                    Icon={Icon}
                     complete={complete}
                     current={current}
                     rejectedHere={rejectedHere}

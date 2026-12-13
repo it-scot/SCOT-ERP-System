@@ -46,6 +46,11 @@ export const DEPARTMENTS: Array<{
     description: 'Human resources and staff management',
   },
   {
+    name: 'Library',
+    code: 'LIB',
+    description: 'Campus library',
+  },
+  {
     name: 'Marketing',
     code: 'MKT',
     description: 'Marketing and communications',
@@ -95,7 +100,8 @@ const DEPARTMENT_RENAMES: Array<{ from: string; to: string }> = [
   { from: 'ME', to: 'Mechanical Engineering' },
 ];
 
-const RETIRED_DEPARTMENT_NAMES = ['Library'];
+/** Soft-deactivate legacy department names that must not appear in dropdowns. */
+const RETIRED_DEPARTMENT_NAMES: string[] = [];
 
 export async function seedDepartments(prisma: PrismaClient): Promise<void> {
   for (const rename of DEPARTMENT_RENAMES) {

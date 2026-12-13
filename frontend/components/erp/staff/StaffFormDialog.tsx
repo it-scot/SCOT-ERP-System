@@ -2,7 +2,18 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import {
+  Baby,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Heart,
+  Plus,
+  Tags,
+  Trash2,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { BankNameSelect } from "@/components/erp/staff/BankNameSelect";
@@ -40,12 +51,14 @@ import { useDepartments } from "@/hooks/use-departments";
 import { useRoleLimits } from "@/hooks/use-role-limits";
 import { useShifts } from "@/hooks/use-shifts";
 import { useNextEmployeeId } from "@/hooks/use-users";
-import { isValidStaffId } from "@/lib/files";
+import { ApiError } from "@/lib/api";
+import { isValidStaffId, normalizeStaffIdInput } from "@/lib/files";
 import type { DashboardView } from "@/lib/dashboard-view";
 import { shiftLabel } from "@/lib/shifts";
 import { isSystemAdminEmail, isSystemAdminRole } from "@/lib/system-admins";
 import { cn } from "@/lib/utils";
 import {
+  checkEmployeeIdAvailable,
   GENDER_LABELS,
   MARITAL_LABELS,
   PHONE_PLACEHOLDER,
@@ -55,6 +68,10 @@ import {
   STAFF_TYPE_LABELS,
   STATUS_LABELS,
   TITLE_LABELS,
+  allowsEitherStaffIdFormat,
+  staffIdMatchesStatus,
+  staffIdStatusMismatchMessage,
+  usesTemporaryStaffId,
   type ChildPayload,
   type CreateStaffPayload,
   type EmploymentStatus,
@@ -68,6 +85,24 @@ import {
   type UserDetail,
 } from "@/lib/users";
 
+/** Input filter: temporary → T#, numeric → digits, either → both (exited statuses). */
+function sanitizeStaffIdInput(raw: string, mode: "temporary" | "numeric" | "either") {
+  const upper = raw.toUpperCase();
+  if (mode === "temporary") {
+    const digits = upper.replace(/[^0-9]/g, "");
+    if (!upper.includes("T") && digits.length === 0) return "";
+    return digits ? `T${digits}` : upper.startsWith("T") ? "T" : "";
+  }
+  if (mode === "either") {
+    if (upper.startsWith("T")) {
+      const digits = upper.slice(1).replace(/[^0-9]/g, "");
+      return digits ? `T${digits}` : "T";
+    }
+    return upper.replace(/[^0-9]/g, "");
+  }
+  return upper.replace(/[^0-9]/g, "");
+}
+
 /** Staff-assignable roles only (HR / DI / Admin are system admins). */
 const STAFF_FORM_ROLES: Role[] = [
   "CEO",
@@ -79,13 +114,18 @@ const STAFF_FORM_ROLES: Role[] = [
   "EMPLOYEE",
 ];
 
-const WIZARD_STEPS = [
-  { id: "basic", label: "Basic", emoji: "👤", optional: false },
-  { id: "personal", label: "Personal", emoji: "📋", optional: true },
-  { id: "spouse", label: "Spouse", emoji: "💍", optional: true },
-  { id: "children", label: "Children", emoji: "👶", optional: true },
-  { id: "roles", label: "Secondary Roles", emoji: "🏷️", optional: true },
-] as const;
+const WIZARD_STEPS: Array<{
+  id: "basic" | "personal" | "spouse" | "children" | "roles";
+  label: string;
+  Icon: LucideIcon;
+  optional: boolean;
+}> = [
+  { id: "basic", label: "Basic", Icon: UserRound, optional: false },
+  { id: "personal", label: "Personal", Icon: ClipboardList, optional: true },
+  { id: "spouse", label: "Spouse", Icon: Heart, optional: true },
+  { id: "children", label: "Children", Icon: Baby, optional: true },
+  { id: "roles", label: "Secondary Roles", Icon: Tags, optional: true },
+];
 
 type WizardStepId = (typeof WIZARD_STEPS)[number]["id"];
 
@@ -206,9 +246,16 @@ export function StaffFormDialog({
   const createDesignation = useCreateDesignation();
   const { data: roleLimits = [] } = useRoleLimits();
   const isCreate = open && !editing;
-  const nextIdQuery = useNextEmployeeId(isCreate);
-  const suggestedEmployeeId = nextIdQuery.data?.employeeId ?? "";
   const [form, setForm] = useState(emptyForm);
+  const nextIdQuery = useNextEmployeeId(isCreate, form.status);
+  const suggestedEmployeeId = nextIdQuery.data?.employeeId ?? "";
+  const temporaryStaffId = usesTemporaryStaffId(form.status);
+  const eitherStaffId = allowsEitherStaffIdFormat(form.status);
+  const staffIdInputMode = temporaryStaffId
+    ? "temporary"
+    : eitherStaffId
+      ? "either"
+      : "numeric";
   const shiftsQuery = useShifts({
     forStaffType: form.staffType,
     activeOnly: true,
@@ -233,10 +280,14 @@ export function StaffFormDialog({
   };
   const [step, setStep] = useState(0);
   const [confirmStaffIdOpen, setConfirmStaffIdOpen] = useState(false);
+  const [staffIdChangeAcknowledged, setStaffIdChangeAcknowledged] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<StaffWritePayload | null>(null);
   const [addingDesignation, setAddingDesignation] = useState(false);
   const [newDesignation, setNewDesignation] = useState("");
-  const appliedSuggestedId = useRef(false);
+  const [staffIdError, setStaffIdError] = useState<string | null>(null);
+  const [checkingStaffId, setCheckingStaffId] = useState(false);
+  const lastAutoStaffId = useRef("");
+  const staffIdConfirmIntent = useRef<"next" | "save">("next");
   const currentStep = WIZARD_STEPS[step] ?? WIZARD_STEPS[0];
   const isLastStep = step === WIZARD_STEPS.length - 1;
   const progress = step / (WIZARD_STEPS.length - 1);
@@ -251,19 +302,24 @@ export function StaffFormDialog({
 
   useEffect(() => {
     if (!open) {
-      appliedSuggestedId.current = false;
+      lastAutoStaffId.current = "";
       setConfirmStaffIdOpen(false);
+      setStaffIdChangeAcknowledged(false);
       setPendingPayload(null);
+      setStaffIdError(null);
+      setCheckingStaffId(false);
       setAddingDesignation(false);
       setNewDesignation("");
       return;
     }
     setStep(0);
+    setStaffIdChangeAcknowledged(false);
+    setStaffIdError(null);
     setAddingDesignation(false);
     setNewDesignation("");
     if (!editing) {
       setForm(emptyForm);
-      appliedSuggestedId.current = false;
+      lastAutoStaffId.current = "";
       return;
     }
     const children =
@@ -345,12 +401,21 @@ export function StaffFormDialog({
     });
   }, [editing, open]);
 
-  // Prefill next Staff ID once on create; user may then edit or clear for server auto-assign.
+  // Prefill / refresh next Staff ID on create when status (or suggestion) changes.
+  // Edit never auto-rewrites the loaded Staff ID.
   useEffect(() => {
-    if (!open || editing || !suggestedEmployeeId || appliedSuggestedId.current) return;
-    appliedSuggestedId.current = true;
-    setForm((current) => ({ ...current, employeeId: suggestedEmployeeId }));
-  }, [open, editing, suggestedEmployeeId]);
+    if (!open || editing || !suggestedEmployeeId) return;
+    setForm((current) => {
+      const currentId = current.employeeId.trim();
+      const stillOnAuto =
+        !currentId ||
+        currentId === lastAutoStaffId.current ||
+        currentId === suggestedEmployeeId;
+      if (!stillOnAuto) return current;
+      lastAutoStaffId.current = suggestedEmployeeId;
+      return { ...current, employeeId: suggestedEmployeeId };
+    });
+  }, [open, editing, suggestedEmployeeId, form.status]);
 
   const set = (key: keyof typeof emptyForm, value: string) => {
     if (key === "staffType") {
@@ -362,7 +427,40 @@ export function StaffFormDialog({
       }));
       return;
     }
+    if (key === "status" && !editing) {
+      // Force suggestion refresh for the new ID format.
+      lastAutoStaffId.current = "";
+      setStaffIdError(null);
+      setForm((current) => ({
+        ...current,
+        status: value as EmploymentStatus,
+        employeeId: "",
+      }));
+      return;
+    }
+    if (key === "employeeId") {
+      setStaffIdChangeAcknowledged(false);
+      setStaffIdError(null);
+    }
     setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  /** Returns an error message when the Staff ID is taken; null when free / skippable. */
+  const assertStaffIdAvailable = async (): Promise<string | null> => {
+    const staffId = normalizeStaffIdInput(form.employeeId);
+    const originalStaffId = (editing?.employeeId ?? "").trim().toUpperCase();
+    // Create with blank ID → server assigns; edit with unchanged ID → already owned by this user.
+    if (!staffId) return null;
+    if (editing && staffId === originalStaffId) return null;
+
+    try {
+      const result = await checkEmployeeIdAvailable(staffId, editing?.id);
+      if (result.available) return null;
+      return result.message ?? "A user with this employee ID already exists";
+    } catch (error) {
+      if (error instanceof ApiError) return error.message;
+      return "Could not verify Staff ID. Please try again.";
+    }
   };
 
   const setChild = (index: number, key: keyof ChildFormRow, value: string) => {
@@ -389,7 +487,8 @@ export function StaffFormDialog({
 
   const staffIdChangedOnEdit =
     Boolean(editing) &&
-    form.employeeId.trim() !== (editing?.employeeId ?? "").trim();
+    normalizeStaffIdInput(form.employeeId) !==
+      (editing?.employeeId ?? "").trim().toUpperCase();
 
   const goToStep = (next: number) => {
     setStep(Math.max(0, Math.min(WIZARD_STEPS.length - 1, next)));
@@ -442,13 +541,27 @@ export function StaffFormDialog({
       goToStep(STEP_INDEX.basic);
       return false;
     }
-    if (form.employeeId.trim() && !isValidStaffId(form.employeeId)) {
-      toast.error("Staff ID must be numbers only");
-      goToStep(STEP_INDEX.basic);
-      return false;
-    }
-    if (editing && (!form.employeeId.trim() || !isValidStaffId(form.employeeId))) {
-      toast.error("Staff ID is required and must be numbers only");
+    const staffId = normalizeStaffIdInput(form.employeeId);
+    const originalStaffId = (editing?.employeeId ?? "").trim().toUpperCase();
+    if (editing) {
+      if (!staffId) {
+        toast.error("Staff ID is required");
+        goToStep(STEP_INDEX.basic);
+        return false;
+      }
+      // Existing ID may be kept after a status change; only new IDs must match status format.
+      if (staffId !== originalStaffId && !staffIdMatchesStatus(staffId, form.status)) {
+        toast.error(staffIdStatusMismatchMessage(form.status));
+        goToStep(STEP_INDEX.basic);
+        return false;
+      }
+      if (staffId === originalStaffId && !isValidStaffId(staffId)) {
+        toast.error("Staff ID must be digits (56) or temporary T# (T1)");
+        goToStep(STEP_INDEX.basic);
+        return false;
+      }
+    } else if (staffId && !staffIdMatchesStatus(staffId, form.status)) {
+      toast.error(staffIdStatusMismatchMessage(form.status));
       goToStep(STEP_INDEX.basic);
       return false;
     }
@@ -465,8 +578,28 @@ export function StaffFormDialog({
     return true;
   };
 
-  const handleNext = () => {
-    if (step === STEP_INDEX.basic && !validateBasicStep()) return;
+  const handleNext = async () => {
+    if (step === STEP_INDEX.basic) {
+      if (!validateBasicStep()) return;
+      setCheckingStaffId(true);
+      try {
+        const takenMessage = await assertStaffIdAvailable();
+        if (takenMessage) {
+          setStaffIdError(takenMessage);
+          toast.error(takenMessage);
+          return;
+        }
+        setStaffIdError(null);
+      } finally {
+        setCheckingStaffId(false);
+      }
+      if (staffIdChangedOnEdit && !staffIdChangeAcknowledged) {
+        staffIdConfirmIntent.current = "next";
+        setPendingPayload(null);
+        setConfirmStaffIdOpen(true);
+        return;
+      }
+    }
     goToStep(step + 1);
   };
 
@@ -540,7 +673,7 @@ export function StaffFormDialog({
       fullName: form.fullName.trim(),
       firstName: opt(form.firstName),
       lastName: opt(form.lastName),
-      employeeId: form.employeeId.trim() || undefined,
+      employeeId: normalizeStaffIdInput(form.employeeId) || undefined,
       title: form.title as Title,
       personalEmail: opt(form.personalEmail),
       phone: opt(form.phone),
@@ -596,7 +729,8 @@ export function StaffFormDialog({
       actorRole: actorView,
     };
 
-    if (staffIdChangedOnEdit) {
+    if (staffIdChangedOnEdit && !staffIdChangeAcknowledged) {
+      staffIdConfirmIntent.current = "save";
       setPendingPayload(payload);
       setConfirmStaffIdOpen(true);
       return;
@@ -613,8 +747,8 @@ export function StaffFormDialog({
           <DialogTitle>{editing ? "Edit staff" : "Add staff"}</DialogTitle>
           <DialogDescription>
             {editing
-              ? "Staff ID is editable; changing it asks for confirmation because it may affect historical records. Role headcount limits apply (see Settings)."
-              : "Staff ID is numbers only. It is prefilled with the next available number (editable). Leaving it blank still auto-assigns on save. Role headcount limits apply (see Settings)."}
+              ? "Choose Employment Status first, then Staff ID. Changing Staff ID asks for confirmation on Next. Role headcount limits apply (see Settings)."
+              : "Choose Employment Status first — Staff ID uses numbers or T# from that status. Prefills the next ID (editable); blank still auto-assigns on save. Role headcount limits apply (see Settings)."}
           </DialogDescription>
         </DialogHeader>
 
@@ -649,6 +783,7 @@ export function StaffFormDialog({
                   const complete = index < step;
                   const current = index === step;
                   const future = index > step;
+                  const StepIcon = wizardStep.Icon;
                   return (
                     <li key={wizardStep.id} className="flex flex-col items-center text-center">
                       <button
@@ -670,16 +805,16 @@ export function StaffFormDialog({
                           animate={{ scale: current ? 1.08 : 1 }}
                           transition={{ type: "spring", stiffness: 420, damping: 24 }}
                           className={cn(
-                            "grid size-8 place-items-center rounded-full border-2 text-sm shadow-sm sm:size-9",
+                            "grid size-8 place-items-center rounded-full border-2 shadow-sm sm:size-9",
                             complete &&
-                              "border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950",
+                              "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-300",
                             current &&
-                              "border-amber-400 bg-amber-50 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:ring-amber-900/50",
+                              "border-amber-400 bg-amber-50 text-amber-800 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900/50",
                             future &&
                               "border-slate-200 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500",
                           )}
                         >
-                          <span aria-hidden>{wizardStep.emoji}</span>
+                          <StepIcon className="size-3.5 sm:size-4" aria-hidden />
                         </motion.span>
                       </button>
                       <span
@@ -711,6 +846,23 @@ export function StaffFormDialog({
             {currentStep.id === "basic" && (
             <div className="grid items-start gap-3 sm:grid-cols-2">
               <div className="contents">
+                <Field label="Employment Status" required>
+                  <Select value={form.status} onValueChange={(value) => set("status", value)}>
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(STAFF_FORM_STATUS_OPTIONS.includes(form.status)
+                        ? STAFF_FORM_STATUS_OPTIONS
+                        : [form.status, ...STAFF_FORM_STATUS_OPTIONS]
+                      ).map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {STATUS_LABELS[option]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
                 <Field
                   label={
                     editing
@@ -722,40 +874,65 @@ export function StaffFormDialog({
                   required={Boolean(editing)}
                 >
                   <Input
-                    inputMode="numeric"
-                    className="h-9"
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    className={cn(
+                      "h-9",
+                      staffIdError &&
+                        "border-rose-400 focus-visible:ring-rose-400 dark:border-rose-500",
+                    )}
                     value={form.employeeId}
                     onChange={(event) =>
-                      set("employeeId", event.target.value.replace(/[^\d]/g, ""))
+                      set(
+                        "employeeId",
+                        sanitizeStaffIdInput(event.target.value, staffIdInputMode),
+                      )
                     }
-                    placeholder={editing ? "167" : suggestedEmployeeId || "Auto if blank"}
+                    placeholder={
+                      editing
+                        ? temporaryStaffId
+                          ? "T1"
+                          : eitherStaffId
+                            ? "167 or T1"
+                            : "167"
+                        : suggestedEmployeeId ||
+                          (temporaryStaffId ? "T1" : eitherStaffId ? "167 or T1" : "Auto if blank")
+                    }
+                    aria-invalid={Boolean(staffIdError)}
                   />
+                  {staffIdError && (
+                    <p className="mt-1 font-sans text-xs text-rose-600 dark:text-rose-400">
+                      {staffIdError}
+                    </p>
+                  )}
                 </Field>
-                <Field label="Title" required>
-                  <Select
-                    value={form.title || undefined}
-                    onValueChange={(value) => set("title", value)}
-                  >
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="Select title" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(Object.keys(TITLE_LABELS) as Title[]).map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {TITLE_LABELS[option]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                {(editing || suggestedEmployeeId) && (
-                  <p className="font-sans text-[11px] text-slate-500 sm:col-span-2 dark:text-slate-400">
-                    {editing
-                      ? "Changing Staff ID requires confirmation on save."
-                      : `Suggested next ID is ${suggestedEmployeeId} (current max + 1). Clear the field to let the server assign on save.`}
-                  </p>
-                )}
+                <p className="font-sans text-[11px] text-slate-500 sm:col-span-2 dark:text-slate-400">
+                  {editing
+                    ? "Changing Staff ID requires confirmation when you click Next on this step."
+                    : temporaryStaffId
+                      ? `Employment status sets a temporary ID. Suggested next is ${suggestedEmployeeId || "…"}. Clear the field to let the server assign on save.`
+                      : eitherStaffId
+                        ? `Resigned / Terminated / Dismissed may use a numeric ID or temporary T#. Suggested next is ${suggestedEmployeeId || "…"}. Clear the field to let the server assign on save.`
+                        : `Employment status sets a numeric ID. Suggested next is ${suggestedEmployeeId || "…"}. Clear the field to let the server assign on save.`}
+                </p>
               </div>
+              <Field label="Title" required>
+                <Select
+                  value={form.title || undefined}
+                  onValueChange={(value) => set("title", value)}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select title" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(TITLE_LABELS) as Title[]).map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {TITLE_LABELS[option]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label="Full name" required>
                 <Input
                   value={form.fullName}
@@ -991,23 +1168,6 @@ export function StaffFormDialog({
                       No active shifts for this staff type. HR can add them under Settings.
                     </p>
                   )}
-              </Field>
-              <Field label="Status" required>
-                <Select value={form.status} onValueChange={(value) => set("status", value)}>
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(STAFF_FORM_STATUS_OPTIONS.includes(form.status)
-                      ? STAFF_FORM_STATUS_OPTIONS
-                      : [form.status, ...STAFF_FORM_STATUS_OPTIONS]
-                    ).map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {STATUS_LABELS[option]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
               </Field>
               <Field label="Date joined" required>
                 <DatePicker
@@ -1553,14 +1713,15 @@ export function StaffFormDialog({
                 {saving ? "Saving…" : editing ? "Save changes" : "Create staff"}
               </WriteButton>
             ) : (
-              <button
+              <WriteButton
                 type="button"
-                onClick={handleNext}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                pending={checkingStaffId}
+                onClick={() => handleNext()}
+                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
-                Next
-                <ChevronRight className="size-4" />
-              </button>
+                {checkingStaffId ? "Checking…" : "Next"}
+                {!checkingStaffId && <ChevronRight className="size-4" />}
+              </WriteButton>
             )}
           </div>
         </DialogFooter>
@@ -1589,12 +1750,17 @@ export function StaffFormDialog({
           <WriteButton
             type="button"
             pending={saving}
-            disabled={!pendingPayload}
             className={cn(buttonVariants(), "cursor-pointer")}
             onClick={(event) => {
               event.preventDefault();
-              if (!pendingPayload) return;
-              return persist(pendingPayload);
+              setStaffIdChangeAcknowledged(true);
+              setConfirmStaffIdOpen(false);
+              if (staffIdConfirmIntent.current === "save") {
+                if (!pendingPayload) return;
+                return persist(pendingPayload);
+              }
+              setPendingPayload(null);
+              goToStep(STEP_INDEX.basic + 1);
             }}
           >
             {saving ? "Saving…" : "Yes, change Staff ID"}

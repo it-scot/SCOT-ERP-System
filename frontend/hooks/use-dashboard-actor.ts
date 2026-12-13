@@ -23,6 +23,7 @@ const ACTIVE_SWITCHER_STATUSES = new Set([
   "PROBATION",
   "CONTRACT",
   "INTERN",
+  "TRAINEE",
   "ACTIVE",
   "ON_LEAVE",
 ]);

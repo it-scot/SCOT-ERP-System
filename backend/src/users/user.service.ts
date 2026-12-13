@@ -39,6 +39,12 @@ import {
   isSystemAdminRole,
   SYSTEM_ADMIN_EMAILS,
 } from '../common/system-admins';
+import {
+  normalizeStaffIdInput,
+  staffIdMatchesStatus,
+  staffIdStatusMismatchMessage,
+  usesTemporaryStaffId,
+} from './staff-id.util';
 
 /** Create / update / soft-delete staff — HR and DI only. Admin may still list/view. */
 const STAFF_MANAGE_ROLES = new Set<Role>([Role.HR, Role.DI]);
@@ -146,8 +152,16 @@ export class UserService {
     this.assertNotSystemAdminStaff(dto.email, dto.role);
     await this.assertUniqueEmail(dto.email);
     await this.settings.assertRoleCapacity(dto.role ?? Role.EMPLOYEE);
-    if (dto.employeeId) {
-      await this.assertUniqueEmployeeId(dto.employeeId);
+    const status = dto.status ?? EmploymentStatus.PERMANENT;
+    const temporary = usesTemporaryStaffId(status);
+    let employeeId = dto.employeeId
+      ? normalizeStaffIdInput(dto.employeeId)
+      : undefined;
+    if (employeeId) {
+      if (!staffIdMatchesStatus(employeeId, status)) {
+        throw new BadRequestException(staffIdStatusMismatchMessage(status));
+      }
+      await this.assertUniqueEmployeeId(employeeId);
     }
     const designation = await this.assertDesignation(dto.designation);
     await this.assertRelatedRecords(dto, undefined, dto.staffType ?? StaffType.NON_ACADEMIC);
@@ -168,7 +182,8 @@ export class UserService {
       fullName: names.fullName,
       firstName: names.firstName ?? undefined,
       lastName: names.lastName ?? undefined,
-      employeeId: dto.employeeId?.trim() || (await this.nextEmployeeId()),
+      // Blank ID: temporary statuses get T#; exited/permanent get numeric.
+      employeeId: employeeId || (await this.nextEmployeeId(temporary)),
       supervisorId,
     };
 
@@ -194,9 +209,32 @@ export class UserService {
     }
   }
 
-  /** Next numeric Staff ID (highest existing digits + 1, or 1 if none). */
-  async peekNextEmployeeId() {
-    return { employeeId: await this.nextEmployeeId() };
+  /** Next Staff ID for the given employment status (numeric or T#). */
+  async peekNextEmployeeId(status?: EmploymentStatus) {
+    const temporary = status
+      ? usesTemporaryStaffId(status)
+      : false;
+    return { employeeId: await this.nextEmployeeId(temporary) };
+  }
+
+  /** Whether a Staff ID is free (case-insensitive). Optionally exclude one user on edit. */
+  async checkEmployeeIdAvailable(employeeId: string, excludeUserId?: string) {
+    const normalized = normalizeStaffIdInput(employeeId);
+    if (!normalized) {
+      throw new BadRequestException('Staff ID is required');
+    }
+    const existing = await this.prisma.user.findFirst({
+      where: { employeeId: { equals: normalized, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    const available = !existing || (Boolean(excludeUserId) && existing.id === excludeUserId);
+    return {
+      employeeId: normalized,
+      available,
+      message: available
+        ? undefined
+        : 'A user with this employee ID already exists',
+    };
   }
 
   /**
@@ -229,7 +267,7 @@ export class UserService {
     );
     const existingEmployeeIds = new Set(
       existingUsers
-        .map((u) => u.employeeId?.trim())
+        .map((u) => u.employeeId?.trim().toUpperCase())
         .filter((id): id is string => Boolean(id)),
     );
 
@@ -263,7 +301,9 @@ export class UserService {
       });
     }
 
-    let nextId = Number(await this.nextEmployeeId());
+    let nextNumeric = Number(await this.nextEmployeeId(false));
+    const nextTempRaw = await this.nextEmployeeId(true);
+    let nextTemporary = Number(nextTempRaw.replace(/^T/i, '')) || 1;
     const prepared: Array<ParsedStaffImportRow & { employeeId: string; departmentId: string }> =
       [];
 
@@ -282,10 +322,29 @@ export class UserService {
         });
       }
 
-      let employeeId = row.employeeId?.trim();
+      const temporary = usesTemporaryStaffId(row.status);
+      let employeeId = row.employeeId
+        ? normalizeStaffIdInput(row.employeeId)
+        : undefined;
       if (!employeeId) {
-        employeeId = String(nextId);
-        nextId += 1;
+        if (temporary) {
+          employeeId = `T${nextTemporary}`;
+          nextTemporary += 1;
+        } else {
+          employeeId = String(nextNumeric);
+          nextNumeric += 1;
+        }
+      } else if (!staffIdMatchesStatus(employeeId, row.status)) {
+        throw new BadRequestException({
+          message: 'Import validation failed',
+          errors: [
+            {
+              row: row.row,
+              field: 'employeeId',
+              message: staffIdStatusMismatchMessage(row.status),
+            } satisfies StaffImportRowError,
+          ],
+        });
       }
 
       prepared.push({ ...row, employeeId, departmentId });
@@ -321,14 +380,7 @@ export class UserService {
             where: {
               role: Role.COO,
               status: {
-                in: [
-                  EmploymentStatus.PERMANENT,
-                  EmploymentStatus.PROBATION,
-                  EmploymentStatus.CONTRACT,
-                  EmploymentStatus.INTERN,
-                  EmploymentStatus.ACTIVE,
-                  EmploymentStatus.ON_LEAVE,
-                ],
+                in: ACTIVE_EMPLOYMENT_STATUSES,
               },
             },
             select: { id: true },
@@ -597,11 +649,26 @@ export class UserService {
       this.assertNotSystemAdminStaff(dto.email ?? existing.email, dto.role);
     }
 
-    if (dto.employeeId && dto.employeeId !== existing.employeeId) {
-      await this.assertUniqueEmployeeId(dto.employeeId, id);
-    }
-
     const updateDto: UpdateUserDto = { ...dto };
+
+    if (dto.employeeId !== undefined) {
+      const nextId = normalizeStaffIdInput(dto.employeeId);
+      const nextStatusForId = dto.status ?? existing.status;
+      if (!nextId) {
+        throw new BadRequestException('Staff ID is required');
+      }
+      // When the ID itself changes, require it to match the (new) employment status format.
+      // Status-only edits keep the existing ID even if formats would disagree.
+      if (nextId !== (existing.employeeId ?? '').trim()) {
+        if (!staffIdMatchesStatus(nextId, nextStatusForId)) {
+          throw new BadRequestException(
+            staffIdStatusMismatchMessage(nextStatusForId),
+          );
+        }
+        await this.assertUniqueEmployeeId(nextId, id);
+      }
+      updateDto.employeeId = nextId;
+    }
 
     if (dto.fullName !== undefined) {
       if (!dto.fullName.trim()) {
@@ -1004,8 +1071,9 @@ export class UserService {
   }
 
   private async assertUniqueEmployeeId(employeeId: string, excludeId?: string) {
-    const existing = await this.prisma.user.findUnique({
-      where: { employeeId: employeeId.trim() },
+    const normalized = normalizeStaffIdInput(employeeId);
+    const existing = await this.prisma.user.findFirst({
+      where: { employeeId: { equals: normalized, mode: 'insensitive' } },
       select: { id: true },
     });
 
@@ -1071,10 +1139,26 @@ export class UserService {
   }
 
   /**
-   * Next Staff ID = MAX(numeric employeeId) + 1 (gaps ignored).
-   * Pure-digit IDs only; non-numeric values are skipped.
+   * Next Staff ID for the sequence:
+   * - numeric: MAX(pure-digit employeeId) + 1 → "56"
+   * - temporary: MAX(T#) + 1 → "T1"
+   * Gaps ignored; the other format is not considered.
    */
-  private async nextEmployeeId() {
+  private async nextEmployeeId(temporary = false) {
+    if (temporary) {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ max: bigint | number | null }>
+      >`
+        SELECT MAX(CAST(SUBSTRING("employeeId" FROM 2) AS INTEGER)) AS max
+        FROM users
+        WHERE "employeeId" IS NOT NULL
+          AND "employeeId" ~ '^T[0-9]+$'
+      `;
+      const raw = rows[0]?.max;
+      const max = raw == null ? 0 : Number(raw);
+      return `T${(Number.isFinite(max) ? max : 0) + 1}`;
+    }
+
     const rows = await this.prisma.$queryRaw<Array<{ max: bigint | number | null }>>`
       SELECT MAX(CAST("employeeId" AS INTEGER)) AS max
       FROM users

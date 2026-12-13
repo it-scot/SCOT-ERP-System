@@ -2,6 +2,13 @@
 
 import { motion } from "framer-motion";
 import {
+  Archive,
+  CheckCircle2,
+  FilePenLine,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import {
   TICKET_TIMELINE_STEPS,
   ticketStatusIndex,
   ticketTimelineProgress,
@@ -9,14 +16,24 @@ import {
 } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 
+const TICKET_STEP_ICONS: Record<
+  (typeof TICKET_TIMELINE_STEPS)[number]["status"],
+  LucideIcon
+> = {
+  OPEN: FilePenLine,
+  IN_PROGRESS: Wrench,
+  RESOLVED: CheckCircle2,
+  CLOSED: Archive,
+};
+
 function StepCircle({
-  emoji,
+  Icon,
   complete,
   current,
   future,
   scale,
 }: {
-  emoji: string;
+  Icon: LucideIcon;
   complete: boolean;
   current: boolean;
   future: boolean;
@@ -30,16 +47,17 @@ function StepCircle({
         animate={{ scale }}
         transition={{ type: "spring", stiffness: 420, damping: 24 }}
         className={cn(
-          "grid size-10 place-items-center rounded-full border-2 text-base shadow-sm",
-          complete && "border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950",
+          "grid size-10 place-items-center rounded-full border-2 shadow-sm",
+          complete &&
+            "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-300",
           current &&
-            "border-amber-400 bg-amber-50 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:ring-amber-900/50",
+            "border-amber-400 bg-amber-50 text-amber-800 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900/50",
           future &&
             "border-slate-200 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500",
         )}
         aria-current={current ? "step" : undefined}
       >
-        <span aria-hidden>{emoji}</span>
+        <Icon className="size-4" aria-hidden />
       </motion.span>
     </span>
   );
@@ -76,11 +94,12 @@ export function TicketProgress({ status }: { status: TicketStatus }) {
               const future = !complete && !current;
               const label =
                 step.status === "OPEN" && reopened ? "Reopened" : step.label;
+              const Icon = TICKET_STEP_ICONS[step.status];
 
               return (
                 <li key={step.status} className="flex flex-col items-center text-center">
                   <StepCircle
-                    emoji={step.emoji}
+                    Icon={Icon}
                     complete={complete}
                     current={current}
                     future={future}
@@ -121,6 +140,7 @@ export function TicketProgress({ status }: { status: TicketStatus }) {
             const isLast = index === lastIndex;
             const label =
               step.status === "OPEN" && reopened ? "Reopened" : step.label;
+            const Icon = TICKET_STEP_ICONS[step.status];
 
             return (
               <li
@@ -128,7 +148,7 @@ export function TicketProgress({ status }: { status: TicketStatus }) {
                 className={cn("relative z-10 flex items-start gap-3", !isLast && "pb-5")}
               >
                 <StepCircle
-                  emoji={step.emoji}
+                  Icon={Icon}
                   complete={complete}
                   current={current}
                   future={future}

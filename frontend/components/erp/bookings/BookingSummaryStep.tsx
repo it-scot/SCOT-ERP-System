@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { CheckCircle2, ClipboardList, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { cn } from "@/lib/utils";
@@ -10,14 +11,18 @@ export type BookingSummaryRow = {
   value: ReactNode;
 };
 
-export const BOOKING_WIZARD_STEPS = [
-  { id: "details", label: "Details", emoji: "📝" },
-  { id: "summary", label: "Summary", emoji: "✅" },
-] as const;
+export const BOOKING_WIZARD_STEPS: Array<{
+  id: "details" | "summary";
+  label: string;
+  Icon: LucideIcon;
+}> = [
+  { id: "details", label: "Details", Icon: ClipboardList },
+  { id: "summary", label: "Summary", Icon: CheckCircle2 },
+];
 
 export type BookingWizardStepId = (typeof BOOKING_WIZARD_STEPS)[number]["id"];
 
-/** Staff-form-style progress: Step N of 2, emoji circles, filling connector. */
+/** Staff-form-style progress: Step N of 2, icon circles, filling connector. */
 export function BookingWizardProgress({
   step,
   onGoToStep,
@@ -53,6 +58,7 @@ export function BookingWizardProgress({
             const complete = index < stepIndex;
             const isCurrent = index === stepIndex;
             const future = index > stepIndex;
+            const Icon = wizardStep.Icon;
             return (
               <li key={wizardStep.id} className="flex flex-col items-center text-center">
                 <button
@@ -74,16 +80,16 @@ export function BookingWizardProgress({
                     animate={{ scale: isCurrent ? 1.08 : 1 }}
                     transition={{ type: "spring", stiffness: 420, damping: 24 }}
                     className={cn(
-                      "grid size-8 place-items-center rounded-full border-2 text-sm shadow-sm sm:size-9",
+                      "grid size-8 place-items-center rounded-full border-2 shadow-sm sm:size-9",
                       complete &&
-                        "border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950",
+                        "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-300",
                       isCurrent &&
-                        "border-amber-400 bg-amber-50 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:ring-amber-900/50",
+                        "border-amber-400 bg-amber-50 text-amber-800 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900/50",
                       future &&
                         "border-slate-200 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500",
                     )}
                   >
-                    <span aria-hidden>{wizardStep.emoji}</span>
+                    <Icon className="size-3.5 sm:size-4" aria-hidden />
                   </motion.span>
                 </button>
                 <span
@@ -124,66 +130,57 @@ export function BookingSummaryStep({
   pendingLabel?: string;
   confirmLabel?: string;
   onBack: () => void;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<unknown>;
   className?: string;
 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, x: 12 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -12 }}
-      transition={{ duration: 0.2, ease: "easeOut" }}
-      className={cn("space-y-4", className)}
-    >
+    <div className={cn("space-y-4", className)}>
       <div>
-        <h3 className="font-sans text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+        <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
           {title}
         </h3>
         {description ? (
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{description}</p>
+          <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">{description}</p>
         ) : null}
       </div>
-
-      <dl className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-950/50">
-        {rows.map((row, index) => (
+      <dl className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 dark:border-border dark:bg-muted/20">
+        {rows.map((row) => (
           <div
             key={row.label}
-            className={cn(
-              "grid gap-1 px-3.5 py-2.5 sm:grid-cols-[8.5rem_1fr] sm:items-start sm:gap-3",
-              index > 0 && "border-t border-slate-200/80 dark:border-slate-700",
-            )}
+            className="grid gap-1 border-b border-slate-200/70 px-3 py-2.5 last:border-b-0 sm:grid-cols-[8.5rem_1fr] sm:gap-3 dark:border-border/80"
           >
-            <dt className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
+            <dt className="font-sans text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
               {row.label}
             </dt>
-            <dd className="font-sans text-sm text-slate-800 dark:text-slate-100">{row.value}</dd>
+            <dd className="min-w-0 font-sans text-sm text-slate-800 dark:text-slate-100">
+              {row.value}
+            </dd>
           </div>
         ))}
       </dl>
-
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button
           type="button"
           onClick={onBack}
           disabled={pending}
-          className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+          className="btn-outline h-10 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
         >
           Back
         </button>
         <WriteButton
           type="button"
           pending={pending}
-          disabled={pending}
-          onClick={onConfirm}
-          className="btn-primary h-9 cursor-pointer rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+          onClick={() => onConfirm()}
+          className="btn-primary h-10 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
         >
           {pending ? pendingLabel : confirmLabel}
         </WriteButton>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
+/** Human-readable repeat line for the booking summary step. */
 export function formatBookingRepeatSummary(input: {
   recurring: boolean;
   rule: "WEEKLY" | "BIWEEKLY";

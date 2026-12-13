@@ -19,6 +19,8 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { ImportUsersDto } from './dto/import-users.dto';
 import { FindMeQueryDto } from './dto/find-me-query.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
+import { CheckEmployeeIdQueryDto } from './dto/check-employee-id-query.dto';
+import { NextEmployeeIdQueryDto } from './dto/next-employee-id-query.dto';
 import { ReactivateUserDto } from './dto/reactivate-user.dto';
 import { RemoveUserQueryDto } from './dto/remove-user-query.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -119,8 +121,17 @@ export class UserController {
 
   /** Must stay above `:id` so "next-employee-id" is not treated as an id. */
   @Get('next-employee-id')
-  peekNextEmployeeId() {
-    return this.userService.peekNextEmployeeId();
+  peekNextEmployeeId(@Query() query: NextEmployeeIdQueryDto) {
+    return this.userService.peekNextEmployeeId(query.status);
+  }
+
+  /** Must stay above `:id` — Step 1 uniqueness check before leaving Basic. */
+  @Get('check-employee-id')
+  checkEmployeeId(@Query() query: CheckEmployeeIdQueryDto) {
+    return this.userService.checkEmployeeIdAvailable(
+      query.employeeId,
+      query.excludeUserId,
+    );
   }
 
   /** Must stay above `:id` — dashboard switcher only (not Staff Directory). */
