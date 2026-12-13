@@ -22,6 +22,9 @@ export function SearchableStaffSelect({
   disabled,
   placeholder = "Search staff…",
   emptyText = "No staff found.",
+  allowClear = false,
+  clearLabel = "No supervisor (auto-link)",
+  excludeUserIds,
 }: {
   staff: UserListItem[];
   value: string;
@@ -30,12 +33,17 @@ export function SearchableStaffSelect({
   disabled?: boolean;
   placeholder?: string;
   emptyText?: string;
+  /** Show a clear row that calls onChange(""). */
+  allowClear?: boolean;
+  clearLabel?: string;
+  excludeUserIds?: string[];
 }) {
   const [open, setOpen] = useState(false);
+  const excluded = useMemo(() => new Set(excludeUserIds ?? []), [excludeUserIds]);
   const activeStaff = useMemo(
     () =>
-      staff.filter((user) => !isInactiveStaff(user)),
-    [staff],
+      staff.filter((user) => !isInactiveStaff(user) && !excluded.has(user.id)),
+    [staff, excluded],
   );
   const selected = activeStaff.find((user) => user.id === value) ?? null;
 
@@ -56,6 +64,9 @@ export function SearchableStaffSelect({
                 {selected.department?.name ? (
                   <span className="text-muted-foreground"> · {selected.department.name}</span>
                 ) : null}
+                {selected.employeeId ? (
+                  <span className="text-muted-foreground"> · {selected.employeeId}</span>
+                ) : null}
               </>
             ) : loading ? (
               "Loading staff…"
@@ -72,6 +83,23 @@ export function SearchableStaffSelect({
           <CommandList>
             <CommandEmpty>{emptyText}</CommandEmpty>
             <CommandGroup>
+              {allowClear ? (
+                <CommandItem
+                  value="__clear__ none auto-link"
+                  onSelect={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                >
+                  <Check
+                    className={cn(
+                      "mr-2 size-4 shrink-0",
+                      !value ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  <span className="text-muted-foreground">{clearLabel}</span>
+                </CommandItem>
+              ) : null}
               {activeStaff.map((user) => (
                 <CommandItem
                   key={user.id}

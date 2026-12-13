@@ -15,6 +15,11 @@ import {
   Role,
   ShortLeaveDuration,
 } from '@prisma/client';
+import {
+  findActiveDepartmentHodId,
+  reportsToDepartmentHod,
+} from '../common/department-hod';
+import { ACTIVE_EMPLOYMENT_STATUSES } from '../common/role-limits';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -129,6 +134,8 @@ export class LeaveRequestsService {
     const parsed = this.parseCreateInput(dto, applicant);
 
     await this.assertCreateRules(applicant, parsed);
+    // Heal missing employee → department HOD link so the queue + notify work.
+    await this.ensureApplicantSupervisorLink(applicant.id);
 
     const created = await this.prisma.leaveRequest.create({
       data: {
@@ -298,16 +305,18 @@ export class LeaveRequestsService {
   }
 
   async findPendingForHod(hodUserId: string) {
-    await this.loadActor(hodUserId);
+    const hod = await this.loadActor(hodUserId);
     await this.migrateLegacyPendingHr();
 
+    const reportFilter = await this.hodReportFilter(hod);
+
     const [subordinateCount, rows] = await this.prisma.$transaction([
-      this.prisma.user.count({ where: { supervisorId: hodUserId } }),
+      this.prisma.user.count({ where: reportFilter }),
       this.prisma.leaveRequest.findMany({
         where: {
           status: LeaveStatus.PENDING_HOD,
           userId: { not: hodUserId },
-          user: { supervisorId: hodUserId },
+          user: reportFilter,
         },
         include: requestInclude,
         orderBy: [{ createdAt: 'asc' }],
@@ -834,10 +843,19 @@ export class LeaveRequestsService {
   }
 
   private async requirePendingForHod(id: string, actorUserId: string) {
-    await this.loadActor(actorUserId);
+    const actor = await this.loadActor(actorUserId);
     const row = await this.prisma.leaveRequest.findUnique({
       where: { id },
-      include: { user: { select: { id: true, supervisorId: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            role: true,
+            supervisorId: true,
+            departmentId: true,
+          },
+        },
+      },
     });
     if (!row) {
       throw new NotFoundException(`Leave request ${id} not found`);
@@ -845,7 +863,8 @@ export class LeaveRequestsService {
     if (row.userId === actorUserId) {
       throw new ForbiddenException('You cannot approve your own leave');
     }
-    if (row.user.supervisorId !== actorUserId) {
+    const canAct = await this.isHodOfApplicant(actor, row.user);
+    if (!canAct) {
       throw new ForbiddenException('You can only act on leave from your direct reports');
     }
     if (row.status !== LeaveStatus.PENDING_HOD) {
@@ -857,12 +876,89 @@ export class LeaveRequestsService {
   private async loadActor(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, fullName: true, role: true },
+      select: {
+        id: true,
+        fullName: true,
+        role: true,
+        departmentId: true,
+      },
     });
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
     return user;
+  }
+
+  /** Direct reports, plus same-department staff still missing a supervisor link. */
+  private async hodReportFilter(hod: {
+    id: string;
+    role: Role;
+    departmentId: string | null;
+  }): Promise<Prisma.UserWhereInput> {
+    const or: Prisma.UserWhereInput[] = [{ supervisorId: hod.id }];
+    if (hod.role === Role.HOD && hod.departmentId) {
+      or.push({
+        supervisorId: null,
+        departmentId: hod.departmentId,
+        role: { notIn: [Role.HOD, Role.COO] },
+        isSystemAdmin: false,
+        status: { in: ACTIVE_EMPLOYMENT_STATUSES },
+      });
+    }
+    return { OR: or };
+  }
+
+  private async isHodOfApplicant(
+    actor: { id: string; role: Role; departmentId: string | null },
+    applicant: {
+      id: string;
+      role: Role;
+      supervisorId: string | null;
+      departmentId: string | null;
+    },
+  ) {
+    if (applicant.supervisorId === actor.id) return true;
+    if (
+      actor.role === Role.HOD &&
+      actor.departmentId &&
+      !applicant.supervisorId &&
+      applicant.departmentId === actor.departmentId &&
+      reportsToDepartmentHod(applicant.role)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * If an employee/deputy has no supervisor, attach the active department HOD.
+   * No-op for HODs (they report to COO) and when the department has no HOD yet.
+   */
+  private async ensureApplicantSupervisorLink(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        supervisorId: true,
+        departmentId: true,
+        isSystemAdmin: true,
+      },
+    });
+    if (!user || user.isSystemAdmin || user.supervisorId) return;
+    if (!reportsToDepartmentHod(user.role)) return;
+
+    const hodId = await findActiveDepartmentHodId(
+      this.prisma,
+      user.departmentId,
+      user.id,
+    );
+    if (!hodId) return;
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { supervisorId: hodId },
+    });
   }
 
   private async rejectPending(
@@ -902,8 +998,25 @@ export class LeaveRequestsService {
     event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
     row: LeaveRequestWithUser,
   ) {
+    void this.publishLeaveAsync(event, row);
+  }
+
+  private async publishLeaveAsync(
+    event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
+    row: LeaveRequestWithUser,
+  ) {
     try {
-      const supervisorId = row.user.supervisorId;
+      let supervisorId = row.user.supervisorId;
+      if (
+        (!supervisorId || supervisorId === row.userId) &&
+        row.user.role !== Role.HOD
+      ) {
+        supervisorId = await findActiveDepartmentHodId(
+          this.prisma,
+          row.user.department?.id,
+          row.userId,
+        );
+      }
       const audience = [row.userId];
       if (supervisorId && supervisorId !== row.userId) audience.push(supervisorId);
       this.realtime.emitToUsers(audience, event, {
@@ -941,14 +1054,45 @@ export class LeaveRequestsService {
     const applicantName = row.user.fullName;
     const leaveLabel = LEAVE_TYPE_LABELS[row.type];
     const span = formatLeaveSpan(row.startDate, row.endDate);
-    const supervisorId = row.user.supervisorId;
-    if (!supervisorId || supervisorId === row.userId) return;
+    const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
+
+    // HOD applicants skip self-approval: notify HR (register), not themselves.
+    if (row.user.role === Role.HOD) {
+      await this.notifyActiveHrUsers(
+        row.userId,
+        NotificationType.LEAVE_SUBMITTED,
+        'New leave request (HOD)',
+        message,
+        row.id,
+      );
+      return;
+    }
+
+    let supervisorId = row.user.supervisorId;
+    if (!supervisorId || supervisorId === row.userId) {
+      supervisorId = await findActiveDepartmentHodId(
+        this.prisma,
+        row.user.department?.id,
+        row.userId,
+      );
+    }
+    if (!supervisorId || supervisorId === row.userId) {
+      // No department HOD yet — still surface to HR so the request is not lost.
+      await this.notifyActiveHrUsers(
+        row.userId,
+        NotificationType.LEAVE_SUBMITTED,
+        'New leave request',
+        message,
+        row.id,
+      );
+      return;
+    }
 
     await this.notifyLeave(
       supervisorId,
       NotificationType.LEAVE_SUBMITTED,
       'New leave request',
-      `${applicantName} has applied for ${leaveLabel} (${span}).`,
+      message,
       row.id,
     );
   }

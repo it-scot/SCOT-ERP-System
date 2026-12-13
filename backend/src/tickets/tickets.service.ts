@@ -12,6 +12,7 @@ import {
   TicketPriority,
   TicketStatus,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -113,7 +114,9 @@ const ticketListSelect = {
 
 const ticketDetailSelect = {
   ...ticketListSelect,
-  createdBy: { select: { ...personSelect, supervisorId: true } },
+  createdBy: {
+    select: { ...personSelect, supervisorId: true, departmentId: true },
+  },
   attachmentUrl: true,
   messages: {
     select: {
@@ -202,6 +205,7 @@ export class TicketsService {
         fullName: true,
         role: true,
         supervisorId: true,
+        departmentId: true,
       },
     });
     if (!opener) {
@@ -247,14 +251,23 @@ export class TicketsService {
       select: ticketDetailSelect,
     });
 
-    if (opener.role === Role.EMPLOYEE && opener.supervisorId) {
-      await this.notifications.create({
-        userId: opener.supervisorId,
-        type: NotificationType.TICKET_OPENED,
-        title: 'IT ticket opened',
-        message: `${opener.fullName} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
-        ticketId: ticket.id,
-      });
+    if (opener.role === Role.EMPLOYEE) {
+      const supervisorId =
+        opener.supervisorId ??
+        (await findActiveDepartmentHodId(
+          this.prisma,
+          opener.departmentId,
+          opener.id,
+        ));
+      if (supervisorId) {
+        await this.notifications.create({
+          userId: supervisorId,
+          type: NotificationType.TICKET_OPENED,
+          title: 'IT ticket opened',
+          message: `${opener.fullName} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
+          ticketId: ticket.id,
+        });
+      }
     }
 
     return this.publish(this.withChatMeta(ticket, opener.id), 'ticket.created');
@@ -695,6 +708,7 @@ export class TicketsService {
             fullName: true,
             role: true,
             supervisorId: true,
+            departmentId: true,
           },
         },
         assignees: { select: { userId: true } },
@@ -737,18 +751,23 @@ export class TicketsService {
       }
     });
 
-    if (
-      closing &&
-      ticket.createdBy.role === Role.EMPLOYEE &&
-      ticket.createdBy.supervisorId
-    ) {
-      await this.notifications.create({
-        userId: ticket.createdBy.supervisorId,
-        type: NotificationType.TICKET_CLOSED,
-        title: 'IT ticket closed',
-        message: `${ticket.createdBy.fullName}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
-        ticketId: ticket.id,
-      });
+    if (closing && ticket.createdBy.role === Role.EMPLOYEE) {
+      const supervisorId =
+        ticket.createdBy.supervisorId ??
+        (await findActiveDepartmentHodId(
+          this.prisma,
+          ticket.createdBy.departmentId,
+          ticket.createdBy.id,
+        ));
+      if (supervisorId) {
+        await this.notifications.create({
+          userId: supervisorId,
+          type: NotificationType.TICKET_CLOSED,
+          title: 'IT ticket closed',
+          message: `${ticket.createdBy.fullName}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
+          ticketId: ticket.id,
+        });
+      }
     }
 
     if (!closing) {

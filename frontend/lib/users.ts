@@ -280,7 +280,8 @@ export type StaffWritePayload = {
   resignedAt?: string;
   designation?: string;
   departmentId?: string;
-  supervisorId?: string;
+  /** CUID of supervisor; `null` clears and triggers department-HOD auto-link. */
+  supervisorId?: string | null;
   shiftId?: string;
   personalInfo?: PersonalInfoPayload;
   spouse?: SpousePayload;

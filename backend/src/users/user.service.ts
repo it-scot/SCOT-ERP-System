@@ -30,6 +30,12 @@ import {
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import {
+  findActiveDepartmentHodId,
+  linkUnassignedStaffToDepartmentHod,
+  reportsToDepartmentHod,
+  syncAllDepartmentSupervisorLinks,
+} from '../common/department-hod';
+import {
   ACTIVE_EMPLOYMENT_STATUSES,
   isStaffLimitRole,
   roleLimitLabel,
@@ -167,9 +173,13 @@ export class UserService {
     await this.assertRelatedRecords(dto, undefined, dto.staffType ?? StaffType.NON_ACADEMIC);
     await this.assertProfileFiles(dto);
 
-    let supervisorId = dto.supervisorId;
-    if (!supervisorId && dto.role === Role.HOD) {
-      supervisorId = (await this.findActiveCooId()) ?? undefined;
+    let supervisorId = dto.supervisorId ?? undefined;
+    if (!supervisorId) {
+      supervisorId =
+        (await this.resolveDefaultSupervisorId(
+          dto.role ?? Role.EMPLOYEE,
+          dto.departmentId,
+        )) ?? undefined;
     }
     const names = resolveNameParts({
       fullName: dto.fullName,
@@ -201,6 +211,17 @@ export class UserService {
 
       if (created.role === Role.COO) {
         await this.assignCooAsHodSupervisor(created.id);
+      }
+      if (
+        created.role === Role.HOD &&
+        created.departmentId &&
+        created.id
+      ) {
+        await linkUnassignedStaffToDepartmentHod(
+          this.prisma,
+          created.departmentId,
+          created.id,
+        );
       }
 
       return created;
@@ -255,7 +276,7 @@ export class UserService {
         orderBy: { name: 'asc' },
       }),
       this.prisma.user.findMany({
-        select: { email: true, employeeId: true },
+        select: { id: true, email: true, employeeId: true },
       }),
     ]);
 
@@ -269,6 +290,12 @@ export class UserService {
       existingUsers
         .map((u) => u.employeeId?.trim().toUpperCase())
         .filter((id): id is string => Boolean(id)),
+    );
+    /** Staff ID → user CUID (grows as import rows are created). */
+    const userIdByStaffId = new Map<string, string>(
+      existingUsers
+        .filter((u) => u.employeeId)
+        .map((u) => [u.employeeId!.trim().toUpperCase(), u.id]),
     );
 
     const { rows, errors } = await parseAndValidateStaffFile(buffer, filename, {
@@ -373,20 +400,28 @@ export class UserService {
 
     const created = await this.prisma.$transaction(async (tx) => {
       const results = [];
+      const pendingSupervisorByUserId: Array<{
+        userId: string;
+        supervisorStaffId: string;
+      }> = [];
+
       for (const row of prepared) {
+        // Explicit Supervisor ID from the sheet (Staff ID → CUID).
+        // Blank rows get department-HOD auto-link after the batch.
         let supervisorId: string | undefined;
-        if (row.role === Role.HOD) {
-          const coo = await tx.user.findFirst({
-            where: {
-              role: Role.COO,
-              status: {
-                in: ACTIVE_EMPLOYMENT_STATUSES,
+        if (row.supervisorStaffId) {
+          supervisorId = userIdByStaffId.get(row.supervisorStaffId);
+        } else if (row.role === Role.HOD) {
+          supervisorId = (
+            await tx.user.findFirst({
+              where: {
+                role: Role.COO,
+                status: { in: ACTIVE_EMPLOYMENT_STATUSES },
               },
-            },
-            select: { id: true },
-            orderBy: { createdAt: 'asc' },
-          });
-          supervisorId = coo?.id;
+              select: { id: true },
+              orderBy: { createdAt: 'asc' },
+            })
+          )?.id;
         }
 
         const names = resolveNameParts({
@@ -513,6 +548,16 @@ export class UserService {
           select: listSelect,
         });
         results.push(user);
+        if (user.employeeId) {
+          userIdByStaffId.set(user.employeeId.trim().toUpperCase(), user.id);
+        }
+        if (row.supervisorStaffId && !supervisorId) {
+          // Supervisor appears later in this file — link after the batch.
+          pendingSupervisorByUserId.push({
+            userId: user.id,
+            supervisorStaffId: row.supervisorStaffId,
+          });
+        }
 
         if (user.role === Role.COO) {
           await tx.user.updateMany({
@@ -525,6 +570,18 @@ export class UserService {
           });
         }
       }
+
+      for (const pending of pendingSupervisorByUserId) {
+        const supervisorUserId = userIdByStaffId.get(pending.supervisorStaffId);
+        if (!supervisorUserId || supervisorUserId === pending.userId) continue;
+        await tx.user.update({
+          where: { id: pending.userId },
+          data: { supervisorId: supervisorUserId },
+        });
+      }
+
+      // Blank Supervisor ID rows: attach to department HOD when still unlinked.
+      await syncAllDepartmentSupervisorLinks(tx);
       return results;
     });
 
@@ -717,13 +774,40 @@ export class UserService {
     }
     await this.assertProfileFiles(updateDto);
 
-    if (
-      nextRole === Role.HOD &&
-      updateDto.supervisorId === undefined &&
-      !existing.supervisorId
-    ) {
-      const cooId = await this.findActiveCooId();
-      if (cooId) updateDto.supervisorId = cooId;
+    const nextDepartmentId =
+      updateDto.departmentId !== undefined
+        ? updateDto.departmentId
+        : existing.departmentId;
+    const departmentChanged =
+      updateDto.departmentId !== undefined &&
+      updateDto.departmentId !== existing.departmentId;
+    const roleChanged = nextRole !== existing.role;
+
+    if (dto.supervisorId === null || dto.supervisorId === '') {
+      // Cleared in Staff form → fall back to department HOD / COO.
+      updateDto.supervisorId =
+        (await this.resolveDefaultSupervisorId(
+          nextRole,
+          nextDepartmentId,
+          id,
+        )) ?? null;
+    } else if (updateDto.supervisorId === undefined) {
+      if (nextRole === Role.HOD && !existing.supervisorId) {
+        const cooId = await this.findActiveCooId();
+        if (cooId) updateDto.supervisorId = cooId;
+      } else if (
+        reportsToDepartmentHod(nextRole) &&
+        (departmentChanged ||
+          roleChanged ||
+          !existing.supervisorId)
+      ) {
+        const hodId = await findActiveDepartmentHodId(
+          this.prisma,
+          nextDepartmentId,
+          id,
+        );
+        if (hodId) updateDto.supervisorId = hodId;
+      }
     }
 
     try {
@@ -756,6 +840,18 @@ export class UserService {
 
       if (updated.role === Role.COO && existing.role !== Role.COO) {
         await this.assignCooAsHodSupervisor(updated.id);
+      }
+      if (
+        updated.role === Role.HOD &&
+        updated.departmentId &&
+        (existing.role !== Role.HOD ||
+          existing.departmentId !== updated.departmentId)
+      ) {
+        await linkUnassignedStaffToDepartmentHod(
+          this.prisma,
+          updated.departmentId,
+          updated.id,
+        );
       }
 
       return this.findOne(id);
@@ -1126,6 +1222,21 @@ export class UserService {
     return coo?.id ?? null;
   }
 
+  /** Default supervisor: COO for HODs, department HOD for other staff. */
+  private async resolveDefaultSupervisorId(
+    role: Role,
+    departmentId: string | null | undefined,
+    excludeUserId?: string,
+  ) {
+    if (role === Role.HOD) {
+      return this.findActiveCooId();
+    }
+    if (!reportsToDepartmentHod(role)) {
+      return null;
+    }
+    return findActiveDepartmentHodId(this.prisma, departmentId, excludeUserId);
+  }
+
   /** COO is the boss of all HODs — link HODs that have no supervisor yet. */
   private async assignCooAsHodSupervisor(cooId: string) {
     await this.prisma.user.updateMany({
@@ -1136,6 +1247,12 @@ export class UserService {
       },
       data: { supervisorId: cooId },
     });
+  }
+
+  /** Heal missing employee → department HOD links (e.g. after bulk import). */
+  async syncDepartmentSupervisorLinks() {
+    await syncAllDepartmentSupervisorLinks(this.prisma);
+    return { ok: true as const };
   }
 
   /**
@@ -1202,8 +1319,8 @@ export class UserService {
 
   private async assertRelatedRecords(
     dto: {
-      departmentId?: string;
-      supervisorId?: string;
+      departmentId?: string | null;
+      supervisorId?: string | null;
       shiftId?: string;
     },
     currentUserId?: string,

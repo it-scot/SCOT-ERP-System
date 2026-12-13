@@ -33,10 +33,16 @@ export const userKeys = {
     ["users", "next-employee-id", status ?? "PERMANENT"] as const,
 };
 
-export function useUsers(filters?: UsersFilters) {
+export function useUsers(
+  filters?: UsersFilters,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: userKeys.list(filters),
     queryFn: () => fetchUsers(filters),
+    enabled: options?.enabled ?? true,
+    // Staff picker / directory: reuse one list; filter client-side (no per-keystroke API).
+    staleTime: 5 * 60_000,
   });
 }
 

@@ -46,11 +46,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSelect";
 import { useCreateDesignation, useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
 import { useRoleLimits } from "@/hooks/use-role-limits";
 import { useShifts } from "@/hooks/use-shifts";
-import { useNextEmployeeId } from "@/hooks/use-users";
+import { useNextEmployeeId, useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
 import { isValidStaffId, normalizeStaffIdInput } from "@/lib/files";
 import type { DashboardView } from "@/lib/dashboard-view";
@@ -170,6 +171,7 @@ const emptyForm = {
   personalEmail: "",
   phone: "",
   departmentId: "",
+  supervisorId: "",
   role: "EMPLOYEE" as Role,
   staffType: "NON_ACADEMIC" as StaffType,
   status: "PERMANENT" as EmploymentStatus,
@@ -245,6 +247,8 @@ export function StaffFormDialog({
   const { data: designations = [] } = useDesignations();
   const createDesignation = useCreateDesignation();
   const { data: roleLimits = [] } = useRoleLimits();
+  // Load staff once when the dialog opens (cached — client-side filter, not per keystroke).
+  const staffOptionsQuery = useUsers(undefined, { enabled: open });
   const isCreate = open && !editing;
   const [form, setForm] = useState(emptyForm);
   const nextIdQuery = useNextEmployeeId(isCreate, form.status);
@@ -352,6 +356,7 @@ export function StaffFormDialog({
         editing.personalEmail ?? editing.personalInfo?.personalEmail ?? "",
       phone: editing.phone ?? "",
       departmentId: editing.departmentId ?? "",
+      supervisorId: editing.supervisorId ?? "",
       role: editing.role,
       staffType: editing.staffType,
       status: editing.status,
@@ -678,6 +683,7 @@ export function StaffFormDialog({
       personalEmail: opt(form.personalEmail),
       phone: opt(form.phone),
       departmentId: form.departmentId || undefined,
+      supervisorId: form.supervisorId.trim() || null,
       role: form.role,
       staffType: form.staffType,
       status: form.status,
@@ -1083,6 +1089,23 @@ export function StaffFormDialog({
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+              <Field label="Supervisor">
+                <SearchableStaffSelect
+                  staff={staffOptionsQuery.data ?? []}
+                  value={form.supervisorId}
+                  onChange={(userId) => set("supervisorId", userId)}
+                  loading={staffOptionsQuery.isLoading}
+                  disabled={!open}
+                  allowClear
+                  clearLabel="None — auto-link to department HOD"
+                  excludeUserIds={editing?.id ? [editing.id] : undefined}
+                  placeholder="Optional — search name, email, or staff ID"
+                  emptyText="No staff found."
+                />
+                <p className="mt-1 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                  Leave empty to auto-link to the department HOD (COO for HODs).
+                </p>
               </Field>
               <Field label="Role" required>
                 <Select value={form.role} onValueChange={(value) => set("role", value)}>

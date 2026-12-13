@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileStack,
+  Inbox,
   ListTodo,
   Clock,
   LayoutDashboard,
@@ -46,6 +47,7 @@ import {
   canManageCampusHolidays,
   canManageClassrooms,
   canSeeEvaluation,
+  canSeeRequests,
   isAdminDashboard,
   isStaffDashboard,
   type DashboardView,
@@ -111,6 +113,7 @@ function navFor(
   };
   const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
   const library: NavItem = { to: "/library", label: "Library", icon: Library };
+  const requests: NavItem = { to: "/requests", label: "Requests", icon: Inbox };
 
   if (view === "HR") {
     return [
@@ -175,6 +178,7 @@ function navFor(
       helpdesk,
       bookings,
       policies,
+      requests,
       evaluation,
       library,
       profile,
@@ -214,6 +218,7 @@ function navFor(
     bookings,
     policies,
     ...(options?.isFinanceHod ? [procurement] : []),
+    requests,
     evaluation,
     library,
     profile,
@@ -371,7 +376,8 @@ function SidebarNav({
             (n.to === "/reports" &&
               path === "/reports") ||
             (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
-            (n.to === "/library" && path.startsWith("/library"));
+            (n.to === "/library" && path.startsWith("/library")) ||
+            (n.to === "/requests" && path.startsWith("/requests"));
           return (
             <Link
               key={`${n.label}-${n.to}`}
@@ -503,6 +509,9 @@ function StaffShell({ children }: { children: ReactNode }) {
       router.replace("/");
     }
     if (path.startsWith("/evaluation") && !canSeeEvaluation(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/requests") && !canSeeRequests(view)) {
       router.replace("/");
     }
     if (path.startsWith("/holidays") && !canManageCampusHolidays(view)) {

@@ -10,6 +10,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -158,11 +159,14 @@ export class CreateUserDto {
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   departmentId?: string;
 
+  /** CUID of supervisor. Empty/null = auto-link to department HOD (or COO for HOD). */
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
-  supervisorId?: string;
+  supervisorId?: string | null;
 
   @IsString()
   @IsNotEmpty({ message: 'Working shift is required' })

@@ -300,6 +300,11 @@ export function canSeeEvaluation(view: DashboardView) {
   return DASHBOARD_VIEWS.includes(view);
 }
 
+/** Requests placeholder — Employee and HOD only for now. */
+export function canSeeRequests(view: DashboardView) {
+  return view === "EMPLOYEE" || view === "HOD";
+}
+
 export function isDashboardView(value: string | null): value is DashboardView {
   return DASHBOARD_VIEWS.includes(value as DashboardView);
 }

@@ -69,6 +69,8 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   "nic",
   "phone",
   "epfName",
+  /** Staff ID of the supervisor (not CUID). Blank → auto-link to department HOD. */
+  "supervisorId",
   "probationEndDate",
   "resignedDate",
   "dateOfBirth",
@@ -211,6 +213,9 @@ const HEADER_ALIASES: Record<string, string> = {
   personalMobile2: "personalMobile",
   spousePhone: "spouseMobile",
   spouseMobile1: "spouseMobile",
+  "Supervisor ID": "supervisorId",
+  supervisorStaffId: "supervisorId",
+  supervisorEmployeeId: "supervisorId",
 };
 
 /** Google Form / Sheet export columns that must never map or error. */
@@ -519,6 +524,17 @@ export function previewStaffImportTable(
   const seenEmails = new Set<string>();
   const seenEmployeeIds = new Set<string>();
   const rows: StaffImportPreviewRow[] = [];
+  const STAFF_ID_RE = /^(\d+|T\d+)$/i;
+
+  // Collect Staff IDs from the file first (for supervisor cross-checks).
+  const fileStaffIds = new Set<string>();
+  for (let i = 1; i < table.length; i += 1) {
+    const line = table[i]!;
+    if (line.every((value) => !String(value ?? "").trim())) continue;
+    const idx = headerIndex.get("employeeId");
+    const raw = idx === undefined ? "" : (line[idx] ?? "").trim().toUpperCase();
+    if (raw && STAFF_ID_RE.test(raw)) fileStaffIds.add(raw);
+  }
 
   const get = (line: string[], key: string) => {
     const idx = headerIndex.get(key);
@@ -746,7 +762,7 @@ export function previewStaffImportTable(
       const idMatches =
         statusForId != null
           ? staffIdMatchesStatus(normalizedId, statusForId)
-          : /^(\d+|T\d+)$/.test(normalizedId);
+          : STAFF_ID_RE.test(normalizedId);
       if (!idMatches) {
         rowErrors.push({
           row: rowNum,
@@ -771,6 +787,37 @@ export function previewStaffImportTable(
           message: `Duplicate Staff ID in file: ${normalizedId}`,
         });
       } else seenEmployeeIds.add(normalizedId);
+    }
+
+    const supervisorRaw = get(line, "supervisorId");
+    if (supervisorRaw) {
+      const normalizedSupervisor = supervisorRaw.trim().toUpperCase();
+      if (!STAFF_ID_RE.test(normalizedSupervisor)) {
+        rowErrors.push({
+          row: rowNum,
+          field: "supervisorId",
+          message:
+            "supervisorId must be a Staff ID (digits like 56, or temporary T# like T1)",
+        });
+      } else {
+        const ownId = employeeId.trim().toUpperCase();
+        if (ownId && normalizedSupervisor === ownId) {
+          rowErrors.push({
+            row: rowNum,
+            field: "supervisorId",
+            message: "supervisorId cannot be the same as employeeId",
+          });
+        } else if (
+          !options.existingEmployeeIds.has(normalizedSupervisor) &&
+          !fileStaffIds.has(normalizedSupervisor)
+        ) {
+          rowErrors.push({
+            row: rowNum,
+            field: "supervisorId",
+            message: `Unknown Supervisor ID "${normalizedSupervisor}". Use an existing Staff ID or one from this file.`,
+          });
+        }
+      }
     }
 
     for (let n = 1; n <= 5; n += 1) {

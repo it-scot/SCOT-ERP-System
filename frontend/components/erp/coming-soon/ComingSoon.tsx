@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
+import type { LucideIcon } from "lucide-react";
 
 const DotLottieReact = dynamic(
   () => import("@lottiefiles/dotlottie-react").then((mod) => mod.DotLottieReact),
@@ -14,9 +15,11 @@ const DotLottieReact = dynamic(
 export function ComingSoon({
   eyebrow,
   animationSrc,
+  icon: Icon,
 }: {
   eyebrow: string;
-  animationSrc: string;
+  animationSrc?: string;
+  icon?: LucideIcon;
 }) {
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-9rem)] w-full max-w-2xl items-center justify-center px-1">
@@ -35,7 +38,24 @@ export function ComingSoon({
             className="absolute inset-8 rounded-full bg-gold/20 blur-2xl dark:bg-gold/15"
             aria-hidden
           />
-          <DotLottieReact src={animationSrc} loop autoplay className="relative size-full" />
+          {animationSrc ? (
+            <DotLottieReact src={animationSrc} loop autoplay className="relative size-full" />
+          ) : Icon ? (
+            <div className="relative grid size-full place-items-center">
+              <motion.div
+                initial={{ scale: 0.92, opacity: 0.85 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 1.6, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
+                className="grid size-[clamp(4.5rem,14vh,6.5rem)] place-items-center rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-slate-600/80 dark:bg-slate-800/80"
+              >
+                <Icon
+                  className="size-[clamp(2.25rem,7vh,3.25rem)] text-navy dark:text-gold"
+                  strokeWidth={1.5}
+                  aria-hidden
+                />
+              </motion.div>
+            </div>
+          ) : null}
         </div>
         <h1
           id="coming-soon-title"

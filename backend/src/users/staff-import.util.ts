@@ -34,6 +34,8 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   'nic',
   'phone',
   'epfName',
+  /** Staff ID of the supervisor (not CUID). Blank → auto-link to department HOD. */
+  'supervisorId',
   'probationEndDate',
   'resignedDate',
   'dateOfBirth',
@@ -135,6 +137,8 @@ export type ParsedStaffImportRow = {
   status: EmploymentStatus;
   designation: string;
   epfName?: string;
+  /** Supervisor Staff ID from the sheet (resolved to user CUID on import). */
+  supervisorStaffId?: string;
   gender: Gender;
   dateJoined: string;
   probationEndDate?: string;
@@ -319,7 +323,12 @@ const HEADER_ALIASES: Record<string, StaffImportHeader> = {
   personalMobile2: 'personalMobile',
   spousePhone: 'spouseMobile',
   spouseMobile1: 'spouseMobile',
+  'Supervisor ID': 'supervisorId',
+  supervisorStaffId: 'supervisorId',
+  supervisorEmployeeId: 'supervisorId',
 };
+
+const STAFF_ID_RE = /^(\d+|T\d+)$/i;
 
 /** Google Form / Sheet export columns that must never map or error. */
 function isIgnoredImportHeader(name: string) {
@@ -854,6 +863,30 @@ export function parseAndValidateStaffTable(
       secondaryRoles.push({ role, effectiveDate, endDate });
     }
 
+    const supervisorRaw = getCell(line, 'supervisorId');
+    let supervisorStaffId: string | undefined;
+    if (supervisorRaw) {
+      const normalizedSupervisor = supervisorRaw.trim().toUpperCase();
+      if (!STAFF_ID_RE.test(normalizedSupervisor)) {
+        errors.push({
+          row: rowNum,
+          field: 'supervisorId',
+          message:
+            'supervisorId must be a Staff ID (digits like 56, or temporary T# like T1)',
+        });
+      } else {
+        supervisorStaffId = normalizedSupervisor;
+        const ownId = employeeIdRaw ? employeeIdRaw.trim().toUpperCase() : '';
+        if (ownId && supervisorStaffId === ownId) {
+          errors.push({
+            row: rowNum,
+            field: 'supervisorId',
+            message: 'supervisorId cannot be the same as employeeId',
+          });
+        }
+      }
+    }
+
     if (emailRaw && EMAIL_RE.test(emailRaw)) seenEmails.add(emailRaw);
 
     const rowHadErrors = errors.some((e) => e.row === rowNum);
@@ -877,6 +910,7 @@ export function parseAndValidateStaffTable(
       status: status!,
       designation: designation!,
       epfName: getCell(line, 'epfName') || undefined,
+      supervisorStaffId,
       gender: gender!,
       dateJoined,
       probationEndDate,
@@ -919,6 +953,22 @@ export function parseAndValidateStaffTable(
 
   if (table.length < 2 && errors.length === 0) {
     errors.push({ row: 0, message: 'File has headers but no data rows' });
+  }
+
+  // Supervisor Staff IDs must already exist or appear as employeeId in this file.
+  const knownStaffIds = new Set<string>([
+    ...options.existingEmployeeIds,
+    ...seenEmployeeIds,
+  ]);
+  for (const row of rows) {
+    if (!row.supervisorStaffId) continue;
+    if (!knownStaffIds.has(row.supervisorStaffId)) {
+      errors.push({
+        row: row.row,
+        field: 'supervisorId',
+        message: `Unknown Supervisor ID "${row.supervisorStaffId}". Use an existing Staff ID or one from this file.`,
+      });
+    }
   }
 
   return { rows, errors };
