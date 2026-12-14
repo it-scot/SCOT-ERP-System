@@ -123,6 +123,11 @@ enum ShortLeaveDuration {
   HOUR_1_5
 }
 
+enum HalfDayPeriod {
+  MORNING
+  AFTERNOON
+}
+
 enum TicketCategory {
   NETWORK
   HARDWARE
@@ -617,6 +622,12 @@ model LeaveRequest {
   durationHours      Float
   shortLeaveDuration ShortLeaveDuration?
   isHalfDay          Boolean             @default(false)
+  /// Morning / Afternoon slot for Casual (or legacy) half-day leave
+  halfDayPeriod      HalfDayPeriod?
+  /// HH:mm Asia/Colombo — required for short / half-day Casual leave
+  startTime          String?
+  /// HH:mm Asia/Colombo — auto-calculated from start + duration / half-day slot
+  endTime            String?
   reason             String              @db.Text
   attachmentUrl      String?             @db.Text
   status             LeaveStatus         @default(PENDING_SUPERVISOR)

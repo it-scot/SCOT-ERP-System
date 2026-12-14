@@ -107,6 +107,7 @@ export function LeaveWorkspace() {
           gender={detail?.gender}
           maritalStatus={detail?.maritalStatus}
           schedules={detail?.workSchedules}
+          shift={detail?.shift}
           onClose={closeApply}
         />
       )}

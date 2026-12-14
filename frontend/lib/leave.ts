@@ -28,6 +28,14 @@ export type LeaveStatus =
   | "CANCELLED";
 
 export type ShortLeaveDuration = "MIN_30" | "HOUR_1" | "HOUR_1_5";
+export type HalfDayPeriod = "MORNING" | "AFTERNOON";
+/** Casual apply-form duration chips (maps onto shortLeaveDuration / isHalfDay / full day). */
+export type CasualDurationOption =
+  | "MIN_30"
+  | "HOUR_1"
+  | "HOUR_1_5"
+  | "HALF_DAY"
+  | "FULL_DAY";
 
 export type LeaveBalance = {
   id: string;
@@ -107,6 +115,9 @@ export type LeaveRequest = {
   durationHours: number;
   shortLeaveDuration: ShortLeaveDuration | null;
   isHalfDay: boolean;
+  halfDayPeriod?: HalfDayPeriod | null;
+  startTime?: string | null;
+  endTime?: string | null;
   reason: string;
   attachmentUrl: string | null;
   status: LeaveStatus;
@@ -132,11 +143,21 @@ export type ApplyLeavePayload = {
   endDate?: string;
   shortLeaveDuration?: ShortLeaveDuration;
   isHalfDay?: boolean;
+  halfDayPeriod?: HalfDayPeriod;
+  startTime?: string;
+  endTime?: string;
   reason: string;
   attachmentUrl?: string;
 };
 
-export const HOURS_PER_DAY = 8;
+export type LeaveShiftHours = {
+  startTime?: string | null;
+  endTime?: string | null;
+};
+
+/** Standard campus working day (08:00–17:00 or 08:30–17:30). */
+export const HOURS_PER_DAY = 9;
+export const HALF_DAY_HOURS = 4.5;
 export const ADVANCE_NOTICE_DAYS = 30;
 export const MAX_CONSECUTIVE_DAYS = 10;
 export const ANNUAL_MAX_APPLICATIONS = 3;
@@ -149,12 +170,33 @@ export const SHORT_LEAVE_HOURS: Record<ShortLeaveDuration, number> = {
 };
 
 export const SHORT_LEAVE_LABELS: Record<ShortLeaveDuration, string> = {
-  MIN_30: "30 minutes",
-  HOUR_1: "1 hour",
-  HOUR_1_5: "1.5 hours",
+  MIN_30: "0.5 Hour",
+  HOUR_1: "1 Hour",
+  HOUR_1_5: "1.5 Hours",
 };
 
 export const SHORT_LEAVE_OPTIONS: ShortLeaveDuration[] = ["MIN_30", "HOUR_1", "HOUR_1_5"];
+
+export const CASUAL_DURATION_OPTIONS: CasualDurationOption[] = [
+  "MIN_30",
+  "HOUR_1",
+  "HOUR_1_5",
+  "HALF_DAY",
+  "FULL_DAY",
+];
+
+export const CASUAL_DURATION_LABELS: Record<CasualDurationOption, string> = {
+  MIN_30: "0.5 Hour",
+  HOUR_1: "1 Hour",
+  HOUR_1_5: "1.5 Hours",
+  HALF_DAY: "Half Day",
+  FULL_DAY: "Full Day",
+};
+
+export const HALF_DAY_PERIOD_LABELS: Record<HalfDayPeriod, string> = {
+  MORNING: "Morning",
+  AFTERNOON: "Afternoon",
+};
 
 export const ACTIVE_LEAVE_STATUSES: LeaveStatus[] = [
   "PENDING_SUPERVISOR",
@@ -168,11 +210,10 @@ export const PENDING_LEAVE_STATUSES: LeaveStatus[] = [
   "PENDING_HR",
 ];
 
-/** Types offered in Apply Leave. Short leave deducts Casual and is not a separate apply type. */
+/** Types offered in Apply Leave. Half day / short leave are Casual duration options. */
 export const APPLY_LEAVE_TYPES: LeaveType[] = [
   "CASUAL",
   "ANNUAL",
-  "HALF_DAY",
   "BEREAVEMENT",
   "MATERNITY",
   "PATERNITY",
@@ -397,12 +438,115 @@ export function formatCasualBalance(days: number) {
   return "0 days";
 }
 
-export function formatLeaveDuration(row: Pick<LeaveRequest, "type" | "shortLeaveDuration" | "isHalfDay" | "billedDays" | "durationHours">) {
-  if (row.type === "SHORT_LEAVE" && row.shortLeaveDuration) {
-    return SHORT_LEAVE_LABELS[row.shortLeaveDuration];
+export function formatLeaveDuration(
+  row: Pick<
+    LeaveRequest,
+    | "type"
+    | "shortLeaveDuration"
+    | "isHalfDay"
+    | "halfDayPeriod"
+    | "startTime"
+    | "endTime"
+    | "billedDays"
+    | "durationHours"
+  >,
+) {
+  if (
+    (row.type === "SHORT_LEAVE" || row.type === "CASUAL") &&
+    row.shortLeaveDuration &&
+    !row.isHalfDay
+  ) {
+    const label = SHORT_LEAVE_LABELS[row.shortLeaveDuration];
+    if (row.startTime && row.endTime) return `${label} (${row.startTime}–${row.endTime})`;
+    return label;
   }
-  if (row.type === "HALF_DAY" || row.isHalfDay) return "Half day";
+  if (row.type === "HALF_DAY" || row.isHalfDay) {
+    const period = row.halfDayPeriod ? HALF_DAY_PERIOD_LABELS[row.halfDayPeriod] : null;
+    const time =
+      row.startTime && row.endTime ? `${row.startTime}–${row.endTime}` : null;
+    if (period && time) return `Half day · ${period} (${time})`;
+    if (period) return `Half day · ${period}`;
+    if (time) return `Half day (${time})`;
+    return "Half day";
+  }
   return formatLeaveDays(row.billedDays);
+}
+
+export function parseHhMm(value: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (
+    !Number.isFinite(hours) ||
+    !Number.isFinite(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+export function formatHhMm(totalMinutes: number) {
+  const normalized = ((Math.round(totalMinutes) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const hours = Math.floor(normalized / 60);
+  const minutes = normalized % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export function addHoursToHhMm(start: string, hours: number) {
+  const startMins = parseHhMm(start);
+  if (startMins == null) return null;
+  return formatHhMm(startMins + hours * 60);
+}
+
+export function resolveShiftWindow(shift?: LeaveShiftHours | null) {
+  const startTime = shift?.startTime?.trim() || "08:00";
+  const endTime = shift?.endTime?.trim() || "17:00";
+  const startMins = parseHhMm(startTime) ?? 8 * 60;
+  const breakTime = startMins >= 8 * 60 + 30 ? "13:00" : "12:30";
+  return { startTime, endTime, breakTime };
+}
+
+export function halfDayTimeWindow(period: HalfDayPeriod, shift?: LeaveShiftHours | null) {
+  const window = resolveShiftWindow(shift);
+  if (period === "MORNING") {
+    return { startTime: window.startTime, endTime: window.breakTime };
+  }
+  return { startTime: window.breakTime, endTime: window.endTime };
+}
+
+/** Start-time choices for short leave that fit the duration inside the shift (no lunch cross). */
+export function shortLeaveStartOptions(
+  durationHours: number,
+  shift?: LeaveShiftHours | null,
+) {
+  const window = resolveShiftWindow(shift);
+  const shiftStart = parseHhMm(window.startTime);
+  const shiftEnd = parseHhMm(window.endTime);
+  const breakMins = parseHhMm(window.breakTime);
+  if (shiftStart == null || shiftEnd == null || breakMins == null) return [];
+  const durationMins = durationHours * 60;
+  const options: string[] = [];
+  for (let mins = shiftStart; mins + durationMins <= shiftEnd; mins += 30) {
+    const end = mins + durationMins;
+    if (mins < breakMins && end > breakMins) continue;
+    options.push(formatHhMm(mins));
+  }
+  return options;
+}
+
+export function isShortDurationLeave(
+  type: LeaveType,
+  shortLeaveDuration: ShortLeaveDuration | null | undefined,
+  isHalfDay: boolean,
+) {
+  if (isHalfDay || type === "HALF_DAY") return false;
+  if (!shortLeaveDuration) return false;
+  return type === "SHORT_LEAVE" || type === "CASUAL";
 }
 
 export function isPendingLeave(status: LeaveStatus) {
@@ -421,8 +565,13 @@ export function leaveSkipsHod(
   return false;
 }
 
-export function occupiesFullDay(type: LeaveType, isHalfDay: boolean) {
-  return type !== "SHORT_LEAVE" || isHalfDay;
+export function occupiesFullDay(
+  type: LeaveType,
+  isHalfDay: boolean,
+  shortLeaveDuration?: ShortLeaveDuration | null,
+) {
+  if (isShortDurationLeave(type, shortLeaveDuration, isHalfDay)) return false;
+  return true;
 }
 
 export function balanceBucket(type: LeaveType): LeaveType {
@@ -438,11 +587,11 @@ export function estimateBilledDays(input: {
   shortLeaveDuration?: ShortLeaveDuration | null;
   schedules?: WorkSchedule[];
 }) {
-  if (input.type === "SHORT_LEAVE") {
+  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
     if (!input.shortLeaveDuration) return 0;
     return SHORT_LEAVE_HOURS[input.shortLeaveDuration] / HOURS_PER_DAY;
   }
-  if (input.type === "HALF_DAY" || input.isHalfDay) return 0.5;
+  if (input.type === "HALF_DAY" || input.isHalfDay) return HALF_DAY_HOURS / HOURS_PER_DAY;
   return countWorkingDays(input.startDate, input.endDate, input.schedules);
 }
 
@@ -482,14 +631,15 @@ export function summarizeLeaveDateRange(input: {
   const billedDays = estimateBilledDays(input);
 
   let deductionLabel: string;
-  if (input.type === "SHORT_LEAVE" && input.shortLeaveDuration) {
-    deductionLabel = `${SHORT_LEAVE_LABELS[input.shortLeaveDuration]} will be deducted`;
+  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay) && input.shortLeaveDuration) {
+    const hours = SHORT_LEAVE_HOURS[input.shortLeaveDuration];
+    deductionLabel = `${SHORT_LEAVE_LABELS[input.shortLeaveDuration]} (${hours}h) will be deducted from Casual`;
   } else if (input.type === "HALF_DAY" || input.isHalfDay) {
-    deductionLabel = "0.5 days will be deducted";
+    deductionLabel = `Half day (${HALF_DAY_HOURS}h) will be deducted from Casual`;
   } else if (billedDays <= 0) {
     deductionLabel = "0 working days will be deducted";
   } else if (billedDays === 1) {
-    deductionLabel = "1 working day will be deducted";
+    deductionLabel = `1 working day (${HOURS_PER_DAY}h) will be deducted`;
   } else {
     deductionLabel = `${trimNumber(Math.round(billedDays * 10_000) / 10_000)} working days will be deducted`;
   }
@@ -559,6 +709,10 @@ export function validateLeaveDraft(input: {
   reason: string;
   isHalfDay: boolean;
   shortLeaveDuration?: ShortLeaveDuration | null;
+  halfDayPeriod?: HalfDayPeriod | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  shift?: LeaveShiftHours | null;
   existing: LeaveRequest[];
   schedules?: WorkSchedule[];
   balances?: LeaveBalance[];
@@ -575,13 +729,55 @@ export function validateLeaveDraft(input: {
     errors.push("Please add a short reason (at least 3 characters)");
   }
 
-  const singleDay = input.type === "SHORT_LEAVE" || input.type === "HALF_DAY" || input.isHalfDay;
+  const isShort = isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay);
+  const singleDay = isShort || input.type === "HALF_DAY" || input.isHalfDay;
   if (singleDay && input.startDate && input.endDate && input.startDate !== input.endDate) {
-    errors.push(input.type === "SHORT_LEAVE" ? "Short leave must be a single day" : "Half-day leave must be a single day");
+    errors.push(isShort ? "Short leave must be a single day" : "Half-day leave must be a single day");
   }
 
-  if (input.type === "SHORT_LEAVE" && !input.shortLeaveDuration) {
-    errors.push("Choose 30 minutes, 1 hour, or 1.5 hours");
+  if (isShort && !input.shortLeaveDuration) {
+    errors.push("Choose 0.5 hour, 1 hour, or 1.5 hours");
+  }
+
+  if ((input.isHalfDay || input.type === "HALF_DAY") && !input.halfDayPeriod) {
+    errors.push("Choose Morning or Afternoon for half day");
+  }
+
+  if (isShort || input.isHalfDay || input.type === "HALF_DAY") {
+    if (!input.startTime) errors.push("Choose a start time");
+    if (!input.endTime) errors.push("End time is required");
+  }
+
+  if (isShort && input.shortLeaveDuration && input.startTime && input.endTime) {
+    const window = resolveShiftWindow(input.shift);
+    const start = parseHhMm(input.startTime);
+    const end = parseHhMm(input.endTime);
+    const shiftStart = parseHhMm(window.startTime);
+    const shiftEnd = parseHhMm(window.endTime);
+    const breakMins = parseHhMm(window.breakTime);
+    const hours = SHORT_LEAVE_HOURS[input.shortLeaveDuration];
+    if (start == null || end == null || shiftStart == null || shiftEnd == null || breakMins == null) {
+      errors.push("Start and end times must be valid HH:mm values");
+    } else {
+      if (Math.abs(end - (start + hours * 60)) > 1e-6) {
+        errors.push("End time must match start time plus the selected duration");
+      }
+      if (start < shiftStart || end > shiftEnd) {
+        errors.push(`Leave must fall within your shift (${window.startTime}–${window.endTime})`);
+      }
+      if (start < breakMins && end > breakMins) {
+        errors.push(`Short leave cannot cross the lunch break (${window.breakTime})`);
+      }
+    }
+  }
+
+  if ((input.isHalfDay || input.type === "HALF_DAY") && input.halfDayPeriod && input.startTime && input.endTime) {
+    const expected = halfDayTimeWindow(input.halfDayPeriod, input.shift);
+    if (input.startTime !== expected.startTime || input.endTime !== expected.endTime) {
+      errors.push(
+        `Half day (${HALF_DAY_PERIOD_LABELS[input.halfDayPeriod]}) must be ${expected.startTime}–${expected.endTime}`,
+      );
+    }
   }
 
   if (input.startDate && input.endDate && input.endDate >= input.startDate) {
@@ -660,13 +856,15 @@ function findOverlapError(input: {
   );
   if (conflicts.length === 0) return null;
 
-  if (input.type === "SHORT_LEAVE") {
-    const blocking = conflicts.filter((row) => occupiesFullDay(row.type, row.isHalfDay));
+  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
+    const blocking = conflicts.filter((row) =>
+      occupiesFullDay(row.type, row.isHalfDay, row.shortLeaveDuration),
+    );
     if (blocking.length > 0) {
       return "Short leave cannot overlap an existing full-day or half-day leave";
     }
     const hours = conflicts
-      .filter((row) => row.type === "SHORT_LEAVE")
+      .filter((row) => isShortDurationLeave(row.type, row.shortLeaveDuration, row.isHalfDay))
       .reduce((sum, row) => sum + row.durationHours, 0);
     const next = input.shortLeaveDuration ? SHORT_LEAVE_HOURS[input.shortLeaveDuration] : 0;
     if (hours + next > MAX_SHORT_LEAVE_HOURS + 1e-6) {

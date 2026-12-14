@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   Gender,
+  HalfDayPeriod,
   LeaveStatus,
   LeaveType,
   MaritalStatus,
@@ -34,13 +35,18 @@ import {
   MAX_CONSECUTIVE_CALENDAR_DAYS,
   MAX_SHORT_LEAVE_HOURS_PER_DAY,
   SHORT_LEAVE_HOURS,
+  addHoursToHhMm,
   addUtcDays,
+  assertHalfDayTimes,
+  assertShortLeaveTimes,
   balanceBucket,
   billedHoursByYear,
   billedHoursForRequest,
   calendarDaysInclusive,
   datesOverlap,
+  halfDayTimeWindow,
   hoursToDays,
+  isShortDurationLeave,
   occupiesFullDay,
   parseDateOnly,
   round4,
@@ -112,6 +118,7 @@ type Applicant = Prisma.UserGetPayload<{
     staffType: true;
     joinedAt: true;
     workSchedules: { select: { dayOfWeek: true; isWorking: true } };
+    shift: { select: { startTime: true; endTime: true } };
   };
 }>;
 
@@ -158,6 +165,9 @@ export class LeaveRequestsService {
         durationHours: parsed.durationHours,
         shortLeaveDuration: parsed.shortLeaveDuration,
         isHalfDay: parsed.isHalfDay,
+        halfDayPeriod: parsed.halfDayPeriod,
+        startTime: parsed.startTime,
+        endTime: parsed.endTime,
         reason: parsed.reason,
         attachmentUrl: parsed.attachmentUrl,
         status: LeaveStatus.PENDING_SUPERVISOR,
@@ -474,14 +484,20 @@ export class LeaveRequestsService {
     const type = dto.type;
     const isHalfDay = type === LeaveType.HALF_DAY ? true : Boolean(dto.isHalfDay);
     const shortLeaveDuration =
-      type === LeaveType.SHORT_LEAVE ? dto.shortLeaveDuration : null;
+      type === LeaveType.SHORT_LEAVE ||
+      (type === LeaveType.CASUAL && dto.shortLeaveDuration)
+        ? (dto.shortLeaveDuration ?? null)
+        : null;
+    const halfDayPeriod: HalfDayPeriod | null =
+      isHalfDay || type === LeaveType.HALF_DAY
+        ? (dto.halfDayPeriod ?? null)
+        : null;
 
-    if (type === LeaveType.SHORT_LEAVE) {
-      if (!shortLeaveDuration) {
-        throw new BadRequestException(
-          'Short leave must be 30 minutes, 1 hour, or 1.5 hours',
-        );
-      }
+    if (shortLeaveDuration && isHalfDay) {
+      throw new BadRequestException('Short leave cannot be marked as half day');
+    }
+
+    if (shortLeaveDuration) {
       if (!Object.prototype.hasOwnProperty.call(SHORT_LEAVE_HOURS, shortLeaveDuration)) {
         throw new BadRequestException(
           'Short leave must be 30 minutes, 1 hour, or 1.5 hours',
@@ -490,13 +506,48 @@ export class LeaveRequestsService {
       if (!isSameRange(startDate, endDate)) {
         throw new BadRequestException('Short leave must be on a single day');
       }
-      if (isHalfDay) {
-        throw new BadRequestException('Short leave cannot be marked as half day');
-      }
     }
 
     if (isHalfDay && !isSameRange(startDate, endDate)) {
       throw new BadRequestException('Half-day leave must be on a single day');
+    }
+
+    if (isHalfDay && !halfDayPeriod) {
+      throw new BadRequestException('Half day must be Morning or Afternoon');
+    }
+
+    let startTime: string | null = null;
+    let endTime: string | null = null;
+    const shift = applicant.shift;
+
+    if (isShortDurationLeave(type, shortLeaveDuration, isHalfDay)) {
+      const hours = SHORT_LEAVE_HOURS[shortLeaveDuration!];
+      if (!dto.startTime?.trim()) {
+        throw new BadRequestException('Start time is required for short leave');
+      }
+      startTime = dto.startTime.trim();
+      endTime = dto.endTime?.trim() || addHoursToHhMm(startTime, hours);
+      if (!endTime) {
+        throw new BadRequestException('Could not calculate end time');
+      }
+      const timeError = assertShortLeaveTimes({
+        startTime,
+        endTime,
+        durationHours: hours,
+        shift,
+      });
+      if (timeError) throw new BadRequestException(timeError);
+    } else if (isHalfDay && halfDayPeriod) {
+      const slot = halfDayTimeWindow(halfDayPeriod, shift);
+      startTime = dto.startTime?.trim() || slot.startTime;
+      endTime = dto.endTime?.trim() || slot.endTime;
+      const timeError = assertHalfDayTimes({
+        period: halfDayPeriod,
+        startTime,
+        endTime,
+        shift,
+      });
+      if (timeError) throw new BadRequestException(timeError);
     }
 
     const durationHours = billedHoursForRequest({
@@ -521,6 +572,9 @@ export class LeaveRequestsService {
       endDate,
       isHalfDay,
       shortLeaveDuration: shortLeaveDuration ?? null,
+      halfDayPeriod,
+      startTime,
+      endTime,
       durationHours: round4(durationHours),
       hoursByYear: billedHoursByYear({
         type,
@@ -666,6 +720,7 @@ export class LeaveRequestsService {
         endDate: true,
         durationHours: true,
         isHalfDay: true,
+        shortLeaveDuration: true,
         status: true,
       },
     });
@@ -677,15 +732,25 @@ export class LeaveRequestsService {
       return;
     }
 
-    if (parsed.type === LeaveType.SHORT_LEAVE) {
-      const blocking = conflicts.filter((row) => occupiesFullDay(row.type, row.isHalfDay));
+    const parsedIsShort = isShortDurationLeave(
+      parsed.type,
+      parsed.shortLeaveDuration,
+      parsed.isHalfDay,
+    );
+
+    if (parsedIsShort) {
+      const blocking = conflicts.filter((row) =>
+        occupiesFullDay(row.type, row.isHalfDay, row.shortLeaveDuration),
+      );
       if (blocking.length > 0) {
         throw new BadRequestException(
           'Short leave cannot overlap an existing full-day or half-day leave',
         );
       }
       const shortHours = conflicts
-        .filter((row) => row.type === LeaveType.SHORT_LEAVE)
+        .filter((row) =>
+          isShortDurationLeave(row.type, row.shortLeaveDuration, row.isHalfDay),
+        )
         .reduce((sum, row) => sum + row.durationHours, 0);
       if (shortHours + parsed.durationHours > MAX_SHORT_LEAVE_HOURS_PER_DAY + 1e-6) {
         throw new BadRequestException(
@@ -1107,6 +1172,9 @@ export class LeaveRequestsService {
         joinedAt: true,
         workSchedules: {
           select: { dayOfWeek: true, isWorking: true },
+        },
+        shift: {
+          select: { startTime: true, endTime: true },
         },
       },
     });

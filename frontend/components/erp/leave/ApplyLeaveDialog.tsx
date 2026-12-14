@@ -5,6 +5,7 @@ import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { ApplyLeaveForm } from "@/components/erp/leave/ApplyLeaveForm";
+import type { LeaveShiftHours } from "@/lib/leave";
 import type { Gender, MaritalStatus, WorkSchedule } from "@/lib/users";
 
 export function ApplyLeaveDialog({
@@ -13,6 +14,7 @@ export function ApplyLeaveDialog({
   gender,
   maritalStatus,
   schedules,
+  shift,
   onClose,
 }: {
   open: boolean;
@@ -20,6 +22,7 @@ export function ApplyLeaveDialog({
   gender?: Gender | null;
   maritalStatus?: MaritalStatus | null;
   schedules?: WorkSchedule[];
+  shift?: LeaveShiftHours | null;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -83,6 +86,7 @@ export function ApplyLeaveDialog({
                 gender={gender}
                 maritalStatus={maritalStatus}
                 schedules={schedules}
+                shift={shift}
                 onSuccess={onClose}
               />
             </div>

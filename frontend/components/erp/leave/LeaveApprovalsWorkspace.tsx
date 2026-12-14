@@ -16,7 +16,15 @@ import {
   useHrPendingLeaves,
 } from "@/hooks/use-leave";
 import { canAccessLeaveApprovals } from "@/lib/dashboard-view";
-import { APPLY_LEAVE_TYPES, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveType } from "@/lib/leave";
+import {
+  APPLY_LEAVE_TYPES,
+  LEAVE_TYPE_LABELS,
+  type LeaveRequest,
+  type LeaveType,
+} from "@/lib/leave";
+
+/** Apply types plus legacy Half day / Short leave for register filters. */
+const LEAVE_FILTER_TYPES: LeaveType[] = [...APPLY_LEAVE_TYPES, "HALF_DAY", "SHORT_LEAVE"];
 
 export function LeaveApprovalsWorkspace({
   embedded = false,
@@ -179,7 +187,7 @@ export function LeaveApprovalsWorkspace({
             className="h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
           >
             <option value="">All types</option>
-            {APPLY_LEAVE_TYPES.map((value) => (
+            {LEAVE_FILTER_TYPES.map((value) => (
               <option key={value} value={value}>
                 {LEAVE_TYPE_LABELS[value]}
               </option>
