@@ -1,9 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   useAssetTypes,
   useCreateAsset,
@@ -21,6 +23,7 @@ import {
   type AssetCategory,
   type AssetCondition,
 } from "@/lib/assets";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const field =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
@@ -74,6 +77,25 @@ export function AssetFormDialog({
   const [specValues, setSpecValues] = useState<Record<string, string>>({});
   const [genericSpecs, setGenericSpecs] = useState("");
   const [notes, setNotes] = useState("");
+  const [hasManufacturerWarranty, setHasManufacturerWarranty] = useState(false);
+  const [warrantyStartDate, setWarrantyStartDate] = useState("");
+  const [warrantyEndDate, setWarrantyEndDate] = useState("");
+  const [warrantyVendor, setWarrantyVendor] = useState("");
+  const [warrantyNotes, setWarrantyNotes] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invoiceVendor, setInvoiceVendor] = useState("");
+  const [invoicePhysicalLocation, setInvoicePhysicalLocation] = useState("");
+
+  const resetWarrantyInvoice = () => {
+    setHasManufacturerWarranty(false);
+    setWarrantyStartDate("");
+    setWarrantyEndDate("");
+    setWarrantyVendor("");
+    setWarrantyNotes("");
+    setInvoiceNumber("");
+    setInvoiceVendor("");
+    setInvoicePhysicalLocation("");
+  };
 
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
@@ -102,6 +124,14 @@ export function AssetFormDialog({
       setSpecValues(nextValues);
       setGenericSpecs(specValue(specs, "details"));
       setNotes(asset.notes ?? "");
+      setHasManufacturerWarranty(Boolean(asset.hasManufacturerWarranty));
+      setWarrantyStartDate(asset.warrantyStartDate?.slice(0, 10) ?? "");
+      setWarrantyEndDate(asset.warrantyEndDate?.slice(0, 10) ?? "");
+      setWarrantyVendor(asset.warrantyVendor ?? "");
+      setWarrantyNotes(asset.warrantyNotes ?? "");
+      setInvoiceNumber(asset.invoiceNumber ?? "");
+      setInvoiceVendor(asset.invoiceVendor ?? "");
+      setInvoicePhysicalLocation(asset.invoicePhysicalLocation ?? "");
       return;
     }
 
@@ -122,6 +152,7 @@ export function AssetFormDialog({
     setSpecValues({});
     setGenericSpecs("");
     setNotes("");
+    resetWarrantyInvoice();
   }, [asset, open, typeOptions]);
 
   useEffect(() => {
@@ -194,6 +225,31 @@ export function AssetFormDialog({
       toast.error("Please add a purchase date");
       return;
     }
+    if (hasManufacturerWarranty) {
+      if (!warrantyStartDate || !warrantyEndDate) {
+        toast.error("Warranty start and end dates are required");
+        return;
+      }
+      if (warrantyEndDate < warrantyStartDate) {
+        toast.error("Warranty end date must be on or after the start date");
+        return;
+      }
+    }
+
+    const warrantyInvoice = {
+      hasManufacturerWarranty,
+      warrantyStartDate: hasManufacturerWarranty ? warrantyStartDate : null,
+      warrantyEndDate: hasManufacturerWarranty ? warrantyEndDate : null,
+      warrantyVendor: hasManufacturerWarranty
+        ? warrantyVendor.trim() || null
+        : null,
+      warrantyNotes: hasManufacturerWarranty
+        ? warrantyNotes.trim() || null
+        : null,
+      invoiceNumber: invoiceNumber.trim() || null,
+      invoiceVendor: invoiceVendor.trim() || null,
+      invoicePhysicalLocation: invoicePhysicalLocation.trim() || null,
+    };
 
     try {
       if (asset) {
@@ -208,6 +264,7 @@ export function AssetFormDialog({
           condition,
           purchaseDate,
           notes: notes.trim() || undefined,
+          ...warrantyInvoice,
           actorUserId,
           actorRole,
         });
@@ -224,6 +281,7 @@ export function AssetFormDialog({
           condition,
           purchaseDate,
           notes: notes.trim() || undefined,
+          ...warrantyInvoice,
           actorUserId,
           actorRole,
         });
@@ -238,7 +296,7 @@ export function AssetFormDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -247,12 +305,13 @@ export function AssetFormDialog({
             role="dialog"
             aria-labelledby="asset-form-title"
             onClick={(event) => event.stopPropagation()}
-            initial={{ scale: 0.95, y: 16, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border bg-card shadow-2xl"
+            className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
+            <MobileSheetHandle />
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
                 <h2 id="asset-form-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
@@ -389,7 +448,7 @@ export function AssetFormDialog({
               </label>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Purchase date</span>
-                <input type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={field} />
+                <DatePicker value={purchaseDate} onChange={setPurchaseDate} className={field} />
               </label>
 
               {hasType &&
@@ -421,6 +480,104 @@ export function AssetFormDialog({
                 </label>
               )}
 
+              <div className="sm:col-span-2 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-border dark:bg-muted/20">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Manufacturer warranty
+                    </p>
+                    <p className="font-sans text-[11px] text-slate-500">
+                      Optional vendor coverage for this asset.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 font-sans text-xs text-slate-700 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={hasManufacturerWarranty}
+                      onChange={(event) => setHasManufacturerWarranty(event.target.checked)}
+                      className="size-4 rounded border-input"
+                    />
+                    Has warranty
+                  </label>
+                </div>
+                {hasManufacturerWarranty && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">Start date</span>
+                      <DatePicker
+                        value={warrantyStartDate}
+                        onChange={setWarrantyStartDate}
+                        className={field}
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium">End date</span>
+                      <DatePicker
+                        value={warrantyEndDate}
+                        onChange={setWarrantyEndDate}
+                        className={field}
+                      />
+                    </label>
+                    <label className="block space-y-1.5 sm:col-span-2">
+                      <span className="text-xs font-medium">Vendor</span>
+                      <input
+                        value={warrantyVendor}
+                        onChange={(event) => setWarrantyVendor(event.target.value)}
+                        placeholder="e.g. Dell ProSupport"
+                        className={field}
+                      />
+                    </label>
+                    <label className="block space-y-1.5 sm:col-span-2">
+                      <span className="text-xs font-medium">Warranty notes</span>
+                      <textarea
+                        rows={2}
+                        value={warrantyNotes}
+                        onChange={(event) => setWarrantyNotes(event.target.value)}
+                        className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-2 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-border dark:bg-muted/20">
+                <div>
+                  <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Invoice details
+                  </p>
+                  <p className="font-sans text-[11px] text-slate-500">
+                    Purchase invoice reference and where the paper copy is kept.
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium">Invoice number</span>
+                    <input
+                      value={invoiceNumber}
+                      onChange={(event) => setInvoiceNumber(event.target.value)}
+                      className={field}
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium">Invoice vendor</span>
+                    <input
+                      value={invoiceVendor}
+                      onChange={(event) => setInvoiceVendor(event.target.value)}
+                      className={field}
+                    />
+                  </label>
+                  <label className="block space-y-1.5 sm:col-span-2">
+                    <span className="text-xs font-medium">Physical location</span>
+                    <input
+                      value={invoicePhysicalLocation}
+                      onChange={(event) => setInvoicePhysicalLocation(event.target.value)}
+                      placeholder="e.g. Admin filing cabinet B2"
+                      className={field}
+                    />
+                  </label>
+                </div>
+              </div>
+
               <label className="block space-y-1.5 sm:col-span-2">
                 <span className="text-xs font-medium">Notes</span>
                 <textarea
@@ -431,19 +588,18 @@ export function AssetFormDialog({
                 />
               </label>
             </div>
-            <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
+            <div className="flex flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:gap-2 sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
               <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={pending}
-                onClick={() => void submit()}
+                pending={pending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {pending ? "Saving…" : asset ? "Save changes" : "Add asset"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

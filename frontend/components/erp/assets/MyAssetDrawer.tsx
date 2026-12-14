@@ -1,6 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { useRef } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import {
   Calendar,
   CalendarClock,
@@ -22,6 +23,7 @@ import {
   AssetConditionBadge,
   AssetStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
+import { AssetWarrantyPanels } from "@/components/erp/assets/AssetWarrantyPanels";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   DrawerDarkHeader,
@@ -43,36 +45,28 @@ export function MyAssetDrawer({
   asset,
   onClose,
 }: {
-  asset: Asset;
+  asset: Asset | null;
   onClose: () => void;
 }) {
-  const detailQuery = useAsset(asset.id);
-  const detail = detailQuery.data ?? asset;
+  const cached = useRef<Asset | null>(asset);
+  if (asset) cached.current = asset;
+  const display = asset ?? cached.current;
+  const open = Boolean(asset);
+  const detailQuery = useAsset(display?.id ?? null);
+  const detail = detailQuery.data ?? display;
+  if (!display || !detail) return null;
   const assignee = currentAssignee(detail);
   const temporary = Boolean(assignee && !assignee.returnedAt && assignee.isTemporary);
   const specs = specEntries(detail.specifications);
   const TypeIcon = resolveAssetTypeIcon(detail.type);
 
   return (
-    <>
-      <motion.button
-        type="button"
-        aria-label="Close asset details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        role="dialog"
-        aria-labelledby="my-asset-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[75] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
-      >
+    <ViewDrawerChrome
+      open={open}
+      onClose={onClose}
+      labelledBy="my-asset-title"
+      panelClassName="max-w-md sm:max-w-lg"
+    >
         <DrawerDarkHeader
           eyebrow={detail.assetCode}
           title={detail.name}
@@ -91,13 +85,9 @@ export function MyAssetDrawer({
 
         <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
           {temporary && (
-            <motion.p
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 font-sans text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-            >
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 font-sans text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               Temporary loan. Return this when your original asset comes back from repair.
-            </motion.p>
+            </p>
           )}
 
           <DrawerSection title="Details" icon={ListChecks} delay={0.04}>
@@ -148,6 +138,8 @@ export function MyAssetDrawer({
             </DrawerSection>
           )}
 
+          <AssetWarrantyPanels asset={detail} showHistory baseDelay={0.09} />
+
           {detail.notes && (
             <DrawerSection title="Notes" icon={NotebookPen} delay={0.12}>
               <p className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-300">
@@ -156,7 +148,6 @@ export function MyAssetDrawer({
             </DrawerSection>
           )}
         </div>
-      </motion.aside>
-    </>
+    </ViewDrawerChrome>
   );
 }

@@ -1,0 +1,14 @@
+import {
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
+
+export class FindMyBookingsQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  userId!: string;
+}

@@ -8,10 +8,11 @@ import {
 import { EmploymentStatus, Prisma, Role, StaffType } from '@prisma/client';
 import { assertUpload } from '../files/file-policy';
 import { buildLeaveBalanceCreates } from '../hr/leave-entitlement';
-import { buildDefaultWorkSchedules } from '../hr/work-schedule.util';
+import { buildWorkSchedulesFromShift } from '../hr/work-schedule.util';
 import { LeaveService } from '../leave/leave.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { ShiftsService } from '../shifts/shifts.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import {
   ChildDto,
@@ -29,6 +30,12 @@ import {
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import {
+  findActiveDepartmentHodId,
+  linkUnassignedStaffToDepartmentHod,
+  reportsToDepartmentHod,
+  syncAllDepartmentSupervisorLinks,
+} from '../common/department-hod';
+import {
   ACTIVE_EMPLOYMENT_STATUSES,
   isStaffLimitRole,
   roleLimitLabel,
@@ -38,6 +45,12 @@ import {
   isSystemAdminRole,
   SYSTEM_ADMIN_EMAILS,
 } from '../common/system-admins';
+import {
+  normalizeStaffIdInput,
+  staffIdMatchesStatus,
+  staffIdStatusMismatchMessage,
+  usesTemporaryStaffId,
+} from './staff-id.util';
 
 /** Create / update / soft-delete staff — HR and DI only. Admin may still list/view. */
 const STAFF_MANAGE_ROLES = new Set<Role>([Role.HR, Role.DI]);
@@ -97,10 +110,25 @@ const detailSelect = {
     orderBy: { createdAt: 'asc' as const },
   },
   supervisor: {
-    select: { id: true, fullName: true, email: true, employeeId: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      employeeId: true,
+    },
   },
   shift: {
-    select: { id: true, name: true, startTime: true, endTime: true },
+    select: {
+      id: true,
+      name: true,
+      startTime: true,
+      endTime: true,
+      offDays: true,
+      staffType: true,
+      isActive: true,
+    },
   },
   workSchedules: {
     select: {
@@ -120,6 +148,7 @@ export class UserService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly leave: LeaveService,
+    private readonly shifts: ShiftsService,
   ) {}
 
   async create(dto: CreateUserDto) {
@@ -130,19 +159,34 @@ export class UserService {
     if (!dto.designation?.trim()) {
       throw new BadRequestException('designation is required');
     }
+    if (!dto.shiftId?.trim()) {
+      throw new BadRequestException('Working shift is required');
+    }
     this.assertNotSystemAdminStaff(dto.email, dto.role);
     await this.assertUniqueEmail(dto.email);
     await this.settings.assertRoleCapacity(dto.role ?? Role.EMPLOYEE);
-    if (dto.employeeId) {
-      await this.assertUniqueEmployeeId(dto.employeeId);
+    const status = dto.status ?? EmploymentStatus.PERMANENT;
+    const temporary = usesTemporaryStaffId(status);
+    let employeeId = dto.employeeId
+      ? normalizeStaffIdInput(dto.employeeId)
+      : undefined;
+    if (employeeId) {
+      if (!staffIdMatchesStatus(employeeId, status)) {
+        throw new BadRequestException(staffIdStatusMismatchMessage(status));
+      }
+      await this.assertUniqueEmployeeId(employeeId);
     }
     const designation = await this.assertDesignation(dto.designation);
-    await this.assertRelatedRecords(dto);
+    await this.assertRelatedRecords(dto, undefined, dto.staffType ?? StaffType.NON_ACADEMIC);
     await this.assertProfileFiles(dto);
 
-    let supervisorId = dto.supervisorId;
-    if (!supervisorId && dto.role === Role.HOD) {
-      supervisorId = (await this.findActiveCooId()) ?? undefined;
+    let supervisorId = dto.supervisorId ?? undefined;
+    if (!supervisorId) {
+      supervisorId =
+        (await this.resolveDefaultSupervisorId(
+          dto.role ?? Role.EMPLOYEE,
+          dto.departmentId,
+        )) ?? undefined;
     }
     const names = resolveNameParts({
       fullName: dto.fullName,
@@ -155,18 +199,36 @@ export class UserService {
       fullName: names.fullName,
       firstName: names.firstName ?? undefined,
       lastName: names.lastName ?? undefined,
-      employeeId: dto.employeeId?.trim() || (await this.nextEmployeeId()),
+      // Blank ID: temporary statuses get T#; exited/permanent get numeric.
+      employeeId: employeeId || (await this.nextEmployeeId(temporary)),
       supervisorId,
     };
 
     try {
+      const shift = await this.prisma.shift.findUnique({
+        where: { id: createDto.shiftId },
+        select: { startTime: true, endTime: true, offDays: true },
+      });
+      if (!shift) throw new BadRequestException('Shift not found');
+
       const created = await this.prisma.user.create({
-        data: this.toCreateData(createDto),
+        data: this.toCreateData(createDto, buildWorkSchedulesFromShift(shift)),
         select: detailSelect,
       });
 
       if (created.role === Role.COO) {
         await this.assignCooAsHodSupervisor(created.id);
+      }
+      if (
+        created.role === Role.HOD &&
+        created.departmentId &&
+        created.id
+      ) {
+        await linkUnassignedStaffToDepartmentHod(
+          this.prisma,
+          created.departmentId,
+          created.id,
+        );
       }
 
       return created;
@@ -175,9 +237,32 @@ export class UserService {
     }
   }
 
-  /** Next numeric Staff ID (highest existing digits + 1, or 1 if none). */
-  async peekNextEmployeeId() {
-    return { employeeId: await this.nextEmployeeId() };
+  /** Next Staff ID for the given employment status (numeric or T#). */
+  async peekNextEmployeeId(status?: EmploymentStatus) {
+    const temporary = status
+      ? usesTemporaryStaffId(status)
+      : false;
+    return { employeeId: await this.nextEmployeeId(temporary) };
+  }
+
+  /** Whether a Staff ID is free (case-insensitive). Optionally exclude one user on edit. */
+  async checkEmployeeIdAvailable(employeeId: string, excludeUserId?: string) {
+    const normalized = normalizeStaffIdInput(employeeId);
+    if (!normalized) {
+      throw new BadRequestException('Staff ID is required');
+    }
+    const existing = await this.prisma.user.findFirst({
+      where: { employeeId: { equals: normalized, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    const available = !existing || (Boolean(excludeUserId) && existing.id === excludeUserId);
+    return {
+      employeeId: normalized,
+      available,
+      message: available
+        ? undefined
+        : 'A user with this employee ID already exists',
+    };
   }
 
   /**
@@ -198,7 +283,7 @@ export class UserService {
         orderBy: { name: 'asc' },
       }),
       this.prisma.user.findMany({
-        select: { email: true, employeeId: true },
+        select: { id: true, email: true, employeeId: true },
       }),
     ]);
 
@@ -210,8 +295,14 @@ export class UserService {
     );
     const existingEmployeeIds = new Set(
       existingUsers
-        .map((u) => u.employeeId?.trim())
+        .map((u) => u.employeeId?.trim().toUpperCase())
         .filter((id): id is string => Boolean(id)),
+    );
+    /** Staff ID → user CUID (grows as import rows are created). */
+    const userIdByStaffId = new Map<string, string>(
+      existingUsers
+        .filter((u) => u.employeeId)
+        .map((u) => [u.employeeId!.trim().toUpperCase(), u.id]),
     );
 
     const { rows, errors } = await parseAndValidateStaffFile(buffer, filename, {
@@ -244,7 +335,9 @@ export class UserService {
       });
     }
 
-    let nextId = Number(await this.nextEmployeeId());
+    let nextNumeric = Number(await this.nextEmployeeId(false));
+    const nextTempRaw = await this.nextEmployeeId(true);
+    let nextTemporary = Number(nextTempRaw.replace(/^T/i, '')) || 1;
     const prepared: Array<ParsedStaffImportRow & { employeeId: string; departmentId: string }> =
       [];
 
@@ -263,37 +356,79 @@ export class UserService {
         });
       }
 
-      let employeeId = row.employeeId?.trim();
+      const temporary = usesTemporaryStaffId(row.status);
+      let employeeId = row.employeeId
+        ? normalizeStaffIdInput(row.employeeId)
+        : undefined;
       if (!employeeId) {
-        employeeId = String(nextId);
-        nextId += 1;
+        if (temporary) {
+          employeeId = `T${nextTemporary}`;
+          nextTemporary += 1;
+        } else {
+          employeeId = String(nextNumeric);
+          nextNumeric += 1;
+        }
+      } else if (!staffIdMatchesStatus(employeeId, row.status)) {
+        throw new BadRequestException({
+          message: 'Import validation failed',
+          errors: [
+            {
+              row: row.row,
+              field: 'employeeId',
+              message: staffIdStatusMismatchMessage(row.status),
+            } satisfies StaffImportRowError,
+          ],
+        });
       }
 
       prepared.push({ ...row, employeeId, departmentId });
     }
 
+    const academicShiftId = await this.shifts.defaultShiftIdFor(StaffType.ACADEMIC);
+    const nonAcademicShiftId = await this.shifts.defaultShiftIdFor(
+      StaffType.NON_ACADEMIC,
+    );
+    if (!academicShiftId || !nonAcademicShiftId) {
+      throw new BadRequestException(
+        'No active working shifts are configured. Ask HR to create default shifts before importing staff.',
+      );
+    }
+    const academicShift = await this.prisma.shift.findUnique({
+      where: { id: academicShiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    const nonAcademicShift = await this.prisma.shift.findUnique({
+      where: { id: nonAcademicShiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    if (!academicShift || !nonAcademicShift) {
+      throw new BadRequestException('Default working shifts are missing');
+    }
+
     const created = await this.prisma.$transaction(async (tx) => {
       const results = [];
+      const pendingSupervisorByUserId: Array<{
+        userId: string;
+        supervisorStaffId: string;
+      }> = [];
+
       for (const row of prepared) {
+        // Explicit Supervisor ID from the sheet (Staff ID → CUID).
+        // Blank rows get department-HOD auto-link after the batch.
         let supervisorId: string | undefined;
-        if (row.role === Role.HOD) {
-          const coo = await tx.user.findFirst({
-            where: {
-              role: Role.COO,
-              status: {
-                in: [
-                  EmploymentStatus.PERMANENT,
-                  EmploymentStatus.PROBATION,
-                  EmploymentStatus.CONTRACT,
-                  EmploymentStatus.ACTIVE,
-                  EmploymentStatus.ON_LEAVE,
-                ],
+        if (row.supervisorStaffId) {
+          supervisorId = userIdByStaffId.get(row.supervisorStaffId);
+        } else if (row.role === Role.HOD) {
+          supervisorId = (
+            await tx.user.findFirst({
+              where: {
+                role: Role.COO,
+                status: { in: ACTIVE_EMPLOYMENT_STATUSES },
               },
-            },
-            select: { id: true },
-            orderBy: { createdAt: 'asc' },
-          });
-          supervisorId = coo?.id;
+              select: { id: true },
+              orderBy: { createdAt: 'asc' },
+            })
+          )?.id;
         }
 
         const names = resolveNameParts({
@@ -304,7 +439,7 @@ export class UserService {
         const hasPersonalInfo = Boolean(
           row.passportNumber ||
             row.landline ||
-            row.personalMobile2 ||
+            row.personalMobile ||
             row.permanentAddress ||
             row.temporaryAddress ||
             row.medicalConditions ||
@@ -317,15 +452,25 @@ export class UserService {
             row.personalEmail,
         );
         const hasSpouse = Boolean(
-          row.spouseName ||
+          row.spouseTitle ||
+            row.spouseName ||
             row.spouseNic ||
             row.spouseDateOfBirth ||
             row.spouseMobile ||
+            row.spouseMobile2 ||
+            row.spouseLandline ||
             row.spouseWorkplace ||
             row.spouseDesignation ||
             row.spouseRelationship ||
+            row.spouseAddress ||
             row.spouseWorkplaceAddress,
         );
+        const shiftId =
+          row.staffType === StaffType.ACADEMIC
+            ? academicShiftId
+            : nonAcademicShiftId;
+        const shiftHours =
+          row.staffType === StaffType.ACADEMIC ? academicShift : nonAcademicShift;
         const dto: CreateUserDto = {
           email: row.email,
           employeeId: row.employeeId,
@@ -340,6 +485,7 @@ export class UserService {
           staffType: row.staffType,
           status: row.status,
           joinedAt: row.dateJoined,
+          probationEndDate: row.probationEndDate,
           resignedAt: row.resignedDate,
           designation: row.designation,
           epfName: row.epfName,
@@ -352,12 +498,13 @@ export class UserService {
           emergencyContactPhone: row.emergencyPhone,
           emergencyContactRelationship: row.emergencyRelationship,
           supervisorId,
+          shiftId,
           actorRole,
           personalInfo: hasPersonalInfo
             ? {
                 passportNumber: row.passportNumber,
                 landline: row.landline,
-                personalMobile2: row.personalMobile2,
+                personalMobile2: row.personalMobile,
                 permanentAddress: row.permanentAddress,
                 temporaryAddress: row.temporaryAddress,
                 medicalConditions: row.medicalConditions,
@@ -372,13 +519,17 @@ export class UserService {
             : undefined,
           spouse: hasSpouse
             ? {
+                title: row.spouseTitle,
                 name: row.spouseName,
                 nic: row.spouseNic,
                 dateOfBirth: row.spouseDateOfBirth,
                 mobile: row.spouseMobile,
+                mobile2: row.spouseMobile2,
+                landline: row.spouseLandline,
                 workplace: row.spouseWorkplace,
                 designation: row.spouseDesignation,
                 relationship: row.spouseRelationship,
+                address: row.spouseAddress,
                 workplaceAddress: row.spouseWorkplaceAddress,
               }
             : undefined,
@@ -400,10 +551,20 @@ export class UserService {
         };
 
         const user = await tx.user.create({
-          data: this.toCreateData(dto),
+          data: this.toCreateData(dto, buildWorkSchedulesFromShift(shiftHours)),
           select: listSelect,
         });
         results.push(user);
+        if (user.employeeId) {
+          userIdByStaffId.set(user.employeeId.trim().toUpperCase(), user.id);
+        }
+        if (row.supervisorStaffId && !supervisorId) {
+          // Supervisor appears later in this file — link after the batch.
+          pendingSupervisorByUserId.push({
+            userId: user.id,
+            supervisorStaffId: row.supervisorStaffId,
+          });
+        }
 
         if (user.role === Role.COO) {
           await tx.user.updateMany({
@@ -416,6 +577,18 @@ export class UserService {
           });
         }
       }
+
+      for (const pending of pendingSupervisorByUserId) {
+        const supervisorUserId = userIdByStaffId.get(pending.supervisorStaffId);
+        if (!supervisorUserId || supervisorUserId === pending.userId) continue;
+        await tx.user.update({
+          where: { id: pending.userId },
+          data: { supervisorId: supervisorUserId },
+        });
+      }
+
+      // Blank Supervisor ID rows: attach to department HOD when still unlinked.
+      await syncAllDepartmentSupervisorLinks(tx);
       return results;
     });
 
@@ -460,7 +633,16 @@ export class UserService {
   /** Administrator login accounts for the dashboard switcher (not staff). */
   async findSystemAdmins() {
     return this.prisma.user.findMany({
-      where: { isSystemAdmin: true, status: { notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED] } },
+      where: {
+        isSystemAdmin: true,
+        status: {
+          notIn: [
+            EmploymentStatus.RESIGNED,
+            EmploymentStatus.TERMINATED,
+            EmploymentStatus.DISMISSED,
+          ],
+        },
+      },
       select: listSelect,
       orderBy: { email: 'asc' },
     });
@@ -531,11 +713,26 @@ export class UserService {
       this.assertNotSystemAdminStaff(dto.email ?? existing.email, dto.role);
     }
 
-    if (dto.employeeId && dto.employeeId !== existing.employeeId) {
-      await this.assertUniqueEmployeeId(dto.employeeId, id);
-    }
-
     const updateDto: UpdateUserDto = { ...dto };
+
+    if (dto.employeeId !== undefined) {
+      const nextId = normalizeStaffIdInput(dto.employeeId);
+      const nextStatusForId = dto.status ?? existing.status;
+      if (!nextId) {
+        throw new BadRequestException('Staff ID is required');
+      }
+      // When the ID itself changes, require it to match the (new) employment status format.
+      // Status-only edits keep the existing ID even if formats would disagree.
+      if (nextId !== (existing.employeeId ?? '').trim()) {
+        if (!staffIdMatchesStatus(nextId, nextStatusForId)) {
+          throw new BadRequestException(
+            staffIdStatusMismatchMessage(nextStatusForId),
+          );
+        }
+        await this.assertUniqueEmployeeId(nextId, id);
+      }
+      updateDto.employeeId = nextId;
+    }
 
     if (dto.fullName !== undefined) {
       if (!dto.fullName.trim()) {
@@ -568,16 +765,56 @@ export class UserService {
       updateDto.designation = await this.assertDesignation(updateDto.designation);
     }
 
-    await this.assertRelatedRecords(updateDto, id);
+    const nextStaffType = updateDto.staffType ?? existing.staffType;
+    if (updateDto.shiftId !== undefined && !updateDto.shiftId.trim()) {
+      throw new BadRequestException('Working shift is required');
+    }
+    await this.assertRelatedRecords(updateDto, id, nextStaffType, {
+      // Keep an already-assigned disabled shift; new picks must be active.
+      allowInactiveShiftId: existing.shiftId ?? undefined,
+    });
+    if (updateDto.shiftId === undefined && existing.shiftId) {
+      // Staff type change must keep a compatible shift (or supply a new one).
+      await this.shifts.assertAssignableShift(existing.shiftId, nextStaffType, {
+        requireActive: false,
+      });
+    }
     await this.assertProfileFiles(updateDto);
 
-    if (
-      nextRole === Role.HOD &&
-      updateDto.supervisorId === undefined &&
-      !existing.supervisorId
-    ) {
-      const cooId = await this.findActiveCooId();
-      if (cooId) updateDto.supervisorId = cooId;
+    const nextDepartmentId =
+      updateDto.departmentId !== undefined
+        ? updateDto.departmentId
+        : existing.departmentId;
+    const departmentChanged =
+      updateDto.departmentId !== undefined &&
+      updateDto.departmentId !== existing.departmentId;
+    const roleChanged = nextRole !== existing.role;
+
+    if (dto.supervisorId === null || dto.supervisorId === '') {
+      // Cleared in Staff form → fall back to department HOD / COO.
+      updateDto.supervisorId =
+        (await this.resolveDefaultSupervisorId(
+          nextRole,
+          nextDepartmentId,
+          id,
+        )) ?? null;
+    } else if (updateDto.supervisorId === undefined) {
+      if (nextRole === Role.HOD && !existing.supervisorId) {
+        const cooId = await this.findActiveCooId();
+        if (cooId) updateDto.supervisorId = cooId;
+      } else if (
+        reportsToDepartmentHod(nextRole) &&
+        (departmentChanged ||
+          roleChanged ||
+          !existing.supervisorId)
+      ) {
+        const hodId = await findActiveDepartmentHodId(
+          this.prisma,
+          nextDepartmentId,
+          id,
+        );
+        if (hodId) updateDto.supervisorId = hodId;
+      }
     }
 
     try {
@@ -587,8 +824,14 @@ export class UserService {
         select: detailSelect,
       });
 
-      if (updateDto.staffType && updateDto.staffType !== existing.staffType) {
-        await this.syncWorkSchedules(id, updateDto.staffType);
+      const shiftChanged =
+        updateDto.shiftId !== undefined && updateDto.shiftId !== existing.shiftId;
+      const staffTypeChanged =
+        Boolean(updateDto.staffType) && updateDto.staffType !== existing.staffType;
+      // Staff form always sends shiftId — resync so hours/off days match the assigned shift.
+      if (shiftChanged || staffTypeChanged || updateDto.shiftId) {
+        const shiftId = updated.shiftId ?? updateDto.shiftId ?? existing.shiftId;
+        if (shiftId) await this.syncWorkSchedulesFromShiftId(id, shiftId);
       }
 
       if (
@@ -604,6 +847,18 @@ export class UserService {
 
       if (updated.role === Role.COO && existing.role !== Role.COO) {
         await this.assignCooAsHodSupervisor(updated.id);
+      }
+      if (
+        updated.role === Role.HOD &&
+        updated.departmentId &&
+        (existing.role !== Role.HOD ||
+          existing.departmentId !== updated.departmentId)
+      ) {
+        await linkUnassignedStaffToDepartmentHod(
+          this.prisma,
+          updated.departmentId,
+          updated.id,
+        );
       }
 
       return this.findOne(id);
@@ -664,7 +919,15 @@ export class UserService {
     }
   }
 
-  private toCreateData(dto: CreateUserDto): Prisma.UserCreateInput {
+  private toCreateData(
+    dto: CreateUserDto,
+    workSchedules?: Array<{
+      dayOfWeek: number;
+      startTime: string;
+      endTime: string;
+      isWorking: boolean;
+    }>,
+  ): Prisma.UserCreateInput {
     const names = resolveNameParts({
       fullName: dto.fullName,
       firstName: dto.firstName,
@@ -712,12 +975,14 @@ export class UserService {
       supervisor: dto.supervisorId
         ? { connect: { id: dto.supervisorId } }
         : undefined,
-      shift: dto.shiftId ? { connect: { id: dto.shiftId } } : undefined,
+      shift: { connect: { id: dto.shiftId } },
       personalInfo: this.toPersonalInfoCreate(dto.personalInfo),
       spouse: this.toSpouseCreate(dto.spouse),
       children: this.toChildrenCreate(dto.children),
       secondaryRoles: this.toSecondaryRolesCreate(dto.secondaryRoles),
-      workSchedules: { create: buildDefaultWorkSchedules(staffType) },
+      workSchedules: workSchedules?.length
+        ? { create: workSchedules }
+        : undefined,
       leaveBalances: {
         create: buildLeaveBalanceCreates(joinedAt, year, new Date(), {
           gender: dto.gender,
@@ -824,16 +1089,21 @@ export class UserService {
         : { disconnect: true };
     }
     if (dto.shiftId !== undefined) {
-      data.shift = dto.shiftId
-        ? { connect: { id: dto.shiftId } }
-        : { disconnect: true };
+      data.shift = { connect: { id: dto.shiftId } };
     }
 
     return data;
   }
 
-  private async syncWorkSchedules(userId: string, staffType: StaffType) {
-    const schedules = buildDefaultWorkSchedules(staffType);
+  private async syncWorkSchedulesFromShiftId(userId: string, shiftId: string) {
+    const shift = await this.prisma.shift.findUnique({
+      where: { id: shiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    if (!shift) {
+      throw new BadRequestException('Shift not found');
+    }
+    const schedules = buildWorkSchedulesFromShift(shift);
     for (const schedule of schedules) {
       await this.prisma.workSchedule.upsert({
         where: { userId_dayOfWeek: { userId, dayOfWeek: schedule.dayOfWeek } },
@@ -904,8 +1174,9 @@ export class UserService {
   }
 
   private async assertUniqueEmployeeId(employeeId: string, excludeId?: string) {
-    const existing = await this.prisma.user.findUnique({
-      where: { employeeId: employeeId.trim() },
+    const normalized = normalizeStaffIdInput(employeeId);
+    const existing = await this.prisma.user.findFirst({
+      where: { employeeId: { equals: normalized, mode: 'insensitive' } },
       select: { id: true },
     });
 
@@ -958,6 +1229,21 @@ export class UserService {
     return coo?.id ?? null;
   }
 
+  /** Default supervisor: COO for HODs, department HOD for other staff. */
+  private async resolveDefaultSupervisorId(
+    role: Role,
+    departmentId: string | null | undefined,
+    excludeUserId?: string,
+  ) {
+    if (role === Role.HOD) {
+      return this.findActiveCooId();
+    }
+    if (!reportsToDepartmentHod(role)) {
+      return null;
+    }
+    return findActiveDepartmentHodId(this.prisma, departmentId, excludeUserId);
+  }
+
   /** COO is the boss of all HODs — link HODs that have no supervisor yet. */
   private async assignCooAsHodSupervisor(cooId: string) {
     await this.prisma.user.updateMany({
@@ -970,11 +1256,33 @@ export class UserService {
     });
   }
 
+  /** Heal missing employee → department HOD links (e.g. after bulk import). */
+  async syncDepartmentSupervisorLinks() {
+    await syncAllDepartmentSupervisorLinks(this.prisma);
+    return { ok: true as const };
+  }
+
   /**
-   * Next Staff ID = MAX(numeric employeeId) + 1 (gaps ignored).
-   * Pure-digit IDs only; non-numeric values are skipped.
+   * Next Staff ID for the sequence:
+   * - numeric: MAX(pure-digit employeeId) + 1 → "56"
+   * - temporary: MAX(T#) + 1 → "T1"
+   * Gaps ignored; the other format is not considered.
    */
-  private async nextEmployeeId() {
+  private async nextEmployeeId(temporary = false) {
+    if (temporary) {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ max: bigint | number | null }>
+      >`
+        SELECT MAX(CAST(SUBSTRING("employeeId" FROM 2) AS INTEGER)) AS max
+        FROM users
+        WHERE "employeeId" IS NOT NULL
+          AND "employeeId" ~ '^T[0-9]+$'
+      `;
+      const raw = rows[0]?.max;
+      const max = raw == null ? 0 : Number(raw);
+      return `T${(Number.isFinite(max) ? max : 0) + 1}`;
+    }
+
     const rows = await this.prisma.$queryRaw<Array<{ max: bigint | number | null }>>`
       SELECT MAX(CAST("employeeId" AS INTEGER)) AS max
       FROM users
@@ -988,10 +1296,23 @@ export class UserService {
 
   private async assertDesignation(raw: string) {
     const name = raw.trim().replace(/\s+/g, ' ');
+    const aliases: Record<string, string> = {
+      'intern-front office': 'Front Office (Intern)',
+      'junior front office executive': 'Front Office Junior Executive',
+      'junior qa executive': 'QA Junior Executive',
+      'junior student support executive': 'Student Support Junior Executive',
+      'head of': 'Manager',
+      'head of business management': 'Manager',
+      'head of business studies': 'Manager',
+      'head of mechanical engineering': 'Manager',
+      'lecturer — mechanical engineering': 'Lecturer - Grade II',
+      'lecturer - mechanical engineering': 'Lecturer - Grade II',
+    };
+    const canonical = aliases[name.toLowerCase()] ?? name;
     const found = await this.prisma.designation.findFirst({
       where: {
         isActive: true,
-        name: { equals: name, mode: 'insensitive' },
+        name: { equals: canonical, mode: 'insensitive' },
       },
       select: { name: true },
     });
@@ -1004,8 +1325,14 @@ export class UserService {
   }
 
   private async assertRelatedRecords(
-    dto: Pick<CreateUserDto, 'departmentId' | 'supervisorId' | 'shiftId'>,
+    dto: {
+      departmentId?: string | null;
+      supervisorId?: string | null;
+      shiftId?: string;
+    },
     currentUserId?: string,
+    staffType?: StaffType,
+    options?: { allowInactiveShiftId?: string },
   ) {
     if (dto.departmentId) {
       const department = await this.prisma.department.findUnique({
@@ -1031,13 +1358,13 @@ export class UserService {
     }
 
     if (dto.shiftId) {
-      const shift = await this.prisma.shift.findUnique({
-        where: { id: dto.shiftId },
-        select: { id: true },
-      });
-      if (!shift) {
-        throw new BadRequestException('Shift not found');
-      }
+      await this.shifts.assertAssignableShift(
+        dto.shiftId,
+        staffType ?? StaffType.NON_ACADEMIC,
+        {
+          requireActive: dto.shiftId !== options?.allowInactiveShiftId,
+        },
+      );
     }
   }
 
@@ -1090,13 +1417,17 @@ export class UserService {
 
   private spouseData(dto: SpouseDto) {
     return {
+      title: dto.title ?? null,
       name: this.emptyToNull(dto.name),
       nic: this.emptyToNull(dto.nic),
       dateOfBirth: this.toDate(dto.dateOfBirth) ?? null,
       workplace: this.emptyToNull(dto.workplace),
       designation: this.emptyToNull(dto.designation),
+      address: this.emptyToNull(dto.address),
       workplaceAddress: this.emptyToNull(dto.workplaceAddress),
       mobile: this.emptyToNull(dto.mobile),
+      mobile2: this.emptyToNull(dto.mobile2),
+      landline: this.emptyToNull(dto.landline),
       relationship: this.emptyToNull(dto.relationship),
     };
   }
@@ -1112,11 +1443,15 @@ export class UserService {
         data.nic,
         data.workplace,
         data.designation,
+        data.address,
         data.workplaceAddress,
         data.mobile,
+        data.mobile2,
+        data.landline,
         data.relationship,
       ]) &&
-      !data.dateOfBirth
+      !data.dateOfBirth &&
+      !data.title
     ) {
       return undefined;
     }

@@ -1,6 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useRef, useState } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   CalendarDays,
   CalendarRange,
@@ -11,7 +14,6 @@ import {
   Paperclip,
   UserRound,
 } from "lucide-react";
-import { useState } from "react";
 import { LeaveProgress, leaveRejectedBy } from "@/components/erp/leave/LeaveProgress";
 import { LeaveStatusBadge } from "@/components/erp/leave/LeaveStatusBadge";
 import {
@@ -24,6 +26,7 @@ import {
   formatLeaveDateRange,
   formatLeaveDateTime,
   formatLeaveDuration,
+  formatLeaveStaffName,
   isPendingLeave,
   LEAVE_TYPE_LABELS,
   type LeaveRequest,
@@ -41,7 +44,7 @@ export function LeaveDrawer({
   onApprove,
   onReject,
 }: {
-  request: LeaveRequest;
+  request: LeaveRequest | null;
   userId: string;
   onClose: () => void;
   mode?: "own" | "review";
@@ -51,24 +54,32 @@ export function LeaveDrawer({
   onApprove?: () => void;
   onReject?: () => void;
 }) {
-  const detailQuery = useLeaveRequest(request.id, userId);
+  const cached = useRef<LeaveRequest | null>(request);
+  if (request) cached.current = request;
+  const display = request ?? cached.current;
+  const open = Boolean(request);
+  const detailQuery = useLeaveRequest(display?.id ?? null, userId);
   const cancel = useCancelLeave(userId);
   const [confirm, setConfirm] = useState(false);
+  if (!display) return null;
   const detail = {
-    ...request,
+    ...display,
     ...detailQuery.data,
-    user: detailQuery.data?.user ?? request.user,
+    user: detailQuery.data?.user ?? display.user,
   };
   const pending = isPendingLeave(detail.status);
   const canReview =
-    mode === "review" && reviewFor === "hod" && detail.status === "PENDING_HOD";
+    mode === "review" &&
+    reviewFor === "hod" &&
+    (detail.status === "PENDING_SUPERVISOR" || detail.status === "PENDING_HOD");
 
   const eyebrow =
     mode === "own" ? "My leave" : reviewFor === "hr" ? "Leave register" : "Leave approval";
 
+  const staffName = formatLeaveStaffName(detail.user);
   const subtitle =
-    mode === "review" && detail.user?.fullName
-      ? `${detail.user.fullName}${detail.user.employeeId ? ` · ${detail.user.employeeId}` : ""}`
+    mode === "review" && detail.user
+      ? `${staffName}${detail.user.employeeId ? ` · ${detail.user.employeeId}` : ""}`
       : formatLeaveDuration(detail);
 
   const remove = async () => {
@@ -82,27 +93,12 @@ export function LeaveDrawer({
   };
 
   return (
-    <>
-      <motion.button
-        type="button"
-        key="leave-backdrop"
-        aria-label="Close leave details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        key="leave-panel"
-        role="dialog"
-        aria-labelledby="leave-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
-      >
+    <ViewDrawerChrome
+      open={open}
+      onClose={onClose}
+      labelledBy="leave-detail-title"
+      panelClassName="z-[80] max-w-md sm:max-w-lg"
+    >
         <DrawerDarkHeader
           eyebrow={eyebrow}
           title={LEAVE_TYPE_LABELS[detail.type]}
@@ -153,7 +149,7 @@ export function LeaveDrawer({
               className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 dark:border-rose-900 dark:bg-rose-950/40"
             >
               <p className="font-sans text-xs font-medium text-rose-800 dark:text-rose-300">
-                Rejected by {leaveRejectedBy(detail.status) ?? "HOD"}
+                Rejected by {leaveRejectedBy(detail.status) ?? "Supervisor"}
               </p>
               <p className="mt-1 font-sans text-sm text-rose-700 dark:text-rose-400">
                 {detail.rejectionReason}
@@ -194,7 +190,7 @@ export function LeaveDrawer({
                 />
                 <DrawerMetaRow
                   icon={UserRound}
-                  label="HOD"
+                  label="Supervisor"
                   value={hodDetailValue(detail)}
                   tone={
                     detail.status === "REJECTED"
@@ -242,14 +238,14 @@ export function LeaveDrawer({
             >
               Decline
             </button>
-            <button
+            <WriteButton
               type="button"
-              disabled={approving}
+              pending={approving}
               onClick={onApprove}
               className="btn-primary h-9 rounded-lg px-4 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
             >
               {approving ? "Approving…" : approveLabel}
-            </button>
+            </WriteButton>
           </div>
         )}
 
@@ -268,14 +264,14 @@ export function LeaveDrawer({
                   >
                     Keep request
                   </button>
-                  <button
+                  <WriteButton
                     type="button"
-                    disabled={cancel.isPending}
-                    onClick={() => void remove()}
+                    pending={cancel.isPending}
+                    onClick={() => remove()}
                     className="h-9 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
                   >
                     {cancel.isPending ? "Cancelling…" : "Confirm cancel"}
-                  </button>
+                  </WriteButton>
                 </div>
               </div>
             ) : (
@@ -289,14 +285,15 @@ export function LeaveDrawer({
             )}
           </div>
         )}
-      </motion.aside>
-    </>
+    </ViewDrawerChrome>
   );
 }
 
 function hodDetailValue(detail: LeaveRequest): string {
   if (detail.status === "APPROVED") {
-    const name = detail.hodApprovedBy?.fullName;
+    const name = detail.hodApprovedBy
+      ? formatLeaveStaffName(detail.hodApprovedBy)
+      : null;
     const when = detail.hodApprovedAt
       ? formatLeaveDateTime(detail.hodApprovedAt)
       : null;
@@ -306,7 +303,9 @@ function hodDetailValue(detail: LeaveRequest): string {
   }
 
   if (detail.status === "REJECTED") {
-    const name = detail.hodApprovedBy?.fullName;
+    const name = detail.hodApprovedBy
+      ? formatLeaveStaffName(detail.hodApprovedBy)
+      : null;
     const when = formatLeaveDateTime(detail.updatedAt);
     if (name && when) return `${name} · Rejected ${when}`;
     if (name) return `${name} · Rejected`;

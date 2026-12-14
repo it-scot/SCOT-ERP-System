@@ -2,10 +2,12 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
   Gender,
+  HalfDayPeriod,
   LeaveStatus,
   LeaveType,
   MaritalStatus,
@@ -14,6 +16,13 @@ import {
   Role,
   ShortLeaveDuration,
 } from '@prisma/client';
+import {
+  findActiveDepartmentHodId,
+  reportsToDepartmentHod,
+} from '../common/department-hod';
+import { formatPersonName } from '../common/person-name';
+import { assertTicketAttachment } from '../files/file-policy';
+import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddCompOffDto } from './dto/add-comp-off.dto';
@@ -26,13 +35,18 @@ import {
   MAX_CONSECUTIVE_CALENDAR_DAYS,
   MAX_SHORT_LEAVE_HOURS_PER_DAY,
   SHORT_LEAVE_HOURS,
+  addHoursToHhMm,
   addUtcDays,
+  assertHalfDayTimes,
+  assertShortLeaveTimes,
   balanceBucket,
   billedHoursByYear,
   billedHoursForRequest,
   calendarDaysInclusive,
   datesOverlap,
+  halfDayTimeWindow,
   hoursToDays,
+  isShortDurationLeave,
   occupiesFullDay,
   parseDateOnly,
   round4,
@@ -72,10 +86,22 @@ const requestInclude = {
     },
   },
   hodApprovedBy: {
-    select: { id: true, fullName: true, employeeId: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      employeeId: true,
+    },
   },
   hrApprovedBy: {
-    select: { id: true, fullName: true, employeeId: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      employeeId: true,
+    },
   },
 } satisfies Prisma.LeaveRequestInclude;
 
@@ -92,6 +118,7 @@ type Applicant = Prisma.UserGetPayload<{
     staffType: true;
     joinedAt: true;
     workSchedules: { select: { dayOfWeek: true; isWorking: true } };
+    shift: { select: { startTime: true; endTime: true } };
   };
 }>;
 
@@ -99,17 +126,35 @@ type TxClient = Prisma.TransactionClient;
 
 @Injectable()
 export class LeaveRequestsService {
+  private readonly logger = new Logger(LeaveRequestsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly leaveBalances: LeaveService,
     private readonly notifications: NotificationsService,
+    private readonly realtime: NotificationsGateway,
   ) {}
 
   async create(dto: CreateLeaveRequestDto) {
+    if (dto.attachmentUrl?.trim()) {
+      const settings = await this.prisma.systemSettings.findUnique({
+        where: { id: 'default' },
+        select: { maxPhotoSizeMB: true, maxDocumentSizeMB: true },
+      });
+      assertTicketAttachment({
+        dataUrl: dto.attachmentUrl,
+        maxSizeMB: Math.max(
+          settings?.maxPhotoSizeMB ?? 2,
+          settings?.maxDocumentSizeMB ?? 5,
+        ),
+      });
+    }
     const applicant = await this.loadApplicant(dto.userId);
     const parsed = this.parseCreateInput(dto, applicant);
 
     await this.assertCreateRules(applicant, parsed);
+    // Heal missing employee → department HOD link so the queue + notify work.
+    await this.ensureApplicantSupervisorLink(applicant.id);
 
     const created = await this.prisma.leaveRequest.create({
       data: {
@@ -120,21 +165,25 @@ export class LeaveRequestsService {
         durationHours: parsed.durationHours,
         shortLeaveDuration: parsed.shortLeaveDuration,
         isHalfDay: parsed.isHalfDay,
+        halfDayPeriod: parsed.halfDayPeriod,
+        startTime: parsed.startTime,
+        endTime: parsed.endTime,
         reason: parsed.reason,
         attachmentUrl: parsed.attachmentUrl,
-        status: LeaveStatus.PENDING_HOD,
+        status: LeaveStatus.PENDING_SUPERVISOR,
       },
       include: requestInclude,
     });
 
     await this.notifyApproversOnSubmit(created);
+    this.publishLeave('leave.created', created);
 
     return this.toResponse(created);
   }
 
   async findMine(userId: string, year?: number) {
     await this.loadApplicant(userId);
-    await this.migrateLegacyPendingHr();
+    await this.migrateLegacyPendingStatuses();
 
     const where: Prisma.LeaveRequestWhereInput = { userId };
     if (year) {
@@ -177,6 +226,7 @@ export class LeaveRequestsService {
       throw new ForbiddenException('You can only cancel your own leave requests');
     }
     if (
+      row.status !== LeaveStatus.PENDING_SUPERVISOR &&
       row.status !== LeaveStatus.PENDING_HOD &&
       row.status !== LeaveStatus.PENDING_HR
     ) {
@@ -199,6 +249,7 @@ export class LeaveRequestsService {
       });
     });
 
+    this.publishLeave('leave.cancelled', updated);
     return this.toResponse(updated);
   }
 
@@ -278,15 +329,19 @@ export class LeaveRequestsService {
 
   async findPendingForHod(hodUserId: string) {
     await this.loadActor(hodUserId);
-    await this.migrateLegacyPendingHr();
+    await this.migrateLegacyPendingStatuses();
+
+    const reportFilter: Prisma.UserWhereInput = { supervisorId: hodUserId };
 
     const [subordinateCount, rows] = await this.prisma.$transaction([
-      this.prisma.user.count({ where: { supervisorId: hodUserId } }),
+      this.prisma.user.count({ where: reportFilter }),
       this.prisma.leaveRequest.findMany({
         where: {
-          status: LeaveStatus.PENDING_HOD,
+          status: {
+            in: [LeaveStatus.PENDING_SUPERVISOR, LeaveStatus.PENDING_HOD],
+          },
           userId: { not: hodUserId },
-          user: { supervisorId: hodUserId },
+          user: reportFilter,
         },
         include: requestInclude,
         orderBy: [{ createdAt: 'asc' }],
@@ -308,7 +363,7 @@ export class LeaveRequestsService {
     if (actor.role !== Role.HR) {
       throw new ForbiddenException('Only HR can view the leave register');
     }
-    await this.migrateLegacyPendingHr();
+    await this.migrateLegacyPendingStatuses();
 
     const rows = await this.prisma.leaveRequest.findMany({
       where: {
@@ -327,7 +382,7 @@ export class LeaveRequestsService {
   }
 
   async approveByHod(id: string, actorUserId: string) {
-    const row = await this.requirePendingForHod(id, actorUserId);
+    const row = await this.requirePendingForSupervisor(id, actorUserId);
     const actor = await this.loadActor(actorUserId);
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -349,50 +404,54 @@ export class LeaveRequestsService {
 
     const leaveLabel = LEAVE_TYPE_LABELS[updated.type];
     const span = formatLeaveSpan(updated.startDate, updated.endDate);
+    const applicantName = formatPersonName(updated.user);
 
     await this.notifyLeave(
       updated.userId,
       NotificationType.LEAVE_HOD_APPROVED,
       'Leave approved',
-      `${actor.fullName} approved your ${leaveLabel} (${span}). Remember to set Google Calendar to Out of Office.`,
+      `${formatPersonName(actor)} approved your ${leaveLabel} (${span}). Remember to set Google Calendar to Out of Office.`,
       updated.id,
     );
 
     await this.notifyActiveHrUsers(
       updated.userId,
       NotificationType.LEAVE_HOD_APPROVED,
-      'Leave approved by HOD',
-      `${updated.user.fullName}'s ${leaveLabel} (${span}) was approved by ${actor.fullName}.`,
+      'Leave approved by supervisor',
+      `${applicantName}'s ${leaveLabel} (${span}) was approved by ${formatPersonName(actor)}.`,
       updated.id,
     );
 
+    this.publishLeave('leave.approved', updated);
     return this.toResponse(updated);
   }
 
   async rejectByHod(id: string, actorUserId: string, reason: string) {
-    const row = await this.requirePendingForHod(id, actorUserId);
+    const row = await this.requirePendingForSupervisor(id, actorUserId);
     const rejectionReason = reason.trim();
     const updated = await this.rejectPending(row.id, row, rejectionReason, actorUserId);
     const actor = await this.loadActor(actorUserId);
     const leaveLabel = LEAVE_TYPE_LABELS[updated.type];
     const span = formatLeaveSpan(updated.startDate, updated.endDate);
+    const applicantName = formatPersonName(updated.user);
 
     await this.notifyLeave(
       updated.userId,
       NotificationType.LEAVE_REJECTED,
-      'Leave declined by HOD',
-      `${actor.fullName} declined your ${leaveLabel} (${span}): ${rejectionReason}`,
+      'Leave declined by supervisor',
+      `${formatPersonName(actor)} declined your ${leaveLabel} (${span}): ${rejectionReason}`,
       updated.id,
     );
 
     await this.notifyActiveHrUsers(
       updated.userId,
       NotificationType.LEAVE_REJECTED,
-      'Leave declined by HOD',
-      `${updated.user.fullName}'s ${leaveLabel} (${span}) was declined by ${actor.fullName}: ${rejectionReason}`,
+      'Leave declined by supervisor',
+      `${applicantName}'s ${leaveLabel} (${span}) was declined by ${formatPersonName(actor)}: ${rejectionReason}`,
       updated.id,
     );
 
+    this.publishLeave('leave.rejected', updated);
     return this.toResponse(updated);
   }
 
@@ -425,14 +484,20 @@ export class LeaveRequestsService {
     const type = dto.type;
     const isHalfDay = type === LeaveType.HALF_DAY ? true : Boolean(dto.isHalfDay);
     const shortLeaveDuration =
-      type === LeaveType.SHORT_LEAVE ? dto.shortLeaveDuration : null;
+      type === LeaveType.SHORT_LEAVE ||
+      (type === LeaveType.CASUAL && dto.shortLeaveDuration)
+        ? (dto.shortLeaveDuration ?? null)
+        : null;
+    const halfDayPeriod: HalfDayPeriod | null =
+      isHalfDay || type === LeaveType.HALF_DAY
+        ? (dto.halfDayPeriod ?? null)
+        : null;
 
-    if (type === LeaveType.SHORT_LEAVE) {
-      if (!shortLeaveDuration) {
-        throw new BadRequestException(
-          'Short leave must be 30 minutes, 1 hour, or 1.5 hours',
-        );
-      }
+    if (shortLeaveDuration && isHalfDay) {
+      throw new BadRequestException('Short leave cannot be marked as half day');
+    }
+
+    if (shortLeaveDuration) {
       if (!Object.prototype.hasOwnProperty.call(SHORT_LEAVE_HOURS, shortLeaveDuration)) {
         throw new BadRequestException(
           'Short leave must be 30 minutes, 1 hour, or 1.5 hours',
@@ -441,13 +506,48 @@ export class LeaveRequestsService {
       if (!isSameRange(startDate, endDate)) {
         throw new BadRequestException('Short leave must be on a single day');
       }
-      if (isHalfDay) {
-        throw new BadRequestException('Short leave cannot be marked as half day');
-      }
     }
 
     if (isHalfDay && !isSameRange(startDate, endDate)) {
       throw new BadRequestException('Half-day leave must be on a single day');
+    }
+
+    if (isHalfDay && !halfDayPeriod) {
+      throw new BadRequestException('Half day must be Morning or Afternoon');
+    }
+
+    let startTime: string | null = null;
+    let endTime: string | null = null;
+    const shift = applicant.shift;
+
+    if (isShortDurationLeave(type, shortLeaveDuration, isHalfDay)) {
+      const hours = SHORT_LEAVE_HOURS[shortLeaveDuration!];
+      if (!dto.startTime?.trim()) {
+        throw new BadRequestException('Start time is required for short leave');
+      }
+      startTime = dto.startTime.trim();
+      endTime = dto.endTime?.trim() || addHoursToHhMm(startTime, hours);
+      if (!endTime) {
+        throw new BadRequestException('Could not calculate end time');
+      }
+      const timeError = assertShortLeaveTimes({
+        startTime,
+        endTime,
+        durationHours: hours,
+        shift,
+      });
+      if (timeError) throw new BadRequestException(timeError);
+    } else if (isHalfDay && halfDayPeriod) {
+      const slot = halfDayTimeWindow(halfDayPeriod, shift);
+      startTime = dto.startTime?.trim() || slot.startTime;
+      endTime = dto.endTime?.trim() || slot.endTime;
+      const timeError = assertHalfDayTimes({
+        period: halfDayPeriod,
+        startTime,
+        endTime,
+        shift,
+      });
+      if (timeError) throw new BadRequestException(timeError);
     }
 
     const durationHours = billedHoursForRequest({
@@ -472,6 +572,9 @@ export class LeaveRequestsService {
       endDate,
       isHalfDay,
       shortLeaveDuration: shortLeaveDuration ?? null,
+      halfDayPeriod,
+      startTime,
+      endTime,
       durationHours: round4(durationHours),
       hoursByYear: billedHoursByYear({
         type,
@@ -617,6 +720,7 @@ export class LeaveRequestsService {
         endDate: true,
         durationHours: true,
         isHalfDay: true,
+        shortLeaveDuration: true,
         status: true,
       },
     });
@@ -628,15 +732,25 @@ export class LeaveRequestsService {
       return;
     }
 
-    if (parsed.type === LeaveType.SHORT_LEAVE) {
-      const blocking = conflicts.filter((row) => occupiesFullDay(row.type, row.isHalfDay));
+    const parsedIsShort = isShortDurationLeave(
+      parsed.type,
+      parsed.shortLeaveDuration,
+      parsed.isHalfDay,
+    );
+
+    if (parsedIsShort) {
+      const blocking = conflicts.filter((row) =>
+        occupiesFullDay(row.type, row.isHalfDay, row.shortLeaveDuration),
+      );
       if (blocking.length > 0) {
         throw new BadRequestException(
           'Short leave cannot overlap an existing full-day or half-day leave',
         );
       }
       const shortHours = conflicts
-        .filter((row) => row.type === LeaveType.SHORT_LEAVE)
+        .filter((row) =>
+          isShortDurationLeave(row.type, row.shortLeaveDuration, row.isHalfDay),
+        )
         .reduce((sum, row) => sum + row.durationHours, 0);
       if (shortHours + parsed.durationHours > MAX_SHORT_LEAVE_HOURS_PER_DAY + 1e-6) {
         throw new BadRequestException(
@@ -679,7 +793,13 @@ export class LeaveRequestsService {
     const rows = await this.prisma.leaveRequest.findMany({
       where: {
         userId,
-        status: { in: [LeaveStatus.PENDING_HOD, LeaveStatus.PENDING_HR] },
+        status: {
+          in: [
+            LeaveStatus.PENDING_SUPERVISOR,
+            LeaveStatus.PENDING_HOD,
+            LeaveStatus.PENDING_HR,
+          ],
+        },
         startDate: { lte: yearEnd },
         endDate: { gte: yearStart },
       },
@@ -810,11 +930,20 @@ export class LeaveRequestsService {
     }
   }
 
-  private async requirePendingForHod(id: string, actorUserId: string) {
+  private async requirePendingForSupervisor(id: string, actorUserId: string) {
     await this.loadActor(actorUserId);
     const row = await this.prisma.leaveRequest.findUnique({
       where: { id },
-      include: { user: { select: { id: true, supervisorId: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            role: true,
+            supervisorId: true,
+            departmentId: true,
+          },
+        },
+      },
     });
     if (!row) {
       throw new NotFoundException(`Leave request ${id} not found`);
@@ -823,10 +952,17 @@ export class LeaveRequestsService {
       throw new ForbiddenException('You cannot approve your own leave');
     }
     if (row.user.supervisorId !== actorUserId) {
-      throw new ForbiddenException('You can only act on leave from your direct reports');
+      throw new ForbiddenException(
+        'You can only act on leave from staff who report to you',
+      );
     }
-    if (row.status !== LeaveStatus.PENDING_HOD) {
-      throw new BadRequestException('This leave is not waiting for HOD approval');
+    if (
+      row.status !== LeaveStatus.PENDING_SUPERVISOR &&
+      row.status !== LeaveStatus.PENDING_HOD
+    ) {
+      throw new BadRequestException(
+        'This leave is not waiting for supervisor approval',
+      );
     }
     return row;
   }
@@ -834,12 +970,50 @@ export class LeaveRequestsService {
   private async loadActor(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, fullName: true, role: true },
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+        departmentId: true,
+      },
     });
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
     return user;
+  }
+
+  /**
+   * If an employee/deputy has no supervisor, attach the active department HOD.
+   * No-op for HODs (they report to COO) and when the department has no HOD yet.
+   */
+  private async ensureApplicantSupervisorLink(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        supervisorId: true,
+        departmentId: true,
+        isSystemAdmin: true,
+      },
+    });
+    if (!user || user.isSystemAdmin || user.supervisorId) return;
+    if (!reportsToDepartmentHod(user.role)) return;
+
+    const hodId = await findActiveDepartmentHodId(
+      this.prisma,
+      user.departmentId,
+      user.id,
+    );
+    if (!hodId) return;
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { supervisorId: hodId },
+    });
   }
 
   private async rejectPending(
@@ -875,6 +1049,46 @@ export class LeaveRequestsService {
     });
   }
 
+  private publishLeave(
+    event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
+    row: LeaveRequestWithUser,
+  ) {
+    void this.publishLeaveAsync(event, row);
+  }
+
+  private async publishLeaveAsync(
+    event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
+    row: LeaveRequestWithUser,
+  ) {
+    try {
+      let supervisorId = row.user.supervisorId;
+      if (
+        (!supervisorId || supervisorId === row.userId) &&
+        row.user.role !== Role.HOD
+      ) {
+        supervisorId = await findActiveDepartmentHodId(
+          this.prisma,
+          row.user.department?.id,
+          row.userId,
+        );
+      }
+      const audience = [row.userId];
+      if (supervisorId && supervisorId !== row.userId) audience.push(supervisorId);
+      this.realtime.emitToUsers(audience, event, {
+        leaveRequestId: row.id,
+        userId: row.userId,
+        supervisorId: supervisorId ?? null,
+        status: row.status,
+        type: row.type,
+        startDate: row.startDate.toISOString(),
+        endDate: row.endDate.toISOString(),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'emit failed';
+      this.logger.warn(`Leave change was not pushed (${event}): ${message}`);
+    }
+  }
+
   private async notifyLeave(
     userId: string,
     type: NotificationType,
@@ -892,17 +1106,35 @@ export class LeaveRequestsService {
   }
 
   private async notifyApproversOnSubmit(row: LeaveRequestWithUser) {
-    const applicantName = row.user.fullName;
+    const applicantName = formatPersonName(row.user);
     const leaveLabel = LEAVE_TYPE_LABELS[row.type];
     const span = formatLeaveSpan(row.startDate, row.endDate);
-    const supervisorId = row.user.supervisorId;
-    if (!supervisorId || supervisorId === row.userId) return;
+    const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
 
-    await this.notifyLeave(
-      supervisorId,
+    let supervisorId = row.user.supervisorId;
+    if (!supervisorId || supervisorId === row.userId) {
+      supervisorId = await findActiveDepartmentHodId(
+        this.prisma,
+        row.user.department?.id,
+        row.userId,
+      );
+    }
+    if (supervisorId && supervisorId !== row.userId) {
+      await this.notifyLeave(
+        supervisorId,
+        NotificationType.LEAVE_SUBMITTED,
+        'New leave request',
+        message,
+        row.id,
+      );
+    }
+
+    // HR always gets a copy (view-only register).
+    await this.notifyActiveHrUsers(
+      row.userId,
       NotificationType.LEAVE_SUBMITTED,
       'New leave request',
-      `${applicantName} has applied for ${leaveLabel} (${span}).`,
+      message,
       row.id,
     );
   }
@@ -917,7 +1149,7 @@ export class LeaveRequestsService {
     const hrs = await this.prisma.user.findMany({
       where: {
         role: Role.HR,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
         id: { not: excludeUserId },
       },
       select: { id: true },
@@ -941,6 +1173,9 @@ export class LeaveRequestsService {
         workSchedules: {
           select: { dayOfWeek: true, isWorking: true },
         },
+        shift: {
+          select: { startTime: true, endTime: true },
+        },
       },
     });
     if (!user) {
@@ -950,12 +1185,17 @@ export class LeaveRequestsService {
   }
 
   /**
-   * Legacy two-step flow cleanup (safe for balances/history):
+   * Legacy cleanup (safe for balances/history):
    * - PENDING_HR with HOD stamp → APPROVED + deduct once
-   * - PENDING_HR without HOD stamp → PENDING_HOD for the supervisor
+   * - PENDING_HR without stamp / PENDING_HOD → PENDING_SUPERVISOR
    */
-  private async migrateLegacyPendingHr() {
-    const legacy = await this.prisma.leaveRequest.findMany({
+  private async migrateLegacyPendingStatuses() {
+    await this.prisma.leaveRequest.updateMany({
+      where: { status: LeaveStatus.PENDING_HOD },
+      data: { status: LeaveStatus.PENDING_SUPERVISOR },
+    });
+
+    const legacyHr = await this.prisma.leaveRequest.findMany({
       where: { status: LeaveStatus.PENDING_HR },
       select: {
         id: true,
@@ -971,7 +1211,7 @@ export class LeaveRequestsService {
       },
     });
 
-    for (const row of legacy) {
+    for (const row of legacyHr) {
       if (row.hodApprovedAt) {
         await this.prisma.$transaction(async (tx) => {
           if (!row.balanceDeducted) {
@@ -991,7 +1231,7 @@ export class LeaveRequestsService {
 
       await this.prisma.leaveRequest.update({
         where: { id: row.id },
-        data: { status: LeaveStatus.PENDING_HOD },
+        data: { status: LeaveStatus.PENDING_SUPERVISOR },
       });
     }
   }
@@ -1017,3 +1257,4 @@ function formatLeaveSpan(start: Date, end: Date) {
   const to = end.toISOString().slice(0, 10);
   return from === to ? from : `${from} → ${to}`;
 }
+

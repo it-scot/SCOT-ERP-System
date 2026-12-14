@@ -1,9 +1,18 @@
-import { IsEnum, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { Role } from '@prisma/client';
 
 export class RejectPolicyDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 
   @IsEnum(Role)

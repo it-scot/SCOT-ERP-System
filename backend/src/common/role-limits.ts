@@ -7,16 +7,26 @@ export const STAFF_LIMIT_ROLES: Role[] = [
   Role.CFO,
   Role.CAO,
   Role.HOD,
+  Role.DEPUTY_HOD,
   Role.EMPLOYEE,
 ];
 
 export const STAFF_LIMIT_ROLE_SET = new Set<Role>(STAFF_LIMIT_ROLES);
+
+/** Soft-deleted / exited statuses do not count toward role limits. */
+export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
+  EmploymentStatus.RESIGNED,
+  EmploymentStatus.TERMINATED,
+  EmploymentStatus.DISMISSED,
+];
 
 /** Soft-deleted statuses do not count toward role limits. */
 export const ACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.PERMANENT,
   EmploymentStatus.PROBATION,
   EmploymentStatus.CONTRACT,
+  EmploymentStatus.INTERN,
+  EmploymentStatus.TRAINEE,
   EmploymentStatus.ACTIVE,
   EmploymentStatus.ON_LEAVE,
 ];
@@ -31,6 +41,7 @@ export const DEFAULT_ROLE_LIMITS: ReadonlyArray<{
   { role: Role.CFO, maxCount: 1 },
   { role: Role.CAO, maxCount: 1 },
   { role: Role.HOD, maxCount: null },
+  { role: Role.DEPUTY_HOD, maxCount: null },
   { role: Role.EMPLOYEE, maxCount: null },
 ];
 
@@ -50,6 +61,8 @@ export function roleLimitLabel(role: Role): string {
       return 'CAO';
     case Role.HOD:
       return 'HOD';
+    case Role.DEPUTY_HOD:
+      return 'Deputy HOD';
     case Role.EMPLOYEE:
       return 'Employee';
     default:

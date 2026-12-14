@@ -1,23 +1,30 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { FileText, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { WriteButton } from "@/components/erp/WriteButton";
+import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
-import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
+import {
+  ProcurementCategoryBadge,
+  ProcurementStatusBadge,
+} from "@/components/erp/assets/AssetStatusBadge";
 import {
   formatMoney,
+  isNonItProcurement,
   isProcurementEditable,
   type ProcurementRequest,
   type Quotation,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
-type ConfirmKind = "send" | "purchase" | "handover" | null;
+type ConfirmKind = "send" | "sendCoo" | "purchase" | "handover" | null;
+type CategoryFilter = "ALL" | "IT" | "NON_IT";
 
 export function AdminProcurementPanel({
   requests,
@@ -27,11 +34,13 @@ export function AdminProcurementPanel({
   actorUserId,
   actorRole,
   highlightedRequestId,
+  onCreateNonIt,
   onAddQuote,
   onEditQuote,
   onDeleteQuote,
   onSelect,
   onSendToDi,
+  onSendToCoo,
   onPurchase,
   onHandOver,
 }: {
@@ -42,15 +51,18 @@ export function AdminProcurementPanel({
   actorUserId: string;
   actorRole: Role;
   highlightedRequestId?: string | null;
+  onCreateNonIt: () => void;
   onAddQuote: (requestId: string) => void;
   onEditQuote: (request: ProcurementRequest, quotation: Quotation) => void;
   onDeleteQuote: (requestId: string, quotationId: string) => void;
   onSelect: (requestId: string, quotationId: string) => void;
   onSendToDi: (requestId: string) => Promise<void> | void;
+  onSendToCoo: (requestId: string) => Promise<void> | void;
   onPurchase: (requestId: string) => Promise<void> | void;
   onHandOver: (requestId: string) => Promise<void> | void;
 }) {
   const highlightRef = useRef<HTMLElement | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("ALL");
 
   useEffect(() => {
     if (!highlightedRequestId || !highlightRef.current) return;
@@ -59,11 +71,19 @@ export function AdminProcurementPanel({
   const [confirm, setConfirm] = useState<{ kind: ConfirmKind; requestId: string } | null>(null);
   const [working, setWorking] = useState(false);
 
+  const filtered = useMemo(() => {
+    if (categoryFilter === "ALL") return requests;
+    return requests.filter((row) =>
+      categoryFilter === "NON_IT" ? isNonItProcurement(row) : !isNonItProcurement(row),
+    );
+  }, [categoryFilter, requests]);
+
   const runConfirm = async () => {
     if (!confirm) return;
     setWorking(true);
     try {
       if (confirm.kind === "send") await onSendToDi(confirm.requestId);
+      if (confirm.kind === "sendCoo") await onSendToCoo(confirm.requestId);
       if (confirm.kind === "purchase") await onPurchase(confirm.requestId);
       if (confirm.kind === "handover") await onHandOver(confirm.requestId);
       setConfirm(null);
@@ -100,45 +120,111 @@ export function AdminProcurementPanel({
             "DI will be able to select and verify a quotation. You will not be able to edit quotations until DI rejects or the request returns to Admin.",
           confirmLabel: "Send to DI",
         }
-      : confirm?.kind === "purchase"
+      : confirm?.kind === "sendCoo"
         ? {
-            title: "Mark as purchased?",
-            description: "Confirm that the COO-approved quotation has been purchased.",
-            confirmLabel: "Mark purchased",
+            title: "Send selected quotation to COO?",
+            description:
+              "COO will approve or reject this Non-IT purchase. Quotations stay locked until COO decides.",
+            confirmLabel: "Send to COO",
           }
-        : confirm?.kind === "handover"
+        : confirm?.kind === "purchase"
           ? {
-              title: "Mark as handed over?",
-              description: "Confirm that the purchased items have been handed over to DI.",
-              confirmLabel: "Mark handed over",
+              title: "Mark as purchased?",
+              description:
+                requests.find((row) => row.id === confirm.requestId)?.category === "NON_IT"
+                  ? "Confirm purchase. The item goes to Admin stock (no handover)."
+                  : "Confirm that the COO-approved quotation has been purchased.",
+              confirmLabel: "Mark purchased",
             }
-          : null;
+          : confirm?.kind === "handover"
+            ? {
+                title: "Mark as handed over?",
+                description: "Confirm that the purchased items have been handed over to DI.",
+                confirmLabel: "Mark handed over",
+              }
+            : null;
 
   return (
     <div className="space-y-4">
-      <p className="font-sans text-xs text-slate-500">
-        Requests from Digital Infrastructure update automatically. Add quotations, send to DI, wait
-        for DI verify and COO approval, then complete purchase and handover.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-xl font-sans text-xs text-slate-500">
+          IT requests come from Digital Infrastructure (quotes → DI → COO → purchase → handover).
+          Non-IT requests are Admin-led (quotes → select → COO → purchase into Admin stock).
+        </p>
+        <button
+          type="button"
+          onClick={onCreateNonIt}
+          className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+        >
+          <Plus className="size-3.5" />
+          New Non-IT request
+        </button>
+      </div>
 
-      {requests.length === 0 ? (
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            { id: "ALL", label: "All" },
+            { id: "IT", label: "IT (from DI)" },
+            { id: "NON_IT", label: "Non-IT (Admin)" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setCategoryFilter(item.id)}
+            className={cn(
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+              categoryFilter === item.id
+                ? "border-navy bg-navy text-white dark:border-primary dark:bg-primary"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-300",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
           <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-            No procurement requests from DI yet
+            {categoryFilter === "NON_IT"
+              ? "No Non-IT procurement requests yet"
+              : categoryFilter === "IT"
+                ? "No IT procurement requests from DI yet"
+                : "No procurement requests yet"}
           </p>
+          {categoryFilter !== "IT" && (
+            <button
+              type="button"
+              onClick={onCreateNonIt}
+              className="btn-outline mt-4 h-9 rounded-lg px-3 text-xs font-medium cursor-pointer"
+            >
+              Create Non-IT request
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid gap-3">
-          {requests.map((request) => {
-            const editable = isProcurementEditable(request.status);
-            const canSend =
+          {filtered.map((request) => {
+            const nonIt = isNonItProcurement(request);
+            const editable = isProcurementEditable(request.status, request.category ?? "IT");
+            const hasSelected = request.quotations.some((quote) => quote.isSelected);
+            const canSendToDi =
+              !nonIt &&
               (request.status === "QUOTATIONS_ADDED" || request.status === "REJECTED") &&
               request.quotations.length > 0;
+            const canSendToCoo =
+              nonIt &&
+              request.status === "QUOTATIONS_ADDED" &&
+              request.quotations.length > 0 &&
+              hasSelected;
             const canPurchase = request.status === "APPROVED_BY_COO";
-            const canHandOver = request.status === "PURCHASED";
+            const canHandOver = !nonIt && request.status === "PURCHASED";
             const locked = !editable;
             const awaitingCoo =
-              request.status === "PENDING_COO" || request.status === "VERIFIED_BY_DI";
+              request.status === "PENDING_COO" ||
+              (!nonIt && request.status === "VERIFIED_BY_DI");
 
             const highlighted = highlightedRequestId === request.id;
             return (
@@ -155,17 +241,23 @@ export function AdminProcurementPanel({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {request.title}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {request.title}
+                      </h3>
+                      <ProcurementCategoryBadge category={request.category ?? "IT"} />
+                    </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
-                      Qty {request.quantity} · requested by {request.requestedBy.fullName}
+                      Qty {request.quantity} · requested by {formatStaffCardName(request.requestedBy)}
                       {request.linkedTicket
                         ? ` · ${request.linkedTicket.ticketNo} · ${request.linkedTicket.title}`
                         : ""}
                     </p>
                   </div>
-                  <ProcurementStatusBadge status={request.status} />
+                  <ProcurementStatusBadge
+                    status={request.status}
+                    category={request.category ?? "IT"}
+                  />
                 </div>
                 <p className="mt-2 font-sans text-sm text-slate-600 dark:text-slate-300">
                   {request.description}
@@ -192,12 +284,12 @@ export function AdminProcurementPanel({
                             : "border-slate-200 dark:border-border",
                         )}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <button
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                          <WriteButton
                             type="button"
                             disabled={!editable}
                             onClick={() => onSelect(request.id, quote.id)}
-                            className="min-w-0 flex-1 text-left disabled:cursor-default"
+                            className="min-w-0 w-full flex-1 text-left disabled:cursor-default"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-medium text-slate-800 dark:text-slate-100">
@@ -221,7 +313,7 @@ export function AdminProcurementPanel({
                             {quote.isSelected && (
                               <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
                             )}
-                          </button>
+                          </WriteButton>
                           {editable && (
                             <div className="flex shrink-0 gap-1">
                               <button
@@ -232,14 +324,16 @@ export function AdminProcurementPanel({
                               >
                                 <Pencil className="size-3.5" />
                               </button>
-                              <button
+                              <WriteButton
                                 type="button"
+                                spinner="replace"
+                                pending={busyId === request.id}
                                 onClick={() => onDeleteQuote(request.id, quote.id)}
                                 className="grid size-7 place-items-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
                                 aria-label="Delete quotation"
                               >
                                 <Trash2 className="size-3.5" />
-                              </button>
+                              </WriteButton>
                             </div>
                           )}
                         </div>
@@ -248,14 +342,21 @@ export function AdminProcurementPanel({
                   </div>
                 )}
 
-                {locked && request.status === "SENT_TO_DI" && (
+                {locked && !nonIt && request.status === "SENT_TO_DI" && (
                   <p className="mt-3 font-sans text-xs text-slate-500">
                     Quotations are locked while DI reviews this request.
                   </p>
                 )}
                 {awaitingCoo && (
                   <p className="mt-3 font-sans text-xs text-slate-500">
-                    DI verified — waiting for COO approval before purchase.
+                    {nonIt
+                      ? "Sent to COO — waiting for approval before purchase."
+                      : "DI verified — waiting for COO approval before purchase."}
+                  </p>
+                )}
+                {nonIt && request.status === "PURCHASED" && (
+                  <p className="mt-3 font-sans text-xs text-emerald-700 dark:text-emerald-300">
+                    Purchased into Admin stock. No handover step for Non-IT.
                   </p>
                 )}
 
@@ -269,7 +370,7 @@ export function AdminProcurementPanel({
                       Add quotations
                     </button>
                   )}
-                  {canSend && (
+                  {canSendToDi && (
                     <button
                       type="button"
                       disabled={busyId === request.id}
@@ -277,6 +378,16 @@ export function AdminProcurementPanel({
                       className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
                       Send to DI
+                    </button>
+                  )}
+                  {canSendToCoo && (
+                    <button
+                      type="button"
+                      disabled={busyId === request.id}
+                      onClick={() => setConfirm({ kind: "sendCoo", requestId: request.id })}
+                      className="btn-primary h-8 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                    >
+                      Send to COO
                     </button>
                   )}
                   {canPurchase && (

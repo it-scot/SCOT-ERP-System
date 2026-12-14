@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { TicketCard } from "@/components/erp/helpdesk/TicketCard";
@@ -84,17 +84,12 @@ export function DiTicketQueue({ actorUserId }: { actorUserId: string }) {
         </div>
       )}
 
-      <AnimatePresence>
-        {selectedLive && (
-          <TicketDrawer
-            key={selectedLive.id}
-            ticket={selectedLive}
-            actorUserId={actorUserId}
-            actorRole="DI"
-            onClose={() => setSelected(null)}
-          />
-        )}
-      </AnimatePresence>
+      <TicketDrawer
+        ticket={selectedLive}
+        actorUserId={actorUserId}
+        actorRole="DI"
+        onClose={() => setSelected(null)}
+      />
     </section>
   );
 }

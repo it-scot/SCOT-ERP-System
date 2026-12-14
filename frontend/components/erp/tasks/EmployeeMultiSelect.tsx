@@ -11,11 +11,14 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export type EmployeeOption = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
 };
 
@@ -74,7 +77,7 @@ export function EmployeeMultiSelect({
                   return (
                     <CommandItem
                       key={option.id}
-                      value={`${option.fullName} ${option.employeeId ?? ""}`}
+                      value={`${formatStaffCardName(option)} ${option.employeeId ?? ""}`}
                       onSelect={() => toggle(option.id)}
                     >
                       <Check
@@ -84,7 +87,7 @@ export function EmployeeMultiSelect({
                         )}
                       />
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">{option.fullName}</span>
+                        <span className="block truncate font-medium">{formatStaffCardName(option)}</span>
                         {option.employeeId ? (
                           <span className="block truncate text-[11px] text-muted-foreground">
                             {option.employeeId}
@@ -107,12 +110,12 @@ export function EmployeeMultiSelect({
               key={option.id}
               className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-muted/60 px-2.5 py-1 text-[11px] dark:border-border"
             >
-              {option.fullName}
+              {formatStaffCardName(option)}
               <button
                 type="button"
                 onClick={() => toggle(option.id)}
                 className="hover:text-rose-600"
-                aria-label={`Remove ${option.fullName}`}
+                aria-label={`Remove ${formatStaffCardName(option)}`}
               >
                 <X className="size-3" />
               </button>

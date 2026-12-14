@@ -10,7 +10,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { Gender } from '@prisma/client';
+import { Gender, Title } from '@prisma/client';
 
 export class EmployeePersonalInfoDto {
   @IsOptional()
@@ -86,6 +86,10 @@ export class EmployeePersonalInfoDto {
 
 export class SpouseDto {
   @IsOptional()
+  @IsEnum(Title)
+  title?: Title;
+
+  @IsOptional()
   @IsString()
   @MaxLength(200)
   name?: string;
@@ -112,12 +116,27 @@ export class SpouseDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
   workplaceAddress?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(20)
   mobile?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  mobile2?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  landline?: string;
 
   @IsOptional()
   @IsString()

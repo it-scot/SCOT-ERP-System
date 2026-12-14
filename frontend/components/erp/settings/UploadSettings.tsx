@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
+import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
+import { WorkingShiftsSettings } from "@/components/erp/settings/WorkingShiftsSettings";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,10 +25,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
 import {
+  canManageBookingLeadTimes,
   canManageCampusLogo,
   canManageLeavePolicy,
   canManageRoleLimits,
   canManageUploadLimits,
+  canManageWorkingShifts,
   hasSettingsSections,
   isAdminDashboard,
 } from "@/lib/dashboard-view";
@@ -51,11 +58,14 @@ export function UploadSettings() {
   const [confirmLogoOpen, setConfirmLogoOpen] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const policyGuard = useSubmitGuard(policyBusy || updateSettings.isPending);
 
   const showLimits = canManageUploadLimits(view);
+  const showLeadTimes = canManageBookingLeadTimes(view);
   const showLogo = canManageCampusLogo(view);
   const showPolicy = canManageLeavePolicy(view);
   const showRoleLimits = canManageRoleLimits(view);
+  const showWorkingShifts = canManageWorkingShifts(view);
   const showAnySection = hasSettingsSections(view);
 
   useEffect(() => {
@@ -91,7 +101,7 @@ export function UploadSettings() {
 
   const saveLimits = () => {
     if (!showLimits) return;
-    void updateSettings.mutateAsync({
+    return updateSettings.mutateAsync({
       maxPhotoSizeMB: Number(photo),
       maxDocumentSizeMB: Number(document),
       actorRole: view,
@@ -149,23 +159,25 @@ export function UploadSettings() {
     }
   };
 
-  const onPolicySelected = async (file: File | null) => {
-    if (!file || !settingsQuery.data || !showPolicy) return;
-    setPolicyBusy(true);
-    try {
-      assertPdfFile(file, settingsQuery.data.maxDocumentSizeMB);
-      const dataUrl = await readFileAsDataUrl(file);
-      await updateSettings.mutateAsync({
-        leavePolicyPdfUrl: dataUrl,
-        leavePolicyFileName: file.name,
-        actorRole: view,
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not upload leave policy");
-    } finally {
-      setPolicyBusy(false);
-      if (policyInputRef.current) policyInputRef.current.value = "";
-    }
+  const onPolicySelected = (file: File | null) => {
+    void policyGuard.run(async () => {
+      if (!file || !settingsQuery.data || !showPolicy) return;
+      setPolicyBusy(true);
+      try {
+        assertPdfFile(file, settingsQuery.data.maxDocumentSizeMB);
+        const dataUrl = await readFileAsDataUrl(file);
+        await updateSettings.mutateAsync({
+          leavePolicyPdfUrl: dataUrl,
+          leavePolicyFileName: file.name,
+          actorRole: view,
+        });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not upload leave policy");
+      } finally {
+        setPolicyBusy(false);
+        if (policyInputRef.current) policyInputRef.current.value = "";
+      }
+    });
   };
 
   const clearPolicy = async () => {
@@ -202,20 +214,53 @@ export function UploadSettings() {
     <div className="mx-auto max-w-4xl space-y-8">
       <PageHeader eyebrow="Admin" title="Settings">
         {showLimits && (
-          <button
+          <WriteButton
             type="button"
-            disabled={updateSettings.isPending || settingsQuery.isLoading}
-            onClick={saveLimits}
+            pending={updateSettings.isPending}
+            disabled={settingsQuery.isLoading}
+            onClick={() => saveLimits()}
             className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {updateSettings.isPending ? "Saving…" : "Save limits"}
-          </button>
+          </WriteButton>
         )}
       </PageHeader>
 
       {showRoleLimits && (view === "HR" || view === "DI") && (
         <RoleLimitsSettings actorView={view} />
       )}
+
+      {showWorkingShifts && <WorkingShiftsSettings />}
+
+      {showLeadTimes && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/75">
+          <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Classrooms
+          </h2>
+          <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+            Add, edit, enable/disable rooms and built-in facilities from the Classrooms page.
+          </p>
+          <Link
+            href="/classrooms"
+            className="mt-3 inline-flex h-9 cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+          >
+            Open Classrooms
+          </Link>
+        </section>
+      )}
+
+      {showLeadTimes && (
+        <BookingLeadTimesSettings
+          actorView={view}
+          generatorHours={settingsQuery.data?.generatorLeadTimeHours ?? 96}
+          otherHours={settingsQuery.data?.otherFacilityLeadTimeHours ?? 2}
+          classroomHours={settingsQuery.data?.classroomLeadTimeHours ?? 0}
+          loading={settingsQuery.isLoading}
+          loadError={settingsQuery.isError}
+        />
+      )}
+
+      {showLeadTimes && <FacilityAssetLinksSettings actorView={view} />}
 
       {showLimits && (
         <div>
@@ -295,14 +340,15 @@ export function UploadSettings() {
                     : "Upload logo"}
               </button>
               {logoPreview && (
-                <button
+                <WriteButton
                   type="button"
-                  disabled={logoBusy || updateSettings.isPending || confirmLogoOpen}
-                  onClick={() => void clearLogo()}
+                  pending={logoBusy || updateSettings.isPending}
+                  disabled={confirmLogoOpen}
+                  onClick={() => clearLogo()}
                   className="btn-outline h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
                 >
                   Remove
-                </button>
+                </WriteButton>
               )}
             </div>
           </div>
@@ -352,25 +398,26 @@ export function UploadSettings() {
                 className="hidden"
                 onChange={(event) => void onPolicySelected(event.target.files?.[0] ?? null)}
               />
-              <button
+              <WriteButton
                 type="button"
-                disabled={policyBusy || updateSettings.isPending || settingsQuery.isLoading}
+                pending={policyBusy || updateSettings.isPending}
+                disabled={settingsQuery.isLoading}
                 onClick={() => policyInputRef.current?.click()}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 <Upload className="size-3.5" />
                 {policyBusy ? "Uploading…" : hasPolicy ? "Replace PDF" : "Upload PDF"}
-              </button>
+              </WriteButton>
               {hasPolicy && (
-                <button
+                <WriteButton
                   type="button"
-                  disabled={policyBusy || updateSettings.isPending}
-                  onClick={() => void clearPolicy()}
+                  pending={policyBusy || updateSettings.isPending}
+                  onClick={() => clearPolicy()}
                   className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
                 >
                   <Trash2 className="size-3.5" />
                   Remove
-                </button>
+                </WriteButton>
               )}
             </div>
           </div>
@@ -443,14 +490,15 @@ export function UploadSettings() {
             >
               Cancel
             </AlertDialogCancel>
-            <button
+            <WriteButton
               type="button"
-              disabled={logoBusy || !pendingLogo}
-              onClick={() => void confirmLogoUpload()}
+              pending={logoBusy}
+              disabled={!pendingLogo}
+              onClick={() => confirmLogoUpload()}
               className="btn-primary inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
               {logoBusy ? "Uploading…" : "Confirm"}
-            </button>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Bell, CheckCheck, Inbox } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   useClearReadNotifications,
@@ -15,8 +16,10 @@ import { useSyncLeaveFromNotifications } from "@/hooks/use-leave";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
+  assetWarrantyNotificationHref,
   helpdeskTicketHref,
   interDeptNotificationHref,
+  isAssetWarrantyNotification,
   isFeedbackNotification,
   isInterDeptNotification,
   isLeaveNotification,
@@ -83,25 +86,25 @@ export function NotificationBell({ userId }: { userId: string | null }) {
           </div>
           <div className="flex flex-col items-end gap-1">
             {unread > 0 && (
-              <button
+              <WriteButton
                 type="button"
+                pending={markAll.isPending}
                 onClick={() => markAll.mutate()}
-                disabled={markAll.isPending}
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-steel hover:underline disabled:opacity-60 dark:text-primary"
               >
                 <CheckCheck className="size-3" />
                 Mark all as read
-              </button>
+              </WriteButton>
             )}
             {readCount > 0 && (
-              <button
+              <WriteButton
                 type="button"
+                pending={clearRead.isPending}
                 onClick={() => clearRead.mutate()}
-                disabled={clearRead.isPending}
                 className="text-[11px] font-medium text-slate-500 hover:text-rose-600 hover:underline disabled:opacity-60 dark:text-slate-400 dark:hover:text-rose-400"
               >
                 Clear all read
-              </button>
+              </WriteButton>
             )}
           </div>
         </div>
@@ -142,12 +145,12 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
                       const role = actor.user?.role ?? null;
                       if (isLeaveApprovalsNotification(item.type)) {
-                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        router.push(leaveApprovalsHref(item.leaveRequestId, role));
                         return;
                       }
                       if (role === "HR" && isLeaveHrInfoNotification(item.type)) {
                         setView("HR");
-                        router.push(leaveApprovalsHref(item.leaveRequestId));
+                        router.push(leaveApprovalsHref(item.leaveRequestId, role));
                         return;
                       }
                       router.push(leaveRequestHref(item.leaveRequestId));
@@ -173,7 +176,12 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       const role = actor.user?.role ?? null;
                       if (role === "COO") setView("COO");
                       if (role === "HR") setView("HR");
-                      router.push(policyNotificationHref(item.policyDocumentId));
+                      router.push(policyNotificationHref(item.policyDocumentId, role));
+                      return;
+                    }
+                    if (isAssetWarrantyNotification(item.type)) {
+                      setView("DI");
+                      router.push(assetWarrantyNotificationHref(item.assetId));
                       return;
                     }
                     if (!item.ticketId) return;

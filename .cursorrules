@@ -1,6 +1,6 @@
 # 🏛️ SCOT Campus ERP - Cursor AI Full-Stack Development Rules
 
-You are an expert Senior Full-Stack Engineer implementing the SCOT Campus Enterprise ERP System.
+You are an expert Senior Full-Stack Engineer implementing the SCOT Campus UMS System.
 
 ## Project Structure
 - `/frontend` → Next.js (App Router) frontend
@@ -64,6 +64,14 @@ You are an expert Senior Full-Stack Engineer implementing the SCOT Campus Enterp
 - Tables must be scrollable or convert to card layout on small screens.
 - Modals and drawers must work well on mobile.
 - Test layouts at common breakpoints (mobile ~375px, tablet ~768px, desktop ~1280px+).
+
+### 7b. Mobile Modals = Bottom Sheets (Mandatory)
+- On small screens, **all** popups/modals must open as bottom sheets — not small centered dialogs.
+- Required mobile behavior: slide up from the bottom, full width, rounded top corners, handle bar at the top, clear title/content, and stacked full-width actions with safe-area padding.
+- Desktop (`sm:` and up) may keep centered modal cards.
+- Prefer the shared `Dialog` / `AlertDialog` primitives (`frontend/components/ui/dialog.tsx`, `alert-dialog.tsx`) and helpers in `frontend/lib/modal-sheet.ts` + `MobileSheetHandle` so new modals inherit this automatically.
+- Custom framer-motion overlays must use the same bottom-sheet overlay/panel pattern (`place-items-end` on mobile, `MobileSheetHandle`, stacked footers).
+- Do not introduce new centered-only mobile dialogs.
 
 ### 8. Dark Mode Support (Mandatory)
 - All components and pages MUST support both light and dark mode.
@@ -130,6 +138,23 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 
 ---
 
+## 🌱 DEFAULT SEED DATA RULES (Mandatory)
+
+When seeding a fresh system, always include essential default data required for the system to work.
+
+Examples:
+- Departments
+- Roles
+- Buildings
+- Default settings
+- Any lookup values used in dropdowns
+
+Do not leave required dropdowns empty on a fresh install.
+Seed only what is necessary for normal use.
+Document seeded defaults in `CHANGELOG_STATE.md`.
+
+---
+
 ## 🔒 SECURITY RULES (Mandatory)
 
 ### Input Validation
@@ -148,7 +173,7 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 - Prevent common attacks: SQL Injection, XSS, CSRF, IDOR.
 - Set proper CORS configuration.
 - Use environment variables for all secrets. Never hardcode credentials.
-- Implement rate limiting on sensitive endpoints (later).
+- Implement rate limiting on sensitive write endpoints (see Rate Limiting & Button Guards). Do not rate limit GET requests.
 - Log security-relevant events carefully (without leaking sensitive data).
 - Follow the principle of least privilege for roles (especially DI, HR, Admin).
 
@@ -156,6 +181,82 @@ Whenever displaying a multi-step progress indicator (leave approval, ticket stat
 - Never store sensitive tokens in localStorage if avoidable (prefer httpOnly cookies later).
 - Escape user-generated content when rendering.
 - Validate forms on both client and server.
+
+---
+
+## Rate Limiting & Button Guards
+
+### Frontend
+- Disable submit buttons on click
+- Show loading state (spinner)
+- Prevent double submit (debounce 300ms)
+- Toast "Please wait" if user clicks too fast
+
+### Backend
+- Use `@nestjs/throttler`
+- Write endpoints: 5 requests / 10 seconds per user
+- Chat messages: 1 per second
+- Return 429 with clear message
+
+### Apply to
+- Leave apply / cancel
+- Ticket create / update
+- Asset assign / return / repair
+- Chat messages
+- Admin actions (approve, reject, assign)
+
+### Do not
+- Rate limit GET requests
+- Block legitimate slow users
+
+---
+
+## ⚠️ ERROR HANDLING (Mandatory)
+
+Unhandled API failures must never crash the UI or the Nest process. A mutation `onError` toast is not enough when the call is awaited or fired with `void`.
+
+### Frontend
+- Never let a rejected promise escape an event handler, form submit, or effect. `onError` on a mutation is not enough when the call is awaited or fired with `void`.
+- Every `mutateAsync` is inside `try/catch` (or has a `.catch`). On failure, show a Sonner toast, keep the user on the same screen or modal, and do not rethrow.
+- Expected errors (`ApiError`: validation, conflict, permission) show the server message. Unknown errors show a short generic message. Do not render raw stacks.
+- Queries always render loading, error, and empty states. Do not throw from render.
+- Do not add a new flow that depends on an uncaught error reaching the Next.js overlay.
+
+### Backend
+- Request handlers must not crash the process. Throw Nest `HttpException`s for expected cases (400, 403, 404, 409). Let the global exception filter handle anything else.
+- Schedulers, seed helpers, and other background work wrap their body in `try/catch`, log the failure, and continue.
+- Map known Prisma errors (unique constraint, missing record) to HTTP errors instead of an unhandled 500.
+
+---
+
+## ⚡ Performance & Optimization Rules
+
+### 1. Minimize API Calls
+- Never make unnecessary API calls
+- Batch related requests where possible
+- Use TanStack Query v5 with proper `staleTime` and `gcTime` (formerly `cacheTime`)
+- Prefer a single endpoint that returns related data over multiple sequential calls
+- Avoid refetching data that is already available in cache
+
+### 2. Data Fetching
+- Fetch only the fields needed (select specific columns in Prisma)
+- Use pagination for lists (never load all records at once)
+- Implement proper loading states — do not block the UI
+
+### 3. Component Optimization
+- Memoize expensive computations
+- Avoid re-renders on unrelated state changes
+- Lazy load heavy components / pages
+
+### 4. Database
+- Use indexes on frequently filtered columns
+- Avoid N+1 queries (use `include` / `select` carefully)
+- Soft deletes preferred over hard deletes for audit
+
+### 5. General
+- Always consider performance when adding new features
+- Prefer optimistic updates for better UX where safe
+- Keep payload sizes small
 
 ---
 

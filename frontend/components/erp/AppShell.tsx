@@ -7,20 +7,22 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Armchair,
   BarChart3,
-  BookOpen,
   Boxes,
+  Building2,
   CalendarCheck,
   CalendarDays,
+  CalendarRange,
   ChevronsLeft,
   ClipboardCheck,
   ClipboardList,
-  ExternalLink,
   FileStack,
+  Inbox,
   ListTodo,
   Clock,
-  GraduationCap,
   LayoutDashboard,
+  Library,
   LifeBuoy,
+  LineChart,
   Menu,
   Moon,
   Package,
@@ -39,12 +41,20 @@ import { useTheme } from "@/components/erp/ThemeProvider";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
-import { isAdminDashboard, isStaffDashboard, type DashboardView } from "@/lib/dashboard-view";
+import {
+  canAccessBookings,
+  canAccessEmployeeSelfService,
+  canAccessLeaveApprovals,
+  canManageCampusHolidays,
+  canManageClassrooms,
+  canSeeEvaluation,
+  canSeeRequests,
+  isAdminDashboard,
+  isStaffDashboard,
+  type DashboardView,
+} from "@/lib/dashboard-view";
+import { isPublicRoute } from "@/lib/public-routes";
 import { cn } from "@/lib/utils";
-
-/** External Classroom app — replace with the real hosted URL when available. */
-const CLASSROOM_URL =
-  process.env.NEXT_PUBLIC_CLASSROOM_URL ?? "https://class-room-management-system.vercel.app/";
 
 type NavItem = {
   to: string;
@@ -53,19 +63,14 @@ type NavItem = {
   external?: boolean;
 };
 
-const extra: { label: string; icon: LucideIcon }[] = [
-  { label: "Academics", icon: BookOpen },
-  { label: "Leave Calendar", icon: CalendarDays },
-  { label: "Inventory", icon: Boxes },
-];
-
 const MOBILE_MENU_EASE = [0.32, 0.72, 0, 1] as const;
 const MOBILE_MENU_DURATION = 0.28;
 
-function insertAfterHelpdesk(items: NavItem[], classroom: NavItem): NavItem[] {
-  const idx = items.findIndex((item) => item.to === "/helpdesk" && !item.external);
-  if (idx === -1) return [...items, classroom];
-  return [...items.slice(0, idx + 1), classroom, ...items.slice(idx + 1)];
+function withComingSoon(items: NavItem[], view: DashboardView): NavItem[] {
+  const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
+  const library: NavItem = { to: "/library", label: "Library", icon: Library };
+  if (canSeeEvaluation(view)) return [...items, evaluation, library];
+  return [...items, library];
 }
 
 function navFor(
@@ -79,6 +84,7 @@ function navFor(
   const attendance = { to: "/attendance", label: "My Attendance", icon: Clock };
   const myLeaves = { to: "/leaves", label: "My Leaves", icon: CalendarCheck };
   const leaveApprovals = { to: "/leaves/approvals", label: "Leave Approvals", icon: ClipboardCheck };
+  const leaveRegister = { to: "/leaves/approvals", label: "Leave", icon: ClipboardCheck };
   const staffAttendance = { to: "/attendance", label: "Attendance", icon: Clock };
   const helpdesk = { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy };
   const workLog = { to: "/work-log", label: "Work log", icon: ClipboardList };
@@ -90,52 +96,137 @@ function navFor(
   const teamTasks = { to: "/tasks", label: "Team Tasks", icon: ListTodo };
   const settings = { to: "/settings", label: "Settings", icon: Settings };
   const policies = { to: "/policies", label: "Policies", icon: FileStack };
-  const policyApprovals = {
-    to: "/policies",
-    label: "Policy Approvals",
-    icon: FileStack,
+  const holidays = { to: "/holidays", label: "Holidays", icon: CalendarDays };
+  const approvals = {
+    to: "/approvals",
+    label: "Approvals",
+    icon: ClipboardCheck,
   };
   const procurement = { to: "/procurement", label: "Procurement", icon: ShoppingCart };
-  const classroom: NavItem = {
-    to: CLASSROOM_URL,
-    label: "Classroom",
-    icon: GraduationCap,
-    external: true,
+  const bookings: NavItem = {
+    to: "/bookings",
+    label: "Bookings",
+    icon: CalendarRange,
   };
+  const classroomsNav: NavItem = {
+    to: "/classrooms",
+    label: "Classrooms",
+    icon: Building2,
+  };
+  const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
+  const library: NavItem = { to: "/library", label: "Library", icon: Library };
+  const requests: NavItem = { to: "/requests", label: "Requests", icon: Inbox };
 
   if (view === "HR") {
-    return insertAfterHelpdesk(
-      [overview, manage, leaveApprovals, policies, staffAttendance, settings, helpdesk],
-      classroom,
-    );
+    return [
+      overview,
+      manage,
+      leaveRegister,
+      staffAttendance,
+      holidays,
+      helpdesk,
+      bookings,
+      policies,
+      evaluation,
+      library,
+      settings,
+    ];
   }
-  if (view === "COO") {
-    return insertAfterHelpdesk(
-      [overview, policyApprovals, procurement, staff, helpdesk],
-      classroom,
-    );
-  }
+
   if (view === "DI") {
-    return insertAfterHelpdesk(
-      [overview, helpdesk, itAssets, workLog, reports, manage, staffAttendance, settings],
-      classroom,
-    );
+    return [
+      overview,
+      helpdesk,
+      itAssets,
+      approvals,
+      bookings,
+      classroomsNav,
+      workLog,
+      reports,
+      manage,
+      policies,
+      staffAttendance,
+      evaluation,
+      library,
+      settings,
+    ];
   }
-  // Admin & Logistics: Staff Directory is view-only (no Settings nav)
+
   if (view === "ADMIN_LOGISTICS") {
-    return insertAfterHelpdesk(
-      [overview, staff, staffAttendance, nonItAssets, reports, helpdesk],
-      classroom,
+    // Staff Directory is view-only; no Settings (empty for this role); Attendance is HR/DI only
+    return [
+      overview,
+      staff,
+      nonItAssets,
+      approvals,
+      bookings,
+      classroomsNav,
+      reports,
+      helpdesk,
+      policies,
+      evaluation,
+      library,
+    ];
+  }
+
+  if (view === "EMPLOYEE") {
+    // My Assets lives under My Profile → Assets (not a sidebar item).
+    // Leave Approvals only when this staff member has direct reports.
+    return [
+      overview,
+      attendance,
+      myLeaves,
+      myTasks,
+      ...(options?.hasTeam ? [leaveApprovals] : []),
+      staff,
+      helpdesk,
+      bookings,
+      policies,
+      requests,
+      evaluation,
+      library,
+      profile,
+    ];
+  }
+
+  if (view === "COO") {
+    // Leave for direct reports lives under Approvals → Leave (not a separate nav item).
+    return withComingSoon(
+      [
+        overview,
+        approvals,
+        policies,
+        staff,
+        profile,
+        attendance,
+        myLeaves,
+        myTasks,
+        myAssets,
+        helpdesk,
+        bookings,
+      ],
+      view,
     );
   }
-  const staffNav: NavItem[] = [overview, profile, attendance, myLeaves];
-  if (view === "HOD") staffNav.push(teamTasks);
-  else staffNav.push(myTasks);
-  staffNav.push(myAssets, policies);
-  if (view === "HOD" && options?.isFinanceHod) staffNav.push(procurement);
-  if (view === "HOD" || options?.hasTeam) staffNav.push(leaveApprovals);
-  staffNav.push(staff, helpdesk);
-  return insertAfterHelpdesk(staffNav, classroom);
+
+  // HOD — Overview first, My Profile last; My Assets is under Profile → Assets
+  // Procurement only for Finance HOD
+  return [
+    overview,
+    attendance,
+    myLeaves,
+    teamTasks,
+    leaveApprovals,
+    staff,
+    helpdesk,
+    bookings,
+    policies,
+    ...(options?.isFinanceHod ? [procurement] : []),
+    requests,
+    evaluation,
+    library,
+    profile,
+  ];
 }
 
 function IdentityAvatar({
@@ -215,7 +306,7 @@ function SidebarNav({
         </div>
         <div className={cn("min-w-0 flex-1 leading-tight whitespace-nowrap", labelClass)}>
           <div className="text-sm font-semibold text-sidebar-accent-foreground">SCOT Campus</div>
-          <div className="text-[11px] opacity-60">Enterprise ERP</div>
+          <div className="text-[11px] opacity-60">UMS</div>
         </div>
         {onToggleCollapse && (
           <button
@@ -273,13 +364,6 @@ function SidebarNav({
               >
                 <n.icon className="size-[18px] shrink-0" />
                 <span className={cn("min-w-0 flex-1 whitespace-nowrap", labelClass)}>{n.label}</span>
-                <ExternalLink
-                  className={cn(
-                    "size-3.5 shrink-0 opacity-40 transition-opacity group-hover:opacity-70",
-                    collapsed ? "md:size-3" : "ml-auto",
-                  )}
-                  aria-hidden
-                />
               </a>
             );
           }
@@ -288,8 +372,16 @@ function SidebarNav({
             path === n.to ||
             (n.to === "/assets" && path.startsWith("/assets")) ||
             (n.to === "/inventory" && path.startsWith("/inventory")) ||
+            (n.to === "/procurement" && path.startsWith("/procurement")) ||
+            (n.to === "/approvals" && path.startsWith("/approvals")) ||
             (n.to === "/my-assets" && path.startsWith("/my-assets")) ||
-            (n.to === "/tasks" && path.startsWith("/tasks"));
+            (n.to === "/tasks" && path.startsWith("/tasks")) ||
+            (n.to === "/bookings" && path.startsWith("/bookings")) ||
+            (n.to === "/reports" &&
+              path === "/reports") ||
+            (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
+            (n.to === "/library" && path.startsWith("/library")) ||
+            (n.to === "/requests" && path.startsWith("/requests"));
           return (
             <Link
               key={`${n.label}-${n.to}`}
@@ -308,26 +400,19 @@ function SidebarNav({
             </Link>
           );
         })}
-        <p className={cn("px-3 pt-6 pb-2 text-[10px] font-semibold tracking-widest uppercase opacity-40", labelClass)}>
-          Modules
-        </p>
-        <div className={cn("my-4 border-t border-sidebar-border", collapsed ? "hidden md:block" : "hidden")} />
-        {extra.map((n) => (
-          <button
-            key={n.label}
-            type="button"
-            className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm opacity-70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <n.icon className="size-[18px] shrink-0" />
-            <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
-          </button>
-        ))}
       </nav>
     </>
   );
 }
 
+/** Public pages (for example /bookings/public) skip the staff shell, its data hooks, and its role redirects. */
 export function AppShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  if (isPublicRoute(path)) return <>{children}</>;
+  return <StaffShell>{children}</StaffShell>;
+}
+
+function StaffShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { toggle: toggleTheme } = useTheme();
@@ -336,7 +421,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const staffDashboard = isStaffDashboard(view);
-  const hodPending = useHodPendingLeaves(staffDashboard ? actor.user?.id ?? null : null);
+  const canSuperviseLeaves =
+    view === "EMPLOYEE" || view === "HOD" || view === "COO";
+  const hodPending = useHodPendingLeaves(
+    canSuperviseLeaves ? actor.user?.id ?? null : null,
+  );
   const hasTeam = (hodPending.data?.subordinateCount ?? 0) > 0;
   const isFinanceHod =
     view === "HOD" &&
@@ -369,7 +458,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
-    if (path === "/profile" && !isStaffDashboard(view)) {
+    if (
+      path === "/profile" &&
+      view !== "EMPLOYEE" &&
+      view !== "HOD" &&
+      view !== "COO"
+    ) {
       router.replace("/");
     }
     if (path === "/settings" && !isAdminDashboard(view)) {
@@ -378,32 +472,60 @@ export function AppShell({ children }: { children: ReactNode }) {
     if ((path === "/work-log" || path.startsWith("/assets")) && view !== "DI") {
       router.replace("/");
     }
-    if (path === "/reports" && view !== "DI" && view !== "ADMIN_LOGISTICS") {
+    if (
+      path === "/reports" &&
+      view !== "DI" &&
+      view !== "ADMIN_LOGISTICS"
+    ) {
+      router.replace("/");
+    }
+    if (path.startsWith("/bookings") && !canAccessBookings(view)) {
       router.replace("/");
     }
     if (path.startsWith("/inventory") && view !== "ADMIN_LOGISTICS") {
       router.replace("/");
     }
+    if (path.startsWith("/approvals")) {
+      if (view !== "COO" && view !== "ADMIN_LOGISTICS" && view !== "DI") {
+        router.replace("/");
+      }
+    }
     if (path.startsWith("/procurement")) {
       const financeHod =
         view === "HOD" &&
         (actor.user?.department?.name ?? "").toLowerCase() === "finance";
-      if (view !== "COO" && !financeHod) {
+      // DI / COO / Admin are allowed briefly so ProcurementWorkspace can redirect to /approvals.
+      if (view !== "DI" && view !== "COO" && view !== "ADMIN_LOGISTICS" && !financeHod) {
         router.replace("/");
       }
     }
     if (path === "/admin" || path.startsWith("/admin/")) {
       router.replace("/");
     }
-    if (path.startsWith("/my-assets") && !isStaffDashboard(view)) {
+    if (path.startsWith("/my-assets") && !canAccessEmployeeSelfService(view)) {
       router.replace("/");
     }
-    if (path.startsWith("/tasks") && !isStaffDashboard(view)) {
+    if (path.startsWith("/tasks") && !canAccessEmployeeSelfService(view)) {
       router.replace("/");
     }
     if (path === "/leaves/approvals") {
-      if (!isStaffDashboard(view) && view !== "HR") router.replace("/");
-    } else if ((path === "/leaves" || path.startsWith("/leaves/")) && !isStaffDashboard(view)) {
+      if (!canAccessLeaveApprovals(view)) router.replace("/");
+    } else if (
+      (path === "/leaves" || path.startsWith("/leaves/")) &&
+      !canAccessEmployeeSelfService(view)
+    ) {
+      router.replace("/");
+    }
+    if (path.startsWith("/evaluation") && !canSeeEvaluation(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/requests") && !canSeeRequests(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/holidays") && !canManageCampusHolidays(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/classrooms") && !canManageClassrooms(view)) {
       router.replace("/");
     }
   }, [actor.user?.department?.name, path, ready, router, view]);

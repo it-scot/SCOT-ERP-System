@@ -2,6 +2,7 @@
 
 import { Check, CheckCheck, MessageCircle, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useSendTicketMessage } from "@/hooks/use-tickets";
 import {
@@ -10,7 +11,7 @@ import {
   isMessageReadByCounterpart,
   type TicketMessage,
 } from "@/lib/tickets";
-import { initials, type Role } from "@/lib/users";
+import { formatStaffCardName, initials, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 function ChatAvatar({
@@ -68,6 +69,7 @@ export function TicketChat({
   loading?: boolean;
 }) {
   const sendMessage = useSendTicketMessage(actorUserId);
+  const guard = useSubmitGuard(sendMessage.isPending);
   const [body, setBody] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const openedFor = useRef<string | null>(null);
@@ -137,9 +139,14 @@ export function TicketChat({
             const lastRead = mine && isMessageReadByCounterpart(last.createdAt, counterpartLastReadAt);
             return (
               <div key={first.id} className={cn("flex gap-2", mine && "flex-row-reverse")}>
-                <ChatAvatar name={first.sender.fullName} photoUrl={first.sender.profileImageUrl} />
+                <ChatAvatar
+                  name={formatStaffCardName(first.sender)}
+                  photoUrl={first.sender.profileImageUrl}
+                />
                 <div className={cn("max-w-[80%] space-y-1", mine && "text-right")}>
-                  <p className="font-sans text-[11px] text-slate-500">{first.sender.fullName}</p>
+                  <p className="font-sans text-[11px] text-slate-500">
+                    {formatStaffCardName(first.sender)}
+                  </p>
                   {group.map((message) => (
                     <div
                       key={message.id}
@@ -172,24 +179,28 @@ export function TicketChat({
         className="flex gap-2 border-t p-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          void guard.run(submit);
         }}
       >
         <input
           value={body}
-          disabled={disabled || sendMessage.isPending}
+          disabled={disabled || guard.pending}
           onChange={(event) => setBody(event.target.value)}
           placeholder={disabled ? "Chat is closed" : "Write a message…"}
           className="h-10 flex-1 rounded-lg border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
         />
-        <button
-          type="submit"
-          disabled={disabled || sendMessage.isPending || !body.trim()}
+        <WriteButton
+          type="button"
+          spinner="replace"
+          guard={guard}
+          pending={guard.pending}
+          disabled={disabled || !body.trim()}
+          onClick={() => submit()}
           className="btn-primary grid size-10 place-items-center rounded-lg transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           aria-label="Send message"
         >
           <Send className="size-4" />
-        </button>
+        </WriteButton>
       </form>
     </div>
   );

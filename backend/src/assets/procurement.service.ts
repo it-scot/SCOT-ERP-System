@@ -5,12 +5,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AssetCategory,
   NotificationType,
   Prisma,
   ProcurementStatus,
   Role,
   TicketStatus,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
+import { assertUpload, parseDataUrl } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddQuotationDto } from './dto/add-quotation.dto';
@@ -50,6 +53,8 @@ const STATUS_LABEL: Record<ProcurementStatus, string> = {
 const staffSelect = {
   id: true,
   fullName: true,
+  firstName: true,
+  lastName: true,
   employeeId: true,
   email: true,
   role: true,
@@ -98,6 +103,7 @@ const requestSelect = {
   id: true,
   requestedById: true,
   linkedTicketId: true,
+  category: true,
   title: true,
   description: true,
   specifications: true,
@@ -133,7 +139,7 @@ const requestSelect = {
   },
 } satisfies Prisma.ProcurementRequestSelect;
 
-const ALLOWED: Record<ProcurementStatus, ProcurementStatus[]> = {
+const ALLOWED_IT: Record<ProcurementStatus, ProcurementStatus[]> = {
   PENDING: [ProcurementStatus.QUOTATIONS_ADDED, ProcurementStatus.REJECTED],
   QUOTATIONS_ADDED: [ProcurementStatus.SENT_TO_DI, ProcurementStatus.REJECTED],
   SENT_TO_DI: [ProcurementStatus.PENDING_COO, ProcurementStatus.REJECTED],
@@ -149,6 +155,31 @@ const ALLOWED: Record<ProcurementStatus, ProcurementStatus[]> = {
   REJECTED: [ProcurementStatus.QUOTATIONS_ADDED, ProcurementStatus.SENT_TO_DI],
 };
 
+/** Admin-led Non-IT: Draft → Quotes → Sent to COO → Approved → Purchased (no DI / handover). */
+const ALLOWED_NON_IT: Record<ProcurementStatus, ProcurementStatus[]> = {
+  PENDING: [ProcurementStatus.QUOTATIONS_ADDED],
+  QUOTATIONS_ADDED: [ProcurementStatus.PENDING_COO],
+  SENT_TO_DI: [],
+  VERIFIED_BY_DI: [],
+  PENDING_COO: [
+    ProcurementStatus.APPROVED_BY_COO,
+    ProcurementStatus.QUOTATIONS_ADDED,
+  ],
+  APPROVED_BY_COO: [ProcurementStatus.PURCHASED],
+  PURCHASED: [],
+  HANDED_OVER: [],
+  REJECTED: [ProcurementStatus.QUOTATIONS_ADDED],
+};
+
+function allowedTransitions(
+  category: AssetCategory,
+  status: ProcurementStatus,
+): ProcurementStatus[] {
+  return category === AssetCategory.NON_IT
+    ? ALLOWED_NON_IT[status]
+    : ALLOWED_IT[status];
+}
+
 @Injectable()
 export class ProcurementService {
   constructor(
@@ -157,15 +188,36 @@ export class ProcurementService {
   ) {}
 
   async create(dto: CreateProcurementDto) {
-    this.assertDi(dto.actorRole);
+    const category =
+      dto.category ??
+      (dto.actorRole === Role.ADMIN_LOGISTICS
+        ? AssetCategory.NON_IT
+        : AssetCategory.IT);
+
+    if (category === AssetCategory.IT) {
+      this.assertDi(dto.actorRole);
+    } else if (dto.actorRole !== Role.ADMIN_LOGISTICS) {
+      throw new ForbiddenException(
+        'Only Admin & Logistics can create Non-IT procurement requests',
+      );
+    }
+
     const actor = await this.requireUser(dto.actorUserId);
     await this.requireUser(dto.requestedById);
-    await this.assertTicket(dto.linkedTicketId, true);
+    if (category === AssetCategory.IT) {
+      await this.assertTicket(dto.linkedTicketId, true);
+    } else if (dto.linkedTicketId) {
+      throw new BadRequestException(
+        'Non-IT procurement requests cannot link a helpdesk ticket',
+      );
+    }
 
     const request = await this.prisma.procurementRequest.create({
       data: {
         requestedById: dto.requestedById,
-        linkedTicketId: dto.linkedTicketId || null,
+        linkedTicketId:
+          category === AssetCategory.IT ? dto.linkedTicketId || null : null,
+        category,
         title: dto.title.trim(),
         description: dto.description.trim(),
         specifications: dto.specifications.trim(),
@@ -178,16 +230,20 @@ export class ProcurementService {
       procurementRequestId: request.id,
       actorId: actor.id,
       action: 'CREATED',
-      message: `${actor.fullName} created the request`,
+      message: `${formatPersonName(actor)} created the ${
+        category === AssetCategory.NON_IT ? 'Non-IT' : 'IT'
+      } request`,
     });
 
-    await this.notifyAdmins({
-      type: NotificationType.PROCUREMENT_CREATED,
-      title: 'New procurement request',
-      message: `${actor.fullName} created “${request.title}” (${STATUS_LABEL.PENDING}).`,
-      procurementRequestId: request.id,
-      excludeUserId: actor.id,
-    });
+    if (category === AssetCategory.IT) {
+      await this.notifyAdmins({
+        type: NotificationType.PROCUREMENT_CREATED,
+        title: 'New procurement request',
+        message: `${formatPersonName(actor)} created “${request.title}” (${STATUS_LABEL.PENDING}).`,
+        procurementRequestId: request.id,
+        excludeUserId: actor.id,
+      });
+    }
 
     return this.findOne(request.id);
   }
@@ -196,6 +252,7 @@ export class ProcurementService {
     return this.prisma.procurementRequest.findMany({
       where: {
         ...(query.status ? { status: query.status } : {}),
+        ...(query.category ? { category: query.category } : {}),
         ...(query.requestedById ? { requestedById: query.requestedById } : {}),
         ...(query.linkedTicketId ? { linkedTicketId: query.linkedTicketId } : {}),
       },
@@ -248,7 +305,7 @@ export class ProcurementService {
       procurementRequestId: requestId,
       actorId: actor.id,
       action: 'COMMENT',
-      message: `${actor.fullName} added a note`,
+      message: `${formatPersonName(actor)} added a note`,
       metadata: { commentId: comment.id },
     });
 
@@ -259,7 +316,7 @@ export class ProcurementService {
       await this.notifyAdmins({
         type: NotificationType.PROCUREMENT_COMMENT,
         title: 'Procurement comment',
-        message: `${actor.fullName} on “${request.title}”: ${preview}`,
+        message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
         procurementRequestId: requestId,
         excludeUserId: actor.id,
       });
@@ -268,7 +325,7 @@ export class ProcurementService {
         userId: request.requestedById,
         type: NotificationType.PROCUREMENT_COMMENT,
         title: 'Procurement comment',
-        message: `${actor.fullName} on “${request.title}”: ${preview}`,
+        message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
         procurementRequestId: requestId,
       });
     }
@@ -281,6 +338,7 @@ export class ProcurementService {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
+    await this.assertQuotationFile(dto.fileUrl, dto.fileName);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.create({
@@ -299,7 +357,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_ADDED',
-        message: `${actor.fullName} added a quotation from ${dto.supplierName.trim()}`,
+        message: `${formatPersonName(actor)} added a quotation from ${dto.supplierName.trim()}`,
       });
 
       return tx.procurementRequest.findUniqueOrThrow({
@@ -314,6 +372,9 @@ export class ProcurementService {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
+    for (const quote of dto.quotations) {
+      await this.assertQuotationFile(quote.fileUrl, quote.fileName);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.createMany({
@@ -332,7 +393,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_ADDED',
-        message: `${actor.fullName} added ${dto.quotations.length} quotation(s)`,
+        message: `${formatPersonName(actor)} added ${dto.quotations.length} quotation(s)`,
       });
 
       return tx.procurementRequest.findUniqueOrThrow({
@@ -352,6 +413,9 @@ export class ProcurementService {
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
     await this.requireQuotation(requestId, quotationId);
+    if (dto.fileUrl !== undefined) {
+      await this.assertQuotationFile(dto.fileUrl, dto.fileName);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await tx.quotation.update({
@@ -378,7 +442,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_UPDATED',
-        message: `${actor.fullName} updated a quotation`,
+        message: `${formatPersonName(actor)} updated a quotation`,
         metadata: { quotationId },
       });
 
@@ -430,7 +494,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_REMOVED',
-        message: `${actor.fullName} removed a quotation`,
+        message: `${formatPersonName(actor)} removed a quotation`,
         metadata: { quotationId },
       });
 
@@ -450,14 +514,27 @@ export class ProcurementService {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
 
+    const isNonIt = request.category === AssetCategory.NON_IT;
     const adminEditable =
-      dto.actorRole === Role.ADMIN_LOGISTICS && EDITABLE.includes(request.status);
+      dto.actorRole === Role.ADMIN_LOGISTICS &&
+      EDITABLE.includes(request.status) &&
+      (isNonIt || request.category === AssetCategory.IT);
     const diSelecting =
-      dto.actorRole === Role.DI && request.status === ProcurementStatus.SENT_TO_DI;
+      !isNonIt &&
+      dto.actorRole === Role.DI &&
+      request.status === ProcurementStatus.SENT_TO_DI;
+
+    if (isNonIt && dto.actorRole !== Role.ADMIN_LOGISTICS) {
+      throw new ForbiddenException(
+        'Only Admin & Logistics can select quotations on Non-IT requests',
+      );
+    }
 
     if (!adminEditable && !diSelecting) {
       throw new BadRequestException(
-        'Quotations can only be selected while Admin is preparing them or after they are sent to DI',
+        isNonIt
+          ? 'Select a quotation while the Non-IT request is still in draft or quotations-added'
+          : 'Quotations can only be selected while Admin is preparing them or after they are sent to DI',
       );
     }
 
@@ -476,7 +553,7 @@ export class ProcurementService {
         procurementRequestId: requestId,
         actorId: actor.id,
         action: 'QUOTATION_SELECTED',
-        message: `${actor.fullName} selected a quotation`,
+        message: `${formatPersonName(actor)} selected a quotation`,
         metadata: { quotationId },
       });
       return tx.procurementRequest.findUniqueOrThrow({
@@ -487,11 +564,13 @@ export class ProcurementService {
   }
 
   async updateStatus(id: string, dto: UpdateProcurementStatusDto) {
-    this.assertStatusActor(dto.actorRole, dto.status, dto);
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(id);
+    const isNonIt = request.category === AssetCategory.NON_IT;
 
-    const allowed = ALLOWED[request.status];
+    this.assertStatusActor(dto.actorRole, dto.status, dto, request.category);
+
+    const allowed = allowedTransitions(request.category, request.status);
     if (!allowed.includes(dto.status)) {
       throw new BadRequestException(
         `Cannot move a ${request.status} request to ${dto.status}`,
@@ -499,6 +578,11 @@ export class ProcurementService {
     }
 
     if (dto.status === ProcurementStatus.SENT_TO_DI) {
+      if (isNonIt) {
+        throw new BadRequestException(
+          'Non-IT procurement does not use the Send to DI step',
+        );
+      }
       const quoteCount = await this.prisma.quotation.count({
         where: { procurementRequestId: id },
       });
@@ -510,15 +594,33 @@ export class ProcurementService {
     }
 
     if (dto.status === ProcurementStatus.PENDING_COO) {
+      if (isNonIt) {
+        const quoteCount = await this.prisma.quotation.count({
+          where: { procurementRequestId: id },
+        });
+        if (quoteCount < 1) {
+          throw new BadRequestException(
+            'Add at least one quotation before sending to COO',
+          );
+        }
+      }
       const selected = await this.prisma.quotation.findFirst({
         where: { procurementRequestId: id, isSelected: true },
         select: { id: true },
       });
       if (!selected) {
         throw new BadRequestException(
-          'Select a quotation before verifying the request',
+          isNonIt
+            ? 'Select a quotation before sending to COO'
+            : 'Select a quotation before verifying the request',
         );
       }
+    }
+
+    if (dto.status === ProcurementStatus.HANDED_OVER && isNonIt) {
+      throw new BadRequestException(
+        'Non-IT procurement ends at Purchased (Admin stock) — no handover step',
+      );
     }
 
     const isCooReject =
@@ -527,6 +629,11 @@ export class ProcurementService {
       dto.status === ProcurementStatus.QUOTATIONS_ADDED;
 
     if (dto.status === ProcurementStatus.REJECTED) {
+      if (isNonIt) {
+        throw new BadRequestException(
+          'Non-IT procurement uses COO reject (return to quotations), not DI reject',
+        );
+      }
       if (request.status !== ProcurementStatus.SENT_TO_DI) {
         throw new BadRequestException(
           'Only DI can reject a request after it has been sent for verification',
@@ -616,11 +723,18 @@ export class ProcurementService {
       select: requestSelect,
     });
 
+    const statusLabel =
+      isNonIt && dto.status === ProcurementStatus.PENDING_COO
+        ? 'Sent to COO'
+        : isNonIt && dto.status === ProcurementStatus.PENDING
+          ? 'Draft'
+          : STATUS_LABEL[dto.status];
+
     await this.logActivity({
       procurementRequestId: id,
       actorId: actor.id,
       action: 'STATUS_CHANGE',
-      message: `${actor.fullName} set status to ${STATUS_LABEL[dto.status]}${
+      message: `${formatPersonName(actor)} set status to ${statusLabel}${
         dto.rejectionReason?.trim()
           ? ` — ${dto.rejectionReason.trim()}`
           : ''
@@ -628,6 +742,7 @@ export class ProcurementService {
       metadata: {
         from: request.status,
         to: dto.status,
+        category: request.category,
         rejectionReason: dto.rejectionReason?.trim() || null,
       },
     });
@@ -635,10 +750,11 @@ export class ProcurementService {
     await this.notifyStatusChange({
       request: updated,
       status: dto.status,
-      actorName: actor.fullName,
+      actorName: formatPersonName(actor),
       actorId: actor.id,
       rejectionReason: dto.rejectionReason?.trim(),
       isCooReject,
+      category: request.category,
     });
 
     return this.findOne(id);
@@ -651,8 +767,13 @@ export class ProcurementService {
     actorId: string;
     rejectionReason?: string;
     isCooReject?: boolean;
+    category?: AssetCategory;
   }) {
-    const label = STATUS_LABEL[input.status];
+    const isNonIt = input.category === AssetCategory.NON_IT;
+    const label =
+      isNonIt && input.status === ProcurementStatus.PENDING_COO
+        ? 'Sent to COO'
+        : STATUS_LABEL[input.status];
     const base = `${input.actorName} updated “${input.request.title}” → ${label}`;
 
     if (input.status === ProcurementStatus.SENT_TO_DI) {
@@ -670,7 +791,9 @@ export class ProcurementService {
       await this.notifyCoos({
         type: NotificationType.PROCUREMENT_PENDING_COO,
         title: 'Procurement awaiting COO approval',
-        message: `${base}. DI verified the quotation — please approve or reject.`,
+        message: isNonIt
+          ? `${base}. Admin selected a Non-IT quotation — please approve or reject.`
+          : `${base}. DI verified the quotation — please approve or reject.`,
         procurementRequestId: input.request.id,
         excludeUserId: input.actorId,
       });
@@ -681,14 +804,16 @@ export class ProcurementService {
       await this.notifyAdmins({
         type: NotificationType.PROCUREMENT_COO_APPROVED,
         title: 'COO approved procurement',
-        message: `${base}. You can proceed to purchase.`,
+        message: isNonIt
+          ? `${base}. Mark as purchased to add to Admin stock.`
+          : `${base}. You can proceed to purchase.`,
         procurementRequestId: input.request.id,
         excludeUserId: input.actorId,
       });
-      await this.notifyFinanceHods({
+      await this.notifyFinanceAndCfo({
         type: NotificationType.PROCUREMENT_COO_APPROVED,
         title: 'COO approved procurement',
-        message: `${base}. View-only record for Finance.`,
+        message: `${base}. View-only record for Finance / CFO.`,
         procurementRequestId: input.request.id,
         excludeUserId: input.actorId,
       });
@@ -733,6 +858,19 @@ export class ProcurementService {
     }
 
     if (input.status === ProcurementStatus.PURCHASED) {
+      if (isNonIt) {
+        // Admin stock terminal — requester is usually Admin; skip self-noise.
+        if (input.request.requestedById !== input.actorId) {
+          await this.notifications.create({
+            userId: input.request.requestedById,
+            type: NotificationType.PROCUREMENT_PURCHASED,
+            title: 'Non-IT purchase complete',
+            message: `${base}. Item is in Admin stock.`,
+            procurementRequestId: input.request.id,
+          });
+        }
+        return;
+      }
       await this.notifications.create({
         userId: input.request.requestedById,
         type: NotificationType.PROCUREMENT_PURCHASED,
@@ -764,7 +902,7 @@ export class ProcurementService {
     const admins = await this.prisma.user.findMany({
       where: {
         role: Role.ADMIN_LOGISTICS,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: { id: true },
     });
@@ -791,7 +929,7 @@ export class ProcurementService {
     const coos = await this.prisma.user.findMany({
       where: {
         role: Role.COO,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: { id: true },
     });
@@ -808,28 +946,33 @@ export class ProcurementService {
     }
   }
 
-  private async notifyFinanceHods(input: {
+  private async notifyFinanceAndCfo(input: {
     type: NotificationType;
     title: string;
     message: string;
     procurementRequestId: string;
     excludeUserId?: string;
   }) {
-    const financeHods = await this.prisma.user.findMany({
+    const recipients = await this.prisma.user.findMany({
       where: {
-        role: Role.HOD,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
-        department: {
-          name: { equals: 'Finance', mode: 'insensitive' },
-        },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+        OR: [
+          { role: Role.CFO },
+          {
+            role: Role.HOD,
+            department: {
+              name: { equals: 'Finance', mode: 'insensitive' },
+            },
+          },
+        ],
       },
       select: { id: true },
     });
 
-    for (const hod of financeHods) {
-      if (input.excludeUserId && hod.id === input.excludeUserId) continue;
+    for (const user of recipients) {
+      if (input.excludeUserId && user.id === input.excludeUserId) continue;
       await this.notifications.create({
-        userId: hod.id,
+        userId: user.id,
         type: input.type,
         title: input.title,
         message: input.message,
@@ -903,6 +1046,28 @@ export class ProcurementService {
     }
   }
 
+  private async assertQuotationFile(
+    fileUrl?: string | null,
+    fileName?: string | null,
+  ) {
+    const url = fileUrl?.trim();
+    if (!url) return;
+    const settings = await this.prisma.systemSettings.findUnique({
+      where: { id: 'default' },
+      select: { maxDocumentSizeMB: true },
+    });
+    assertUpload({
+      kind: 'document',
+      fileName: fileName?.trim() || 'quotation.pdf',
+      dataUrl: url,
+      maxSizeMB: settings?.maxDocumentSizeMB ?? 5,
+    });
+    const parsed = parseDataUrl(url);
+    if (parsed?.mime && parsed.mime !== 'application/pdf') {
+      throw new BadRequestException('Quotation file must be a PDF');
+    }
+  }
+
   private assertEditable(status: ProcurementStatus) {
     if (!EDITABLE.includes(status)) {
       throw new BadRequestException(
@@ -957,9 +1122,14 @@ export class ProcurementService {
     role: Role,
     status: ProcurementStatus,
     dto: UpdateProcurementStatusDto,
+    category: AssetCategory,
   ) {
     if (status === ProcurementStatus.PENDING_COO) {
-      this.assertDi(role);
+      if (category === AssetCategory.NON_IT) {
+        this.assertAdmin(role);
+      } else {
+        this.assertDi(role);
+      }
       return;
     }
     if (status === ProcurementStatus.APPROVED_BY_COO) {
@@ -993,7 +1163,13 @@ export class ProcurementService {
   private async requireUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, fullName: true, role: true },
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+      },
     });
     if (!user) {
       throw new BadRequestException('Staff member not found');
@@ -1004,7 +1180,13 @@ export class ProcurementService {
   private async requireRequest(id: string) {
     const request = await this.prisma.procurementRequest.findUnique({
       where: { id },
-      select: { id: true, status: true, title: true, requestedById: true },
+      select: {
+        id: true,
+        status: true,
+        title: true,
+        requestedById: true,
+        category: true,
+      },
     });
     if (!request) {
       throw new NotFoundException('Procurement request not found');

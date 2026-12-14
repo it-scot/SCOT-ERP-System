@@ -14,6 +14,7 @@ import {
   TICKET_STATUS_LABELS,
   type TicketListItem,
 } from "@/lib/tickets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function TicketCard({
@@ -63,7 +64,7 @@ export function TicketCard({
         <span className="text-xs text-slate-500">{raiserDepartment(ticket)}</span>
         <span className="text-xs text-slate-500">{TICKET_CATEGORY_LABELS[ticket.category]}</span>
         {isDi && (
-          <span className="text-xs text-slate-500">{ticket.createdBy.fullName}</span>
+          <span className="text-xs text-slate-500">{formatStaffCardName(ticket.createdBy)}</span>
         )}
       </div>
       {ticket.status === "RESOLVED" && (

@@ -1,4 +1,5 @@
 import {
+  HalfDayPeriod,
   LeaveType,
   ShortLeaveDuration,
   StaffType,
@@ -6,8 +7,9 @@ import {
 import { isStatutoryHoliday, utcDateOnly } from '../hr/holidays';
 import { isWeeklyHoliday, jsDayToScheduleDay } from '../hr/work-schedule.util';
 
-export const HOURS_PER_DAY = 8;
-export const HALF_DAY_HOURS = 4;
+/** Standard campus working day length (08:00–17:00 or 08:30–17:30). */
+export const HOURS_PER_DAY = 9;
+export const HALF_DAY_HOURS = 4.5;
 export const MAX_SHORT_LEAVE_HOURS_PER_DAY = 1.5;
 export const MAX_CONSECUTIVE_CALENDAR_DAYS = 10;
 export const ANNUAL_MAX_APPLICATIONS_PER_YEAR = 3;
@@ -21,6 +23,7 @@ export const SHORT_LEAVE_HOURS: Record<ShortLeaveDuration, number> = {
 };
 
 export const ACTIVE_LEAVE_STATUSES = [
+  'PENDING_SUPERVISOR',
   'PENDING_HOD',
   'PENDING_HR',
   'APPROVED',
@@ -29,6 +32,12 @@ export const ACTIVE_LEAVE_STATUSES = [
 export type WorkDayFlag = {
   dayOfWeek: number;
   isWorking: boolean;
+};
+
+export type ShiftWindow = {
+  startTime: string;
+  endTime: string;
+  breakTime: string;
 };
 
 export function round4(value: number): number {
@@ -131,6 +140,84 @@ export function isWorkingDate(
   return !isStatutoryHoliday(date);
 }
 
+/** Parse HH:mm to minutes from midnight. */
+export function parseHhMm(value: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (
+    !Number.isFinite(hours) ||
+    !Number.isFinite(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+export function formatHhMm(totalMinutes: number): string {
+  const normalized = ((Math.round(totalMinutes) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const hours = Math.floor(normalized / 60);
+  const minutes = normalized % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+export function addHoursToHhMm(start: string, hours: number): string | null {
+  const startMins = parseHhMm(start);
+  if (startMins == null) return null;
+  return formatHhMm(startMins + hours * 60);
+}
+
+/**
+ * Resolve shift window + lunch break.
+ * 08:00–17:00 → break 12:30; 08:30–17:30 → break 13:00.
+ */
+export function resolveShiftWindow(shift?: {
+  startTime?: string | null;
+  endTime?: string | null;
+} | null): ShiftWindow {
+  const startTime = shift?.startTime?.trim() || '08:00';
+  const endTime = shift?.endTime?.trim() || '17:00';
+  const startMins = parseHhMm(startTime) ?? 8 * 60;
+  const breakTime = startMins >= 8 * 60 + 30 ? '13:00' : '12:30';
+  return { startTime, endTime, breakTime };
+}
+
+export function halfDayTimeWindow(
+  period: HalfDayPeriod,
+  shift?: { startTime?: string | null; endTime?: string | null } | null,
+): { startTime: string; endTime: string } {
+  const window = resolveShiftWindow(shift);
+  if (period === HalfDayPeriod.MORNING) {
+    return { startTime: window.startTime, endTime: window.breakTime };
+  }
+  return { startTime: window.breakTime, endTime: window.endTime };
+}
+
+/** True when the leave is a short (partial-hour) absence, not half/full day. */
+export function isShortDurationLeave(
+  type: LeaveType,
+  shortLeaveDuration: ShortLeaveDuration | null | undefined,
+  isHalfDay: boolean,
+): boolean {
+  if (isHalfDay || type === LeaveType.HALF_DAY) return false;
+  if (!shortLeaveDuration) return false;
+  return type === LeaveType.SHORT_LEAVE || type === LeaveType.CASUAL;
+}
+
+export function occupiesFullDay(
+  type: LeaveType,
+  isHalfDay: boolean,
+  shortLeaveDuration?: ShortLeaveDuration | null,
+): boolean {
+  if (isShortDurationLeave(type, shortLeaveDuration, isHalfDay)) return false;
+  return true;
+}
+
 export function billedHoursForRequest(input: {
   type: LeaveType;
   startDate: Date;
@@ -140,10 +227,8 @@ export function billedHoursForRequest(input: {
   staffType: StaffType;
   schedules: WorkDayFlag[];
 }): number {
-  if (input.type === LeaveType.SHORT_LEAVE) {
-    if (!input.shortLeaveDuration) {
-      return 0;
-    }
+  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
+    if (!input.shortLeaveDuration) return 0;
     return SHORT_LEAVE_HOURS[input.shortLeaveDuration];
   }
 
@@ -171,7 +256,7 @@ export function billedHoursByYear(input: {
 }): Map<number, number> {
   const byYear = new Map<number, number>();
 
-  if (input.type === LeaveType.SHORT_LEAVE) {
+  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
     const hours = billedHoursForRequest(input);
     byYear.set(input.startDate.getUTCFullYear(), hours);
     return byYear;
@@ -199,6 +284,44 @@ export function balanceBucket(type: LeaveType): LeaveType {
   return type;
 }
 
-export function occupiesFullDay(type: LeaveType, isHalfDay: boolean): boolean {
-  return type !== LeaveType.SHORT_LEAVE || isHalfDay;
+/** Validate short-leave window stays inside the shift and does not cross lunch. */
+export function assertShortLeaveTimes(input: {
+  startTime: string;
+  endTime: string;
+  durationHours: number;
+  shift?: { startTime?: string | null; endTime?: string | null } | null;
+}): string | null {
+  const window = resolveShiftWindow(input.shift);
+  const start = parseHhMm(input.startTime);
+  const end = parseHhMm(input.endTime);
+  const shiftStart = parseHhMm(window.startTime);
+  const shiftEnd = parseHhMm(window.endTime);
+  const breakMins = parseHhMm(window.breakTime);
+  if (start == null || end == null || shiftStart == null || shiftEnd == null || breakMins == null) {
+    return 'Start and end times must be valid HH:mm values';
+  }
+  const expectedEnd = start + input.durationHours * 60;
+  if (Math.abs(end - expectedEnd) > 1e-6) {
+    return 'End time must match start time plus the selected duration';
+  }
+  if (start < shiftStart || end > shiftEnd) {
+    return `Leave must fall within your shift (${window.startTime}–${window.endTime})`;
+  }
+  if (start < breakMins && end > breakMins) {
+    return `Short leave cannot cross the lunch break (${window.breakTime})`;
+  }
+  return null;
+}
+
+export function assertHalfDayTimes(input: {
+  period: HalfDayPeriod;
+  startTime: string;
+  endTime: string;
+  shift?: { startTime?: string | null; endTime?: string | null } | null;
+}): string | null {
+  const expected = halfDayTimeWindow(input.period, input.shift);
+  if (input.startTime !== expected.startTime || input.endTime !== expected.endTime) {
+    return `Half day (${input.period === HalfDayPeriod.MORNING ? 'Morning' : 'Afternoon'}) must be ${expected.startTime}–${expected.endTime}`;
+  }
+  return null;
 }

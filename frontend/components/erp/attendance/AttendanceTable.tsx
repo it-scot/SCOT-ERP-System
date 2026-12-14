@@ -13,6 +13,7 @@ import {
   type AttendanceRecord,
   type AttendanceRegisterRecord,
 } from "@/lib/attendance";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
@@ -190,7 +191,8 @@ function staffOf(row: AttendanceRecord | AttendanceRegisterRecord) {
 }
 
 function staffName(row: AttendanceRecord | AttendanceRegisterRecord) {
-  return staffOf(row)?.fullName ?? "—";
+  const staff = staffOf(row);
+  return staff ? formatStaffCardName(staff) : "—";
 }
 
 function staffId(row: AttendanceRecord | AttendanceRegisterRecord) {

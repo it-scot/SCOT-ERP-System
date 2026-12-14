@@ -1,6 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useRef } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   ArrowLeftRight,
   Building2,
@@ -30,7 +33,6 @@ import { RefreshingIndicator } from "@/components/erp/tasks/RefreshingIndicator"
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -38,6 +40,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   useCancelInterDeptRequest,
   useInterDeptRequest,
@@ -58,7 +62,7 @@ import {
   formatTaskDueRelative,
   TASK_PRIORITY_LABELS,
 } from "@/lib/tasks";
-import { ROLE_LABELS, type Role } from "@/lib/users";
+import { formatStaffCardName, ROLE_LABELS, type Role } from "@/lib/users";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -74,16 +78,27 @@ export function InterDeptRequestDrawer({
   departmentId,
   onClose,
 }: {
-  request: InterDeptRequest;
+  request: InterDeptRequest | null;
   actorUserId: string;
   role: "requester" | "receiver" | "assignee";
   departmentId?: string | null;
   onClose: () => void;
 }) {
-  const detailQuery = useInterDeptRequest(request.id, actorUserId);
+  const cached = useRef<InterDeptRequest | null>(request);
+  if (request) cached.current = request;
+  const row = request ?? cached.current;
+  const open = Boolean(request);
+  const detailQuery = useInterDeptRequest(row?.id ?? null, actorUserId);
   const cancel = useCancelInterDeptRequest(actorUserId);
   const updateAssignment = useUpdateInterDeptAssignmentStatus(actorUserId);
-  const detail = detailQuery.data ?? request;
+
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [deliverOpen, setDeliverOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+
+  if (!row) return null;
+
+  const detail = detailQuery.data ?? row;
 
   const myAssignment = detail.assignments.find((row) => row.assignedToId === actorUserId);
   const canCancel = role === "requester" && canCancelInterDeptRequest(detail.status);
@@ -96,10 +111,6 @@ export function InterDeptRequestDrawer({
     ? INTER_DEPT_ASSIGNMENT_NEXT[myAssignment.status]
     : undefined;
 
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [deliverOpen, setDeliverOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-
   const dueRelative = formatTaskDueRelative(detail.dueDate);
   const dueLabel = dueRelative
     ? `${formatTaskDate(detail.dueDate)} · ${dueRelative}`
@@ -107,23 +118,11 @@ export function InterDeptRequestDrawer({
 
   return (
     <>
-      <motion.button
-        type="button"
-        aria-label="Close request details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        role="dialog"
-        aria-labelledby="inter-dept-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        labelledBy="inter-dept-detail-title"
+        panelClassName="z-[80] max-w-md sm:max-w-lg"
       >
         <DrawerDarkHeader
           eyebrow="Inter-department request"
@@ -198,12 +197,12 @@ export function InterDeptRequestDrawer({
                 <DrawerMetaRow
                   icon={UserRound}
                   label="From"
-                  value={`${detail.fromHod.fullName} · ${detail.fromDepartment.name}`}
+                  value={`${formatStaffCardName(detail.fromHod)} · ${detail.fromDepartment.name}`}
                 />
                 <DrawerMetaRow
                   icon={Building2}
                   label="To"
-                  value={`${detail.toHod.fullName} · ${detail.toDepartment.name}`}
+                  value={`${formatStaffCardName(detail.toHod)} · ${detail.toDepartment.name}`}
                 />
               </div>
               {(detail.deliveredAt || detail.cancelledAt) && (
@@ -247,11 +246,11 @@ export function InterDeptRequestDrawer({
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy text-[11px] font-semibold text-white ring-2 ring-white dark:ring-card">
-                        {initials(row.assignedTo.fullName)}
+                        {initials(formatStaffCardName(row.assignedTo))}
                       </span>
                       <div className="min-w-0">
                         <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                          {row.assignedTo.fullName}
+                          {formatStaffCardName(row.assignedTo)}
                         </p>
                         <p className="truncate font-sans text-[11px] text-slate-500 dark:text-slate-400">
                           {ROLE_LABELS[row.assignedTo.role as Role] ?? row.assignedTo.role}
@@ -296,9 +295,9 @@ export function InterDeptRequestDrawer({
 
         {role === "assignee" && myAssignment && nextAssignmentStatus && (
           <div className="flex justify-end gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
-            <button
+            <WriteButton
               type="button"
-              disabled={updateAssignment.isPending}
+              pending={updateAssignment.isPending}
               onClick={() =>
                 updateAssignment.mutate({
                   requestId: detail.id,
@@ -311,14 +310,14 @@ export function InterDeptRequestDrawer({
               {updateAssignment.isPending
                 ? "Updating…"
                 : INTER_DEPT_ASSIGNMENT_NEXT_LABEL[myAssignment.status]}
-            </button>
+            </WriteButton>
           </div>
         )}
-      </motion.aside>
+      </ViewDrawerChrome>
 
       {canAssign && (
         <AssignInterDeptRequestDialog
-          open={assignOpen}
+          open={assignOpen && open}
           request={detail}
           actorUserId={actorUserId}
           departmentId={departmentId ?? detail.toDepartmentId}
@@ -328,26 +327,27 @@ export function InterDeptRequestDrawer({
 
       {canDeliver && (
         <DeliverInterDeptRequestDialog
-          open={deliverOpen}
+          open={deliverOpen && open}
           request={detail}
           actorUserId={actorUserId}
           onClose={() => setDeliverOpen(false)}
         />
       )}
 
-      <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+      <AlertDialog open={cancelOpen && open} onOpenChange={setCancelOpen}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel this request?</AlertDialogTitle>
             <AlertDialogDescription>
-              {detail.toHod.fullName} will be notified. You can only cancel before delivery.
+              {formatStaffCardName(detail.toHod)} will be notified. You can only cancel before delivery.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={cancel.isPending}>Keep request</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-rose-600 text-white hover:bg-rose-700"
-              disabled={cancel.isPending}
+            <WriteButton
+              type="button"
+              pending={cancel.isPending}
+              className={cn(buttonVariants(), "bg-rose-600 text-white hover:bg-rose-700")}
               onClick={(event) => {
                 event.preventDefault();
                 cancel.mutate(detail.id, {
@@ -359,7 +359,7 @@ export function InterDeptRequestDrawer({
               }}
             >
               {cancel.isPending ? "Cancelling…" : "Cancel request"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

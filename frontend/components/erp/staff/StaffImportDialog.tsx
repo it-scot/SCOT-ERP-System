@@ -1,8 +1,9 @@
 "use client";
 
-import { Copy, ExternalLink, Upload } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   Dialog,
   DialogContent,
@@ -15,17 +16,14 @@ import { useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
 import { useImportStaff, useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 import {
+  downloadStaffImportTemplate,
   previewStaffImportFile,
   type StaffImportPreviewError,
   type StaffImportPreviewRow,
 } from "@/lib/staff-import";
 import { cn } from "@/lib/utils";
-
-const TEMPLATE_SHEET_URL = process.env.NEXT_PUBLIC_STAFF_TEMPLATE_SHEET_URL ?? "";
-const FORM_URL = process.env.NEXT_PUBLIC_STAFF_FORM_URL ?? "";
-const FORM_SHEET_URL = process.env.NEXT_PUBLIC_STAFF_FORM_SHEET_URL ?? "";
 
 type Props = {
   open: boolean;
@@ -36,29 +34,6 @@ type Props = {
 function isSupportedImportFile(name: string) {
   const lower = name.toLowerCase();
   return lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv");
-}
-
-function openEnvUrl(url: string, missingMessage: string) {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    toast.error(missingMessage);
-    return;
-  }
-  window.open(trimmed, "_blank", "noopener,noreferrer");
-}
-
-async function copyEnvUrl(url: string, missingMessage: string, successMessage: string) {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    toast.error(missingMessage);
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(trimmed);
-    toast.success(successMessage);
-  } catch {
-    toast.error("Could not copy to clipboard");
-  }
 }
 
 export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
@@ -72,6 +47,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
   const [errors, setErrors] = useState<StaffImportPreviewError[]>([]);
   const [serverErrors, setServerErrors] = useState<StaffImportPreviewError[]>([]);
   const [parsing, setParsing] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
 
   const existingEmails = useMemo(
     () =>
@@ -134,8 +110,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
 
   const allErrors = [...errors, ...serverErrors];
   const hasErrors = allErrors.length > 0;
-  const canImport =
-    Boolean(file) && rows.length > 0 && !hasErrors && !importStaff.isPending && !parsing;
+  const canImport = Boolean(file) && rows.length > 0 && !hasErrors && !parsing;
 
   const confirmImport = async () => {
     if (!file || !canImport) return;
@@ -160,79 +135,56 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+      <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90vh] sm:max-w-4xl">
         <DialogHeader className="border-b border-slate-200/80 px-6 py-4 dark:border-border">
           <DialogTitle className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Import Staff
           </DialogTitle>
           <DialogDescription className="font-sans text-sm text-slate-500 dark:text-slate-400">
-            Open the template or form sheet, fill / collect data, download as Excel
-            (.xlsx), then upload here. One error rejects the whole import.
+            Download the Excel template, fill the rows, then upload here. Amber headers are
+            required. One error rejects the whole import.
           </DialogDescription>
         </DialogHeader>
 
         <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-6 py-4">
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <button
+              type="button"
+              disabled={downloadingTemplate}
+              onClick={() => {
+                setDownloadingTemplate(true);
+                void downloadStaffImportTemplate({
+                  departmentNames: departments.map((d) => d.name),
+                  designationNames: designations.map((d) => d.name),
+                })
+                  .catch(() => {
+                    toast.error("Could not generate Excel template");
+                  })
+                  .finally(() => setDownloadingTemplate(false));
+              }}
+              className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50"
+            >
+              <Download className="size-3.5" />
+              {downloadingTemplate ? "Preparing…" : "Download template"}
+            </button>
+            <div className="flex items-center gap-2 sm:ml-auto">
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                className="hidden"
+                onChange={(event) => {
+                  void onFileSelected(event.target.files?.[0] ?? null);
+                }}
+              />
               <button
                 type="button"
-                onClick={() =>
-                  openEnvUrl(
-                    TEMPLATE_SHEET_URL,
-                    "Staff template sheet URL is not configured",
-                  )
-                }
-                className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                onClick={() => fileRef.current?.click()}
+                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
-                <ExternalLink className="size-3.5" />
-                Open Template
+                <Upload className="size-3.5" />
+                {parsing ? "Reading…" : "Choose file"}
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void copyEnvUrl(
-                    FORM_URL,
-                    "Staff form URL is not configured",
-                    "Form link copied",
-                  )
-                }
-                className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-              >
-                <Copy className="size-3.5" />
-                Copy Form Link
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  openEnvUrl(
-                    FORM_SHEET_URL,
-                    "Staff form sheet URL is not configured",
-                  )
-                }
-                className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-              >
-                <ExternalLink className="size-3.5" />
-                Open Form Sheet
-              </button>
-              <div className="flex items-center gap-2 sm:ml-auto">
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-                  className="hidden"
-                  onChange={(event) => {
-                    void onFileSelected(event.target.files?.[0] ?? null);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                >
-                  <Upload className="size-3.5" />
-                  {parsing ? "Reading…" : "Choose file"}
-                </button>
-              </div>
             </div>
           </div>
 
@@ -294,9 +246,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
                         >
                           <td className="px-3 py-2 text-xs">{row.row}</td>
                           <td className="px-3 py-2">
-                            {row.fullName ||
-                              [row.firstName, row.lastName].filter(Boolean).join(" ") ||
-                              "—"}
+                            {formatStaffCardName(row)}
                           </td>
                           <td className="px-3 py-2">{row.email || "—"}</td>
                           <td className="px-3 py-2">{row.department || "—"}</td>
@@ -314,8 +264,8 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
 
           {!file && (
             <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center font-sans text-sm text-slate-500 dark:border-border dark:text-slate-400">
-              Open the template or form sheet, fill / collect data, download as Excel
-              (.xlsx), then upload here.
+              Download the template, fill Basic / Personal / Spouse / Children fields, then
+              upload the .xlsx here.
             </p>
           )}
         </div>
@@ -328,14 +278,15 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
           >
             Cancel
           </button>
-          <button
+          <WriteButton
             type="button"
+            pending={importStaff.isPending}
             disabled={!canImport}
-            onClick={() => void confirmImport()}
+            onClick={() => confirmImport()}
             className="btn-primary h-9 rounded-lg px-3 text-sm disabled:opacity-40 cursor-pointer"
           >
             {importStaff.isPending ? "Importing…" : "Confirm import"}
-          </button>
+          </WriteButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

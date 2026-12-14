@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { useLeaveBalances } from "@/hooks/use-leave";
-import { pickBalance } from "@/lib/leave";
+import { formatCasualBalance, formatLeaveDays, pickBalance } from "@/lib/leave";
 import { yearsOfService, type UserDetail } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -49,9 +49,36 @@ export function ProfileStats({ user }: { user: UserDetail }) {
           <div className="mt-4 h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-muted" />
         ) : (
           <div className="mt-3 grid min-w-0 grid-cols-3 gap-2">
-            <LeaveMini label="Annual" left={annualLeft} total={annual?.entitled ?? 0} />
-            <LeaveMini label="Casual" left={casualLeft} total={casual?.entitled ?? 0} />
-            <LeaveMini label="Other" left={otherLeft} total={maternity?.entitled ?? 0} />
+            <LeaveMini
+              label="Annual"
+              leftLabel={formatLeaveDays(annualLeft)}
+              totalLabel={formatLeaveDays(annual?.entitled ?? 0)}
+              pct={
+                (annual?.entitled ?? 0) > 0
+                  ? Math.round((annualLeft / (annual?.entitled ?? 1)) * 100)
+                  : 0
+              }
+            />
+            <LeaveMini
+              label="Casual"
+              leftLabel={formatCasualBalance(casualLeft)}
+              totalLabel={formatLeaveDays(casual?.entitled ?? 0)}
+              pct={
+                (casual?.entitled ?? 0) > 0
+                  ? Math.round((casualLeft / (casual?.entitled ?? 1)) * 100)
+                  : 0
+              }
+            />
+            <LeaveMini
+              label="Other"
+              leftLabel={formatLeaveDays(otherLeft)}
+              totalLabel={formatLeaveDays(maternity?.entitled ?? 0)}
+              pct={
+                (maternity?.entitled ?? 0) > 0
+                  ? Math.round((otherLeft / (maternity?.entitled ?? 1)) * 100)
+                  : 0
+              }
+            />
           </div>
         )}
       </StatCard>
@@ -88,7 +115,9 @@ export function ProfileStats({ user }: { user: UserDetail }) {
                 />
                 <span className="truncate">{entry.name}</span>
                 <span className="ml-auto shrink-0 tabular-nums font-medium">
-                  {Math.round(entry.value === 0.01 ? 0 : entry.value)}d
+                  {entry.name === "Casual"
+                    ? formatCasualBalance(entry.value === 0.01 ? 0 : entry.value)
+                    : `${Math.round(entry.value === 0.01 ? 0 : entry.value)}d`}
                 </span>
               </li>
             ))}
@@ -128,14 +157,26 @@ function StatCard({
   );
 }
 
-function LeaveMini({ label, left, total }: { label: string; left: number; total: number }) {
-  const pct = total > 0 ? Math.round((left / total) * 100) : 0;
+function LeaveMini({
+  label,
+  leftLabel,
+  totalLabel,
+  pct,
+}: {
+  label: string;
+  leftLabel: string;
+  totalLabel: string;
+  pct: number;
+}) {
   return (
     <div className="min-w-0">
       <p className="truncate font-sans text-[11px] text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-        {left}
-        <span className="text-[11px] font-medium text-slate-500">/{total}</span>
+      <p className="font-sans text-sm font-bold tracking-tight text-slate-900 sm:text-base dark:text-slate-100">
+        <span className="tabular-nums">{leftLabel}</span>
+        <span className="text-[10px] font-medium text-slate-500 sm:text-[11px]">
+          {" "}
+          / {totalLabel}
+        </span>
       </p>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
         <motion.div

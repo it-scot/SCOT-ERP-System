@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { FileDown, LayoutGrid, Plus, SendHorizontal, Table2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -19,7 +18,8 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
-import { isStaffDashboard } from "@/lib/dashboard-view";
+import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
+import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
 import { downloadTaskSummaryPdf } from "@/lib/task-report-pdf";
 import {
   groupTeamTasks,
@@ -115,12 +115,12 @@ export function TasksWorkspace() {
     [selectedId, tasks],
   );
   const employees = (teamMembers.data ?? []).filter(
-    (user) => user.id !== userId && user.status !== "RESIGNED" && user.status !== "TERMINATED",
+    (user) => user.id !== userId && !isInactiveStaff(user),
   );
 
   useEffect(() => {
     if (!ready) return;
-    if (!isStaffDashboard(view)) router.replace("/");
+    if (!canAccessEmployeeSelfService(view)) router.replace("/");
   }, [ready, router, view]);
 
   useEffect(() => {
@@ -196,7 +196,7 @@ export function TasksWorkspace() {
     }
   };
 
-  if (!ready || !isStaffDashboard(view)) return <TasksSkeleton />;
+  if (!ready || !canAccessEmployeeSelfService(view)) return <TasksSkeleton />;
 
   const years = [DEFAULT_YEAR - 1, DEFAULT_YEAR, DEFAULT_YEAR + 1];
 
@@ -281,7 +281,7 @@ export function TasksWorkspace() {
                   <option value="ALL">All employees</option>
                   {employees.map((user) => (
                     <option key={user.id} value={user.id}>
-                      {user.fullName}
+                      {formatStaffCardName(user)}
                     </option>
                   ))}
                 </select>
@@ -450,18 +450,16 @@ export function TasksWorkspace() {
             </>
           )}
 
-          <AnimatePresence>
-            {selected && userId && (
-              <TaskDrawer
-                task={selected}
-                actorUserId={userId}
-                mode={isHod ? "team" : "own"}
-                departmentId={actor.user?.departmentId ?? null}
-                onClose={() => router.push("/tasks")}
-                onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
-              />
-            )}
-          </AnimatePresence>
+          {userId && (
+            <TaskDrawer
+              task={selected}
+              actorUserId={userId}
+              mode={isHod ? "team" : "own"}
+              departmentId={actor.user?.departmentId ?? null}
+              onClose={() => router.push("/tasks")}
+              onSelectAssignee={(taskId) => router.push(`/tasks?id=${taskId}`)}
+            />
+          )}
         </>
       )}
       </div>

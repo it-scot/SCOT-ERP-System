@@ -1,28 +1,50 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { FileText } from "lucide-react";
+import {
+  BadgeCheck,
+  FilePenLine,
+  FileText,
+  Landmark,
+  Package,
+  Send,
+  ShoppingCart,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useState } from "react";
+import { formatStaffCardName } from "@/lib/users";
 import {
   formatAssetDateTime,
   formatMoney,
-  PROCUREMENT_TIMELINE_STEPS,
-  procurementTimelineIndex,
+  procurementTimelinePhase,
   procurementTimelineProgress,
+  procurementTimelineSteps,
   type ProcurementRequest,
   type ProcurementStatus,
 } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
+const PROCUREMENT_STEP_ICONS: Record<string, LucideIcon> = {
+  PENDING: FilePenLine,
+  QUOTATIONS_ADDED: FileText,
+  SENT_TO_DI: Send,
+  PENDING_COO: Send,
+  VERIFIED_BY_DI: BadgeCheck,
+  APPROVED_BY_COO: Landmark,
+  PURCHASED: ShoppingCart,
+  HANDED_OVER: Package,
+};
+
 function StepCircle({
-  emoji,
+  Icon,
   complete,
   current,
   rejectedHere,
   future,
   scale,
 }: {
-  emoji: string;
+  Icon: LucideIcon;
   complete: boolean;
   current: boolean;
   rejectedHere: boolean;
@@ -36,18 +58,19 @@ function StepCircle({
         animate={{ scale }}
         transition={{ type: "spring", stiffness: 420, damping: 24 }}
         className={cn(
-          "grid size-10 place-items-center rounded-full border-2 text-base shadow-sm",
-          complete && "border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950",
+          "grid size-10 place-items-center rounded-full border-2 shadow-sm",
+          complete &&
+            "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-300",
           current &&
-            "border-amber-400 bg-amber-50 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:ring-amber-900/50",
+            "border-amber-400 bg-amber-50 text-amber-800 ring-4 ring-amber-200/60 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900/50",
           rejectedHere &&
-            "border-rose-400 bg-rose-50 ring-4 ring-rose-200/50 dark:border-rose-500 dark:bg-rose-950 dark:ring-rose-900/40",
+            "border-rose-400 bg-rose-50 text-rose-700 ring-4 ring-rose-200/50 dark:border-rose-500 dark:bg-rose-950 dark:text-rose-300 dark:ring-rose-900/40",
           future &&
             "border-slate-200 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500",
         )}
         aria-current={current ? "step" : undefined}
       >
-        <span aria-hidden>{emoji}</span>
+        <Icon className="size-4" aria-hidden />
       </motion.span>
     </span>
   );
@@ -61,12 +84,13 @@ function StageDetails({
   request: ProcurementRequest;
 }) {
   const selected = request.quotations.find((quote) => quote.isSelected);
+  const isNonIt = request.category === "NON_IT";
 
   if (stepKey === "PENDING") {
     return (
       <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
         <p>
-          Requested by <span className="font-medium">{request.requestedBy.fullName}</span>
+          Requested by <span className="font-medium">{formatStaffCardName(request.requestedBy)}</span>
         </p>
         <p>Created {formatAssetDateTime(request.createdAt)}</p>
         <p>Qty {request.quantity}</p>
@@ -79,7 +103,11 @@ function StageDetails({
     );
   }
 
-  if (stepKey === "QUOTATIONS_ADDED" || stepKey === "SENT_TO_DI") {
+  if (
+    stepKey === "QUOTATIONS_ADDED" ||
+    stepKey === "SENT_TO_DI" ||
+    stepKey === "PENDING_COO"
+  ) {
     if (request.quotations.length === 0) {
       return (
         <p className="font-sans text-xs text-slate-500">No quotations on this request yet.</p>
@@ -123,6 +151,12 @@ function StageDetails({
         {stepKey === "SENT_TO_DI" && request.sentToDiAt && (
           <p className="text-slate-500">Sent {formatAssetDateTime(request.sentToDiAt)}</p>
         )}
+        {stepKey === "PENDING_COO" && isNonIt && request.verifiedAt && (
+          <p className="text-slate-500">
+            Sent to COO {formatAssetDateTime(request.verifiedAt)}
+            {request.verifiedBy ? ` by ${formatStaffCardName(request.verifiedBy)}` : ""}
+          </p>
+        )}
       </div>
     );
   }
@@ -137,7 +171,9 @@ function StageDetails({
       <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
         <p>
           Verified by{" "}
-          <span className="font-medium">{request.verifiedBy?.fullName ?? "DI"}</span>
+          <span className="font-medium">
+            {request.verifiedBy ? formatStaffCardName(request.verifiedBy) : "DI"}
+          </span>
         </p>
         {request.verifiedAt && <p>{formatAssetDateTime(request.verifiedAt)}</p>}
         {selected && (
@@ -162,7 +198,9 @@ function StageDetails({
         <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
           <p>
             Approved by{" "}
-            <span className="font-medium">{request.cooApprovedBy?.fullName ?? "COO"}</span>
+            <span className="font-medium">
+              {request.cooApprovedBy ? formatStaffCardName(request.cooApprovedBy) : "COO"}
+            </span>
           </p>
           {request.cooApprovedAt && <p>{formatAssetDateTime(request.cooApprovedAt)}</p>}
         </div>
@@ -192,6 +230,7 @@ function StageDetails({
     return (
       <div className="space-y-1 font-sans text-xs text-slate-600 dark:text-slate-300">
         {request.purchasedAt && <p>Purchased {formatAssetDateTime(request.purchasedAt)}</p>}
+        {isNonIt && <p>In Admin stock (no handover).</p>}
         {selected && (
           <p>
             Supplier {selected.supplierName} · {formatMoney(selected.amount)}
@@ -227,12 +266,19 @@ export function ProcurementTimeline({
   /** When provided, steps are expandable with stage history. */
   request?: ProcurementRequest;
 }) {
-  const activeIndex = procurementTimelineIndex(status);
+  const category = request?.category ?? "IT";
+  const steps = procurementTimelineSteps(category);
+  const { completedThrough, inProgress } = procurementTimelinePhase(status, category);
   const rejected = status === "REJECTED";
-  const finished = status === "HANDED_OVER";
-  const progress = procurementTimelineProgress(status);
-  const lastIndex = PROCUREMENT_TIMELINE_STEPS.length - 1;
+  const progress = procurementTimelineProgress(status, category);
+  const lastIndex = steps.length - 1;
+  /** Reject highlight sits on Sent to DI (IT) / Sent to COO (Non-IT). */
+  const rejectStepIndex = 2;
   const [expanded, setExpanded] = useState<string | null>(null);
+  const colClass =
+    category === "NON_IT" ? "grid-cols-5" : "grid-cols-7";
+  const trackInset = category === "NON_IT" ? "10%" : "7.14%";
+  const trackWidth = category === "NON_IT" ? "80%" : "85.72%";
 
   const toggle = (key: string) => {
     if (!request) return;
@@ -240,9 +286,11 @@ export function ProcurementTimeline({
   };
 
   const stepState = (index: number) => {
-    const complete = !rejected && (finished || index < activeIndex);
-    const current = !rejected && !finished && index === activeIndex;
-    const rejectedHere = rejected && index === 2;
+    // Green = every step up to and including the last completed milestone.
+    const complete = !rejected && index <= completedThrough;
+    // Amber = only the waiting / in-progress step (never a completed milestone).
+    const current = !rejected && inProgress != null && index === inProgress;
+    const rejectedHere = rejected && index === rejectStepIndex;
     const future = !complete && !current && !rejectedHere;
     return { complete, current, rejectedHere, future };
   };
@@ -260,21 +308,27 @@ export function ProcurementTimeline({
 
       <div className="hidden sm:block">
         <div className="relative px-1 pt-1">
-          <div className="pointer-events-none absolute left-[7.14%] right-[7.14%] top-5 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
+          <div
+            className="pointer-events-none absolute top-5 z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700"
+            style={{ left: trackInset, right: trackInset }}
+          />
           <motion.div
             className={cn(
-              "pointer-events-none absolute left-[7.14%] top-5 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full",
+              "pointer-events-none absolute top-5 z-0 h-1.5 -translate-y-1/2 origin-left rounded-full",
               rejected ? "bg-rose-400 dark:bg-rose-500" : "bg-emerald-500 dark:bg-emerald-400",
             )}
             initial={{ scaleX: 0 }}
             animate={{ scaleX: progress }}
             transition={{ duration: 0.55, ease: "easeOut" }}
-            style={{ width: "85.72%" }}
+            style={{ left: trackInset, width: trackWidth }}
           />
-          <ol className="relative z-10 grid grid-cols-7 gap-0.5">
-            {PROCUREMENT_TIMELINE_STEPS.map((step, index) => {
+          <ol className={cn("relative z-10 grid gap-0.5", colClass)}>
+            {steps.map((step, index) => {
               const { complete, current, rejectedHere, future } = stepState(index);
               const isOpen = expanded === step.key;
+              const Icon = rejectedHere
+                ? X
+                : (PROCUREMENT_STEP_ICONS[step.key] ?? FilePenLine);
 
               return (
                 <li key={step.key} className="flex flex-col items-center text-center">
@@ -290,7 +344,7 @@ export function ProcurementTimeline({
                     )}
                   >
                     <StepCircle
-                      emoji={rejectedHere ? "❌" : step.emoji}
+                      Icon={Icon}
                       complete={complete}
                       current={current}
                       rejectedHere={rejectedHere}
@@ -329,10 +383,13 @@ export function ProcurementTimeline({
             transition={{ duration: 0.55, ease: "easeOut" }}
             style={{ height: `calc(100% - 1.5rem)` }}
           />
-          {PROCUREMENT_TIMELINE_STEPS.map((step, index) => {
+          {steps.map((step, index) => {
             const { complete, current, rejectedHere, future } = stepState(index);
             const isLast = index === lastIndex;
             const isOpen = expanded === step.key;
+            const Icon = rejectedHere
+              ? X
+              : (PROCUREMENT_STEP_ICONS[step.key] ?? FilePenLine);
 
             return (
               <li
@@ -350,7 +407,7 @@ export function ProcurementTimeline({
                   )}
                 >
                   <StepCircle
-                    emoji={rejectedHere ? "❌" : step.emoji}
+                    Icon={Icon}
                     complete={complete}
                     current={current}
                     rejectedHere={rejectedHere}
@@ -389,8 +446,7 @@ export function ProcurementTimeline({
           >
             <div className="mt-4 rounded-lg border border-slate-200 bg-white/90 p-3 dark:border-border dark:bg-card/80">
               <p className="mb-2 font-sans text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                {PROCUREMENT_TIMELINE_STEPS.find((step) => step.key === expanded)?.label ??
-                  "Details"}
+                {steps.find((step) => step.key === expanded)?.label ?? "Details"}
               </p>
               <StageDetails stepKey={expanded} request={request} />
             </div>

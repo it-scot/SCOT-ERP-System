@@ -5,8 +5,12 @@ import { FileText } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
-import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
+import {
+  ProcurementCategoryBadge,
+  ProcurementStatusBadge,
+} from "@/components/erp/assets/AssetStatusBadge";
 import { formatMoney, type ProcurementRequest } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 /** View-only procurement list for Finance HOD. */
@@ -78,15 +82,21 @@ export function FinanceProcurementPanel({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {request.title}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {request.title}
+                      </h3>
+                      <ProcurementCategoryBadge category={request.category ?? "IT"} />
+                    </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
-                      Qty {request.quantity} · {request.requestedBy.fullName}
+                      Qty {request.quantity} · {formatStaffCardName(request.requestedBy)}
                       {request.linkedTicket ? ` · ${request.linkedTicket.ticketNo}` : ""}
                     </p>
                   </div>
-                  <ProcurementStatusBadge status={request.status} />
+                  <ProcurementStatusBadge
+                    status={request.status}
+                    category={request.category ?? "IT"}
+                  />
                 </div>
                 <p className="mt-2 font-sans text-sm text-slate-600 dark:text-slate-300">
                   {request.description}

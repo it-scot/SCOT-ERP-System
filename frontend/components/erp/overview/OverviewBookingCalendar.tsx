@@ -1,0 +1,193 @@
+"use client";
+
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { BookingDetailDialog } from "@/components/erp/bookings/BookingDetailView";
+import { BookingMonthCalendar } from "@/components/erp/bookings/BookingMonthCalendar";
+import { useMyBookings } from "@/hooks/use-bookings";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useManagedHolidays } from "@/hooks/use-managed-holidays";
+import {
+  addDateKey,
+  addMonthsKey,
+  colomboDateKey,
+  formatMonthHeading,
+  monthEndKey,
+  monthStartKey,
+  type BookingRecord,
+} from "@/lib/bookings";
+import type { UserDetail } from "@/lib/users";
+
+/**
+ * Personal month calendar for Employee / HOD / COO Overview.
+ * Shows only the logged-in user’s bookings, public/company holidays, and
+ * regular off days from their working shift — not the campus-wide schedule.
+ *
+ * TODO(google-calendar): When Google Calendar OAuth is connected, merge the
+ * employee’s synced Google Calendar events into the day cells (distinct color
+ * + legend entry). Do not replace bookings/holidays/off-days; layer them on.
+ */
+export function OverviewBookingCalendar() {
+  const router = useRouter();
+  const { user, detail } = useDashboardActor();
+  const userId = user?.id ?? null;
+  const [monthDate, setMonthDate] = useState(() => colomboDateKey());
+  const [focus, setFocus] = useState<BookingRecord | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const monthFrom = monthStartKey(monthDate);
+  const monthTo = monthEndKey(monthDate);
+  const holidayFrom = addDateKey(monthFrom, -7);
+  const holidayTo = addDateKey(monthTo, 7);
+
+  const mineQuery = useMyBookings(userId);
+  const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
+
+  const assignedShift =
+    detail?.shift ??
+    (user && "shift" in user ? (user as UserDetail).shift : null);
+  /** Prefer work_schedules non-working days; fall back to shift.offDays (Sat/Sun). */
+  const offDays = useMemo(() => {
+    const schedules = detail?.workSchedules;
+    if (schedules?.length) {
+      return schedules.filter((row) => !row.isWorking).map((row) => row.dayOfWeek);
+    }
+    return assignedShift?.offDays ?? [6, 7];
+  }, [assignedShift?.offDays, detail?.workSchedules]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  /** Own confirmed bookings that overlap the visible month (no campus-wide feed). */
+  const bookings = useMemo(() => {
+    const monthStartMs = new Date(`${monthFrom}T00:00:00+05:30`).getTime();
+    const monthEndMs =
+      new Date(`${monthTo}T00:00:00+05:30`).getTime() + 24 * 60 * 60 * 1000;
+    const rows = (mineQuery.data ?? []).filter((booking) => {
+      if (booking.status !== "CONFIRMED") return false;
+      if (userId) {
+        const onTheirCalendar =
+          booking.userId === userId ||
+          (booking.bookedFor ?? []).some((entry) => entry.user.id === userId);
+        if (!onTheirCalendar) return false;
+      }
+      const start = new Date(booking.startDateTime).getTime();
+      const end = new Date(booking.endDateTime).getTime();
+      return end > monthStartMs && start < monthEndMs;
+    });
+    return rows.sort((a, b) => a.startDateTime.localeCompare(b.startDateTime));
+  }, [mineQuery.data, monthFrom, monthTo, userId]);
+
+  /** Company / campus holidays only (purple). Public holidays come from Sri Lanka static list (amber). */
+  const companyHolidays = useMemo(
+    () =>
+      (managedHolidaysQuery.data ?? []).filter(
+        (holiday) =>
+          holiday.type === "COMPANY_DECLARED" || holiday.type === "EVENT",
+      ),
+    [managedHolidaysQuery.data],
+  );
+
+  const loading = Boolean(userId) && mineQuery.isLoading;
+  const error = mineQuery.isError;
+
+  return (
+    <section className="mt-8">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-label="Previous month"
+            onClick={() => setMonthDate((current) => addMonthsKey(current, -1))}
+            className="grid size-9 cursor-pointer place-items-center rounded-lg border border-slate-200 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:hover:bg-slate-800"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <div className="min-w-0">
+            <p className="truncate font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {formatMonthHeading(monthDate)}
+            </p>
+            <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
+              My calendar · Asia/Colombo
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Next month"
+            onClick={() => setMonthDate((current) => addMonthsKey(current, 1))}
+            className="grid size-9 cursor-pointer place-items-center rounded-lg border border-slate-200 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:hover:bg-slate-800"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMonthDate(colomboDateKey())}
+            className="h-9 cursor-pointer rounded-lg border border-slate-200 px-3 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600"
+          >
+            Today
+          </button>
+        </div>
+        <Link
+          href="/bookings"
+          className="text-xs font-medium text-steel hover:underline dark:text-primary"
+        >
+          Open Bookings
+        </Link>
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-sans text-[10px] text-slate-600 sm:text-[11px] dark:text-slate-400">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-blue-500" aria-hidden />
+          My bookings
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-amber-500" aria-hidden />
+          Public holiday
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-violet-500" aria-hidden />
+          Company holiday
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-slate-400" aria-hidden />
+          Off day
+        </span>
+      </div>
+
+      <div className="glass rounded-2xl p-3 sm:p-4">
+        <BookingMonthCalendar
+          personal
+          compact
+          monthDate={monthDate}
+          bookings={bookings}
+          loading={loading}
+          error={error}
+          userFilter={userId ?? ""}
+          leadHoursList={[]}
+          managedHolidays={companyHolidays}
+          offDays={offDays}
+          now={nowMs}
+          onRetry={() => {
+            void mineQuery.refetch();
+          }}
+          onOpenDay={(day) => {
+            if (!day) return;
+            router.push(`/bookings?date=${encodeURIComponent(day)}`);
+          }}
+          onOpenBooking={(booking) => setFocus(booking)}
+        />
+      </div>
+
+      <BookingDetailDialog
+        booking={focus}
+        canCancel={false}
+        onClose={() => setFocus(null)}
+        onCancel={() => setFocus(null)}
+      />
+    </section>
+  );
+}

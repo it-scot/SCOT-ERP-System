@@ -83,7 +83,6 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     eyebrow: "Chief Operating Officer",
     email: "coo@scot.lk",
     lookupEmails: ["coo@scot.lk"],
-    employeeId: "407",
   },
 };
 
@@ -100,11 +99,11 @@ export type EmployeeSwitcherProfile = {
 export const EMPLOYEE_SWITCHER_PROFILES: EmployeeSwitcherProfile[] = [
   {
     key: "me",
-    label: "Employee · ME",
+    label: "Employee · Mechanical Engineering",
     shortLabel: "Employee ME",
     email: "employee.me@scot.lk",
     employeeId: "406",
-    department: "ME",
+    department: "Mechanical Engineering",
   },
   {
     key: "me-kasun",
@@ -112,7 +111,7 @@ export const EMPLOYEE_SWITCHER_PROFILES: EmployeeSwitcherProfile[] = [
     shortLabel: "Employee Kasun",
     email: "kasun.rathnayake@scot.lk",
     employeeId: "167",
-    department: "ME",
+    department: "Mechanical Engineering",
   },
   {
     key: "marketing",
@@ -153,11 +152,11 @@ export type HodSwitcherProfile = {
 export const HOD_SWITCHER_PROFILES: HodSwitcherProfile[] = [
   {
     key: "me",
-    label: "HOD · ME",
+    label: "HOD · Mechanical Engineering",
     shortLabel: "HOD ME",
     email: "hod.test@scot.lk",
     employeeId: "41",
-    department: "ME",
+    department: "Mechanical Engineering",
   },
   {
     key: "marketing",
@@ -235,17 +234,84 @@ export function canManageRoleLimits(view: DashboardView) {
   return view === "DI" || view === "HR";
 }
 
+/** Working shifts — HR Settings only. */
+export function canManageWorkingShifts(view: DashboardView) {
+  return view === "HR";
+}
+
+/** Campus holiday calendar (HR-managed, shown on Bookings Month view) — HR only. */
+export function canManageCampusHolidays(view: DashboardView) {
+  return view === "HR";
+}
+
+/** Booking lead times — DI Settings only. */
+export function canManageBookingLeadTimes(view: DashboardView) {
+  return view === "DI";
+}
+
+/** Classroom catalog (name, building, seats, built-in facilities, active) — DI and Admin & Logistics. */
+export function canManageClassrooms(view: DashboardView) {
+  return view === "DI" || view === "ADMIN_LOGISTICS";
+}
+
 /** Whether Settings has any editable sections for this dashboard. */
 export function hasSettingsSections(view: DashboardView) {
   return (
     canManageUploadLimits(view) ||
     canManageCampusLogo(view) ||
     canManageLeavePolicy(view) ||
-    canManageRoleLimits(view)
+    canManageRoleLimits(view) ||
+    canManageWorkingShifts(view) ||
+    canManageBookingLeadTimes(view)
   );
 }
 
 export function isStaffDashboard(view: DashboardView) {
+  return view === "EMPLOYEE" || view === "HOD";
+}
+
+/** Leave Approvals (supervisor queue) or HR Leave register. */
+export function canAccessLeaveApprovals(view: DashboardView) {
+  return (
+    view === "EMPLOYEE" ||
+    view === "HOD" ||
+    view === "COO" ||
+    view === "HR"
+  );
+}
+
+/** Personal employee modules (profile, attendance, leaves, tasks, my assets) — staff + COO. */
+export function canAccessEmployeeSelfService(view: DashboardView) {
+  return view === "EMPLOYEE" || view === "HOD" || view === "COO";
+}
+
+/** Classroom/facility bookings (Booking + My Bookings). All Bookings stays Admin & Logistics only. */
+export function canAccessBookings(view: DashboardView) {
+  return (
+    view === "EMPLOYEE" ||
+    view === "HOD" ||
+    view === "COO" ||
+    view === "HR" ||
+    view === "DI" ||
+    view === "ADMIN_LOGISTICS"
+  );
+}
+
+/**
+ * Admin-style booking ops on the schedule (filter by user, cancel any booking).
+ * All Bookings list remains Admin & Logistics only.
+ */
+export function canManageBookingOps(view: DashboardView) {
+  return view === "ADMIN_LOGISTICS" || view === "HR" || view === "DI";
+}
+
+/** Evaluation placeholder — visible on every dashboard (role-based content later). */
+export function canSeeEvaluation(view: DashboardView) {
+  return DASHBOARD_VIEWS.includes(view);
+}
+
+/** Requests placeholder — Employee and HOD only for now. */
+export function canSeeRequests(view: DashboardView) {
   return view === "EMPLOYEE" || view === "HOD";
 }
 

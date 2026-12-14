@@ -7,10 +7,16 @@ import {
   Title,
 } from '@prisma/client';
 import ExcelJS from 'exceljs';
+import {
+  allowsEitherStaffIdFormat,
+  staffIdMatchesStatus,
+  usesTemporaryStaffId,
+} from './staff-id.util';
 
 /** Required columns first, then optional — matches Excel template order. */
 export const STAFF_IMPORT_REQUIRED_HEADERS = [
   'employeeId',
+  'employmentStatus',
   'title',
   'gender',
   'fullName',
@@ -19,27 +25,29 @@ export const STAFF_IMPORT_REQUIRED_HEADERS = [
   'role',
   'designation',
   'staffType',
-  'employmentStatus',
+  'dateJoined',
 ] as const;
 
 export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   'firstName',
   'lastName',
+  'nic',
   'phone',
-  'personalEmail',
   'epfName',
-  'dateJoined',
+  /** Staff ID of the supervisor (not CUID). Blank → auto-link to department HOD. */
+  'supervisorId',
+  'probationEndDate',
   'resignedDate',
   'dateOfBirth',
-  'nic',
-  'address',
   'maritalStatus',
+  'address',
   'emergencyContact',
   'emergencyRelationship',
   'emergencyPhone',
+  'personalEmail',
   'passportNumber',
   'landline',
-  'personalMobile2',
+  'personalMobile',
   'permanentAddress',
   'temporaryAddress',
   'medicalConditions',
@@ -49,13 +57,17 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   'bankName',
   'bankAccountNumber',
   'bankBranch',
+  'spouseTitle',
   'spouseName',
   'spouseNic',
   'spouseDateOfBirth',
   'spouseMobile',
+  'spouseMobile2',
+  'spouseLandline',
   'spouseWorkplace',
   'spouseDesignation',
   'spouseRelationship',
+  'spouseAddress',
   'spouseWorkplaceAddress',
   'child1Name',
   'child1DateOfBirth',
@@ -125,8 +137,11 @@ export type ParsedStaffImportRow = {
   status: EmploymentStatus;
   designation: string;
   epfName?: string;
+  /** Supervisor Staff ID from the sheet (resolved to user CUID on import). */
+  supervisorStaffId?: string;
   gender: Gender;
-  dateJoined?: string;
+  dateJoined: string;
+  probationEndDate?: string;
   resignedDate?: string;
   dateOfBirth?: string;
   nic?: string;
@@ -137,7 +152,7 @@ export type ParsedStaffImportRow = {
   emergencyPhone?: string;
   passportNumber?: string;
   landline?: string;
-  personalMobile2?: string;
+  personalMobile?: string;
   permanentAddress?: string;
   temporaryAddress?: string;
   medicalConditions?: string;
@@ -147,13 +162,17 @@ export type ParsedStaffImportRow = {
   bankName?: string;
   bankAccountNumber?: string;
   bankBranch?: string;
+  spouseTitle?: Title;
   spouseName?: string;
   spouseNic?: string;
   spouseDateOfBirth?: string;
   spouseMobile?: string;
+  spouseMobile2?: string;
+  spouseLandline?: string;
   spouseWorkplace?: string;
   spouseDesignation?: string;
   spouseRelationship?: string;
+  spouseAddress?: string;
   spouseWorkplaceAddress?: string;
   children: ParsedStaffImportChild[];
   secondaryRoles: ParsedStaffImportSecondaryRole[];
@@ -166,22 +185,130 @@ export const ROLE_VALUES: Role[] = [
   Role.CFO,
   Role.CAO,
   Role.HOD,
+  Role.DEPUTY_HOD,
   Role.EMPLOYEE,
 ];
 
 const ADMIN_ROLE_VALUES = new Set<string>(['HR', 'DI', 'ADMIN_LOGISTICS']);
 export const STAFF_TYPE_VALUES = Object.values(StaffType);
 export const GENDER_VALUES = Object.values(Gender);
-export const MARITAL_VALUES = Object.values(MaritalStatus);
-export const EMPLOYMENT_STATUS_VALUES = Object.values(EmploymentStatus);
-export const TITLE_VALUES = Object.values(Title);
+/** Matches staff form — no OTHER. */
+export const MARITAL_VALUES: MaritalStatus[] = [
+  MaritalStatus.SINGLE,
+  MaritalStatus.MARRIED,
+  MaritalStatus.DIVORCED,
+  MaritalStatus.WIDOWED,
+];
+/** Matches staff form — no ACTIVE / ON_LEAVE. PROBATION displays as Probationary. */
+export const EMPLOYMENT_STATUS_VALUES: EmploymentStatus[] = [
+  EmploymentStatus.PERMANENT,
+  EmploymentStatus.PROBATION,
+  EmploymentStatus.CONTRACT,
+  EmploymentStatus.INTERN,
+  EmploymentStatus.TRAINEE,
+  EmploymentStatus.RESIGNED,
+  EmploymentStatus.TERMINATED,
+  EmploymentStatus.DISMISSED,
+];
 
-const ROLE_SET = new Set<string>(ROLE_VALUES);
+/** Display labels for Excel dropdowns (keep in sync with frontend STATUS_LABELS). */
+export const EMPLOYMENT_STATUS_LABELS: Record<EmploymentStatus, string> = {
+  [EmploymentStatus.PERMANENT]: 'Permanent',
+  [EmploymentStatus.PROBATION]: 'Probationary',
+  [EmploymentStatus.CONTRACT]: 'Contract',
+  [EmploymentStatus.INTERN]: 'Intern',
+  [EmploymentStatus.TRAINEE]: 'Trainee',
+  [EmploymentStatus.ACTIVE]: 'Active',
+  [EmploymentStatus.ON_LEAVE]: 'On Leave',
+  [EmploymentStatus.RESIGNED]: 'Resigned',
+  [EmploymentStatus.TERMINATED]: 'Terminated',
+  [EmploymentStatus.DISMISSED]: 'Dismissed',
+};
+
+/** Legacy department names accepted on import. */
+const DEPARTMENT_ALIASES: Record<string, string> = {
+  business: 'School of Business Management',
+  'business management': 'School of Business Management',
+};
+
+/** Legacy designation names accepted on import. */
+const DESIGNATION_ALIASES: Record<string, string> = {
+  'intern-front office': 'Front Office (Intern)',
+  'junior front office executive': 'Front Office Junior Executive',
+  'junior qa executive': 'QA Junior Executive',
+  'junior student support executive': 'Student Support Junior Executive',
+  'head of': 'Manager',
+  'head of business management': 'Manager',
+  'head of business studies': 'Manager',
+  'head of mechanical engineering': 'Manager',
+  'lecturer — mechanical engineering': 'Lecturer - Grade II',
+  'lecturer - mechanical engineering': 'Lecturer - Grade II',
+  'front office executive': 'Front Office Executive',
+};
+
+/**
+ * Map import text to EmploymentStatus.
+ * Accepts enum codes and labels (Probation / Probationary → PROBATION).
+ */
+export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
+  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const aliases: Record<string, EmploymentStatus> = {
+    PERMANENT: EmploymentStatus.PERMANENT,
+    PROBATION: EmploymentStatus.PROBATION,
+    PROBATIONARY: EmploymentStatus.PROBATION,
+    CONTRACT: EmploymentStatus.CONTRACT,
+    INTERN: EmploymentStatus.INTERN,
+    TRAINEE: EmploymentStatus.TRAINEE,
+    ACTIVE: EmploymentStatus.ACTIVE,
+    ON_LEAVE: EmploymentStatus.ON_LEAVE,
+    ONLEAVE: EmploymentStatus.ON_LEAVE,
+    RESIGNED: EmploymentStatus.RESIGNED,
+    TERMINATED: EmploymentStatus.TERMINATED,
+    DISMISSED: EmploymentStatus.DISMISSED,
+  };
+  return aliases[key] ?? null;
+}
+
+function normalizeRoleToken(raw: string) {
+  return raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+}
+
+export const TITLE_VALUES = Object.values(Title);
+export const SPOUSE_TITLE_VALUES: Title[] = [
+  Title.MR,
+  Title.MRS,
+  Title.MS,
+  Title.MISS,
+  Title.DR,
+  Title.REV,
+];
+/** Sri Lankan banks (A–Z) — keep in sync with frontend/lib/sri-lanka-banks.ts */
+export const BANK_VALUES = [
+  'Amana Bank',
+  'Bank of Ceylon',
+  'Cargills Bank',
+  'Commercial Bank',
+  'DFCC Bank',
+  'Hatton National Bank',
+  'National Development Bank',
+  'National Savings Bank',
+  'Nations Trust Bank',
+  'Pan Asia Bank',
+  "People's Bank",
+  'Sampath Bank',
+  'Seylan Bank',
+  'Union Bank',
+] as const;
+
+const ROLE_SET = new Set<string>(ROLE_VALUES.map(String));
 const STAFF_TYPE_SET = new Set<string>(STAFF_TYPE_VALUES);
 const GENDER_SET = new Set<string>(GENDER_VALUES);
 const MARITAL_SET = new Set<string>(MARITAL_VALUES);
-const EMPLOYMENT_SET = new Set<string>(EMPLOYMENT_STATUS_VALUES);
 const TITLE_SET = new Set<string>(TITLE_VALUES);
+const SPOUSE_TITLE_SET = new Set<string>(SPOUSE_TITLE_VALUES);
+const BANK_LOOKUP = new Map(
+  BANK_VALUES.map((name) => [name.toLowerCase(), name] as const),
+);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -190,9 +317,18 @@ const HEADER_ALIASES: Record<string, StaffImportHeader> = {
   emergencyName: 'emergencyContact',
   emergencyRelation: 'emergencyRelationship',
   resignedAt: 'resignedDate',
+  resignedTerminatedDate: 'resignedDate',
   employmentStatus: 'employmentStatus',
+  officialPhone: 'phone',
+  personalMobile2: 'personalMobile',
   spousePhone: 'spouseMobile',
+  spouseMobile1: 'spouseMobile',
+  'Supervisor ID': 'supervisorId',
+  supervisorStaffId: 'supervisorId',
+  supervisorEmployeeId: 'supervisorId',
 };
+
+const STAFF_ID_RE = /^(\d+|T\d+)$/i;
 
 /** Google Form / Sheet export columns that must never map or error. */
 function isIgnoredImportHeader(name: string) {
@@ -398,9 +534,9 @@ export function parseAndValidateStaffTable(
     const fullName = getCell(line, 'fullName');
     const emailRaw = getCell(line, 'email').toLowerCase();
     const departmentRaw = getCell(line, 'department');
-    const roleRaw = getCell(line, 'role').toUpperCase();
+    const roleRaw = normalizeRoleToken(getCell(line, 'role'));
     const staffTypeRaw = getCell(line, 'staffType').toUpperCase();
-    const employmentRaw = getCell(line, 'employmentStatus').toUpperCase();
+    const employmentRaw = getCell(line, 'employmentStatus');
     const genderRaw = getCell(line, 'gender').toUpperCase();
     const employeeIdRaw = getCell(line, 'employeeId');
     const firstName = getCell(line, 'firstName');
@@ -447,7 +583,11 @@ export function parseAndValidateStaffTable(
       });
     }
 
-    const matchedDept = deptLookup.get(departmentRaw.toLowerCase());
+    const deptKey = departmentRaw.toLowerCase();
+    const aliasedDept = DEPARTMENT_ALIASES[deptKey];
+    const matchedDept =
+      deptLookup.get(deptKey) ??
+      (aliasedDept ? deptLookup.get(aliasedDept.toLowerCase()) : undefined);
     if (!departmentRaw) {
       errors.push({ row: rowNum, field: 'department', message: 'department is required' });
     } else if (!matchedDept) {
@@ -479,7 +619,11 @@ export function parseAndValidateStaffTable(
     if (!designationRaw) {
       errors.push({ row: rowNum, field: 'designation', message: 'designation is required' });
     } else {
-      const matched = designationLookup.get(designationRaw.toLowerCase());
+      const designationKey = designationRaw.toLowerCase();
+      const aliased = DESIGNATION_ALIASES[designationKey];
+      const matched =
+        designationLookup.get(designationKey) ??
+        (aliased ? designationLookup.get(aliased.toLowerCase()) : undefined);
       if (!matched) {
         errors.push({
           row: rowNum,
@@ -502,24 +646,25 @@ export function parseAndValidateStaffTable(
     }
 
     let status: EmploymentStatus | undefined;
+    const parsedStatus = parseEmploymentStatus(employmentRaw);
     if (!employmentRaw) {
       errors.push({
         row: rowNum,
         field: 'employmentStatus',
         message: 'employmentStatus is required',
       });
-    } else if (!EMPLOYMENT_SET.has(employmentRaw)) {
+    } else if (!parsedStatus || !EMPLOYMENT_STATUS_VALUES.includes(parsedStatus)) {
       errors.push({
         row: rowNum,
         field: 'employmentStatus',
         message: invalidEnumMessage(
           'employmentStatus',
           employmentRaw,
-          EMPLOYMENT_STATUS_VALUES,
+          EMPLOYMENT_STATUS_VALUES.map((value) => EMPLOYMENT_STATUS_LABELS[value]),
         ),
       });
     } else {
-      status = employmentRaw as EmploymentStatus;
+      status = parsedStatus;
     }
 
     let gender: Gender | undefined;
@@ -536,26 +681,36 @@ export function parseAndValidateStaffTable(
     }
 
     if (employeeIdRaw) {
-      if (!/^\d+$/.test(employeeIdRaw)) {
+      const normalizedId = employeeIdRaw.trim().toUpperCase();
+      const idOk =
+        parsedStatus != null
+          ? staffIdMatchesStatus(normalizedId, parsedStatus)
+          : /^(\d+|T\d+)$/.test(normalizedId);
+      if (!idOk) {
         errors.push({
           row: rowNum,
           field: 'employeeId',
-          message: 'employeeId must contain numbers only',
+          message:
+            parsedStatus != null && usesTemporaryStaffId(parsedStatus)
+              ? 'employeeId must look like T1, T2, T11 for Intern / Trainee / Contract'
+              : parsedStatus != null && allowsEitherStaffIdFormat(parsedStatus)
+                ? 'employeeId must be digits (56) or temporary T# (T1) for Resigned / Terminated / Dismissed'
+                : 'employeeId must contain numbers only for this employment status',
         });
-      } else if (options.existingEmployeeIds.has(employeeIdRaw)) {
+      } else if (options.existingEmployeeIds.has(normalizedId)) {
         errors.push({
           row: rowNum,
           field: 'employeeId',
-          message: `Staff ID already exists: ${employeeIdRaw}`,
+          message: `Staff ID already exists: ${normalizedId}`,
         });
-      } else if (seenEmployeeIds.has(employeeIdRaw)) {
+      } else if (seenEmployeeIds.has(normalizedId)) {
         errors.push({
           row: rowNum,
           field: 'employeeId',
-          message: `Duplicate Staff ID in file: ${employeeIdRaw}`,
+          message: `Duplicate Staff ID in file: ${normalizedId}`,
         });
       } else {
-        seenEmployeeIds.add(employeeIdRaw);
+        seenEmployeeIds.add(normalizedId);
       }
     }
     const maritalStatus = optionalEnum<MaritalStatus>(
@@ -566,10 +721,25 @@ export function parseAndValidateStaffTable(
       rowNum,
       errors,
     );
+    const spouseTitle = optionalEnum<Title>(
+      getCell(line, 'spouseTitle'),
+      SPOUSE_TITLE_SET,
+      SPOUSE_TITLE_VALUES,
+      'spouseTitle',
+      rowNum,
+      errors,
+    );
 
     const dateJoined = requireDate(
       getCell(line, 'dateJoined'),
       'dateJoined',
+      rowNum,
+      errors,
+      true,
+    );
+    const probationEndDate = requireDate(
+      getCell(line, 'probationEndDate'),
+      'probationEndDate',
       rowNum,
       errors,
       false,
@@ -603,6 +773,21 @@ export function parseAndValidateStaffTable(
         field: 'personalEmail',
         message: 'personalEmail is invalid',
       });
+    }
+
+    const bankNameRaw = getCell(line, 'bankName');
+    let bankName: string | undefined;
+    if (bankNameRaw) {
+      const matchedBank = BANK_LOOKUP.get(bankNameRaw.toLowerCase());
+      if (!matchedBank) {
+        errors.push({
+          row: rowNum,
+          field: 'bankName',
+          message: invalidEnumMessage('bankName', bankNameRaw, [...BANK_VALUES]),
+        });
+      } else {
+        bankName = matchedBank;
+      }
     }
 
     const children: ParsedStaffImportChild[] = [];
@@ -678,14 +863,40 @@ export function parseAndValidateStaffTable(
       secondaryRoles.push({ role, effectiveDate, endDate });
     }
 
+    const supervisorRaw = getCell(line, 'supervisorId');
+    let supervisorStaffId: string | undefined;
+    if (supervisorRaw) {
+      const normalizedSupervisor = supervisorRaw.trim().toUpperCase();
+      if (!STAFF_ID_RE.test(normalizedSupervisor)) {
+        errors.push({
+          row: rowNum,
+          field: 'supervisorId',
+          message:
+            'supervisorId must be a Staff ID (digits like 56, or temporary T# like T1)',
+        });
+      } else {
+        supervisorStaffId = normalizedSupervisor;
+        const ownId = employeeIdRaw ? employeeIdRaw.trim().toUpperCase() : '';
+        if (ownId && supervisorStaffId === ownId) {
+          errors.push({
+            row: rowNum,
+            field: 'supervisorId',
+            message: 'supervisorId cannot be the same as employeeId',
+          });
+        }
+      }
+    }
+
     if (emailRaw && EMAIL_RE.test(emailRaw)) seenEmails.add(emailRaw);
 
     const rowHadErrors = errors.some((e) => e.row === rowNum);
-    if (rowHadErrors) continue;
+    if (rowHadErrors || !dateJoined) continue;
 
     rows.push({
       row: rowNum,
-      employeeId: employeeIdRaw || undefined,
+      employeeId: employeeIdRaw
+        ? employeeIdRaw.trim().toUpperCase()
+        : undefined,
       title: title!,
       fullName,
       firstName: firstName || undefined,
@@ -699,8 +910,10 @@ export function parseAndValidateStaffTable(
       status: status!,
       designation: designation!,
       epfName: getCell(line, 'epfName') || undefined,
+      supervisorStaffId,
       gender: gender!,
       dateJoined,
+      probationEndDate,
       resignedDate,
       dateOfBirth,
       nic: getCell(line, 'nic') || undefined,
@@ -711,23 +924,27 @@ export function parseAndValidateStaffTable(
       emergencyPhone: getCell(line, 'emergencyPhone') || undefined,
       passportNumber: getCell(line, 'passportNumber') || undefined,
       landline: getCell(line, 'landline') || undefined,
-      personalMobile2: getCell(line, 'personalMobile2') || undefined,
+      personalMobile: getCell(line, 'personalMobile') || undefined,
       permanentAddress: getCell(line, 'permanentAddress') || undefined,
       temporaryAddress: getCell(line, 'temporaryAddress') || undefined,
       medicalConditions: getCell(line, 'medicalConditions') || undefined,
       allergies: getCell(line, 'allergies') || undefined,
       doctorName: getCell(line, 'doctorName') || undefined,
       doctorPhone: getCell(line, 'doctorPhone') || undefined,
-      bankName: getCell(line, 'bankName') || undefined,
+      bankName,
       bankAccountNumber: getCell(line, 'bankAccountNumber') || undefined,
       bankBranch: getCell(line, 'bankBranch') || undefined,
+      spouseTitle,
       spouseName: getCell(line, 'spouseName') || undefined,
       spouseNic: getCell(line, 'spouseNic') || undefined,
       spouseDateOfBirth,
       spouseMobile: getCell(line, 'spouseMobile') || undefined,
+      spouseMobile2: getCell(line, 'spouseMobile2') || undefined,
+      spouseLandline: getCell(line, 'spouseLandline') || undefined,
       spouseWorkplace: getCell(line, 'spouseWorkplace') || undefined,
       spouseDesignation: getCell(line, 'spouseDesignation') || undefined,
       spouseRelationship: getCell(line, 'spouseRelationship') || undefined,
+      spouseAddress: getCell(line, 'spouseAddress') || undefined,
       spouseWorkplaceAddress: getCell(line, 'spouseWorkplaceAddress') || undefined,
       children,
       secondaryRoles,
@@ -736,6 +953,22 @@ export function parseAndValidateStaffTable(
 
   if (table.length < 2 && errors.length === 0) {
     errors.push({ row: 0, message: 'File has headers but no data rows' });
+  }
+
+  // Supervisor Staff IDs must already exist or appear as employeeId in this file.
+  const knownStaffIds = new Set<string>([
+    ...options.existingEmployeeIds,
+    ...seenEmployeeIds,
+  ]);
+  for (const row of rows) {
+    if (!row.supervisorStaffId) continue;
+    if (!knownStaffIds.has(row.supervisorStaffId)) {
+      errors.push({
+        row: row.row,
+        field: 'supervisorId',
+        message: `Unknown Supervisor ID "${row.supervisorStaffId}". Use an existing Staff ID or one from this file.`,
+      });
+    }
   }
 
   return { rows, errors };

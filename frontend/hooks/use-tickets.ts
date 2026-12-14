@@ -22,6 +22,7 @@ import {
   type TicketPriority,
   type TicketSolvingType,
   type TicketStatus,
+  formatAssignees,
   type TicketsFilters,
 } from "@/lib/tickets";
 import type { Role } from "@/lib/users";
@@ -185,7 +186,7 @@ export function useAssignTicket(actorUserId: string | null) {
       invalidateTicketViews(queryClient, actorUserId ?? undefined);
       toast.success(
         ticket.assignees.length > 0
-          ? `${ticket.ticketNo} assigned to ${ticket.assignees.map((person) => person.fullName).join(", ")}`
+          ? `${ticket.ticketNo} assigned to ${formatAssignees(ticket.assignees)}`
           : `${ticket.ticketNo} unassigned`,
       );
     },

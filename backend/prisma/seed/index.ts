@@ -6,18 +6,22 @@
  */
 /// <reference types="node" />
 import { seedAdminAccounts } from './admin-accounts';
+import { seedBookings } from './bookings';
 import { prisma } from './client';
 import { seedDepartments } from './departments';
 import { seedDesignations } from './designations';
 import { ensureSingleActiveCoo } from './ensure-single-coo';
 import { seedRoleLimits } from './role-limits';
+import { seedShifts } from './shifts';
+import { syncAllWorkSchedulesFromShifts } from './sync-work-schedules';
 import { seedTestUsers } from './test-users';
 
 async function main(): Promise<void> {
   await seedDepartments(prisma);
   await seedDesignations(prisma);
   await seedRoleLimits(prisma);
-  await seedAdminAccounts(prisma);
+  const shiftIds = await seedShifts(prisma);
+  await seedAdminAccounts(prisma, shiftIds);
 
   await prisma.systemSettings.upsert({
     where: { id: 'default' },
@@ -35,17 +39,22 @@ async function main(): Promise<void> {
     create: { name: 'Attendance', isActive: true },
   });
 
+  await seedBookings(prisma);
+
   const seedTest =
     process.env.SEED_TEST_USERS === '1' ||
     process.env.SEED_TEST_USERS === 'true';
 
   if (seedTest) {
-    await seedTestUsers(prisma);
+    await seedTestUsers(prisma, shiftIds);
   } else {
     console.log(
       'Skipped test users (set SEED_TEST_USERS=1 to include demo staff + sample data).',
     );
   }
+
+  const synced = await syncAllWorkSchedulesFromShifts(prisma);
+  console.log(`Synced work schedules from assigned shifts for ${synced} staff`);
 
   // Role Limits: only one active COO (prefer coo@scot.lk; resign extras).
   await ensureSingleActiveCoo(prisma);

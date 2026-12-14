@@ -14,10 +14,13 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Role } from '@prisma/client';
+import { getEnv } from '../config/env';
 import { CreateUserDto } from './dto/create-user.dto';
+import { ImportUsersDto } from './dto/import-users.dto';
 import { FindMeQueryDto } from './dto/find-me-query.dto';
 import { FindUsersQueryDto } from './dto/find-users-query.dto';
+import { CheckEmployeeIdQueryDto } from './dto/check-employee-id-query.dto';
+import { NextEmployeeIdQueryDto } from './dto/next-employee-id-query.dto';
 import { ReactivateUserDto } from './dto/reactivate-user.dto';
 import { RemoveUserQueryDto } from './dto/remove-user-query.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -30,6 +33,14 @@ type UploadedCsv = {
   mimetype?: string;
   size?: number;
 };
+
+function importFileSizeLimitBytes() {
+  try {
+    return Math.round(getEnv().maxImportFileSizeMB * 1024 * 1024);
+  } catch {
+    return 2 * 1024 * 1024;
+  }
+}
 
 @Controller('users')
 export class UserController {
@@ -46,12 +57,33 @@ export class UserController {
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 2 * 1024 * 1024 },
+      limits: { fileSize: importFileSizeLimitBytes() },
+      fileFilter: (_req, file, callback) => {
+        const name = (file.originalname ?? '').toLowerCase();
+        const mime = (file.mimetype ?? '').toLowerCase();
+        const looksCsv =
+          name.endsWith('.csv') ||
+          mime.includes('csv') ||
+          mime === 'text/plain';
+        const looksXlsx =
+          name.endsWith('.xlsx') ||
+          name.endsWith('.xls') ||
+          mime.includes('spreadsheetml') ||
+          mime === 'application/vnd.ms-excel';
+        if (!looksCsv && !looksXlsx) {
+          callback(
+            new BadRequestException('File must be .xlsx or .csv') as Error,
+            false,
+          );
+          return;
+        }
+        callback(null, true);
+      },
     }),
   )
   importFile(
     @UploadedFile() file: UploadedCsv | undefined,
-    @Body('actorRole') actorRole?: Role,
+    @Body() body: ImportUsersDto,
   ) {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Import file is required');
@@ -73,7 +105,7 @@ export class UserController {
     return this.userService.importFromFile(
       file.buffer,
       file.originalname ?? (looksXlsx ? 'import.xlsx' : 'import.csv'),
-      actorRole,
+      body.actorRole,
     );
   }
 
@@ -89,8 +121,17 @@ export class UserController {
 
   /** Must stay above `:id` so "next-employee-id" is not treated as an id. */
   @Get('next-employee-id')
-  peekNextEmployeeId() {
-    return this.userService.peekNextEmployeeId();
+  peekNextEmployeeId(@Query() query: NextEmployeeIdQueryDto) {
+    return this.userService.peekNextEmployeeId(query.status);
+  }
+
+  /** Must stay above `:id` — Step 1 uniqueness check before leaving Basic. */
+  @Get('check-employee-id')
+  checkEmployeeId(@Query() query: CheckEmployeeIdQueryDto) {
+    return this.userService.checkEmployeeIdAvailable(
+      query.employeeId,
+      query.excludeUserId,
+    );
   }
 
   /** Must stay above `:id` — dashboard switcher only (not Staff Directory). */

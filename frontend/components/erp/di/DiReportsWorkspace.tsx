@@ -63,6 +63,8 @@ import {
   thisWeekRange,
   WORK_LOG_TYPE_LABELS,
 } from "@/lib/work-logs";
+import { DatePicker } from "@/components/ui/date-picker";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -177,13 +179,20 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
   const staffSolvedChart = useMemo(() => {
     return [...(report?.staff ?? [])]
       .filter((row) => row.ticketsSolved > 0)
-      .sort((a, b) => b.ticketsSolved - a.ticketsSolved || a.fullName.localeCompare(b.fullName))
+      .sort(
+        (a, b) =>
+          b.ticketsSolved - a.ticketsSolved ||
+          formatStaffCardName(a).localeCompare(formatStaffCardName(b)),
+      )
       .slice(0, 10)
-      .map((row) => ({
-        name: row.fullName.split(" ")[0] ?? row.fullName,
-        fullName: row.fullName,
-        solved: row.ticketsSolved,
-      }));
+      .map((row) => {
+        const displayName = formatStaffCardName(row);
+        return {
+          name: displayName.split(" ")[0] ?? displayName,
+          fullName: displayName,
+          solved: row.ticketsSolved,
+        };
+      });
   }, [report?.staff]);
 
   const exportPdf = async () => {
@@ -259,18 +268,16 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
           </select>
           {preset === "custom" && (
             <>
-              <input
-                type="date"
+              <DatePicker
                 value={from}
-                onChange={(event) => setFrom(event.target.value)}
-                className={field}
+                onChange={setFrom}
+                className={`${field} w-[10.5rem]`}
                 aria-label="From date"
               />
-              <input
-                type="date"
+              <DatePicker
                 value={to}
-                onChange={(event) => setTo(event.target.value)}
-                className={field}
+                onChange={setTo}
+                className={`${field} w-[10.5rem]`}
                 aria-label="To date"
               />
             </>
@@ -744,7 +751,7 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
                             .sort(
                               (a, b) =>
                                 b.ticketsSolved - a.ticketsSolved ||
-                                a.fullName.localeCompare(b.fullName),
+                                formatStaffCardName(a).localeCompare(formatStaffCardName(b)),
                             )
                             .map((row, index) => (
                               <motion.tr
@@ -757,11 +764,11 @@ export function DiReportsWorkspace({ embedded = false }: { embedded?: boolean })
                                 <td className="px-4 py-3">
                                   <div className="flex items-center gap-3">
                                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#071b3c] to-[#224c94] text-[11px] font-bold text-white">
-                                      {initials(row.fullName)}
+                                      {initials(formatStaffCardName(row))}
                                     </span>
                                     <div className="min-w-0">
                                       <p className="truncate font-medium text-slate-800 dark:text-slate-100">
-                                        {row.fullName}
+                                        {formatStaffCardName(row)}
                                       </p>
                                       <p className="font-mono text-[11px] text-slate-500">
                                         {row.employeeId ? `ID ${row.employeeId}` : "—"}

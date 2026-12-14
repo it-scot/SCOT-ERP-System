@@ -9,7 +9,16 @@ export type SystemSettings = {
   leavePolicyPdfUrl: string | null;
   leavePolicyFileName: string | null;
   campusLogoUrl: string | null;
+  generatorLeadTimeHours: number;
+  otherFacilityLeadTimeHours: number;
+  classroomLeadTimeHours: number;
   updatedAt: string;
+};
+
+export type BookingLeadTimes = {
+  generatorLeadTimeHours: number;
+  otherFacilityLeadTimeHours: number;
+  classroomLeadTimeHours: number;
 };
 
 export type UpdateSettingsPayload = {
@@ -32,4 +41,8 @@ export function fetchSettings() {
 
 export function patchSettings(payload: UpdateSettingsPayload) {
   return apiPatch<SystemSettings>("/settings", payload);
+}
+
+export function patchBookingLeadTimes(payload: BookingLeadTimes & { actorRole: Role }) {
+  return apiPatch<BookingLeadTimes>("/settings/booking-lead-times", payload);
 }

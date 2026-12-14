@@ -6,34 +6,24 @@ export const DEPARTMENTS: Array<{
   description: string;
 }> = [
   {
-    name: 'Admin & Logistic',
+    name: 'Admin & Logistics',
     code: 'ADM-LOG',
     description: 'Campus administration and logistics operations',
   },
   {
-    name: 'HR',
-    code: 'HR',
-    description: 'Human resources and staff management',
+    name: 'C&C',
+    code: 'CIV',
+    description: 'Civil and construction',
   },
   {
-    name: 'EEE',
-    code: 'EEE',
-    description: 'Electrical and Electronic Engineering',
+    name: 'COO Office',
+    code: 'COO',
+    description: 'Chief Operating Officer office',
   },
   {
-    name: 'ME',
-    code: 'ME',
-    description: 'Mechanical Engineering',
-  },
-  {
-    name: 'School of Engineering',
-    code: 'SOE',
-    description: 'School of Engineering academic administration',
-  },
-  {
-    name: 'Business',
-    code: 'BUS',
-    description: 'Business studies and management',
+    name: 'C-Suit',
+    code: 'CSUIT',
+    description: 'Campus C-suite leadership',
   },
   {
     name: 'Digital Infrastructure',
@@ -41,14 +31,9 @@ export const DEPARTMENTS: Array<{
     description: 'Campus digital infrastructure and IT systems',
   },
   {
-    name: 'Marketing',
-    code: 'MKT',
-    description: 'Marketing and communications',
-  },
-  {
-    name: 'Student Admission',
-    code: 'ADM',
-    description: 'Student admissions and enrollment',
+    name: 'EEE',
+    code: 'EEE',
+    description: 'Electrical and Electronic Engineering',
   },
   {
     name: 'Finance',
@@ -56,15 +41,29 @@ export const DEPARTMENTS: Array<{
     description: 'Finance and accounts',
   },
   {
+    name: 'HR',
+    code: 'HR',
+    description: 'Human resources and staff management',
+  },
+  {
+    name: 'Library',
+    code: 'LIB',
+    description: 'Campus library',
+  },
+  {
+    name: 'Marketing',
+    code: 'MKT',
+    description: 'Marketing and communications',
+  },
+  {
+    name: 'Mechanical Engineering',
+    code: 'ME',
+    description: 'Mechanical Engineering',
+  },
+  {
     name: 'Registrar',
     code: 'REG',
     description: 'Academic records and registrar office',
-  },
-  {
-    name: 'Industry Relations, Affiliations & Student Support (coo office)',
-    code: 'COO',
-    description:
-      'Industry relations, affiliations, and student support (COO office)',
   },
   {
     name: 'Research & Development',
@@ -72,18 +71,68 @@ export const DEPARTMENTS: Array<{
     description: 'Research and development',
   },
   {
-    name: 'Library',
-    code: 'LIB',
-    description: 'Library and learning resources',
+    name: 'School of Business Management',
+    code: 'BUS',
+    description: 'School of Business Management',
   },
   {
-    name: 'Civil & Construction',
-    code: 'CIV',
-    description: 'Civil engineering and construction',
+    name: 'School of Engineering',
+    code: 'SOE',
+    description: 'School of Engineering academic administration',
+  },
+  {
+    name: 'Student Admission',
+    code: 'ADM',
+    description: 'Student admissions and enrollment',
   },
 ];
 
+/** Rename legacy department display names before upsert (preserves FKs). */
+const DEPARTMENT_RENAMES: Array<{ from: string; to: string }> = [
+  { from: 'Admin & Logistic', to: 'Admin & Logistics' },
+  { from: 'Business', to: 'School of Business Management' },
+  { from: 'Business Management', to: 'School of Business Management' },
+  { from: 'Civil & Construction', to: 'C&C' },
+  {
+    from: 'Industry Relations, Affiliations & Student Support (coo office)',
+    to: 'COO Office',
+  },
+  { from: 'ME', to: 'Mechanical Engineering' },
+];
+
+/** Soft-deactivate legacy department names that must not appear in dropdowns. */
+const RETIRED_DEPARTMENT_NAMES: string[] = [];
+
 export async function seedDepartments(prisma: PrismaClient): Promise<void> {
+  for (const rename of DEPARTMENT_RENAMES) {
+    const existing = await prisma.department.findUnique({
+      where: { name: rename.from },
+      select: { id: true },
+    });
+    if (!existing) continue;
+    const conflict = await prisma.department.findUnique({
+      where: { name: rename.to },
+      select: { id: true },
+    });
+    if (conflict && conflict.id !== existing.id) {
+      console.warn(
+        `Skip department rename ${rename.from} → ${rename.to}: target name already exists`,
+      );
+      continue;
+    }
+    await prisma.department.update({
+      where: { id: existing.id },
+      data: { name: rename.to, isActive: true },
+    });
+  }
+
+  for (const name of RETIRED_DEPARTMENT_NAMES) {
+    await prisma.department.updateMany({
+      where: { name },
+      data: { isActive: false },
+    });
+  }
+
   for (const department of DEPARTMENTS) {
     await prisma.department.upsert({
       where: { name: department.name },
@@ -96,6 +145,8 @@ export async function seedDepartments(prisma: PrismaClient): Promise<void> {
     });
   }
 
-  const count = await prisma.department.count();
-  console.log(`Seeded ${DEPARTMENTS.length} departments. Total in DB: ${count}`);
+  const count = await prisma.department.count({ where: { isActive: true } });
+  console.log(
+    `Seeded ${DEPARTMENTS.length} departments. Active in DB: ${count}`,
+  );
 }

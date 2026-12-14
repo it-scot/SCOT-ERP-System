@@ -15,7 +15,12 @@ export const DOCUMENT_MIME_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 
-export const STAFF_ID_PATTERN = /^\d+$/;
+/** Permanent-style Staff IDs: 56, 137 */
+export const NUMERIC_STAFF_ID_PATTERN = /^\d+$/;
+/** Temporary Staff IDs: T1, T2, T11 */
+export const TEMPORARY_STAFF_ID_PATTERN = /^T\d+$/i;
+/** Either format (stored form uses uppercase T). */
+export const STAFF_ID_PATTERN = /^(\d+|T\d+)$/i;
 
 export function fileExtension(fileName: string) {
   const parts = fileName.trim().toLowerCase().split(".");
@@ -24,6 +29,10 @@ export function fileExtension(fileName: string) {
 
 export function isValidStaffId(value: string) {
   return STAFF_ID_PATTERN.test(value.trim());
+}
+
+export function normalizeStaffIdInput(raw: string) {
+  return raw.trim().toUpperCase();
 }
 
 export function assertPhotoFile(file: File, maxSizeMB: number) {

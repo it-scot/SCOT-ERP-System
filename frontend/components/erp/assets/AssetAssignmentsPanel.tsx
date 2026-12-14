@@ -12,8 +12,6 @@ import {
   ClipboardList,
   Cpu,
   Eye,
-  FileCheck2,
-  FileText,
   Keyboard,
   Laptop,
   Monitor,
@@ -43,6 +41,7 @@ import {
   type AssetAssignment,
   type AssetCategory,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
@@ -92,9 +91,9 @@ export function AssetAssignmentsPanel({
   scope: AssetCategory;
   onOpen: (assetId: string) => void;
   onAssign: () => void;
-  onHandover: () => void;
+  onHandover: (userId: string) => void;
   onReturnEmployee: (userId: string) => void;
-  onClearance: () => void;
+  onClearance: (userId: string) => void;
 }) {
   const noun = scope === "IT" ? "IT" : "Non-IT";
   const usersQuery = useUsers();
@@ -127,7 +126,11 @@ export function AssetAssignmentsPanel({
       const staff = usersQuery.data?.find((user) => user.id === row.userId);
       byUser.set(row.userId, {
         userId: row.userId,
-        fullName: row.user?.fullName ?? staff?.fullName ?? "Unknown staff",
+        fullName: formatStaffCardName({
+          fullName: row.user?.fullName ?? staff?.fullName ?? "Unknown staff",
+          firstName: row.user?.firstName ?? staff?.firstName,
+          lastName: row.user?.lastName ?? staff?.lastName,
+        }),
         employeeId: row.user?.employeeId ?? staff?.employeeId ?? null,
         email: row.user?.email ?? staff?.email ?? null,
         departmentName:
@@ -271,8 +274,6 @@ export function AssetAssignmentsPanel({
             ))}
         </select>
         <div className="ml-auto flex flex-wrap items-center gap-2 sm:ml-0">
-          <ToolbarButton icon={FileText} label="Handover" onClick={onHandover} />
-          <ToolbarButton icon={FileCheck2} label="Clearance" onClick={onClearance} />
           <ToolbarButton icon={Plus} label="Assign asset" onClick={onAssign} primary />
         </div>
       </div>
@@ -285,7 +286,7 @@ export function AssetAssignmentsPanel({
           </h3>
           <p className="mt-0.5 font-sans text-xs text-slate-500">
             {filteredEmployees.length} employee{filteredEmployees.length === 1 ? "" : "s"} ·{" "}
-            {PAGE_SIZE} per page · open a row to record returns
+            {PAGE_SIZE} per page · open a row to Record Returns / Handover / Clearance.
           </p>
         </div>
 
@@ -560,22 +561,28 @@ export function AssetAssignmentsPanel({
         </section>
       )}
 
-      <AnimatePresence>
-        {selectedEmployee && (
-          <EmployeeAssetsDrawer
-            key={selectedEmployee.userId}
-            employee={selectedEmployee}
-            assets={assets}
-            scope={scope}
-            onClose={() => setSelectedUserId(null)}
-            onOpenAsset={onOpen}
-            onRecordReturn={() => {
-              onReturnEmployee(selectedEmployee.userId);
-              setSelectedUserId(null);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      <EmployeeAssetsDrawer
+        employee={selectedEmployee}
+        assets={assets}
+        scope={scope}
+        onClose={() => setSelectedUserId(null)}
+        onOpenAsset={onOpen}
+        onRecordReturn={() => {
+          if (!selectedEmployee) return;
+          onReturnEmployee(selectedEmployee.userId);
+          setSelectedUserId(null);
+        }}
+        onHandover={() => {
+          if (!selectedEmployee) return;
+          onHandover(selectedEmployee.userId);
+          setSelectedUserId(null);
+        }}
+        onClearance={() => {
+          if (!selectedEmployee) return;
+          onClearance(selectedEmployee.userId);
+          setSelectedUserId(null);
+        }}
+      />
     </div>
   );
 }

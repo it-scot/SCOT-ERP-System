@@ -1,9 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { FileText, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSelect";
 import {
   useConfirmAssetDocument,
@@ -24,6 +26,7 @@ import {
   type AssetDocument,
   type AssetDocumentType,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const KIND_META: Record<
@@ -135,6 +138,14 @@ export function AssetDocumentDialog({
               managedBy: scope === "IT" ? "DI" : "ADMIN",
               currentDepartmentId: null,
               currentDepartment: null,
+              hasManufacturerWarranty: false,
+              warrantyStartDate: null,
+              warrantyEndDate: null,
+              warrantyVendor: null,
+              warrantyNotes: null,
+              invoiceNumber: null,
+              invoiceVendor: null,
+              invoicePhysicalLocation: null,
               createdAt: "",
               updatedAt: "",
               assignments: [],
@@ -160,7 +171,8 @@ export function AssetDocumentDialog({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedIds(selectable.map((row) => row.key));
+    // Start with nothing selected — user must pick assets for Handover / Return / Clearance.
+    setSelectedIds([]);
     setDraft(null);
     setPdfReady(false);
     setConditions((current) => {
@@ -242,11 +254,13 @@ export function AssetDocumentDialog({
           logoUrl: settingsQuery.data?.campusLogoUrl,
           employee: {
             fullName: document.employee.fullName,
+            firstName: document.employee.firstName,
+            lastName: document.employee.lastName,
             employeeId: document.employee.employeeId,
             email: document.employee.email,
             departmentName: document.employee.department?.name,
           },
-          issuedByName: document.issuedBy.fullName,
+          issuedByName: formatStaffCardName(document.issuedBy),
           assets: pdfAssets,
           notes: document.notes,
           categoryLabel: noun,
@@ -287,7 +301,7 @@ export function AssetDocumentDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -295,12 +309,13 @@ export function AssetDocumentDialog({
           <motion.div
             role="dialog"
             aria-labelledby="asset-document-title"
-            initial={{ scale: 0.95, y: 16, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-card shadow-2xl dark:border-border"
+            className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl dark:border-border"
           >
+            <MobileSheetHandle />
             <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-border">
               <div>
                 <h2
@@ -460,23 +475,25 @@ export function AssetDocumentDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                disabled={busy || !selectedRows.length || !userId || Boolean(draft && pdfReady)}
-                onClick={() => void generatePdf()}
+                pending={createDocument.isPending || (busy && !draft)}
+                disabled={!selectedRows.length || !userId || Boolean(draft && pdfReady) || Boolean(busy && draft)}
+                onClick={() => generatePdf()}
                 className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 <FileText className="size-3.5" />
                 {busy && !draft ? "Generating…" : draft ? "PDF generated" : "Generate PDF"}
-              </button>
-              <button
+              </WriteButton>
+              <WriteButton
                 type="button"
-                disabled={busy || !draft || !pdfReady}
-                onClick={() => void confirm()}
+                pending={confirmDocument.isPending || (busy && Boolean(draft))}
+                disabled={!draft || !pdfReady}
+                onClick={() => confirm()}
                 className="btn-primary h-9 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 {busy && draft ? "Confirming…" : meta.confirmLabel}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

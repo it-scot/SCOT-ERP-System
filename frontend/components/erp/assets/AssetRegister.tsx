@@ -9,6 +9,7 @@ import {
   Laptop,
   Plus,
   Search,
+  Shield,
   Tags,
   UserRound,
   Wrench,
@@ -55,6 +56,7 @@ export function AssetRegister({
   actorUserId,
   onOpen,
   onAdd,
+  onSealSearch,
 }: {
   assets: Asset[];
   loading: boolean;
@@ -63,6 +65,7 @@ export function AssetRegister({
   actorUserId: string;
   onOpen: (asset: Asset) => void;
   onAdd: () => void;
+  onSealSearch?: () => void;
 }) {
   const typeOptions = assetTypeOptions(scope);
   const noun = scope === "IT" ? "IT" : "Non-IT";
@@ -288,6 +291,15 @@ export function AssetRegister({
           <Archive className="size-3.5" />
           Show retired
         </label>
+        {onSealSearch && (
+          <button
+            type="button"
+            onClick={onSealSearch}
+            className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+          >
+            <Shield className="size-3.5" /> Seal search
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setManageTypesOpen(true)}

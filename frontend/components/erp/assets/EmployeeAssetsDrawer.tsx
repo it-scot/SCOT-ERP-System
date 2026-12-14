@@ -1,7 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronRight, Package, RotateCcw } from "lucide-react";
+import { useRef } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { ChevronRight, FileCheck2, FileText, Package, RotateCcw } from "lucide-react";
 import { resolveAssetTypeIcon } from "@/components/erp/assets/asset-type-icon";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
@@ -35,49 +37,45 @@ export function EmployeeAssetsDrawer({
   onClose,
   onOpenAsset,
   onRecordReturn,
+  onHandover,
+  onClearance,
 }: {
-  employee: EmployeeAssignmentRow;
+  employee: EmployeeAssignmentRow | null;
   assets: Asset[];
   scope: AssetCategory;
   onClose: () => void;
   onOpenAsset: (assetId: string) => void;
   onRecordReturn: () => void;
+  onHandover: () => void;
+  onClearance: () => void;
 }) {
+  const cached = useRef<EmployeeAssignmentRow | null>(employee);
+  if (employee) cached.current = employee;
+  const display = employee ?? cached.current;
+  const open = Boolean(employee);
+  if (!display) return null;
   const noun = scope === "IT" ? "IT" : "Non-IT";
-  const count = employee.assignments.length;
+  const count = display.assignments.length;
   const subtitleParts = [
-    employee.departmentName ?? "No department",
-    employee.employeeId ? `ID ${employee.employeeId}` : null,
+    display.departmentName ?? "No department",
+    display.employeeId ? `ID ${display.employeeId}` : null,
   ].filter(Boolean);
 
   return (
-    <>
-      <motion.button
-        type="button"
-        aria-label="Close employee assets"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        role="dialog"
-        aria-labelledby="employee-assets-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[75] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
-      >
+    <ViewDrawerChrome
+      open={open}
+      onClose={onClose}
+      labelledBy="employee-assets-title"
+      panelClassName="max-w-md sm:max-w-lg"
+    >
         <DrawerDarkHeader
           eyebrow={noun}
-          title={employee.fullName}
+          title={display.fullName}
           subtitle={subtitleParts.join(" · ")}
           leading={
             <StaffAvatar
-              name={employee.fullName}
-              imageUrl={employee.profileImageUrl}
+              name={display.fullName}
+              imageUrl={display.profileImageUrl}
               size="md"
               className="shadow-sm ring-2 ring-white/25 bg-gradient-to-br from-[#071b3c] to-[#224c94] text-white dark:text-white"
             />
@@ -92,15 +90,34 @@ export function EmployeeAssetsDrawer({
         />
 
         <div className="border-b border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-border dark:bg-muted/30 sm:px-5">
-          <button
-            type="button"
-            disabled={count === 0}
-            onClick={onRecordReturn}
-            className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-          >
-            <RotateCcw className="size-3.5" />
-            Record return
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={count === 0}
+              onClick={onRecordReturn}
+              className="btn-outline inline-flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCcw className="size-3.5" />
+              Record return
+            </button>
+            <button
+              type="button"
+              onClick={onHandover}
+              className="btn-outline inline-flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <FileText className="size-3.5" />
+              Handover
+            </button>
+            <button
+              type="button"
+              disabled={count === 0}
+              onClick={onClearance}
+              className="btn-outline inline-flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              <FileCheck2 className="size-3.5" />
+              Clearance
+            </button>
+          </div>
         </div>
 
         <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
@@ -114,7 +131,7 @@ export function EmployeeAssetsDrawer({
               </div>
             ) : (
               <ul className="space-y-2.5">
-                {employee.assignments.map((row, index) => {
+                {display.assignments.map((row, index) => {
                   const asset = assets.find((item) => item.id === row.assetId);
                   const code = row.asset?.assetCode ?? asset?.assetCode ?? "—";
                   const name = row.asset?.name ?? asset?.name ?? "Asset";
@@ -162,7 +179,6 @@ export function EmployeeAssetsDrawer({
             )}
           </DrawerSection>
         </div>
-      </motion.aside>
-    </>
+    </ViewDrawerChrome>
   );
 }

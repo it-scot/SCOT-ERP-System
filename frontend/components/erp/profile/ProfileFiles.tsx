@@ -4,8 +4,9 @@ import { motion } from "framer-motion";
 import { Download, FileText, Upload } from "lucide-react";
 import { useRef, type ChangeEvent } from "react";
 import { toast } from "sonner";
+import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
-import { cvFileToDataUrl, downloadFromUrl, downloadNamedFile } from "@/lib/profile";
+import { cvFileToDataUrl, downloadFromUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { formatProfileDate, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
@@ -20,46 +21,34 @@ export function ProfileFiles({
   onUploadCv: (payload: { cvUrl: string; cvFileName: string }) => Promise<unknown>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const guard = useSubmitGuard(saving);
   const hasCv = Boolean(user.cvFileName || user.cvUrl);
   const { data: settings } = useSettings();
   const maxDocumentSizeMB = settings?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB;
 
-  const onPick = async (event: ChangeEvent<HTMLInputElement>) => {
+  const onPick = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    try {
-      assertDocumentFile(file, maxDocumentSizeMB);
-      const cvUrl = await cvFileToDataUrl(file);
-      await onUploadCv({ cvUrl, cvFileName: file.name });
-      toast.success("CV uploaded");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not upload CV");
-    }
+    void guard.run(async () => {
+      try {
+        assertDocumentFile(file, maxDocumentSizeMB);
+        const cvUrl = await cvFileToDataUrl(file);
+        await onUploadCv({ cvUrl, cvFileName: file.name });
+        toast.success("CV uploaded");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not upload CV");
+      }
+    });
   };
 
   const download = () => {
-    if (user.cvUrl?.startsWith("data:")) {
+    if (user.cvUrl?.startsWith("data:") || user.cvUrl?.startsWith("http")) {
       downloadFromUrl(user.cvUrl, user.cvFileName || "cv.pdf");
       toast.success("Download started");
       return;
     }
-    const name = user.cvFileName || `${user.fullName.replace(/\s+/g, "_")}_CV.txt`;
-    downloadNamedFile(
-      name.replace(/\.pdf$/i, ".txt"),
-      [
-        "SCOT CAMPUS — Curriculum Vitae",
-        "",
-        `Staff: ${user.fullName}`,
-        `Staff ID: ${user.employeeId ?? "—"}`,
-        `Email: ${user.email}`,
-        `Department: ${user.department?.name ?? "—"}`,
-        `File: ${user.cvFileName ?? "CV"}`,
-        "",
-        "This is a simulated CV download for the SCOT ERP prototype.",
-      ].join("\n"),
-    );
-    toast.success("Download started");
+    toast.error("CV file is not available to download");
   };
 
   return (
@@ -74,7 +63,7 @@ export function ProfileFiles({
             My files
           </h2>
           <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
-            Upload a PDF, DOC, or DOCX up to {maxDocumentSizeMB} MB. Storage is simulated for this prototype.
+            Upload a PDF, DOC, or DOCX up to {maxDocumentSizeMB} MB.
           </p>
         </div>
         <input
@@ -86,7 +75,7 @@ export function ProfileFiles({
         />
         <button
           type="button"
-          disabled={saving}
+          disabled={guard.pending}
           onClick={() => inputRef.current?.click()}
           className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
         >

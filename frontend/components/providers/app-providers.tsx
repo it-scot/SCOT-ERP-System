@@ -4,6 +4,7 @@ import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-qu
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DashboardViewProvider } from "@/components/erp/DashboardViewContext";
+import { InputModality } from "@/components/providers/input-modality";
 import { ThemeProvider } from "@/components/erp/ThemeProvider";
 
 export function AppProviders({ children }: { children: ReactNode }) {
@@ -28,6 +29,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+        <InputModality />
         <DashboardViewProvider>{children}</DashboardViewProvider>
       </ThemeProvider>
     </QueryClientProvider>

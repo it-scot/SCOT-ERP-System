@@ -1,6 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useRef } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import {
   Building2,
   CalendarClock,
@@ -31,7 +34,6 @@ import { TaskAssigneesList } from "@/components/erp/tasks/TaskAssigneesList";
 import { TaskStatusBadge } from "@/components/erp/tasks/TaskStatusBadge";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -39,6 +41,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   useAddTaskAttachments,
   useAddTaskComment,
@@ -66,6 +70,7 @@ import {
   TASK_PRIORITY_LABELS,
   type TeamTask,
 } from "@/lib/tasks";
+import { formatStaffCardName } from "@/lib/users";
 
 export function TaskDrawer({
   task,
@@ -75,22 +80,39 @@ export function TaskDrawer({
   onClose,
   onSelectAssignee,
 }: {
-  task: TeamTask;
+  task: TeamTask | null;
   actorUserId: string;
   mode: "own" | "team";
   departmentId?: string | null;
   onClose: () => void;
   onSelectAssignee?: (taskId: string) => void;
 }) {
-  const detailQuery = useTask(task.id, actorUserId);
+  const cached = useRef<TeamTask | null>(task);
+  if (task) cached.current = task;
+  const row = task ?? cached.current;
+  const open = Boolean(task);
+  const detailQuery = useTask(row?.id ?? null, actorUserId);
   const updateStatus = useUpdateTaskStatus(actorUserId);
   const review = useReviewTask(actorUserId);
   const cancel = useCancelTask(actorUserId);
   const addComment = useAddTaskComment(actorUserId);
   const addAttachments = useAddTaskAttachments(actorUserId);
+  const uploadGuard = useSubmitGuard(addAttachments.isPending);
   const settingsQuery = useSettings();
 
-  const detail = detailQuery.data ?? task;
+  const [editOpen, setEditOpen] = useState(false);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [comment, setComment] = useState("");
+
+  const maxMb = Math.max(
+    settingsQuery.data?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB,
+    settingsQuery.data?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB,
+  );
+
+  if (!row) return null;
+
+  const detail = detailQuery.data ?? row;
   const groupAssignees = resolveGroupAssignees(detail);
   const isMultiAssign = groupAssignees.length > 1;
   const nextStatus = TASK_NEXT_STATUS[detail.status];
@@ -106,16 +128,6 @@ export function TaskDrawer({
   const canComment =
     detail.status !== "CANCELLED" &&
     (mode === "team" || detail.assignedToId === actorUserId);
-
-  const [editOpen, setEditOpen] = useState(false);
-  const [reassignOpen, setReassignOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [comment, setComment] = useState("");
-
-  const maxMb = Math.max(
-    settingsQuery.data?.maxPhotoSizeMB ?? DEFAULT_SETTINGS.maxPhotoSizeMB,
-    settingsQuery.data?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB,
-  );
 
   const dueRelative = formatTaskDueRelative(detail.dueDate);
   const dueLabel = dueRelative
@@ -137,7 +149,7 @@ export function TaskDrawer({
   };
 
   const onUpload = async (list: FileList | null) => {
-    if (!list?.length) return;
+    if (!list?.length || !detail) return;
     try {
       const attachments = await filesToTaskAttachments(Array.from(list), maxMb);
       await addAttachments.mutateAsync({ id: detail.id, attachments });
@@ -148,25 +160,11 @@ export function TaskDrawer({
 
   return (
     <>
-      <motion.button
-        type="button"
-        key="task-backdrop"
-        aria-label="Close task details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        key="task-panel"
-        role="dialog"
-        aria-labelledby="task-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[80] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-lg"
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        labelledBy="task-detail-title"
+        panelClassName="z-[80] max-w-md sm:max-w-lg"
       >
         <DrawerDarkHeader
           eyebrow={mode === "team" ? "Team task" : "My task"}
@@ -253,7 +251,7 @@ export function TaskDrawer({
                 <DrawerMetaRow
                   icon={UserRound}
                   label="From"
-                  value={detail.assignedBy.fullName}
+                  value={formatStaffCardName(detail.assignedBy)}
                 />
                 <DrawerMetaRow
                   icon={Building2}
@@ -313,10 +311,11 @@ export function TaskDrawer({
                     accept={TASK_ATTACHMENT_ACCEPT}
                     multiple
                     className="hidden"
-                    disabled={addAttachments.isPending}
+                    disabled={uploadGuard.pending}
                     onChange={(event) => {
-                      void onUpload(event.target.files);
+                      const files = event.target.files;
                       event.target.value = "";
+                      void uploadGuard.run(() => onUpload(files));
                     }}
                   />
                 </label>
@@ -360,7 +359,7 @@ export function TaskDrawer({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <p className="font-sans text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        {row.author.fullName}
+                        {formatStaffCardName(row.author)}
                       </p>
                       <p className="shrink-0 font-sans text-[11px] text-slate-500">
                         {formatTaskDateTime(row.createdAt)}
@@ -383,14 +382,14 @@ export function TaskDrawer({
                   className="w-full rounded-xl border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
                 <div className="flex justify-end">
-                  <button
+                  <WriteButton
                     type="button"
-                    disabled={addComment.isPending}
-                    onClick={() => void submitComment()}
+                    pending={addComment.isPending}
+                    onClick={() => submitComment()}
                     className="h-9 rounded-xl border px-3 text-xs font-medium transition-transform hover:scale-[1.02] hover:bg-muted active:scale-[0.98] disabled:opacity-60"
                   >
                     {addComment.isPending ? "Posting…" : "Post comment"}
-                  </button>
+                  </WriteButton>
                 </div>
               </div>
             )}
@@ -400,32 +399,32 @@ export function TaskDrawer({
         {(canUpdate || canReview) && (
           <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200/80 bg-card/95 px-4 py-3 backdrop-blur dark:border-border sm:px-5">
             {canUpdate && nextStatus && (
-              <button
+              <WriteButton
                 type="button"
-                disabled={updateStatus.isPending}
+                pending={updateStatus.isPending}
                 onClick={() => updateStatus.mutate({ id: detail.id, status: nextStatus })}
                 className="btn-primary h-10 rounded-xl px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : TASK_NEXT_LABEL[detail.status]}
-              </button>
+              </WriteButton>
             )}
             {canReview && (
-              <button
+              <WriteButton
                 type="button"
-                disabled={review.isPending}
+                pending={review.isPending}
                 onClick={() => review.mutate(detail.id)}
                 className="btn-primary h-10 rounded-xl px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {review.isPending ? "Reviewing…" : "Mark as reviewed"}
-              </button>
+              </WriteButton>
             )}
           </div>
         )}
-      </motion.aside>
+      </ViewDrawerChrome>
 
       {canEdit && (
         <EditTaskDialog
-          open={editOpen}
+          open={editOpen && open}
           task={detail}
           actorUserId={actorUserId}
           onClose={() => setEditOpen(false)}
@@ -434,7 +433,7 @@ export function TaskDrawer({
 
       {canReassign && (
         <ReassignTaskDialog
-          open={reassignOpen}
+          open={reassignOpen && open}
           task={detail}
           actorUserId={actorUserId}
           departmentId={departmentId ?? detail.departmentId}
@@ -442,21 +441,22 @@ export function TaskDrawer({
         />
       )}
 
-      <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+      <AlertDialog open={cancelOpen && open} onOpenChange={setCancelOpen}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel this task?</AlertDialogTitle>
             <AlertDialogDescription>
-              {detail.assignedTo.fullName} will be notified. This cannot be undone.
+              {formatStaffCardName(detail.assignedTo)} will be notified. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer" disabled={cancel.isPending}>
               Keep task
             </AlertDialogCancel>
-            <AlertDialogAction
-              className="cursor-pointer bg-rose-600 text-white hover:bg-rose-700"
-              disabled={cancel.isPending}
+            <WriteButton
+              type="button"
+              pending={cancel.isPending}
+              className={cn(buttonVariants(), "cursor-pointer bg-rose-600 text-white hover:bg-rose-700")}
               onClick={(event) => {
                 event.preventDefault();
                 cancel.mutate(detail.id, {
@@ -468,7 +468,7 @@ export function TaskDrawer({
               }}
             >
               {cancel.isPending ? "Cancelling…" : "Cancel task"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

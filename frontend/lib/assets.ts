@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 
 export type AssetCategory = "IT" | "NON_IT";
 export type AssetCondition = "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED";
@@ -30,6 +30,8 @@ export type AssetMovementType =
 export type AssetStaff = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   employeeId: string | null;
   email: string;
   role: Role;
@@ -111,6 +113,20 @@ export type AssetDepartment = {
   code: string | null;
 };
 
+export type ScotWarrantySeal = {
+  id: string;
+  assetId: string;
+  sealNumber: string;
+  appliedDate: string;
+  validUntil: string | null;
+  notes: string | null;
+  isActive: boolean;
+  appliedById: string | null;
+  repairRecordId: string | null;
+  createdAt: string;
+  appliedBy: AssetStaff | null;
+};
+
 export type Asset = {
   id: string;
   assetCode: string;
@@ -129,12 +145,45 @@ export type Asset = {
   managedBy: AssetManagedBy;
   currentDepartmentId: string | null;
   currentDepartment: AssetDepartment | null;
+  hasManufacturerWarranty: boolean;
+  warrantyStartDate: string | null;
+  warrantyEndDate: string | null;
+  warrantyVendor: string | null;
+  warrantyNotes: string | null;
+  invoiceNumber: string | null;
+  invoiceVendor: string | null;
+  invoicePhysicalLocation: string | null;
   createdAt: string;
   updatedAt: string;
   assignments: AssetAssignment[];
   repairs?: RepairRecord[];
+  scotSeals?: ScotWarrantySeal[];
   _count: { assignments: number; repairs: number };
 };
+
+export type SealLookupResult = {
+  seal: ScotWarrantySeal;
+  asset: Asset;
+};
+
+export type ManufacturerWarrantyStatus = "NONE" | "ACTIVE" | "EXPIRED";
+
+export function manufacturerWarrantyStatus(asset: Pick<
+  Asset,
+  "hasManufacturerWarranty" | "warrantyEndDate"
+>): ManufacturerWarrantyStatus {
+  if (!asset.hasManufacturerWarranty || !asset.warrantyEndDate) return "NONE";
+  const end = asset.warrantyEndDate.slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  return end >= today ? "ACTIVE" : "EXPIRED";
+}
+
+export function warrantyDaysRemaining(endDate?: string | null) {
+  if (!endDate) return null;
+  const end = new Date(`${endDate.slice(0, 10)}T00:00:00.000Z`).getTime();
+  const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`).getTime();
+  return Math.round((end - today) / 86_400_000);
+}
 
 export type AssetMovement = {
   id: string;
@@ -188,6 +237,8 @@ export type ProcurementRequest = {
   id: string;
   requestedById: string;
   linkedTicketId: string | null;
+  /** IT = DI-led; NON_IT = Admin-led (no DI / handover). Defaults IT for legacy rows. */
+  category: AssetCategory;
   title: string;
   description: string;
   specifications: string;
@@ -221,6 +272,17 @@ export type AssetsFilters = {
   search?: string;
 };
 
+export type AssetWarrantyInvoiceFields = {
+  hasManufacturerWarranty?: boolean;
+  warrantyStartDate?: string | null;
+  warrantyEndDate?: string | null;
+  warrantyVendor?: string | null;
+  warrantyNotes?: string | null;
+  invoiceNumber?: string | null;
+  invoiceVendor?: string | null;
+  invoicePhysicalLocation?: string | null;
+};
+
 export type CreateAssetPayload = {
   assetCode: string;
   name: string;
@@ -235,7 +297,7 @@ export type CreateAssetPayload = {
   notes?: string;
   actorUserId: string;
   actorRole: Role;
-};
+} & AssetWarrantyInvoiceFields;
 
 export type UpdateAssetPayload = {
   assetCode?: string;
@@ -251,7 +313,7 @@ export type UpdateAssetPayload = {
   notes?: string;
   actorUserId: string;
   actorRole: Role;
-};
+} & AssetWarrantyInvoiceFields;
 
 export type AssignAssetPayload = {
   userId?: string;
@@ -283,6 +345,10 @@ export type UpdateRepairPayload = {
   status?: RepairStatus;
   partsReplaced?: unknown;
   notes?: string;
+  sealNumber?: string;
+  sealAppliedDate?: string;
+  sealValidUntil?: string;
+  sealNotes?: string;
   actorUserId: string;
   actorRole: Role;
 };
@@ -293,6 +359,7 @@ export type CreateProcurementPayload = {
   specifications: string;
   quantity: number;
   linkedTicketId?: string;
+  category?: AssetCategory;
   requestedById: string;
   actorUserId: string;
   actorRole: Role;
@@ -564,54 +631,172 @@ export const PROCUREMENT_STATUS_LABELS: Record<ProcurementStatus, string> = {
   REJECTED: "Rejected",
 };
 
+/** Non-IT display labels mapped onto the shared enum. */
+export const PROCUREMENT_STATUS_LABELS_NON_IT: Record<ProcurementStatus, string> = {
+  PENDING: "Draft",
+  QUOTATIONS_ADDED: "Quotations added",
+  SENT_TO_DI: "Sent to DI",
+  VERIFIED_BY_DI: "Verified",
+  PENDING_COO: "Sent to COO",
+  APPROVED_BY_COO: "Approved",
+  PURCHASED: "Purchased",
+  HANDED_OVER: "Purchased",
+  REJECTED: "Rejected",
+};
+
+export function procurementStatusLabel(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  return category === "NON_IT"
+    ? PROCUREMENT_STATUS_LABELS_NON_IT[status]
+    : PROCUREMENT_STATUS_LABELS[status];
+}
+
 export const PROCUREMENT_TIMELINE_STEPS: Array<{
   key: string;
   label: string;
-  emoji: string;
 }> = [
-  { key: "PENDING", label: "Pending", emoji: "📝" },
-  { key: "QUOTATIONS_ADDED", label: "Quotations", emoji: "📄" },
-  { key: "SENT_TO_DI", label: "Sent to DI", emoji: "📤" },
-  { key: "VERIFIED_BY_DI", label: "Verified", emoji: "✅" },
-  { key: "APPROVED_BY_COO", label: "COO Approved", emoji: "🏛️" },
-  { key: "PURCHASED", label: "Purchased", emoji: "🛒" },
-  { key: "HANDED_OVER", label: "Handed over", emoji: "📦" },
+  { key: "PENDING", label: "Pending" },
+  { key: "QUOTATIONS_ADDED", label: "Quotations" },
+  { key: "SENT_TO_DI", label: "Sent to DI" },
+  { key: "VERIFIED_BY_DI", label: "Verified" },
+  { key: "APPROVED_BY_COO", label: "COO Approved" },
+  { key: "PURCHASED", label: "Purchased" },
+  { key: "HANDED_OVER", label: "Handed over" },
 ];
 
-export function isProcurementEditable(status: ProcurementStatus) {
+/** Non-IT: Draft → Quotes → Sent to COO → Approved → Purchased */
+export const PROCUREMENT_TIMELINE_STEPS_NON_IT: Array<{
+  key: string;
+  label: string;
+}> = [
+  { key: "PENDING", label: "Draft" },
+  { key: "QUOTATIONS_ADDED", label: "Quotations" },
+  { key: "PENDING_COO", label: "Sent to COO" },
+  { key: "APPROVED_BY_COO", label: "Approved" },
+  { key: "PURCHASED", label: "Purchased" },
+];
+
+export function procurementTimelineSteps(category: AssetCategory = "IT") {
+  return category === "NON_IT"
+    ? PROCUREMENT_TIMELINE_STEPS_NON_IT
+    : PROCUREMENT_TIMELINE_STEPS;
+}
+
+export function isProcurementEditable(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  if (category === "NON_IT") {
+    return status === "PENDING" || status === "QUOTATIONS_ADDED";
+  }
   return status === "PENDING" || status === "QUOTATIONS_ADDED" || status === "REJECTED";
 }
 
-export function procurementTimelineIndex(status: ProcurementStatus) {
-  if (status === "REJECTED") return 2;
+export function isNonItProcurement(request: { category?: AssetCategory | null }) {
+  return request.category === "NON_IT";
+}
+
+/**
+ * Timeline phase for a procurement status.
+ * - `completedThrough`: last step index that is green (inclusive). `-1` = none yet.
+ * - `inProgress`: amber waiting/working step, or `null` when the reached step is done
+ *   and remaining steps are still future (gray).
+ *
+ * Milestone statuses (Verified, COO Approved, Purchased, Handed over) paint their
+ * own step green — not amber.
+ */
+export function procurementTimelinePhase(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+): { completedThrough: number; inProgress: number | null } {
+  if (category === "NON_IT") {
+    // Draft → Quotations → Sent to COO → Approved → Purchased
+    // Once a status is reached, that step is green; amber = next wait/action.
+    switch (status) {
+      case "PENDING":
+        return { completedThrough: -1, inProgress: 0 };
+      case "QUOTATIONS_ADDED":
+      case "REJECTED":
+        // Quotations done → wait to send to COO.
+        return { completedThrough: 1, inProgress: 2 };
+      case "PENDING_COO":
+        // Sent to COO done → wait for COO decision.
+        return { completedThrough: 2, inProgress: 3 };
+      case "APPROVED_BY_COO":
+        // Approved done → wait for purchase.
+        return { completedThrough: 3, inProgress: 4 };
+      case "PURCHASED":
+      case "HANDED_OVER":
+        return { completedThrough: 4, inProgress: null };
+      default:
+        return { completedThrough: -1, inProgress: 0 };
+    }
+  }
+
+  // Pending → Quotations → Sent to DI → Verified → COO Approved → Purchased → Handed over
+  // Once a status is reached, that step is green; amber = next wait/action.
   switch (status) {
     case "PENDING":
-      return 0;
+      return { completedThrough: -1, inProgress: 0 };
     case "QUOTATIONS_ADDED":
-      return 1;
+      // Quotations done → wait to send to DI.
+      return { completedThrough: 1, inProgress: 2 };
     case "SENT_TO_DI":
-      return 2;
+      // Sent to DI done → wait for DI verify.
+      return { completedThrough: 2, inProgress: 3 };
+    case "REJECTED":
+      // DI rejected after send — keep reject highlight on Sent to DI.
+      return { completedThrough: 1, inProgress: 2 };
     case "VERIFIED_BY_DI":
-      return 3;
     case "PENDING_COO":
-      return 4;
+      // Verified done → wait for COO.
+      return { completedThrough: 3, inProgress: 4 };
     case "APPROVED_BY_COO":
+      // COO Approved done → wait for purchase.
+      return { completedThrough: 4, inProgress: 5 };
     case "PURCHASED":
-      return 5;
+      // Purchased done; Handed over stays gray until completed.
+      return { completedThrough: 5, inProgress: null };
     case "HANDED_OVER":
-      return 6;
+      return { completedThrough: 6, inProgress: null };
     default:
-      return 0;
+      return { completedThrough: -1, inProgress: 0 };
   }
 }
 
-/** 0–1 fill for the connector line. Handed over fills fully. */
-export function procurementTimelineProgress(status: ProcurementStatus) {
+/** Highest highlighted step index (completed or in-progress) — used by progress fill. */
+export function procurementTimelineIndex(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  const { completedThrough, inProgress } = procurementTimelinePhase(status, category);
+  if (inProgress != null) return inProgress;
+  return Math.max(completedThrough, 0);
+}
+
+/** 0–1 fill for the connector line through the furthest green/amber step. */
+export function procurementTimelineProgress(
+  status: ProcurementStatus,
+  category: AssetCategory = "IT",
+) {
+  const steps = procurementTimelineSteps(category);
+  const last = steps.length - 1;
+  if (last <= 0) return 0;
+
+  const { completedThrough, inProgress } = procurementTimelinePhase(status, category);
+
   if (status === "REJECTED") {
-    return 2 / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+    return 2 / last;
   }
-  const index = procurementTimelineIndex(status);
-  return index / (PROCUREMENT_TIMELINE_STEPS.length - 1);
+
+  // Full track when the last step is completed.
+  if (completedThrough >= last) return 1;
+
+  const tip = inProgress != null ? inProgress : completedThrough;
+  if (tip < 0) return 0;
+  return tip / last;
 }
 
 export function currentAssignee(asset: Asset) {
@@ -623,7 +808,7 @@ export function assignmentLabel(assignment: AssetAssignment | null | undefined) 
   if (assignment.department?.name) {
     return `${assignment.department.name} (Dept)`;
   }
-  return assignment.user?.fullName ?? "—";
+  return assignment.user ? formatStaffCardName(assignment.user) : "—";
 }
 
 /** Department id for list filtering: direct dept assignment or assignee’s department. */
@@ -852,6 +1037,23 @@ export function fetchAsset(id: string) {
   return apiGet<Asset>(`/assets/${id}`);
 }
 
+export function fetchAssetBySeal(sealNumber: string) {
+  return apiGet<SealLookupResult>(`/assets/seals/${encodeURIComponent(sealNumber.trim())}`);
+}
+
+export type IssueScotSealPayload = {
+  sealNumber: string;
+  appliedDate: string;
+  validUntil?: string | null;
+  notes?: string;
+  actorUserId: string;
+  actorRole: Role;
+};
+
+export function issueScotSeal(assetId: string, payload: IssueScotSealPayload) {
+  return apiPost<Asset>(`/assets/${assetId}/seals`, payload);
+}
+
 export function createAsset(payload: CreateAssetPayload) {
   return apiPost<Asset>("/assets", payload);
 }
@@ -896,6 +1098,8 @@ export type AssetDocument = {
   employee: {
     id: string;
     fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     employeeId: string | null;
     email: string;
     department: { id: string; name: string; code: string | null } | null;
@@ -903,6 +1107,8 @@ export type AssetDocument = {
   issuedBy: {
     id: string;
     fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     employeeId: string | null;
     email: string;
     role: Role;
@@ -1008,11 +1214,13 @@ export function fetchAssetMovements(filters?: { assetId?: string; userId?: strin
 
 export function fetchProcurement(filters?: {
   status?: ProcurementStatus;
+  category?: AssetCategory;
   requestedById?: string;
   linkedTicketId?: string;
 }) {
   return apiGet<ProcurementRequest[]>("/procurement", {
     status: filters?.status,
+    category: filters?.category,
     requestedById: filters?.requestedById,
     linkedTicketId: filters?.linkedTicketId,
   });

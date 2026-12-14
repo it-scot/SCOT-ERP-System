@@ -1,13 +1,16 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect";
 import { useAssignInterDeptRequest } from "@/hooks/use-inter-dept-requests";
 import { useUsers } from "@/hooks/use-users";
 import type { InterDeptRequest } from "@/lib/inter-dept-requests";
+import { isInactiveStaff } from "@/lib/users";
 
 export function AssignInterDeptRequestDialog({
   open,
@@ -34,8 +37,7 @@ export function AssignInterDeptRequestDialog({
         (user) =>
           user.id !== actorUserId &&
           !already.has(user.id) &&
-          user.status !== "RESIGNED" &&
-          user.status !== "TERMINATED",
+          !isInactiveStaff(user),
       ),
     [actorUserId, already, teamQuery.data],
   );
@@ -65,7 +67,7 @@ export function AssignInterDeptRequestDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[90] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[90] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -75,11 +77,12 @@ export function AssignInterDeptRequestDialog({
             role="dialog"
             aria-labelledby="assign-request-title"
             onClick={(event) => event.stopPropagation()}
-            initial={{ scale: 0.96, y: 16, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.97, opacity: 0 }}
-            className="w-full max-w-md rounded-2xl border bg-card shadow-2xl"
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
+            className="flex w-full max-w-md flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl"
           >
+            <MobileSheetHandle />
             <div className="flex items-center justify-between border-b px-5 py-4">
               <div>
                 <h2
@@ -99,7 +102,7 @@ export function AssignInterDeptRequestDialog({
                 <X className="size-4" />
               </button>
             </div>
-            <div className="space-y-4 p-5">
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Employees</span>
                 <EmployeeMultiSelect
@@ -115,7 +118,7 @@ export function AssignInterDeptRequestDialog({
                 />
               </label>
             </div>
-            <div className="flex justify-end gap-2 border-t px-5 py-4">
+            <div className="flex flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:gap-2 sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
               <button
                 type="button"
                 onClick={close}
@@ -124,14 +127,14 @@ export function AssignInterDeptRequestDialog({
               >
                 Cancel
               </button>
-              <button
+              <WriteButton
                 type="button"
-                onClick={() => void submit()}
-                disabled={assign.isPending}
+                pending={assign.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
               >
                 {assign.isPending ? "Assigning…" : "Assign"}
-              </button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { WriteButton } from "@/components/erp/WriteButton";
 
 export function ProcurementConfirmDialog({
   open,
@@ -41,18 +42,18 @@ export function ProcurementConfirmDialog({
         {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={confirming}>Cancel</AlertDialogCancel>
-          <button
+          <WriteButton
             type="button"
-            disabled={confirming}
+            pending={confirming}
             onClick={onConfirm}
             className={
               tone === "danger"
-                ? "inline-flex h-9 items-center justify-center rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-                : "btn-primary inline-flex h-9 items-center justify-center rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                ? "h-9 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                : "btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
             }
           >
             {confirming ? "Working…" : confirmLabel}
-          </button>
+          </WriteButton>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

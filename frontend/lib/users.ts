@@ -3,6 +3,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData } from "@/lib/api
 export type Role =
   | "EMPLOYEE"
   | "HOD"
+  | "DEPUTY_HOD"
   | "HR"
   | "ADMIN_LOGISTICS"
   | "DI"
@@ -15,13 +16,61 @@ export type EmploymentStatus =
   | "PERMANENT"
   | "PROBATION"
   | "CONTRACT"
+  | "INTERN"
+  | "TRAINEE"
   | "ACTIVE"
   | "ON_LEAVE"
   | "RESIGNED"
-  | "TERMINATED";
-export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF";
+  | "TERMINATED"
+  | "DISMISSED";
+export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF" | "REV";
 export type MaritalStatus = "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | "OTHER";
 export type Gender = "MALE" | "FEMALE" | "OTHER";
+
+/** Soft-deleted / exited statuses (hidden from default directory and pickers). */
+export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
+  "RESIGNED",
+  "TERMINATED",
+  "DISMISSED",
+];
+
+/** Statuses that use temporary Staff IDs (T1, T2, …). */
+export const TEMPORARY_STAFF_ID_STATUSES: EmploymentStatus[] = [
+  "CONTRACT",
+  "INTERN",
+  "TRAINEE",
+];
+
+export function usesTemporaryStaffId(status: EmploymentStatus) {
+  return TEMPORARY_STAFF_ID_STATUSES.includes(status);
+}
+
+/** Resigned / Terminated / Dismissed may keep either numeric or T# Staff IDs. */
+export function allowsEitherStaffIdFormat(status: EmploymentStatus) {
+  return INACTIVE_EMPLOYMENT_STATUSES.includes(status);
+}
+
+/** Statuses offered on the staff Add/Edit form (ACTIVE / ON_LEAVE remain in DB for legacy rows). */
+export const STAFF_FORM_STATUS_OPTIONS: EmploymentStatus[] = [
+  "PERMANENT",
+  "PROBATION",
+  "CONTRACT",
+  "INTERN",
+  "TRAINEE",
+  "RESIGNED",
+  "TERMINATED",
+  "DISMISSED",
+];
+
+/** Marital options on the staff form (OTHER remains in DB for legacy rows). */
+export const STAFF_FORM_MARITAL_OPTIONS: MaritalStatus[] = [
+  "SINGLE",
+  "MARRIED",
+  "DIVORCED",
+  "WIDOWED",
+];
+
+export const PHONE_PLACEHOLDER = "+94701234567";
 
 export type WorkSchedule = {
   id: string;
@@ -59,13 +108,17 @@ export type EmployeePersonalInfo = {
 export type SpouseInfo = {
   id: string;
   userId: string;
+  title: Title | null;
   name: string | null;
   nic: string | null;
   dateOfBirth: string | null;
   workplace: string | null;
   designation: string | null;
+  address: string | null;
   workplaceAddress: string | null;
   mobile: string | null;
+  mobile2: string | null;
+  landline: string | null;
   relationship: string | null;
 };
 
@@ -134,8 +187,23 @@ export type UserDetail = UserListItem & {
   spouse: SpouseInfo | null;
   children: ChildInfo[];
   secondaryRoles: SecondaryRoleInfo[];
-  supervisor: { id: string; fullName: string; email: string; employeeId: string | null } | null;
-  shift: { id: string; name: string; startTime: string; endTime: string } | null;
+  supervisor: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email: string;
+    employeeId: string | null;
+  } | null;
+  shift: {
+    id: string;
+    name: string;
+    startTime: string;
+    endTime: string;
+    offDays?: number[];
+    staffType?: "ACADEMIC" | "NON_ACADEMIC" | "BOTH";
+    isActive?: boolean;
+  } | null;
   workSchedules?: WorkSchedule[];
 };
 
@@ -165,13 +233,17 @@ export type PersonalInfoPayload = {
 };
 
 export type SpousePayload = {
+  title?: Title;
   name?: string;
   nic?: string;
   dateOfBirth?: string;
   workplace?: string;
   designation?: string;
+  address?: string;
   workplaceAddress?: string;
   mobile?: string;
+  mobile2?: string;
+  landline?: string;
   relationship?: string;
 };
 
@@ -215,7 +287,9 @@ export type StaffWritePayload = {
   resignedAt?: string;
   designation?: string;
   departmentId?: string;
-  supervisorId?: string;
+  /** CUID of supervisor; `null` clears and triggers department-HOD auto-link. */
+  supervisorId?: string | null;
+  shiftId?: string;
   personalInfo?: PersonalInfoPayload;
   spouse?: SpousePayload;
   children?: ChildPayload[];
@@ -229,21 +303,22 @@ export type CreateStaffPayload = StaffWritePayload & {
   gender: Gender;
   title: Title;
   designation: string;
+  shiftId: string;
 };
 
 /** Soft-deleted / inactive staff (hidden from default directory). */
 export function isInactiveStaff(user: { status: EmploymentStatus }) {
-  return user.status === "RESIGNED" || user.status === "TERMINATED";
+  return INACTIVE_EMPLOYMENT_STATUSES.includes(user.status);
 }
 
-/** Card / table list: firstName + lastName (falls back to fullName). */
+/** Card / table list: firstName + lastName (falls back to fullName, then "Staff"). */
 export function formatStaffCardName(user: {
   firstName?: string | null;
   lastName?: string | null;
-  fullName: string;
+  fullName?: string | null;
 }) {
   const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
-  return short || user.fullName;
+  return short || user.fullName?.trim() || "Staff";
 }
 
 /** Header / short display: Title + firstName + lastName (falls back to fullName). */
@@ -251,11 +326,10 @@ export function formatStaffHeaderName(user: {
   title?: Title | null;
   firstName?: string | null;
   lastName?: string | null;
-  fullName: string;
+  fullName?: string | null;
 }) {
   const title = user.title ? `${TITLE_LABELS[user.title]}. ` : "";
-  const short = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
-  return `${title}${short || user.fullName}`;
+  return `${title}${formatStaffCardName(user)}`;
 }
 
 export type UsersFilters = {
@@ -267,6 +341,7 @@ export type UsersFilters = {
 export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: "Employee",
   HOD: "HOD",
+  DEPUTY_HOD: "Deputy HOD",
   HR: "HR",
   ADMIN_LOGISTICS: "Admin & Logistics",
   DI: "DI",
@@ -283,6 +358,7 @@ export const TITLE_LABELS: Record<Title, string> = {
   MISS: "Miss",
   DR: "Dr",
   PROF: "Prof",
+  REV: "Rev",
 };
 
 export const MARITAL_LABELS: Record<MaritalStatus, string> = {
@@ -327,7 +403,13 @@ export function getDesignation(
   if (user.staffType === "ACADEMIC") {
     return user.department?.name ? `Lecturer, ${user.department.name}` : "Lecturer";
   }
-  if (user.department?.name === "Business") return "Programme Coordinator";
+  if (
+    user.department?.name === "Business" ||
+    user.department?.name === "Business Management" ||
+    user.department?.name === "School of Business Management"
+  ) {
+    return "Programme Coordinator";
+  }
   if (user.department?.name === "Finance") return "Junior Accountant";
   return user.department?.name ? `${user.department.name} Officer` : "Staff";
 }
@@ -343,19 +425,100 @@ export function initials(name: string) {
 
 export const STATUS_LABELS: Record<EmploymentStatus, string> = {
   PERMANENT: "Permanent",
-  PROBATION: "Probation",
+  PROBATION: "Probationary",
   CONTRACT: "Contract",
+  INTERN: "Intern",
+  TRAINEE: "Trainee",
   ACTIVE: "Active",
   ON_LEAVE: "On Leave",
   RESIGNED: "Resigned",
   TERMINATED: "Terminated",
+  DISMISSED: "Dismissed",
 };
+
+/**
+ * Map import/form text to EmploymentStatus.
+ * Accepts enum codes and display labels (e.g. Probation / Probationary → PROBATION).
+ */
+export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
+  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  const aliases: Record<string, EmploymentStatus> = {
+    PERMANENT: "PERMANENT",
+    PROBATION: "PROBATION",
+    PROBATIONARY: "PROBATION",
+    CONTRACT: "CONTRACT",
+    INTERN: "INTERN",
+    TRAINEE: "TRAINEE",
+    ACTIVE: "ACTIVE",
+    ON_LEAVE: "ON_LEAVE",
+    ONLEAVE: "ON_LEAVE",
+    RESIGNED: "RESIGNED",
+    TERMINATED: "TERMINATED",
+    DISMISSED: "DISMISSED",
+  };
+  return aliases[key] ?? null;
+}
+
+export function staffIdMatchesStatus(
+  employeeId: string,
+  status: EmploymentStatus,
+): boolean {
+  const id = employeeId.trim().toUpperCase();
+  if (allowsEitherStaffIdFormat(status)) return /^(\d+|T\d+)$/.test(id);
+  if (usesTemporaryStaffId(status)) return /^T\d+$/.test(id);
+  return /^\d+$/.test(id);
+}
+
+export function staffIdStatusMismatchMessage(status: EmploymentStatus): string {
+  if (usesTemporaryStaffId(status)) {
+    return "Temporary Staff ID must look like T1, T2, T11 for Intern / Trainee / Contract";
+  }
+  if (allowsEitherStaffIdFormat(status)) {
+    return "Staff ID must be digits (56) or temporary T# (T1) for Resigned / Terminated / Dismissed";
+  }
+  return "Staff ID must be numbers only for this employment status";
+}
 
 export function yearsOfService(joinedAt?: string | null) {
   if (!joinedAt) return 0;
   const joined = new Date(joinedAt);
   if (Number.isNaN(joined.getTime())) return 0;
   return Math.max(0, (Date.now() - joined.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+}
+
+/** Calendar years / months / days since date joined (display only; not stored). */
+export function yearsOfServiceParts(
+  joinedAt?: string | null,
+  asOf: Date = new Date(),
+): { years: number; months: number; days: number } | null {
+  if (!joinedAt) return null;
+  const start = new Date(joinedAt);
+  if (Number.isNaN(start.getTime())) return null;
+  if (start > asOf) return { years: 0, months: 0, days: 0 };
+
+  let years = asOf.getFullYear() - start.getFullYear();
+  let months = asOf.getMonth() - start.getMonth();
+  let days = asOf.getDate() - start.getDate();
+
+  if (days < 0) {
+    months -= 1;
+    const prevMonthLastDay = new Date(asOf.getFullYear(), asOf.getMonth(), 0).getDate();
+    days += prevMonthLastDay;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+
+  return { years, months, days };
+}
+
+export function formatYearsOfService(joinedAt?: string | null) {
+  const parts = yearsOfServiceParts(joinedAt);
+  if (!parts) return null;
+  const unit = (n: number, singular: string, plural: string) =>
+    `${n} ${n === 1 ? singular : plural}`;
+  return `${unit(parts.years, "year", "years")}, ${unit(parts.months, "month", "months")}, ${unit(parts.days, "day", "days")}`;
 }
 
 export function formatProfileDate(value?: string | null) {
@@ -382,8 +545,24 @@ export function fetchSystemAdmins() {
   return apiGet<UserListItem[]>("/users/system-admins");
 }
 
-export function fetchNextEmployeeId() {
-  return apiGet<{ employeeId: string }>("/users/next-employee-id");
+export function fetchNextEmployeeId(status?: EmploymentStatus) {
+  return apiGet<{ employeeId: string }>("/users/next-employee-id", {
+    status: status ?? undefined,
+  });
+}
+
+export function checkEmployeeIdAvailable(
+  employeeId: string,
+  excludeUserId?: string,
+) {
+  return apiGet<{
+    employeeId: string;
+    available: boolean;
+    message?: string;
+  }>("/users/check-employee-id", {
+    employeeId,
+    excludeUserId,
+  });
 }
 
 export function fetchUser(id: string) {

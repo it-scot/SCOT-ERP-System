@@ -15,6 +15,7 @@ import {
   drawPdfLetterhead,
 } from "@/lib/pdf-letterhead";
 import { buildPdfFilename } from "@/lib/pdf-filename";
+import { formatStaffCardName } from "@/lib/users";
 
 export async function downloadAttendancePdf(input: {
   rows: AttendanceRegisterRecord[];
@@ -70,7 +71,7 @@ export async function downloadAttendancePdf(input: {
       ],
     ],
     body: input.rows.map((row) => [
-      row.user.fullName,
+      formatStaffCardName(row.user),
       row.user.employeeId ?? "—",
       row.user.department?.name ?? "Unassigned",
       formatAttendanceDate(row.date),

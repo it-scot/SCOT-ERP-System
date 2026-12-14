@@ -92,13 +92,15 @@ export class AttendanceService {
 
     const users = await this.prisma.user.findMany({
       where: {
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
         ...(userId ? { id: userId } : {}),
         ...(departmentId && !userId ? { departmentId } : {}),
       },
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         employeeId: true,
         department: { select: { id: true, name: true } },
       },
@@ -132,6 +134,8 @@ export class AttendanceService {
           select: {
             id: true,
             fullName: true,
+            firstName: true,
+            lastName: true,
             employeeId: true,
             department: { select: { id: true, name: true } },
           },

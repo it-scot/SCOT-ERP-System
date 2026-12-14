@@ -1,35 +1,27 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
+import { Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
-import { AdminProcurementPanel } from "@/components/erp/assets/AdminProcurementPanel";
 import { AssetAssignmentsPanel } from "@/components/erp/assets/AssetAssignmentsPanel";
 import { AssetDrawer } from "@/components/erp/assets/AssetDrawer";
 import { AssetFormDialog } from "@/components/erp/assets/AssetFormDialog";
-import { AssetProcurementPanel } from "@/components/erp/assets/AssetProcurementPanel";
 import { AssetRegister } from "@/components/erp/assets/AssetRegister";
 import { AssetRepairsPanel } from "@/components/erp/assets/AssetRepairsPanel";
 import { AssetsOverview } from "@/components/erp/assets/AssetsOverview";
 import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
 import { AssignAssetDialog } from "@/components/erp/assets/AssignAssetDialog";
-import { ProcurementFormDialog } from "@/components/erp/assets/ProcurementFormDialog";
-import { QuotationEditDialog } from "@/components/erp/assets/QuotationEditDialog";
-import { QuotationFormDialog } from "@/components/erp/assets/QuotationFormDialog";
+import { ApplyScotSealDialog, type ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 import { RepairFormDialog } from "@/components/erp/assets/RepairFormDialog";
+import { SealSearchDialog } from "@/components/erp/assets/SealSearchDialog";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import {
   useAssetAssignments,
   useAssetMovements,
   useAssetRepairs,
   useAssets,
-  useDeleteQuotation,
-  useProcurement,
-  useSelectQuotation,
-  useUpdateProcurement,
   useUpdateRepair,
-  useVerifyProcurement,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -39,8 +31,6 @@ import {
   type Asset,
   type AssetCategory,
   type AssetDocumentType,
-  type ProcurementRequest,
-  type Quotation,
   type RepairRecord,
   type RepairStatus,
 } from "@/lib/assets";
@@ -52,7 +42,6 @@ const TABS = [
   { id: "register", label: "Assets" },
   { id: "assignments", label: "Assign / Return" },
   { id: "repairs", label: "Repairs" },
-  { id: "procurement", label: "Procurement" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -72,15 +61,13 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const basePath = assetScopePath(scope);
   const isAdmin = scope === "NON_IT";
 
-  const tab = isTab(searchParams.get("tab")) ? searchParams.get("tab")! : "overview";
+  const rawTab = searchParams.get("tab");
+  const tab = isTab(rawTab) ? rawTab : "overview";
   const selectedId = searchParams.get("asset");
   const addOpen = searchParams.get("add") === "1";
   const assignOpen = searchParams.get("assign") === "1";
   const repairOpen = searchParams.get("repair") === "1";
-  const procOpen = searchParams.get("new") === "1";
   const editId = searchParams.get("edit");
-  const quoteId = searchParams.get("quote");
-  const focusRequestId = searchParams.get("request");
   const loanTemporary = searchParams.get("temp") === "1";
   const loanRepairId = searchParams.get("repairId");
   const loanUserId = searchParams.get("user");
@@ -89,21 +76,13 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const assignmentsQuery = useAssetAssignments({ activeOnly: true });
   const repairsQuery = useAssetRepairs();
   const movementsQuery = useAssetMovements();
-  const procurementQuery = useProcurement();
   const updateRepair = useUpdateRepair();
-  const selectQuote = useSelectQuotation();
-  const verify = useVerifyProcurement();
-  const updateProcurement = useUpdateProcurement();
-  const removeQuotation = useDeleteQuotation();
-  const [editingQuote, setEditingQuote] = useState<{
-    request: ProcurementRequest;
-    quotation: Quotation;
-  } | null>(null);
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
   const [documentUserId, setDocumentUserId] = useState<string | null>(null);
+  const [sealSearchOpen, setSealSearchOpen] = useState(false);
+  const [completeRepair, setCompleteRepair] = useState<RepairRecord | null>(null);
 
   const assets = assetsQuery.data ?? [];
-  const requests = procurementQuery.data ?? [];
   const selected = useMemo(
     () => assets.find((asset) => asset.id === selectedId) ?? null,
     [assets, selectedId],
@@ -112,26 +91,28 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
     () => assets.find((asset) => asset.id === editId) ?? null,
     [assets, editId],
   );
-  const quoting = useMemo(
-    () => requests.find((request) => request.id === quoteId) ?? null,
-    [quoteId, requests],
-  );
-
-  const procurementBusyId =
-    verify.isPending
-      ? verify.variables?.requestId
-      : updateProcurement.isPending
-        ? updateProcurement.variables?.requestId
-        : removeQuotation.isPending
-          ? removeQuotation.variables?.requestId
-          : null;
 
   useEffect(() => {
     if (!ready) return;
-    if (view !== allowedView) router.replace("/");
-  }, [allowedView, ready, router, view]);
+    if (view !== allowedView) {
+      router.replace("/");
+      return;
+    }
+    // Legacy deep links: procurement left the Assets workspace → Approvals.
+    if (rawTab === "procurement") {
+      const request = searchParams.get("request");
+      const quote = searchParams.get("quote");
+      const createNew = searchParams.get("new");
+      const params = new URLSearchParams({ tab: "procurement" });
+      if (request) params.set("request", request);
+      if (quote) params.set("quote", quote);
+      if (createNew) params.set("new", createNew);
+      router.replace(`/approvals?${params.toString()}`);
+    }
+  }, [allowedView, rawTab, ready, router, searchParams, view]);
 
   if (!ready || view !== allowedView) return null;
+  if (rawTab === "procurement") return null;
 
   const setParams = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -161,6 +142,10 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
 
   const handleRepairStatus = (repair: RepairRecord, status: RepairStatus) => {
     if (!actorUserId) return;
+    if (status === "COMPLETED") {
+      setCompleteRepair(repair);
+      return;
+    }
     updateRepair.mutate({
       id: repair.id,
       status,
@@ -169,17 +154,54 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
     });
   };
 
+  const finalizeRepair = (seal?: ApplyScotSealValues) => {
+    if (!actorUserId || !completeRepair) return;
+    updateRepair.mutate(
+      {
+        id: completeRepair.id,
+        status: "COMPLETED",
+        actorUserId,
+        actorRole,
+        ...(seal
+          ? {
+              sealNumber: seal.sealNumber,
+              sealAppliedDate: seal.sealAppliedDate,
+              ...(seal.sealValidUntil ? { sealValidUntil: seal.sealValidUntil } : {}),
+              sealNotes: seal.sealNotes,
+            }
+          : {}),
+      },
+      {
+        onSuccess: () => setCompleteRepair(null),
+      },
+    );
+  };
+
+  const openNewProcurement = () => {
+    router.push("/approvals?tab=procurement&new=1");
+  };
+
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader
         eyebrow={isAdmin ? "Admin & Logistics" : "Digital Infrastructure"}
         title={isAdmin ? "Non-IT Assets" : "IT Assets"}
       >
-        <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          {isAdmin
-            ? "Campus furniture and facilities only. IT hardware stays on the DI Dashboard."
-            : "Campus IT hardware only. Furniture and facilities stay on Admin & Logistics."}
-        </p>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
+            {isAdmin
+              ? "Campus furniture and facilities only. IT hardware stays on the DI Dashboard."
+              : "Campus IT hardware only. Furniture and facilities stay on Admin & Logistics."}
+          </p>
+          <button
+            type="button"
+            onClick={openNewProcurement}
+            className="btn-primary inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+            New Procurement Request
+          </button>
+        </div>
       </PageHeader>
 
       <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-muted p-1">
@@ -221,6 +243,7 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           actorUserId={actorUserId!}
           onOpen={openAsset}
           onAdd={() => setParams({ add: "1" })}
+          onSealSearch={() => setSealSearchOpen(true)}
         />
       )}
       {tab === "assignments" && (
@@ -232,16 +255,16 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           scope={scope}
           onOpen={openAsset}
           onAssign={() => setParams({ assign: "1" })}
-          onHandover={() => {
-            setDocumentUserId(null);
+          onHandover={(userId) => {
+            setDocumentUserId(userId);
             setDocumentKind("HANDOVER");
           }}
           onReturnEmployee={(userId) => {
             setDocumentUserId(userId);
             setDocumentKind("RETURN");
           }}
-          onClearance={() => {
-            setDocumentUserId(null);
+          onClearance={(userId) => {
+            setDocumentUserId(userId);
             setDocumentKind("CLEARANCE");
           }}
         />
@@ -260,95 +283,23 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
           onLoanReplacement={handleLoanReplacement}
         />
       )}
-      {tab === "procurement" && actorUserId && !isAdmin && (
-        <AssetProcurementPanel
-          requests={requests}
-          loading={procurementQuery.isLoading}
-          error={procurementQuery.isError}
-          actorUserId={actorUserId}
-          actorRole={actorRole}
-          busyId={procurementBusyId}
-          highlightedRequestId={focusRequestId}
-          onCreate={() => setParams({ new: "1" })}
-          onSelect={(requestId, quotationId) =>
-            selectQuote.mutate({
-              requestId,
-              quotationId,
-              actorUserId,
-              actorRole,
-            })
-          }
-          onVerify={async (requestId) => {
-            await verify.mutateAsync({
-              requestId,
-              actorUserId,
-              actorRole,
-            });
-          }}
-          onReject={async (requestId, reason) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "REJECTED",
-              rejectionReason: reason,
-              actorUserId,
-              actorRole,
-            });
-          }}
-        />
-      )}
-      {tab === "procurement" && actorUserId && isAdmin && (
-        <AdminProcurementPanel
-          requests={requests}
-          loading={procurementQuery.isLoading}
-          error={procurementQuery.isError}
-          busyId={procurementBusyId}
-          actorUserId={actorUserId}
-          actorRole={actorRole}
-          highlightedRequestId={focusRequestId}
-          onAddQuote={(requestId) => setParams({ quote: requestId })}
-          onEditQuote={(request, quotation) => setEditingQuote({ request, quotation })}
-          onDeleteQuote={(requestId, quotationId) =>
-            removeQuotation.mutate({
-              requestId,
-              quotationId,
-              actorUserId,
-              actorRole,
-            })
-          }
-          onSelect={(requestId, quotationId) =>
-            selectQuote.mutate({
-              requestId,
-              quotationId,
-              actorUserId,
-              actorRole,
-            })
-          }
-          onSendToDi={async (requestId) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "SENT_TO_DI",
-              actorUserId,
-              actorRole,
-            });
-          }}
-          onPurchase={async (requestId) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "PURCHASED",
-              actorUserId,
-              actorRole,
-            });
-          }}
-          onHandOver={async (requestId) => {
-            await updateProcurement.mutateAsync({
-              requestId,
-              status: "HANDED_OVER",
-              actorUserId,
-              actorRole,
-            });
-          }}
-        />
-      )}
+
+      <SealSearchDialog
+        open={sealSearchOpen}
+        onClose={() => setSealSearchOpen(false)}
+        onOpenAsset={(assetId) => {
+          setSealSearchOpen(false);
+          openAsset(assetId);
+        }}
+      />
+      <ApplyScotSealDialog
+        open={Boolean(completeRepair)}
+        repair={completeRepair}
+        confirming={updateRepair.isPending}
+        onClose={() => setCompleteRepair(null)}
+        onSkip={() => finalizeRepair()}
+        onApply={(values) => finalizeRepair(values)}
+      />
 
       {actorUserId && (
         <>
@@ -392,58 +343,30 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
             scope={scope}
             onClose={() => setParams({ repair: null })}
           />
-          {!isAdmin && (
-            <ProcurementFormDialog
-              open={procOpen}
-              actorUserId={actorUserId}
-              onClose={() => setParams({ new: null })}
-            />
-          )}
-          {isAdmin && (
-            <>
-              <QuotationFormDialog
-                open={Boolean(quoting)}
-                actorUserId={actorUserId}
-                request={quoting}
-                onClose={() => setParams({ quote: null })}
-              />
-              <QuotationEditDialog
-                open={Boolean(editingQuote)}
-                actorUserId={actorUserId}
-                request={editingQuote?.request ?? null}
-                quotation={editingQuote?.quotation ?? null}
-                onClose={() => setEditingQuote(null)}
-              />
-            </>
-          )}
         </>
       )}
 
-      <AnimatePresence>
-        {selected && (
-          <AssetDrawer
-            key={selected.id}
-            asset={selected}
-            onClose={closeAsset}
-            onEdit={() => setParams({ edit: selected.id })}
-            onAssign={() => setParams({ assign: "1", asset: selected.id })}
-            onRepair={() => setParams({ repair: "1", asset: selected.id })}
-            onLoanReplacement={
-              selected.status === "UNDER_REPAIR"
-                ? () => {
-                    const openRepair = (repairsQuery.data ?? []).find(
-                      (repair) =>
-                        repair.assetId === selected.id &&
-                        (repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
-                    );
-                    if (openRepair) handleLoanReplacement(openRepair);
-                    else setParams({ assign: "1", temp: "1", asset: selected.id });
-                  }
-                : undefined
-            }
-          />
-        )}
-      </AnimatePresence>
+      <AssetDrawer
+        asset={selected}
+        onClose={closeAsset}
+        onEdit={() => selected && setParams({ edit: selected.id })}
+        onAssign={() => selected && setParams({ assign: "1", asset: selected.id })}
+        onRepair={() => selected && setParams({ repair: "1", asset: selected.id })}
+        onLoanReplacement={
+          selected?.status === "UNDER_REPAIR"
+            ? () => {
+                if (!selected) return;
+                const openRepair = (repairsQuery.data ?? []).find(
+                  (repair) =>
+                    repair.assetId === selected.id &&
+                    (repair.status === "PENDING" || repair.status === "IN_PROGRESS"),
+                );
+                if (openRepair) handleLoanReplacement(openRepair);
+                else setParams({ assign: "1", temp: "1", asset: selected.id });
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

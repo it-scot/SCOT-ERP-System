@@ -62,6 +62,7 @@ function systemAdminBaseFields(
     firstName: string;
     lastName: string;
     status: EmploymentStatus;
+    shiftId: string | null;
   }> = {},
 ): Prisma.UserUncheckedCreateInput {
   return {
@@ -92,7 +93,7 @@ function systemAdminBaseFields(
     designation: null,
     departmentId: null,
     supervisorId: null,
-    shiftId: null,
+    shiftId: overrides.shiftId ?? null,
     bio: null,
     profileImageUrl: null,
     bannerImageUrl: null,
@@ -170,11 +171,16 @@ async function migrateLegacyDiEmail(prisma: PrismaClient): Promise<void> {
   console.log('Soft-deleted legacy di@scot.lk (it@scot.lk already exists).');
 }
 
-export async function seedAdminAccounts(prisma: PrismaClient): Promise<void> {
+export async function seedAdminAccounts(
+  prisma: PrismaClient,
+  shiftIds?: { nonAcademicDefaultId: string },
+): Promise<void> {
   await migrateLegacyDiEmail(prisma);
 
+  const defaultShiftId = shiftIds?.nonAcademicDefaultId ?? null;
+
   for (const admin of SYSTEM_ADMINS) {
-    const create = systemAdminBaseFields(admin);
+    const create = systemAdminBaseFields({ ...admin, shiftId: defaultShiftId });
     await prisma.user.upsert({
       where: { email: admin.email },
       update: toUpdate(create),

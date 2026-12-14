@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import {
   ClipboardList,
   Download,
@@ -32,6 +31,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
+import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
 import { downloadAssetReportPdf } from "@/lib/asset-report-pdf";
 import {
   ASSET_CONDITION_LABELS,
@@ -138,13 +138,11 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   }, [assets]);
 
   const employeeOptions = useMemo(() => {
-    const staff = (usersQuery.data ?? []).filter(
-      (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-    );
+    const staff = (usersQuery.data ?? []).filter((user) => !isInactiveStaff(user));
     return staff
       .map((user) => ({
         id: user.id,
-        label: user.fullName,
+        label: formatStaffCardName(user),
         detail: [
           user.department?.name,
           user.employeeId ? `ID ${user.employeeId}` : null,
@@ -173,7 +171,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
       if (byId.has(row.requestedById)) continue;
       byId.set(row.requestedById, {
         id: row.requestedById,
-        label: row.requestedBy.fullName,
+        label: formatStaffCardName(row.requestedBy),
         detail: row.requestedBy.employeeId
           ? `ID ${row.requestedBy.employeeId}`
           : row.requestedBy.email,
@@ -337,7 +335,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         return [
           row.title,
           String(row.quantity),
-          row.requestedBy.fullName,
+          formatStaffCardName(row.requestedBy),
           PROCUREMENT_STATUS_LABELS[row.status],
           selected ? `${selected.supplierName} · ${formatMoney(selected.amount)}` : "—",
           row.linkedTicket?.ticketNo ?? "—",
@@ -671,37 +669,36 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
         />
       )}
 
-      <AnimatePresence>
-        {selectedAsset && (
-          <AssetDrawer
-            key={selectedAsset.id}
-            asset={selectedAsset}
-            onClose={() => setSelectedAssetId(null)}
-            onEdit={() => {
-              setSelectedAssetId(null);
-              router.push(`${assetsPath}?edit=${selectedAsset.id}`);
-            }}
-            onAssign={() => {
-              setSelectedAssetId(null);
-              router.push(`${assetsPath}?assign=1&asset=${selectedAsset.id}`);
-            }}
-            onRepair={() => {
-              setSelectedAssetId(null);
-              router.push(`${assetsPath}?repair=1&asset=${selectedAsset.id}`);
-            }}
-            onLoanReplacement={
-              selectedAsset.status === "UNDER_REPAIR"
-                ? () => {
-                    setSelectedAssetId(null);
-                    router.push(
-                      `${assetsPath}?assign=1&temp=1&asset=${selectedAsset.id}`,
-                    );
-                  }
-                : undefined
-            }
-          />
-        )}
-      </AnimatePresence>
+      <AssetDrawer
+        asset={selectedAsset}
+        onClose={() => setSelectedAssetId(null)}
+        onEdit={() => {
+          if (!selectedAsset) return;
+          setSelectedAssetId(null);
+          router.push(`${assetsPath}?edit=${selectedAsset.id}`);
+        }}
+        onAssign={() => {
+          if (!selectedAsset) return;
+          setSelectedAssetId(null);
+          router.push(`${assetsPath}?assign=1&asset=${selectedAsset.id}`);
+        }}
+        onRepair={() => {
+          if (!selectedAsset) return;
+          setSelectedAssetId(null);
+          router.push(`${assetsPath}?repair=1&asset=${selectedAsset.id}`);
+        }}
+        onLoanReplacement={
+          selectedAsset?.status === "UNDER_REPAIR"
+            ? () => {
+                if (!selectedAsset) return;
+                setSelectedAssetId(null);
+                router.push(
+                  `${assetsPath}?assign=1&temp=1&asset=${selectedAsset.id}`,
+                );
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -910,7 +907,7 @@ function ProcurementTable({ rows }: { rows: ProcurementRequest[] }) {
                 {row.quantity}
               </td>
               <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
-                {row.requestedBy.fullName}
+                {formatStaffCardName(row.requestedBy)}
               </td>
               <td className="px-4 py-3">
                 <ProcurementStatusBadge status={row.status} />

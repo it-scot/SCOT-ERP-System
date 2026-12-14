@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
 import { LayoutGrid, Plus, Search, Table2, Upload, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
@@ -44,6 +43,8 @@ const roleBadge: Record<Role, string> = {
   EMPLOYEE:
     "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
   HOD: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
+  DEPUTY_HOD:
+    "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800",
   HR: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
   ADMIN_LOGISTICS:
     "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
@@ -130,7 +131,7 @@ export function StaffDirectory() {
 
   const openPreview = (user: UserListItem) => {
     setPreview({
-      name: user.fullName,
+      name: formatStaffCardName(user),
       imageUrl: user.profileImageUrl ?? detailQuery.data?.profileImageUrl,
     });
   };
@@ -370,58 +371,55 @@ export function StaffDirectory() {
         )}
       </div>
 
-      <AnimatePresence>
-        {selected && (
-          <StaffProfileDrawer
-            user={selected}
-            detail={detailQuery.data}
-            loading={detailQuery.isLoading}
-            canManage={canManageSelected}
-            canReactivate={canReactivateSelected}
-            deleting={deleteUser.isPending}
-            reactivating={reactivateUser.isPending}
-            onEdit={
-              canManageSelected
-                ? () => {
-                    setEditingId(selected.id);
-                    setFormOpen(true);
-                  }
-                : undefined
-            }
-            onDelete={
-              canManageSelected
-                ? () =>
-                    deleteUser
-                      .mutateAsync({ id: selected.id, actorRole: view })
-                      .then(() => {
-                        setSelectedId(null);
-                      })
-                      .catch(() => undefined)
-                : undefined
-            }
-            onReactivate={
-              canReactivateSelected
-                ? () =>
-                    reactivateUser
-                      .mutateAsync({ id: selected.id, actorRole: view })
-                      .then(() => {
-                        setShowDeleted(false);
-                        setSelectedId(null);
-                      })
-                      .catch(() => undefined)
-                : undefined
-            }
-            onPreviewPhoto={() =>
-              setPreview({
-                name: selected.fullName,
-                imageUrl:
-                  detailQuery.data?.profileImageUrl ?? selected.profileImageUrl,
-              })
-            }
-            onClose={() => setSelectedId(null)}
-          />
-        )}
-      </AnimatePresence>
+      <StaffProfileDrawer
+        user={selected ?? null}
+        detail={detailQuery.data}
+        loading={detailQuery.isLoading}
+        canManage={Boolean(selected && canManageSelected)}
+        canReactivate={Boolean(selected && canReactivateSelected)}
+        deleting={deleteUser.isPending}
+        reactivating={reactivateUser.isPending}
+        onEdit={
+          selected && canManageSelected
+            ? () => {
+                setEditingId(selected.id);
+                setFormOpen(true);
+              }
+            : undefined
+        }
+        onDelete={
+          selected && canManageSelected
+            ? () =>
+                deleteUser
+                  .mutateAsync({ id: selected.id, actorRole: view })
+                  .then(() => {
+                    setSelectedId(null);
+                  })
+                  .catch(() => undefined)
+            : undefined
+        }
+        onReactivate={
+          selected && canReactivateSelected
+            ? () =>
+                reactivateUser
+                  .mutateAsync({ id: selected.id, actorRole: view })
+                  .then(() => {
+                    setShowDeleted(false);
+                    setSelectedId(null);
+                  })
+                  .catch(() => undefined)
+            : undefined
+        }
+        onPreviewPhoto={() => {
+          if (!selected) return;
+          setPreview({
+            name: formatStaffCardName(selected),
+            imageUrl:
+              detailQuery.data?.profileImageUrl ?? selected.profileImageUrl,
+          });
+        }}
+        onClose={() => setSelectedId(null)}
+      />
 
       {canManage && (
         <>

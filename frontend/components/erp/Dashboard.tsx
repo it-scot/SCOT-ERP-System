@@ -4,8 +4,6 @@ import { motion } from "framer-motion";
 import {
   CalendarPlus,
   ClipboardCheck,
-  Coffee,
-  FileStack,
   Fingerprint,
   ListTodo,
   Package,
@@ -19,34 +17,61 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { toast } from "sonner";
-import { PageHeader } from "@/components/erp/AppShell";
 import { StatusPill } from "@/components/erp/StatusPill";
-import { useAssets } from "@/hooks/use-assets";
+import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { currentAssignee } from "@/lib/assets";
 import { useHasMounted } from "@/hooks/use-has-mounted";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
-import { useTickets } from "@/hooks/use-tickets";
-import { UnreadBadge } from "@/components/erp/helpdesk/UnreadBadge";
 import { formatTaskDate, TASK_STATUS_LABELS, taskHref } from "@/lib/tasks";
-import { previewTicketMessage, TICKET_STATUS_LABELS } from "@/lib/tickets";
 import { helpdeskTicketHref } from "@/lib/notifications";
-import { STAFF_TYPE_LABELS } from "@/lib/users";
+import {
+  formatMinutesAsClock,
+  formatTimeAsClock,
+  formatTimeShort,
+  formatWorkingDays,
+  parseTimeToMinutes,
+} from "@/lib/shifts";
+import { formatStaffCardName, STAFF_TYPE_LABELS, type UserDetail } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
-const SHIFT_START = 8 * 60;
-const SHIFT_END = 17 * 60;
+const OT_CYCLE_MINUTES = 30;
+/** Fallback only while user detail / shift is still loading. */
+const FALLBACK_SHIFT_START = 8 * 60;
+const FALLBACK_SHIFT_END = 17 * 60;
 
 function useNow() {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
+    // 1s tick keeps OT cycle countdown / progress live.
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
   return now;
+}
+
+/** OT starts at shift end and credits 0.5h every completed 30-minute cycle. */
+function getOtCycle(minsFromMidnight: number, shiftEndMins: number) {
+  const overtimeMins = Math.max(0, minsFromMidnight - shiftEndMins);
+  const inOt = minsFromMidnight >= shiftEndMins;
+  const completedCycles = Math.floor(overtimeMins / OT_CYCLE_MINUTES);
+  const intoCycle = overtimeMins % OT_CYCLE_MINUTES;
+  const minsToNextCycle =
+    intoCycle === 0 ? OT_CYCLE_MINUTES : OT_CYCLE_MINUTES - intoCycle;
+  return {
+    inOt,
+    overtimeMins,
+    otHours: completedCycles * 0.5,
+    cycleProgress: intoCycle / OT_CYCLE_MINUTES,
+    minsToNextCycle,
+    nextCycleAtMins: shiftEndMins + (completedCycles + 1) * OT_CYCLE_MINUTES,
+  };
+}
+
+function formatOtHours(hours: number) {
+  const label = hours % 1 === 0 ? String(hours) : hours.toFixed(1);
+  return `${label}h`;
 }
 
 function Card({
@@ -77,7 +102,14 @@ function Card({
   );
 }
 
-function Gauge({ pct }: { pct: number }) {
+function Gauge({
+  pct,
+  arcClassName = "stroke-gold",
+}: {
+  pct: number;
+  /** Progress arc color (default gold for Time-to-Leave). */
+  arcClassName?: string;
+}) {
   const r = 70,
     c = Math.PI * r;
   return (
@@ -92,7 +124,7 @@ function Gauge({ pct }: { pct: number }) {
       <motion.path
         d="M20 90 A70 70 0 0 1 160 90"
         fill="none"
-        className="stroke-gold"
+        className={arcClassName}
         strokeWidth="14"
         strokeLinecap="round"
         strokeDasharray={c}
@@ -108,79 +140,131 @@ const fmt = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}h ${String(Math.floor(m % 60)).padStart(2, "0")}m`;
 
 export function Dashboard() {
-  const { firstName, displayName, user, view } = useDashboardActor();
+  const { firstName, displayName, user, detail, view } = useDashboardActor();
   const router = useRouter();
   const mounted = useHasMounted();
   const now = useNow();
-  const mins = now ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : SHIFT_START;
-  const pct = Math.min(1, Math.max(0, (mins - SHIFT_START) / (SHIFT_END - SHIFT_START)));
-  const left = Math.max(0, SHIFT_END - mins);
-  const overtime = Math.max(0, mins - SHIFT_END);
-  const ticketsQuery = useTickets(
-    user?.id
-      ? { actorUserId: user.id, actorRole: user.role, sort: "createdAt", order: "desc" }
-      : null,
-  );
+  const assignedShift =
+    detail?.shift ??
+    (user && "shift" in user ? (user as UserDetail).shift : null);
+  const shiftStartMins =
+    parseTimeToMinutes(assignedShift?.startTime ?? "") ?? FALLBACK_SHIFT_START;
+  const shiftEndMins =
+    parseTimeToMinutes(assignedShift?.endTime ?? "") ?? FALLBACK_SHIFT_END;
+  const shiftSpan = Math.max(1, shiftEndMins - shiftStartMins);
+  const shiftStartLabel = assignedShift
+    ? formatTimeAsClock(assignedShift.startTime)
+    : formatMinutesAsClock(shiftStartMins);
+  const shiftEndLabel = assignedShift
+    ? formatTimeAsClock(assignedShift.endTime)
+    : formatMinutesAsClock(shiftEndMins);
+  const shiftStartShort = assignedShift
+    ? formatTimeShort(assignedShift.startTime)
+    : formatTimeShort(
+        `${String(Math.floor(shiftStartMins / 60)).padStart(2, "0")}:${String(shiftStartMins % 60).padStart(2, "0")}`,
+      );
+  const shiftEndShort = assignedShift
+    ? formatTimeShort(assignedShift.endTime)
+    : formatTimeShort(
+        `${String(Math.floor(shiftEndMins / 60)).padStart(2, "0")}:${String(shiftEndMins % 60).padStart(2, "0")}`,
+      );
+  const workingDaysLabel = formatWorkingDays(assignedShift?.offDays ?? [6, 7]);
+  const mins = now
+    ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
+    : shiftStartMins;
+  const pct = Math.min(1, Math.max(0, (mins - shiftStartMins) / shiftSpan));
+  const left = Math.max(0, shiftEndMins - mins);
+  const ot = getOtCycle(mins, shiftEndMins);
+  const overtime = ot.overtimeMins;
+  const predictedExitLabel = formatMinutesAsClock(shiftEndMins + 4);
   const notificationsQuery = useNotifications(user?.role === "HOD" ? user.id : null);
-  const myAssets = useAssets(
-    { userId: user?.id },
-    { enabled: Boolean(user?.id) },
-  );
-  const assignedAssets = (myAssets.data ?? []).slice(0, 4);
-  const recentTickets = (ticketsQuery.data ?? []).slice(0, 4);
   const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
-  const myTasks = useMyTasks(view === "EMPLOYEE" ? user?.id ?? null : null);
+  const myTasks = useMyTasks(
+    view === "EMPLOYEE" || view === "COO" ? (user?.id ?? null) : null,
+  );
   const teamTasks = useTeamTasks(view === "HOD" ? user?.id ?? null : null);
   const taskSummary = useTaskSummary(view === "HOD" ? user?.id ?? null : null);
   const previewTasks = ((view === "HOD" ? teamTasks.data : myTasks.data) ?? []).slice(0, 4);
   const tasksLoading = view === "HOD" ? teamTasks.isLoading : myTasks.isLoading;
+  // Employee / HOD assets live under My Profile → Assets; COO keeps `/my-assets`.
+  const assetsInProfile = view === "EMPLOYEE" || view === "HOD";
+  const assetsListHref = assetsInProfile ? "/profile?tab=assets" : "/my-assets";
 
   const actions = [
-    { label: "Apply Leave", icon: CalendarPlus, desc: "Submit a leave request", primary: true, href: "/leaves?apply=1" },
+    { label: "Apply Leave", icon: CalendarPlus, primary: true, href: "/leaves?apply=1" },
     ...(view === "HOD"
       ? [
-          {
-            label: "Assign Task",
-            icon: ListTodo,
-            desc: "Create a task for your department",
-            href: "/tasks?assign=1",
-          },
-          {
-            label: "Leave Approvals",
-            icon: ClipboardCheck,
-            desc: "Review team leave requests",
-            href: "/leaves/approvals",
-          },
+          { label: "Assign Task", icon: ListTodo, href: "/tasks?assign=1" },
+          { label: "Leave Approvals", icon: ClipboardCheck, href: "/leaves/approvals" },
         ]
-      : [
-          {
-            label: "My Tasks",
-            icon: ListTodo,
-            desc: "View and update assigned work",
-            href: "/tasks",
-          },
-        ]),
-    { label: "Raise IT Support Ticket", icon: LifeBuoy, desc: "Avg. response 18 min", href: "/helpdesk" },
-    { label: "My Assets", icon: Package, desc: "View assigned campus assets", href: "/my-assets" },
-    { label: "Policies", icon: FileStack, desc: "View and download approved policies", href: "/policies" },
-    { label: "Out-of-Office Break", icon: Coffee, desc: "Log a short break", href: undefined },
+      : [{ label: "My Tasks", icon: ListTodo, href: "/tasks" }]),
+    ...(view === "COO"
+      ? [{ label: "Approvals", icon: ClipboardCheck, href: "/approvals?tab=leave" }]
+      : []),
+    { label: "Raise IT Support Ticket", icon: LifeBuoy, href: "/helpdesk" },
+    { label: "My Assets", icon: Package, href: assetsListHref },
   ];
 
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader
-        eyebrow={now ? now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) : "Today"}
-        title={
-          firstName
-            ? `Good day, ${firstName}`
-            : displayName
-              ? `Good day, ${displayName}`
-              : "Good day"
-        }
-      >
-        <StatusPill status="Active" />
-      </PageHeader>
+      {/* Top: greeting + compact quick actions (stack on mobile) */}
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 shrink">
+          <p className="text-xs font-medium tracking-wider text-steel uppercase dark:text-primary">
+            {now
+              ? now.toLocaleDateString(undefined, {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                })
+              : "Today"}
+          </p>
+          <h1 className="mt-1 font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {firstName
+              ? `Good day, ${firstName}`
+              : displayName
+                ? `Good day, ${displayName}`
+                : "Good day"}
+          </h1>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-1.5 sm:max-w-[min(100%,36rem)] sm:justify-end">
+          {actions.map((a, i) => (
+            <motion.button
+              key={a.label}
+              type="button"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              initial={mounted ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0, transition: { delay: 0.05 + i * 0.03 } }}
+              onClick={() => {
+                if (a.href) router.push(a.href);
+              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition-all duration-200",
+                "hover:scale-[1.02] active:scale-[0.98]",
+                a.primary
+                  ? "border-transparent bg-navy text-navy-foreground shadow-sm hover:opacity-90 dark:bg-gold dark:text-gold-foreground"
+                  : "border-slate-200/80 bg-white/90 text-slate-700 backdrop-blur-md hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-900",
+              )}
+            >
+              <a.icon
+                className={cn(
+                  "size-3.5 shrink-0",
+                  a.primary
+                    ? "text-gold dark:text-gold-foreground"
+                    : "text-steel dark:text-primary",
+                )}
+              />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap sm:text-xs">
+                {a.label}
+              </span>
+            </motion.button>
+          ))}
+        </div>
+      </div>
+
+      {/* Shift / predictor / attendance */}
       <div className="grid gap-5 lg:grid-cols-3">
         <Card dark delay={0}>
           <div className="flex items-center justify-between">
@@ -191,35 +275,88 @@ export function Dashboard() {
               {user ? STAFF_TYPE_LABELS[user.staffType] : "Staff"}
             </span>
           </div>
-          <div className="mt-6 text-3xl font-semibold tracking-tight">8:00 AM – 5:00 PM</div>
-          <p className="mt-1 text-sm opacity-70">Mon – Fri · Administration Block B</p>
+          <div className="mt-6 text-3xl font-semibold tracking-tight">
+            {shiftStartLabel} – {shiftEndLabel}
+          </div>
+          <p className="mt-1 text-sm opacity-70">
+            {assignedShift?.name ? `${assignedShift.name} · ` : null}
+            {workingDaysLabel}
+          </p>
           <div className="mt-6 h-1.5 overflow-hidden rounded-full bg-navy-foreground/15">
             <motion.div className="h-full bg-gold" initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ duration: 1 }} />
           </div>
           <div className="mt-2 flex justify-between text-[11px] opacity-60">
-            <span>8:00</span>
+            <span>{shiftStartShort}</span>
             <span>{Math.round(pct * 100)}% of shift</span>
-            <span>17:00</span>
+            <span>{shiftEndShort}</span>
           </div>
         </Card>
 
         <Card delay={0.05}>
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">Time-to-Leave Predictor</span>
+            <span className="text-sm font-medium">
+              {ot.inOt ? "Overtime cycle" : "Time-to-Leave Predictor"}
+            </span>
             <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
               <span className="size-1.5 animate-pulse rounded-full bg-success" /> Live
             </span>
           </div>
-          <div className="relative mt-3 flex flex-col items-center">
-            <Gauge pct={pct} />
-            <div className="absolute bottom-0 text-center">
-              <div className="text-2xl font-semibold tabular-nums">{fmt(left)}</div>
-              <div className="text-[11px] text-muted-foreground">until 5:00 PM</div>
-            </div>
-          </div>
-          <p className="mt-4 text-center text-xs text-muted-foreground">
-            Predicted exit <span className="font-medium text-foreground">5:04 PM</span> based on 30-day pattern
-          </p>
+          {ot.inOt ? (
+            <>
+              <div className="relative mt-3 flex flex-col items-center">
+                <Gauge
+                  pct={ot.cycleProgress}
+                  arcClassName="stroke-[#0bfa02] dark:stroke-[#0bfa02]/90"
+                />
+                <div className="absolute bottom-0 text-center">
+                  <div className="text-2xl font-semibold tabular-nums text-foreground">
+                    {formatOtHours(ot.otHours)}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">OT credited</div>
+                </div>
+              </div>
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Next cycle in</span>
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {fmt(ot.minsToNextCycle)}
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <motion.div
+                    className="h-full rounded-full bg-[#0bfa02] dark:bg-[#0bfa02]/90"
+                    initial={false}
+                    animate={{ width: `${ot.cycleProgress * 100}%` }}
+                    transition={{ duration: 0.35, ease: "easeOut" }}
+                  />
+                </div>
+                <p className="text-center text-[11px] text-muted-foreground">
+                  Next cycle at{" "}
+                  <span className="font-medium text-foreground">
+                    {formatMinutesAsClock(ot.nextCycleAtMins)}
+                  </span>
+                  {" · "}30-min blocks from {shiftEndLabel}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="relative mt-3 flex flex-col items-center">
+                <Gauge pct={pct} />
+                <div className="absolute bottom-0 text-center">
+                  <div className="text-2xl font-semibold tabular-nums">{fmt(left)}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    until {shiftEndLabel}
+                  </div>
+                </div>
+              </div>
+              <p className="mt-4 text-center text-xs text-muted-foreground">
+                Predicted exit{" "}
+                <span className="font-medium text-foreground">{predictedExitLabel}</span>{" "}
+                based on 30-day pattern
+              </p>
+            </>
+          )}
         </Card>
 
         <Card delay={0.1}>
@@ -247,46 +384,32 @@ export function Dashboard() {
               </div>
             </div>
           </div>
-          <div className="mt-3 flex items-center justify-between rounded-xl border border-dashed p-3">
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <TrendingUp className="size-3.5" /> Overtime today
-            </span>
-            <span className="font-semibold tabular-nums">{fmt(overtime)}</span>
+          <div className="mt-3 rounded-xl border border-dashed p-3">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <TrendingUp className="size-3.5" /> Overtime today
+              </span>
+              <span className="font-semibold tabular-nums">
+                {ot.inOt ? formatOtHours(ot.otHours) : fmt(overtime)}
+              </span>
+            </div>
+            {ot.inOt && (
+              <p className="mt-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                Next cycle at{" "}
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  {formatMinutesAsClock(ot.nextCycleAtMins)}
+                </span>
+                {" · "}
+                {fmt(ot.minsToNextCycle)} left
+              </p>
+            )}
           </div>
           <p className="mt-3 text-[11px] text-muted-foreground">Device SC-ZK-04 · Main Gate · last ping 4s ago</p>
         </Card>
       </div>
 
-      <h2 className="mt-8 mb-3 text-sm font-medium text-muted-foreground">Quick actions</h2>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {actions.map((a, i) => (
-          <motion.button
-            key={a.label}
-            whileHover={{ y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            initial={mounted ? { opacity: 0, y: 10 } : false}
-            animate={{ opacity: 1, y: 0, transition: { delay: 0.15 + i * 0.05 } }}
-            onClick={() => {
-              if (a.href) {
-                router.push(a.href);
-                return;
-              }
-              toast.success(`${a.label} started`);
-            }}
-            className={`flex items-center gap-4 rounded-2xl p-4 text-left ${a.primary ? "group btn-primary shadow-md" : "glass glass-hover"}`}
-          >
-            <span
-              className={`grid size-11 place-items-center rounded-xl ${a.primary ? "bg-gold text-gold-foreground transition-colors duration-200 group-hover:bg-black/10 group-hover:text-black" : "bg-accent text-steel dark:text-primary"}`}
-            >
-              <a.icon className="size-5" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold">{a.label}</span>
-              <span className="block text-xs opacity-70">{a.desc}</span>
-            </span>
-          </motion.button>
-        ))}
-      </div>
+      {/* Calendar higher up for better visibility */}
+      <OverviewBookingCalendar />
 
       <Card className="mt-8" delay={0.16}>
         <div className="mb-1 flex items-center justify-between">
@@ -319,7 +442,7 @@ export function Dashboard() {
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{task.title}</span>
                   <span className="mt-0.5 block text-xs text-slate-500">
-                    {view === "HOD" ? task.assignedTo.fullName : "Due"} · {formatTaskDate(task.dueDate)}
+                    {view === "HOD" ? formatStaffCardName(task.assignedTo) : "Due"} · {formatTaskDate(task.dueDate)}
                   </span>
                 </span>
                 <StatusPill status={TASK_STATUS_LABELS[task.status]} />
@@ -370,78 +493,6 @@ export function Dashboard() {
           </div>
         </Card>
       )}
-
-      <Card className="mt-8" delay={0.18}>
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-sm font-medium">My assets</div>
-          <Link href="/my-assets" className="text-xs font-medium text-steel hover:underline dark:text-primary">
-            View all
-          </Link>
-        </div>
-        <div className="divide-y text-sm">
-          {myAssets.isLoading ? (
-            <div className="h-16 animate-pulse rounded-xl bg-muted" />
-          ) : assignedAssets.length === 0 ? (
-            <p className="py-3 text-slate-500">No campus assets are assigned to you.</p>
-          ) : (
-            assignedAssets.map((asset) => {
-              const temporary = Boolean(currentAssignee(asset)?.isTemporary);
-              return (
-                <Link
-                  key={asset.id}
-                  href={`/my-assets?asset=${asset.id}`}
-                  className="flex items-center justify-between gap-3 py-3 hover:text-steel"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{asset.name}</span>
-                    <span className="mt-0.5 block text-xs text-slate-500">
-                      {asset.assetCode} · {asset.type}
-                    </span>
-                  </span>
-                  {temporary ? <StatusPill status="Temporary" /> : <StatusPill status={asset.category === "IT" ? "IT" : "Non-IT"} />}
-                </Link>
-              );
-            })
-          )}
-        </div>
-      </Card>
-
-      <Card className="mt-8" delay={0.2}>
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-sm font-medium">My tickets</div>
-          <Link href="/helpdesk" className="text-xs font-medium text-steel hover:underline dark:text-primary">
-            View all
-          </Link>
-        </div>
-        <div className="divide-y text-sm">
-          {ticketsQuery.isLoading ? (
-            <div className="h-16 animate-pulse rounded-xl bg-muted" />
-          ) : recentTickets.length === 0 ? (
-            <p className="py-3 text-slate-500">You have not raised any IT tickets yet.</p>
-          ) : (
-            recentTickets.map((ticket) => (
-              <Link
-                key={ticket.id}
-                href={helpdeskTicketHref(ticket.id, { feedback: ticket.status === "RESOLVED" })}
-                className="flex items-center justify-between gap-3 py-3 hover:text-steel"
-              >
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2">
-                    {ticket.title} · {ticket.ticketNo}
-                    <UnreadBadge count={ticket.unreadCount} />
-                  </span>
-                  <span className="mt-0.5 block truncate text-xs text-slate-500">
-                    {ticket.lastMessage
-                      ? `${ticket.lastMessage.senderName}: ${previewTicketMessage(ticket.lastMessage.body)}`
-                      : "No messages yet"}
-                  </span>
-                </span>
-                <StatusPill status={TICKET_STATUS_LABELS[ticket.status]} />
-              </Link>
-            ))
-          )}
-        </div>
-      </Card>
     </div>
   );
 }

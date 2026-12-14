@@ -24,6 +24,7 @@ import {
   fetchProcurement,
   fetchProcurementComments,
   fetchRepairs,
+  issueScotSeal,
   returnAssignment,
   selectQuotation,
   updateAsset,
@@ -44,6 +45,7 @@ import {
   type CreateProcurementPayload,
   type ProcurementComment,
   type CreateRepairPayload,
+  type IssueScotSealPayload,
   type ProcurementStatus,
   type RepairStatus,
   type RepairType,
@@ -72,8 +74,11 @@ export const assetKeys = {
   movements: (filters?: { assetId?: string; userId?: string }) =>
     ["assets", "movements", filters ?? {}] as const,
   history: (id: string) => ["assets", "history", id] as const,
-  procurement: (filters?: { status?: ProcurementStatus; requestedById?: string }) =>
-    ["assets", "procurement", filters ?? {}] as const,
+  procurement: (filters?: {
+    status?: ProcurementStatus;
+    category?: AssetCategory;
+    requestedById?: string;
+  }) => ["assets", "procurement", filters ?? {}] as const,
   comments: (requestId: string) => ["assets", "procurement", "comments", requestId] as const,
 };
 
@@ -231,6 +236,7 @@ export function useAssetHistory(assetId: string | null) {
 export function useProcurement(
   filters?: {
     status?: ProcurementStatus;
+    category?: AssetCategory;
     requestedById?: string;
   },
   options?: { enabled?: boolean; refetchInterval?: number | false },
@@ -459,6 +465,23 @@ export function useUpdateRepair() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not update repair");
+    },
+  });
+}
+
+export function useIssueScotSeal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assetId,
+      ...payload
+    }: { assetId: string } & IssueScotSealPayload) => issueScotSeal(assetId, payload),
+    onSuccess: () => {
+      invalidateAssets(queryClient);
+      toast.success("SCOT warranty seal issued");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not issue SCOT seal");
     },
   });
 }

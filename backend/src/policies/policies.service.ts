@@ -12,6 +12,7 @@ import {
   Prisma,
   Role,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import {
   assertUpload,
   fileExtension,
@@ -30,6 +31,8 @@ const ACTIVE_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.PERMANENT,
   EmploymentStatus.PROBATION,
   EmploymentStatus.CONTRACT,
+  EmploymentStatus.INTERN,
+  EmploymentStatus.TRAINEE,
   EmploymentStatus.ACTIVE,
   EmploymentStatus.ON_LEAVE,
 ];
@@ -57,6 +60,8 @@ const policySelect = {
     select: {
       id: true,
       fullName: true,
+      firstName: true,
+      lastName: true,
       email: true,
       employeeId: true,
       role: true,
@@ -66,6 +71,8 @@ const policySelect = {
     select: {
       id: true,
       fullName: true,
+      firstName: true,
+      lastName: true,
       email: true,
       employeeId: true,
       role: true,
@@ -120,7 +127,7 @@ export class PoliciesService {
 
   async findAll(query: FindPoliciesQueryDto) {
     await this.assertActor(query.actorUserId, query.actorRole);
-    const canSeeAll = this.canManagePolicies(query.actorRole);
+    const canSeeAll = this.canSeeAllPolicyStatuses(query.actorRole);
 
     const where: Prisma.PolicyDocumentWhereInput = {};
     if (!canSeeAll) {
@@ -167,7 +174,7 @@ export class PoliciesService {
     });
     if (!type) throw new NotFoundException('Policy type not found');
 
-    const canSeeAll = this.canManagePolicies(actorRole);
+    const canSeeAll = this.canSeeAllPolicyStatuses(actorRole);
     const versions = await this.prisma.policyDocument.findMany({
       where: {
         typeId,
@@ -243,7 +250,7 @@ export class PoliciesService {
         userId: coo.id,
         type: NotificationType.POLICY_UPLOADED,
         title: 'Policy awaiting approval',
-        message: `${uploader.fullName} uploaded "${policy.title}" (${type.name})${amendmentLabel}.`,
+        message: `${formatPersonName(uploader)} uploaded "${policy.title}" (${type.name})${amendmentLabel}.`,
         policyDocumentId: policy.id,
       });
     }
@@ -279,7 +286,7 @@ export class PoliciesService {
       userId: policy.uploadedById,
       type: NotificationType.POLICY_APPROVED,
       title: 'Policy approved',
-      message: `"${policy.title}" (v${policy.version}) was approved by ${coo.fullName}.`,
+      message: `"${policy.title}" (v${policy.version}) was approved by ${formatPersonName(coo)}.`,
       policyDocumentId: policy.id,
     });
 
@@ -315,7 +322,7 @@ export class PoliciesService {
       userId: policy.uploadedById,
       type: NotificationType.POLICY_REJECTED,
       title: 'Policy rejected',
-      message: `"${policy.title}" (v${policy.version}) was rejected by ${coo.fullName}: ${reason}`,
+      message: `"${policy.title}" (v${policy.version}) was rejected by ${formatPersonName(coo)}: ${reason}`,
       policyDocumentId: policy.id,
     });
 
@@ -365,12 +372,18 @@ export class PoliciesService {
     }
   }
 
-  private canManagePolicies(role: Role) {
-    return role === Role.HR || role === Role.COO;
+  /** HR / COO / DI / Admin see pending + approved + rejected; staff see approved only. */
+  private canSeeAllPolicyStatuses(role: Role) {
+    return (
+      role === Role.HR ||
+      role === Role.COO ||
+      role === Role.DI ||
+      role === Role.ADMIN_LOGISTICS
+    );
   }
 
   private assertCanView(status: PolicyStatus, role: Role) {
-    if (this.canManagePolicies(role)) return;
+    if (this.canSeeAllPolicyStatuses(role)) return;
     if (status !== PolicyStatus.APPROVED) {
       throw new ForbiddenException('Only approved policies are visible');
     }
@@ -394,6 +407,8 @@ export class PoliciesService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         email: true,
         role: true,
         status: true,

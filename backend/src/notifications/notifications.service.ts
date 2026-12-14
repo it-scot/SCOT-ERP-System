@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsGateway } from './notifications.gateway';
+import { isRealtimeNotification } from './notifications.realtime';
 
 type NotificationClient = Prisma.TransactionClient | PrismaService;
 
@@ -16,6 +18,7 @@ const notificationSelect = {
   interDeptRequestId: true,
   procurementRequestId: true,
   assetDocumentId: true,
+  assetId: true,
   policyDocumentId: true,
   isRead: true,
   createdAt: true,
@@ -38,7 +41,12 @@ const notificationSelect = {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: NotificationsGateway,
+  ) {}
 
   async create(
     data: {
@@ -52,6 +60,7 @@ export class NotificationsService {
       interDeptRequestId?: string | null;
       procurementRequestId?: string | null;
       assetDocumentId?: string | null;
+      assetId?: string | null;
       policyDocumentId?: string | null;
     },
     db: NotificationClient = this.prisma,
@@ -62,6 +71,7 @@ export class NotificationsService {
     const interDeptRequestId = data.interDeptRequestId?.trim() || null;
     const procurementRequestId = data.procurementRequestId?.trim() || null;
     const assetDocumentId = data.assetDocumentId?.trim() || null;
+    const assetId = data.assetId?.trim() || null;
     const policyDocumentId = data.policyDocumentId?.trim() || null;
 
     if (ticketId) {
@@ -114,6 +124,16 @@ export class NotificationsService {
       }
     }
 
+    if (assetId) {
+      const asset = await db.asset.findUnique({
+        where: { id: assetId },
+        select: { id: true },
+      });
+      if (!asset) {
+        return null;
+      }
+    }
+
     if (policyDocumentId) {
       const policy = await db.policyDocument.findUnique({
         where: { id: policyDocumentId },
@@ -124,7 +144,7 @@ export class NotificationsService {
       }
     }
 
-    return db.notification.create({
+    const created = await db.notification.create({
       data: {
         userId: data.userId,
         type: data.type,
@@ -136,10 +156,23 @@ export class NotificationsService {
         interDeptRequestId,
         procurementRequestId,
         assetDocumentId,
+        assetId,
         policyDocumentId,
       },
       select: notificationSelect,
     });
+
+    // A transaction client has not committed yet. Those rows stay on the poll.
+    if (db === this.prisma && isRealtimeNotification(created.type)) {
+      try {
+        this.realtime.emitCreated(created);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'emit failed';
+        this.logger.warn(`Saved notification ${created.id} was not pushed: ${message}`);
+      }
+    }
+
+    return created;
   }
 
   async findForUser(userId: string) {

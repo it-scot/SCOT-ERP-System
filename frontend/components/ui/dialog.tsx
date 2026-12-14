@@ -4,6 +4,8 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { modalSheetContentClass, modalSheetFooterClass } from "@/lib/modal-sheet";
 import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
@@ -21,7 +23,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-[80] bg-navy/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 dark:bg-black/70",
+      "fixed inset-0 z-[100] bg-navy/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 dark:bg-black/70",
       className,
     )}
     {...props}
@@ -31,17 +33,41 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    /** Hide the built-in close (X) control. */
+    hideClose?: boolean;
+    /** Optional overlay z-index / style when stacking dialogs. */
+    overlayClassName?: string;
+  }
+>(({ className, children, hideClose = false, overlayClassName, ...props }, ref) => (
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
       onPointerDownOutside={(event) => {
+        // Allow portaled Select / Popover / Combobox menus (z above dialog) to receive clicks.
+        const target = event.target as HTMLElement | null;
+        if (
+          target?.closest(
+            "[data-radix-select-content], [data-radix-popper-content-wrapper], [data-slot='popover-content'], [role='listbox']",
+          )
+        ) {
+          props.onPointerDownOutside?.(event);
+          return;
+        }
         event.preventDefault();
         props.onPointerDownOutside?.(event);
       }}
       onInteractOutside={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (
+          target?.closest(
+            "[data-radix-select-content], [data-radix-popper-content-wrapper], [data-slot='popover-content'], [role='listbox']",
+          )
+        ) {
+          props.onInteractOutside?.(event);
+          return;
+        }
         event.preventDefault();
         props.onInteractOutside?.(event);
       }}
@@ -49,32 +75,32 @@ const DialogContent = React.forwardRef<
         event.preventDefault();
         props.onEscapeKeyDown?.(event);
       }}
-      className={cn(
-        "fixed left-[50%] top-[50%] z-[80] grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-lg",
-        className,
-      )}
+      className={cn(modalSheetContentClass, "gap-4 p-4 sm:p-6", className)}
       {...props}
     >
+      <MobileSheetHandle />
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </DialogPrimitive.Close>
+      {!hideClose && (
+        <DialogPrimitive.Close className="absolute right-3 top-3 rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground sm:right-4 sm:top-4">
+          <X className="h-4 w-4" />
+          <span className="sr-only">Close</span>
+        </DialogPrimitive.Close>
+      )}
     </DialogPrimitive.Content>
   </DialogPortal>
 ));
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-1.5 text-center sm:text-left", className)} {...props} />
+  <div
+    className={cn("flex flex-col space-y-1.5 text-left sm:text-left", className)}
+    {...props}
+  />
 );
 DialogHeader.displayName = "DialogHeader";
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)}
-    {...props}
-  />
+  <div className={cn(modalSheetFooterClass, className)} {...props} />
 );
 DialogFooter.displayName = "DialogFooter";
 

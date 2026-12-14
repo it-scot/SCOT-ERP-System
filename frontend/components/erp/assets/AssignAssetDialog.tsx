@@ -1,9 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { SearchableAssetSelect } from "@/components/erp/assets/SearchableAssetSelect";
 import { SearchableDepartmentSelect } from "@/components/erp/assets/SearchableDepartmentSelect";
 import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSelect";
@@ -167,7 +169,7 @@ export function AssignAssetDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-4 backdrop-blur-sm dark:bg-black/60"
+          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -175,12 +177,13 @@ export function AssignAssetDialog({
           <motion.div
             role="dialog"
             aria-labelledby="assign-asset-title"
-            initial={{ scale: 0.95, y: 16, opacity: 0 }}
+            initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
+            exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card shadow-2xl"
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
+            <MobileSheetHandle />
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
                 <h2 id="assign-asset-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
@@ -196,7 +199,7 @@ export function AssignAssetDialog({
                 <X className="size-4" />
               </button>
             </div>
-            <div className="space-y-4 p-6">
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium">Assign to</legend>
                 <div className="grid grid-cols-2 gap-2">
@@ -347,15 +350,14 @@ export function AssignAssetDialog({
                 />
               </label>
             </div>
-            <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-4">
+            <div className="flex flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:gap-2 sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
               <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>
-              <motion.button
+              <WriteButton
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={assign.isPending}
-                onClick={() => void submit()}
+                pending={assign.isPending}
+                onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {assign.isPending
@@ -363,7 +365,7 @@ export function AssignAssetDialog({
                   : assetIds.length > 1
                     ? `Assign ${assetIds.length} assets`
                     : "Assign"}
-              </motion.button>
+              </WriteButton>
             </div>
           </motion.div>
         </motion.div>

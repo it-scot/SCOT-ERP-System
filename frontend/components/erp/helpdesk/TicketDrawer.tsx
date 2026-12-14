@@ -1,9 +1,11 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import { Download, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
+import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
 import { FeedbackDialog } from "@/components/erp/helpdesk/FeedbackDialog";
 import { QueueBadge } from "@/components/erp/helpdesk/QueueBadge";
 import { TicketAssignPanel } from "@/components/erp/helpdesk/TicketAssignPanel";
@@ -34,6 +36,7 @@ import {
   TICKET_STATUS_LABELS,
   type TicketListItem,
 } from "@/lib/tickets";
+import { formatStaffCardName } from "@/lib/users";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
@@ -45,26 +48,33 @@ export function TicketDrawer({
   forceFeedback = false,
   feedbackNonce,
 }: {
-  ticket: TicketListItem;
+  ticket: TicketListItem | null;
   actorUserId: string;
   actorRole: Role;
   onClose: () => void;
   forceFeedback?: boolean;
   feedbackNonce?: string | null;
 }) {
-  const detailQuery = useTicket(ticket.id, actorUserId, actorRole);
+  const cached = useRef<TicketListItem | null>(ticket);
+  if (ticket) cached.current = ticket;
+  const row = ticket ?? cached.current;
+  const open = Boolean(ticket);
+  const detailQuery = useTicket(row?.id ?? null, actorUserId, actorRole);
   const updateStatus = useUpdateTicketStatus(actorUserId);
   const updateSolving = useUpdateSolvingType(actorUserId);
   const updatePriority = useUpdateTicketPriority(actorUserId);
   const updateQueue = useUpdateTicketQueue(actorUserId);
+  const queueGuard = useSubmitGuard(updateQueue.isPending);
   const markRead = useMarkTicketRead(actorUserId);
   const detail = detailQuery.data;
-  const status = detail?.status ?? ticket.status;
+  const status = detail?.status ?? row?.status ?? "OPEN";
   const isDi = actorRole === "DI";
-  const isOpener = ticket.createdById === actorUserId;
-  const canChat = isTicketParticipant(detail ?? ticket, actorUserId, actorRole);
-  const assignees = detail?.assignees ?? ticket.assignees ?? [];
-  const solvingType = detail?.solvingType ?? ticket.solvingType;
+  const isOpener = row?.createdById === actorUserId;
+  const canChat = row
+    ? isTicketParticipant(detail ?? row, actorUserId, actorRole)
+    : false;
+  const assignees = detail?.assignees ?? row?.assignees ?? [];
+  const solvingType = detail?.solvingType ?? row?.solvingType;
   const next = nextTicketStatus(status);
   const [showFeedback, setShowFeedback] = useState(false);
   const [queueDraft, setQueueDraft] = useState("");
@@ -75,20 +85,21 @@ export function TicketDrawer({
     .filter((message) => message.senderId !== actorUserId)
     .at(-1)?.id;
 
-  const queueNumber = detail?.queueNumber ?? ticket.queueNumber;
-  const ticketsAhead = detail?.ticketsAhead ?? ticket.ticketsAhead;
-  const priority = detail?.priority ?? ticket.priority;
+  const queueNumber = detail?.queueNumber ?? row?.queueNumber;
+  const ticketsAhead = detail?.ticketsAhead ?? row?.ticketsAhead;
+  const priority = detail?.priority ?? row?.priority ?? "MEDIUM";
   const queued = isDiQueueStatus(status);
 
   useEffect(() => {
     setQueueDraft(queueNumber != null ? String(queueNumber) : "");
-  }, [queueNumber, ticket.id]);
+  }, [queueNumber, row?.id]);
 
   const markAsRead = markRead.mutate;
 
   useEffect(() => {
-    markAsRead({ id: ticket.id, actorUserId, actorRole });
-  }, [ticket.id, actorUserId, actorRole, lastIncomingId, markAsRead]);
+    if (!row) return;
+    markAsRead({ id: row.id, actorUserId, actorRole });
+  }, [row?.id, actorUserId, actorRole, lastIncomingId, markAsRead, row]);
 
   useEffect(() => {
     if (!detail || !isOpener) return;
@@ -109,29 +120,21 @@ export function TicketDrawer({
     }
   }, [detail?.id, detail?.status, isOpener, forceFeedback, feedbackNonce]);
 
+  if (!row) return null;
+
   return (
     <>
-      <motion.div
-        key="ticket-backdrop"
-        className="fixed inset-0 z-[60] bg-navy/30 backdrop-blur-sm dark:bg-black/55"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        key="ticket-panel"
-        className="fixed inset-y-0 right-0 z-[70] flex h-dvh w-full max-w-xl flex-col overflow-hidden border-l border-border bg-background shadow-2xl"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        panelClassName="max-w-xl overflow-hidden border-border bg-background"
+        backdropClassName="bg-navy/30 backdrop-blur-sm dark:bg-black/55"
       >
         <div className="flex items-start justify-between gap-3 border-b px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <p className="font-mono text-xs text-slate-500">{ticket.ticketNo}</p>
+            <p className="font-mono text-xs text-slate-500">{row.ticketNo}</p>
             <h2 className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              {detail?.title ?? ticket.title}
+              {detail?.title ?? row.title}
             </h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <StatusPill status={TICKET_STATUS_LABELS[status]} />
@@ -139,10 +142,10 @@ export function TicketDrawer({
               {isDi && <StatusPill status={TICKET_PRIORITY_LABELS[priority]} />}
               {solvingType && <StatusPill status={TICKET_SOLVING_LABELS[solvingType]} />}
               <span className="font-sans text-xs text-slate-500">
-                {TICKET_CATEGORY_LABELS[detail?.category ?? ticket.category]}
+                {TICKET_CATEGORY_LABELS[detail?.category ?? row.category]}
               </span>
               <span className="font-sans text-xs text-slate-500">
-                {raiserDepartment(detail ?? ticket)}
+                {raiserDepartment(detail ?? row)}
               </span>
             </div>
           </div>
@@ -159,7 +162,10 @@ export function TicketDrawer({
         <div className="min-h-0 shrink-0 space-y-3 overflow-y-auto p-4 sm:max-h-[38%] sm:p-5">
           <TicketProgress status={status} />
 
-          {formatQueuePosition({ queueNumber, ticketsAhead }) && (
+          {formatQueuePosition({
+            queueNumber: queueNumber ?? null,
+            ticketsAhead: ticketsAhead ?? null,
+          }) && (
             <motion.div
               key={queueNumber ?? "none"}
               initial={{ opacity: 0.6, scale: 0.98 }}
@@ -169,7 +175,10 @@ export function TicketDrawer({
               <p className="font-sans text-sm font-semibold text-navy dark:text-gold">
                 {isDi
                   ? `Queue #${queueNumber}`
-                  : formatQueuePosition({ queueNumber, ticketsAhead })}
+                  : formatQueuePosition({
+                      queueNumber: queueNumber ?? null,
+                      ticketsAhead: ticketsAhead ?? null,
+                    })}
               </p>
               {!isDi && ticketsAhead === 0 && (
                 <p className="mt-1 font-sans text-xs text-slate-600 dark:text-slate-300">
@@ -181,19 +190,19 @@ export function TicketDrawer({
 
           <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90">
             <p className="whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-300">
-              {detail?.description ?? ticket.description}
+              {detail?.description ?? row.description}
             </p>
             <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
               <div>
                 <dt className="text-slate-500">Opened by</dt>
                 <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-100">
-                  {(detail?.createdBy ?? ticket.createdBy).fullName}
+                  {formatStaffCardName(detail?.createdBy ?? row.createdBy)}
                 </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Created</dt>
                 <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-100">
-                  {formatTicketDate(detail?.createdAt ?? ticket.createdAt)}
+                  {formatTicketDate(detail?.createdAt ?? row.createdAt)}
                 </dd>
               </div>
               <div>
@@ -211,11 +220,11 @@ export function TicketDrawer({
               <div>
                 <dt className="text-slate-500">Closed</dt>
                 <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-100">
-                  {formatTicketDate(detail?.closedAt ?? ticket.closedAt)}
+                  {formatTicketDate(detail?.closedAt ?? row.closedAt)}
                 </dd>
               </div>
             </dl>
-            {(detail?.attachmentUrl || ticket.attachmentFileName) && (
+            {(detail?.attachmentUrl || row.attachmentFileName) && (
               <button
                 type="button"
                 disabled={!detail?.attachmentUrl}
@@ -227,7 +236,7 @@ export function TicketDrawer({
                 className="btn-outline mt-4 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 <Paperclip className="size-3.5" />
-                {detail?.attachmentFileName ?? ticket.attachmentFileName}
+                {detail?.attachmentFileName ?? row.attachmentFileName}
                 <Download className="size-3.5" />
               </button>
             )}
@@ -238,26 +247,27 @@ export function TicketDrawer({
               <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Priority</p>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {TICKET_PRIORITIES.map((option) => (
-                  <button
+                  <WriteButton
                     key={option}
                     type="button"
-                    disabled={status === "CLOSED" || updatePriority.isPending}
+                    pending={updatePriority.isPending}
+                    disabled={status === "CLOSED"}
                     onClick={() =>
                       updatePriority.mutate({
-                        id: ticket.id,
+                        id: row.id,
                         priority: option,
                         actorUserId,
                         actorRole,
                       })
                     }
-                    className={`h-9 rounded-lg border text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
+                    className={`h-9 w-full rounded-lg border text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
                       priority === option
                         ? "border-gold bg-navy text-navy-foreground"
                         : "border-slate-200/80 bg-white/80 text-slate-700 dark:border-border dark:bg-card dark:text-slate-300"
                     }`}
                   >
                     {TICKET_PRIORITY_LABELS[option]}
-                  </button>
+                  </WriteButton>
                 ))}
               </div>
             </div>
@@ -273,13 +283,15 @@ export function TicketDrawer({
                 className="mt-3 flex gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const next = Number(queueDraft);
-                  if (!Number.isInteger(next) || next < 1) return;
-                  updateQueue.mutate({
-                    id: ticket.id,
-                    queueNumber: next,
-                    actorUserId,
-                    actorRole,
+                  void queueGuard.run(() => {
+                    const next = Number(queueDraft);
+                    if (!Number.isInteger(next) || next < 1) return;
+                    updateQueue.mutate({
+                      id: row.id,
+                      queueNumber: next,
+                      actorUserId,
+                      actorRole,
+                    });
                   });
                 }}
               >
@@ -291,13 +303,25 @@ export function TicketDrawer({
                   className="h-9 w-24 rounded-lg border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                   aria-label="Queue number"
                 />
-                <button
-                  type="submit"
-                  disabled={updateQueue.isPending || queueDraft === String(queueNumber)}
+                <WriteButton
+                  type="button"
+                  guard={queueGuard}
+                  pending={queueGuard.pending}
+                  disabled={queueDraft === String(queueNumber)}
+                  onClick={() => {
+                    const next = Number(queueDraft);
+                    if (!Number.isInteger(next) || next < 1) return;
+                    updateQueue.mutate({
+                      id: row.id,
+                      queueNumber: next,
+                      actorUserId,
+                      actorRole,
+                    });
+                  }}
                   className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
                   {updateQueue.isPending ? "Updating…" : "Update"}
-                </button>
+                </WriteButton>
               </form>
             </div>
           )}
@@ -307,26 +331,27 @@ export function TicketDrawer({
               <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">Solving type</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {TICKET_SOLVING_TYPES.map((option) => (
-                  <button
+                  <WriteButton
                     key={option}
                     type="button"
-                    disabled={status === "CLOSED" || updateSolving.isPending}
+                    pending={updateSolving.isPending}
+                    disabled={status === "CLOSED"}
                     onClick={() =>
                       updateSolving.mutate({
-                        id: ticket.id,
+                        id: row.id,
                         solvingType: option,
                         actorUserId,
                         actorRole,
                       })
                     }
-                    className={`h-9 rounded-lg border text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
+                    className={`h-9 w-full rounded-lg border text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
                       solvingType === option
                         ? "border-gold bg-navy text-navy-foreground"
                         : "border-slate-200/80 bg-white/80 text-slate-700 dark:border-border dark:bg-card dark:text-slate-300"
                     }`}
                   >
                     {TICKET_SOLVING_LABELS[option]}
-                  </button>
+                  </WriteButton>
                 ))}
               </div>
             </div>
@@ -334,7 +359,7 @@ export function TicketDrawer({
 
           {isDi && (
             <TicketAssignPanel
-              ticketId={ticket.id}
+              ticketId={row.id}
               actorUserId={actorUserId}
               actorRole={actorRole}
               disabled={status === "CLOSED"}
@@ -370,12 +395,12 @@ export function TicketDrawer({
               <p className="font-sans text-sm text-slate-600 dark:text-slate-300">
                 Next status: <span className="font-semibold">{TICKET_STATUS_LABELS[next]}</span>
               </p>
-              <button
+              <WriteButton
                 type="button"
-                disabled={updateStatus.isPending}
+                pending={updateStatus.isPending}
                 onClick={() =>
                   updateStatus.mutate({
-                    id: ticket.id,
+                    id: row.id,
                     status: next,
                     actorUserId,
                     actorRole,
@@ -384,7 +409,7 @@ export function TicketDrawer({
                 className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
               >
                 {updateStatus.isPending ? "Updating…" : `Move to ${TICKET_STATUS_LABELS[next]}`}
-              </button>
+              </WriteButton>
             </div>
           )}
 
@@ -442,7 +467,7 @@ export function TicketDrawer({
         <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 sm:px-5">
           {canChat ? (
             <TicketChat
-              ticketId={ticket.id}
+              ticketId={row.id}
               messages={detail?.messages ?? []}
               actorUserId={actorUserId}
               actorRole={actorRole}
@@ -456,9 +481,9 @@ export function TicketDrawer({
             </div>
           )}
         </div>
-      </motion.aside>
+      </ViewDrawerChrome>
 
-      {showFeedback && detail && isOpener && awaitingFeedback && (
+      {showFeedback && open && detail && isOpener && awaitingFeedback && (
         <FeedbackDialog
           key="ticket-feedback"
           ticket={detail}

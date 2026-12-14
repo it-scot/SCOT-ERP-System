@@ -1,4 +1,10 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsEnum,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { AssetCategory, AssetManagedBy, AssetStatus } from '@prisma/client';
 
 export class FindAssetsQueryDto {
@@ -21,6 +27,8 @@ export class FindAssetsQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId?: string;
 
   @IsOptional()

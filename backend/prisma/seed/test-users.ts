@@ -12,7 +12,7 @@ import {
   StaffType,
   Title,
 } from '@prisma/client';
-import { isWeeklyHoliday } from '../../src/hr/work-schedule.util';
+import { buildWorkSchedulesFromShift } from '../../src/hr/work-schedule.util';
 import { seedAssets } from '../seed-assets';
 import { seedAttendanceAndLeave } from '../seed-attendance';
 import { seedExtendedEmployeeData } from '../seed-extended-employee';
@@ -20,8 +20,12 @@ import { seedLeaveRequests } from '../seed-leaves';
 import { seedTasks } from '../seed-tasks';
 import { seedTicketsAndNotifications } from '../seed-tickets';
 import { seedWorkLogs } from '../seed-work-logs';
+import { defaultShiftIdForStaffType } from './shifts';
 
-export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
+export async function seedTestUsers(
+  prisma: PrismaClient,
+  shiftIds: { academicDefaultId: string; nonAcademicDefaultId: string },
+): Promise<void> {
   console.log('Seeding optional test users and demo data…');
 
   const departmentByName = Object.fromEntries(
@@ -87,8 +91,7 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       role: Role.COO,
       staffType: StaffType.NON_ACADEMIC,
       status: EmploymentStatus.PERMANENT,
-      departmentName:
-        'Industry Relations, Affiliations & Student Support (coo office)',
+      departmentName: 'COO Office',
       joinedAt: new Date('2018-01-08'),
       cvUrl: 'https://scot.lk/files/cv/407.pdf',
       cvFileName: 'Yohan_Perera_CV.pdf',
@@ -121,12 +124,12 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       role: Role.HOD,
       staffType: StaffType.ACADEMIC,
       status: EmploymentStatus.PERMANENT,
-      departmentName: 'ME',
+      departmentName: 'Mechanical Engineering',
       supervisorEmail: 'coo@scot.lk',
       joinedAt: new Date('2016-01-04'),
       cvUrl: 'https://scot.lk/files/cv/41.pdf',
       cvFileName: 'Nimal_Senanayake_CV.pdf',
-      bio: 'Head of Mechanical Engineering. Oversees academic delivery, staff welfare, and workshop standards for the ME department.',
+      bio: 'Head of Mechanical Engineering. Oversees academic delivery, staff welfare, and workshop standards for the Mechanical Engineering department.',
       profileImageUrl:
         'https://api.dicebear.com/9.x/notionists/svg?seed=NimalSenanayake&backgroundColor=071b3c',
       bannerImageUrl:
@@ -189,7 +192,7 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       role: Role.EMPLOYEE,
       staffType: StaffType.ACADEMIC,
       status: EmploymentStatus.PERMANENT,
-      departmentName: 'ME',
+      departmentName: 'Mechanical Engineering',
       supervisorEmail: 'hod.test@scot.lk',
       joinedAt: new Date('2022-02-14'),
       cvUrl: 'https://scot.lk/files/cv/167.pdf',
@@ -243,26 +246,26 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       title: Title.MR,
       firstName: 'Test ME',
       lastName: 'Employee',
-      fullName: 'Test ME Employee',
+      fullName: 'Test Mechanical Engineering employee',
       nic: '199606060406',
       dateOfBirth: new Date('1996-06-06'),
       maritalStatus: MaritalStatus.SINGLE,
       gender: Gender.MALE,
       phone: '+94 77 406 0606',
-      address: 'ME Department, SCOT Campus',
+      address: 'Mechanical Engineering Department, SCOT Campus',
       emergencyContactName: 'ME Desk',
       emergencyContactRelationship: 'Office',
       emergencyContactPhone: '+94 11 234 0606',
-      emergencyContactAddress: 'ME Department, SCOT Campus',
+      emergencyContactAddress: 'Mechanical Engineering Department, SCOT Campus',
       role: Role.EMPLOYEE,
       staffType: StaffType.ACADEMIC,
       status: EmploymentStatus.ACTIVE,
-      departmentName: 'ME',
+      departmentName: 'Mechanical Engineering',
       supervisorEmail: 'hod.test@scot.lk',
       joinedAt: new Date('2025-01-06'),
       cvUrl: 'https://scot.lk/files/cv/406.pdf',
       cvFileName: 'Test_ME_Employee_CV.pdf',
-      bio: 'Test ME employee for HOD team-task and inter-department assignment demos.',
+      bio: 'Test Mechanical Engineering employee for HOD team-task and inter-department assignment demos.',
       profileImageUrl:
         'https://api.dicebear.com/9.x/notionists/svg?seed=TestMEEmployee&backgroundColor=071b3c',
       bannerImageUrl:
@@ -291,7 +294,7 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       role: Role.HOD,
       staffType: StaffType.NON_ACADEMIC,
       status: EmploymentStatus.PERMANENT,
-      departmentName: 'Business',
+      departmentName: 'School of Business Management',
       supervisorEmail: 'coo@scot.lk',
       joinedAt: new Date('2023-01-09'),
       cvUrl: 'https://scot.lk/files/cv/201.pdf',
@@ -486,15 +489,18 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       throw new Error(`Seed department not found: ${departmentName}`);
     }
 
+    const shiftId = defaultShiftIdForStaffType(userData.staffType, shiftIds);
     await prisma.user.upsert({
       where: { email: userData.email },
       update: {
         ...userData,
         departmentId,
+        shiftId,
       },
       create: {
         ...userData,
         departmentId,
+        shiftId,
       },
     });
   }
@@ -519,22 +525,23 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
       data: { supervisorId: supervisorId ?? null },
     });
 
-    for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek += 1) {
-      const isWorking = !isWeeklyHoliday(user.staffType, dayOfWeek);
+    const shiftId = defaultShiftIdForStaffType(user.staffType, shiftIds);
+    const shift = await prisma.shift.findUnique({
+      where: { id: shiftId },
+      select: { startTime: true, endTime: true, offDays: true },
+    });
+    if (!shift) {
+      throw new Error(`Seed shift missing for ${user.email}`);
+    }
+    for (const schedule of buildWorkSchedulesFromShift(shift)) {
       await prisma.workSchedule.upsert({
-        where: { userId_dayOfWeek: { userId, dayOfWeek } },
+        where: { userId_dayOfWeek: { userId, dayOfWeek: schedule.dayOfWeek } },
         update: {
-          startTime: user.workStart,
-          endTime: user.workEnd,
-          isWorking,
+          startTime: schedule.startTime,
+          endTime: schedule.endTime,
+          isWorking: schedule.isWorking,
         },
-        create: {
-          userId,
-          dayOfWeek,
-          startTime: user.workStart,
-          endTime: user.workEnd,
-          isWorking,
-        },
+        create: { userId, ...schedule },
       });
     }
   }
@@ -764,7 +771,11 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
         role: Role.COO,
         id: { not: cooId },
         status: {
-          notIn: [EmploymentStatus.RESIGNED, EmploymentStatus.TERMINATED],
+          notIn: [
+            EmploymentStatus.RESIGNED,
+            EmploymentStatus.TERMINATED,
+            EmploymentStatus.DISMISSED,
+          ],
         },
       },
       data: { status: EmploymentStatus.RESIGNED },
@@ -800,8 +811,8 @@ export async function seedTestUsers(prisma: PrismaClient): Promise<void> {
         email: user.email,
         staffType: user.staffType,
         joinedAt: user.joinedAt ?? user.createdAt,
-        workStart: hours?.workStart ?? working?.startTime ?? '08:00',
-        workEnd: hours?.workEnd ?? working?.endTime ?? '17:00',
+        workStart: working?.startTime ?? hours?.workStart ?? '08:00',
+        workEnd: working?.endTime ?? hours?.workEnd ?? '17:00',
       };
     }),
     Object.fromEntries(allDbUsers.map((user) => [user.email, user.id])),

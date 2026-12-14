@@ -22,7 +22,7 @@ export function ProfileImagePreview({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[min(92vw,28rem)] gap-4 p-4 sm:p-5">
+      <DialogContent className="gap-4 p-4 sm:max-w-[min(92vw,28rem)] sm:p-5">
         <DialogHeader>
           <DialogTitle className="font-sans text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {name}

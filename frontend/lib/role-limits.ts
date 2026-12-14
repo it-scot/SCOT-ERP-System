@@ -8,6 +8,7 @@ export const STAFF_LIMIT_ROLES: Role[] = [
   "CFO",
   "CAO",
   "HOD",
+  "DEPUTY_HOD",
   "EMPLOYEE",
 ];
 

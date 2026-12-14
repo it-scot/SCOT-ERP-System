@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatAssetDateTime, type ProcurementActivity } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function ProcurementActivityLog({
@@ -49,7 +50,7 @@ export function ProcurementActivityLog({
                   </p>
                   <p className="mt-0.5 font-sans text-[11px] text-slate-400">
                     {formatAssetDateTime(row.createdAt)}
-                    {row.actor ? ` · ${row.actor.fullName}` : ""}
+                    {row.actor ? ` · ${formatStaffCardName(row.actor)}` : ""}
                   </p>
                 </li>
               ))}

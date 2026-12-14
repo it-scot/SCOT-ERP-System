@@ -1,16 +1,24 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 import { RepairStatus, RepairType, Role } from '@prisma/client';
+import { RepairPartDto } from './repair-part.dto';
 
 export class UpdateRepairDto {
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   linkedTicketId?: string | null;
 
   @IsOptional()
@@ -33,7 +41,11 @@ export class UpdateRepairDto {
   status?: RepairStatus;
 
   @IsOptional()
-  partsReplaced?: unknown;
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => RepairPartDto)
+  partsReplaced?: RepairPartDto[];
 
   @IsOptional()
   @IsDateString()
@@ -48,8 +60,30 @@ export class UpdateRepairDto {
   @MaxLength(4000)
   notes?: string;
 
+  /** When completing a repair, optionally apply a new SCOT warranty seal. */
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(80)
+  sealNumber?: string;
+
+  @IsOptional()
+  @IsDateString()
+  sealAppliedDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  sealValidUntil?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  sealNotes?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
 
   @IsEnum(Role)

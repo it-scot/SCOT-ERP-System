@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -11,7 +12,10 @@ import {
   TicketPriority,
   TicketStatus,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
+import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
+import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -56,6 +60,8 @@ const PRIORITY_RANK: Record<TicketPriority, number> = {
 const personSelect = {
   id: true,
   fullName: true,
+  firstName: true,
+  lastName: true,
   email: true,
   employeeId: true,
   role: true,
@@ -104,14 +110,18 @@ const ticketListSelect = {
       body: true,
       createdAt: true,
       senderId: true,
-      sender: { select: { id: true, fullName: true } },
+      sender: {
+        select: { id: true, fullName: true, firstName: true, lastName: true },
+      },
     },
   },
 } satisfies Prisma.TicketSelect;
 
 const ticketDetailSelect = {
   ...ticketListSelect,
-  createdBy: { select: { ...personSelect, supervisorId: true } },
+  createdBy: {
+    select: { ...personSelect, supervisorId: true, departmentId: true },
+  },
   attachmentUrl: true,
   messages: {
     select: {
@@ -147,13 +157,43 @@ type TicketWithAssignees = {
   assignees: Array<{ user: { id: string } }>;
 };
 
+type LiveTicket = {
+  id: string;
+  ticketNo: string;
+  title: string;
+  status: string;
+  priority: string;
+  queueNumber: number | null;
+  createdById: string;
+  updatedAt: Date | string;
+  assignees: Array<{ id: string }>;
+  messages?: Array<{
+    id: string;
+    body: string;
+    createdAt: Date | string;
+    senderId: string;
+    sender: {
+      id: string;
+      fullName: string;
+      email?: string;
+      employeeId?: string | null;
+      role?: string;
+      department?: { id: string; name: string; code: string | null } | null;
+      profileImageUrl?: string | null;
+    };
+  }>;
+};
+
 @Injectable()
 export class TicketsService {
+  private readonly logger = new Logger(TicketsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
     private readonly queue: TicketQueueService,
+    private readonly realtime: NotificationsGateway,
   ) {}
 
   async create(dto: CreateTicketDto) {
@@ -168,8 +208,11 @@ export class TicketsService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         role: true,
         supervisorId: true,
+        departmentId: true,
       },
     });
     if (!opener) {
@@ -215,17 +258,26 @@ export class TicketsService {
       select: ticketDetailSelect,
     });
 
-    if (opener.role === Role.EMPLOYEE && opener.supervisorId) {
-      await this.notifications.create({
-        userId: opener.supervisorId,
-        type: NotificationType.TICKET_OPENED,
-        title: 'IT ticket opened',
-        message: `${opener.fullName} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
-        ticketId: ticket.id,
-      });
+    if (opener.role === Role.EMPLOYEE) {
+      const supervisorId =
+        opener.supervisorId ??
+        (await findActiveDepartmentHodId(
+          this.prisma,
+          opener.departmentId,
+          opener.id,
+        ));
+      if (supervisorId) {
+        await this.notifications.create({
+          userId: supervisorId,
+          type: NotificationType.TICKET_OPENED,
+          title: 'IT ticket opened',
+          message: `${formatPersonName(opener)} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
+          ticketId: ticket.id,
+        });
+      }
     }
 
-    return this.withChatMeta(ticket, opener.id);
+    return this.publish(this.withChatMeta(ticket, opener.id), 'ticket.created');
   }
 
   async findAll(query: FindTicketsQueryDto) {
@@ -333,7 +385,7 @@ export class TicketsService {
     const staff = await this.prisma.user.findMany({
       where: {
         departmentId,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: personSelect,
       orderBy: { fullName: 'asc' },
@@ -444,7 +496,7 @@ export class TicketsService {
       });
     }
 
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated');
   }
 
   async updatePriority(id: string, dto: UpdateTicketPriorityDto) {
@@ -468,7 +520,7 @@ export class TicketsService {
       data: { priority: dto.priority },
       select: ticketDetailSelect,
     });
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated');
   }
 
   async updateQueueNumber(id: string, dto: UpdateTicketQueueDto) {
@@ -495,7 +547,7 @@ export class TicketsService {
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated');
   }
 
   async assign(id: string, dto: AssignTicketDto) {
@@ -527,7 +579,14 @@ export class TicketsService {
     if (uniqueIds.length > 0) {
       const staff = await this.prisma.user.findMany({
         where: { id: { in: uniqueIds } },
-        select: { id: true, departmentId: true, status: true, fullName: true },
+        select: {
+          id: true,
+          departmentId: true,
+          status: true,
+          fullName: true,
+          firstName: true,
+          lastName: true,
+        },
       });
       if (staff.length !== uniqueIds.length) {
         throw new BadRequestException('One or more staff members were not found');
@@ -535,11 +594,17 @@ export class TicketsService {
       for (const person of staff) {
         if (person.departmentId !== departmentId) {
           throw new BadRequestException(
-            `${person.fullName} is not in the Digital Infrastructure department`,
+            `${formatPersonName(person)} is not in the Digital Infrastructure department`,
           );
         }
-        if (person.status === 'RESIGNED' || person.status === 'TERMINATED') {
-          throw new BadRequestException(`${person.fullName} is not an active staff member`);
+        if (
+          person.status === 'RESIGNED' ||
+          person.status === 'TERMINATED' ||
+          person.status === 'DISMISSED'
+        ) {
+          throw new BadRequestException(
+            `${formatPersonName(person)} is not an active staff member`,
+          );
         }
       }
     }
@@ -567,11 +632,15 @@ export class TicketsService {
         ),
     ]);
 
+    const addedIds = uniqueIds.filter((userId) => !currentIds.has(userId));
+
     const updated = await this.prisma.ticket.findUniqueOrThrow({
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated', {
+      assignedIds: addedIds,
+    });
   }
 
   async updateSolvingType(id: string, dto: UpdateSolvingTypeDto) {
@@ -595,7 +664,7 @@ export class TicketsService {
       data: { solvingType: dto.solvingType },
       select: ticketDetailSelect,
     });
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated');
   }
 
   async addMessage(id: string, dto: CreateTicketMessageDto) {
@@ -636,7 +705,7 @@ export class TicketsService {
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.message');
   }
 
   async addFeedback(id: string, dto: CreateTicketFeedbackDto) {
@@ -653,8 +722,11 @@ export class TicketsService {
           select: {
             id: true,
             fullName: true,
+            firstName: true,
+            lastName: true,
             role: true,
             supervisorId: true,
+            departmentId: true,
           },
         },
         assignees: { select: { userId: true } },
@@ -697,18 +769,23 @@ export class TicketsService {
       }
     });
 
-    if (
-      closing &&
-      ticket.createdBy.role === Role.EMPLOYEE &&
-      ticket.createdBy.supervisorId
-    ) {
-      await this.notifications.create({
-        userId: ticket.createdBy.supervisorId,
-        type: NotificationType.TICKET_CLOSED,
-        title: 'IT ticket closed',
-        message: `${ticket.createdBy.fullName}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
-        ticketId: ticket.id,
-      });
+    if (closing && ticket.createdBy.role === Role.EMPLOYEE) {
+      const supervisorId =
+        ticket.createdBy.supervisorId ??
+        (await findActiveDepartmentHodId(
+          this.prisma,
+          ticket.createdBy.departmentId,
+          ticket.createdBy.id,
+        ));
+      if (supervisorId) {
+        await this.notifications.create({
+          userId: supervisorId,
+          type: NotificationType.TICKET_CLOSED,
+          title: 'IT ticket closed',
+          message: `${formatPersonName(ticket.createdBy)}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
+          ticketId: ticket.id,
+        });
+      }
     }
 
     if (!closing) {
@@ -718,7 +795,7 @@ export class TicketsService {
           userId: assignee.userId,
           type: NotificationType.TICKET_REOPENED,
           title: 'IT ticket reopened',
-          message: `${ticket.createdBy.fullName} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
+          message: `${formatPersonName(ticket.createdBy)} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
           ticketId: ticket.id,
         });
       }
@@ -728,7 +805,7 @@ export class TicketsService {
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
-    return this.withChatMeta(updated, actor.id);
+    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated');
   }
 
   async queueSummary(actorUserId: string, actorRole: Role) {
@@ -790,7 +867,12 @@ export class TicketsService {
       body: string;
       createdAt: Date;
       senderId: string;
-      sender: { id: string; fullName: string };
+      sender: {
+        id: string;
+        fullName: string;
+        firstName?: string | null;
+        lastName?: string | null;
+      };
     }>,
   ) {
     const last = [...messages].sort(
@@ -802,7 +884,7 @@ export class TicketsService {
       body: last.body,
       createdAt: last.createdAt,
       senderId: last.senderId,
-      senderName: last.sender.fullName,
+      senderName: formatPersonName(last.sender),
     };
   }
 
@@ -935,6 +1017,88 @@ export class TicketsService {
     };
   }
 
+  private async publish<T extends LiveTicket>(
+    ticketPromise: Promise<T>,
+    event: 'ticket.created' | 'ticket.updated' | 'ticket.message',
+    options?: { assignedIds?: string[] },
+  ): Promise<T> {
+    const ticket = await ticketPromise;
+    try {
+      const diIds = await this.diUserIds();
+      const audience = [
+        ticket.createdById,
+        ...ticket.assignees.map((person) => person.id),
+        ...diIds,
+      ];
+      const payload = this.livePayload(ticket, event);
+      this.realtime.emitToUsers(audience, event, payload);
+      for (const assigneeId of options?.assignedIds ?? []) {
+        this.realtime.emitToUsers([assigneeId], 'ticket.assigned', {
+          ...payload,
+          assigneeId,
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'emit failed';
+      this.logger.warn(`Ticket change was not pushed (${event}): ${message}`);
+    }
+    return ticket;
+  }
+
+  private async diUserIds() {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        role: Role.DI,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  private livePayload(ticket: LiveTicket, event: 'ticket.created' | 'ticket.updated' | 'ticket.message') {
+    const updatedAt =
+      ticket.updatedAt instanceof Date ? ticket.updatedAt.toISOString() : ticket.updatedAt;
+    const latest = [...(ticket.messages ?? [])].sort((a, b) => {
+      const aTime = new Date(a.createdAt).getTime();
+      const bTime = new Date(b.createdAt).getTime();
+      return aTime - bTime;
+    }).at(-1);
+    return {
+      ticketId: ticket.id,
+      ticketNo: ticket.ticketNo,
+      title: ticket.title,
+      status: ticket.status,
+      priority: ticket.priority,
+      queueNumber: ticket.queueNumber,
+      createdById: ticket.createdById,
+      assigneeIds: ticket.assignees.map((person) => person.id),
+      updatedAt,
+      ...(event === 'ticket.message' && latest
+        ? {
+            message: {
+              id: latest.id,
+              body: latest.body,
+              createdAt:
+                latest.createdAt instanceof Date
+                  ? latest.createdAt.toISOString()
+                  : latest.createdAt,
+              senderId: latest.senderId,
+              sender: {
+                id: latest.sender.id,
+                fullName: latest.sender.fullName,
+                email: latest.sender.email ?? '',
+                employeeId: latest.sender.employeeId ?? null,
+                role: latest.sender.role ?? 'EMPLOYEE',
+                department: latest.sender.department ?? null,
+                profileImageUrl: latest.sender.profileImageUrl ?? null,
+              },
+            },
+          }
+        : {}),
+    };
+  }
+
   private async nextTicketNo() {
     const tickets = await this.prisma.ticket.findMany({
       select: { ticketNo: true },
@@ -949,7 +1113,13 @@ export class TicketsService {
   private async requireActor(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, role: true, fullName: true },
+      select: {
+        id: true,
+        role: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!user) {
       throw new BadRequestException('Signed-in staff member not found');

@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,7 +9,10 @@ import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActiv
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
-import { ProcurementStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
+import {
+  ProcurementCategoryBadge,
+  ProcurementStatusBadge,
+} from "@/components/erp/assets/AssetStatusBadge";
 import { formatMoney, type ProcurementRequest } from "@/lib/assets";
 import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
@@ -139,15 +143,21 @@ export function AssetProcurementPanel({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {request.title}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {request.title}
+                      </h3>
+                      <ProcurementCategoryBadge category={request.category ?? "IT"} />
+                    </div>
                     <p className="mt-1 font-sans text-xs text-slate-500">
                       Qty {request.quantity}
                       {request.linkedTicket ? ` · ${request.linkedTicket.ticketNo}` : ""}
                     </p>
                   </div>
-                  <ProcurementStatusBadge status={request.status} />
+                  <ProcurementStatusBadge
+                    status={request.status}
+                    category={request.category ?? "IT"}
+                  />
                 </div>
                 <p className="mt-2 font-sans text-sm text-slate-600 dark:text-slate-300">
                   {request.description}
@@ -171,13 +181,13 @@ export function AssetProcurementPanel({
                 ) : (
                   <div className="mt-3 grid gap-2">
                     {request.quotations.map((quote) => (
-                      <button
+                      <WriteButton
                         key={quote.id}
                         type="button"
                         disabled={!canAct}
                         onClick={() => onSelect(request.id, quote.id)}
                         className={cn(
-                          "rounded-xl border px-3 py-2 text-left text-xs transition-colors",
+                          "w-full rounded-xl border px-3 py-2 text-left text-xs transition-colors",
                           quote.isSelected
                             ? "border-gold bg-amber-50/70 dark:border-gold dark:bg-amber-950/30"
                             : "border-slate-200 hover:bg-muted/60 dark:border-border",
@@ -206,7 +216,7 @@ export function AssetProcurementPanel({
                         {quote.isSelected && (
                           <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
                         )}
-                      </button>
+                      </WriteButton>
                     ))}
                   </div>
                 )}

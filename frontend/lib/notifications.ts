@@ -39,6 +39,7 @@ export type NotificationType =
   | "ASSET_HANDOVER"
   | "ASSET_RETURN"
   | "ASSET_CLEARANCE"
+  | "ASSET_WARRANTY_EXPIRING"
   | "POLICY_UPLOADED"
   | "POLICY_APPROVED"
   | "POLICY_REJECTED";
@@ -55,6 +56,7 @@ export type AppNotification = {
   interDeptRequestId: string | null;
   procurementRequestId: string | null;
   assetDocumentId: string | null;
+  assetId: string | null;
   policyDocumentId: string | null;
   isRead: boolean;
   createdAt: string;
@@ -172,14 +174,15 @@ export function procurementRequestHref(
   role: string | null | undefined,
   requestId: string | null | undefined,
 ) {
-  if (role === "COO" || role === "HOD") {
-    const base = "/procurement";
+  if (role === "COO" || role === "ADMIN_LOGISTICS" || role === "DI") {
+    const base = "/approvals?tab=procurement";
     if (!requestId) return base;
-    return `${base}?request=${requestId}`;
+    return `${base}&request=${requestId}`;
   }
-  const base = role === "ADMIN_LOGISTICS" ? "/inventory" : "/assets";
-  if (!requestId) return `${base}?tab=procurement`;
-  return `${base}?tab=procurement&request=${requestId}`;
+  // Finance HOD (and any other viewer) uses the standalone procurement page.
+  const base = "/procurement";
+  if (!requestId) return base;
+  return `${base}?request=${requestId}`;
 }
 
 export function leaveRequestHref(leaveRequestId: string | null | undefined) {
@@ -187,7 +190,15 @@ export function leaveRequestHref(leaveRequestId: string | null | undefined) {
   return `/leaves?id=${leaveRequestId}`;
 }
 
-export function leaveApprovalsHref(leaveRequestId: string | null | undefined) {
+export function leaveApprovalsHref(
+  leaveRequestId: string | null | undefined,
+  role?: string | null,
+) {
+  // COO reviews leave under Approvals → Leave.
+  if (role === "COO") {
+    if (!leaveRequestId) return "/approvals?tab=leave";
+    return `/approvals?tab=leave&id=${leaveRequestId}`;
+  }
   if (!leaveRequestId) return "/leaves/approvals";
   return `/leaves/approvals?id=${leaveRequestId}`;
 }
@@ -200,7 +211,14 @@ export function isPolicyNotification(type: NotificationType) {
   );
 }
 
-export function policyNotificationHref(policyDocumentId: string | null | undefined) {
+export function policyNotificationHref(
+  policyDocumentId: string | null | undefined,
+  role?: string | null,
+) {
+  if (role === "COO") {
+    if (!policyDocumentId) return "/approvals?tab=policy";
+    return `/approvals?tab=policy&id=${policyDocumentId}`;
+  }
   if (!policyDocumentId) return "/policies";
   return `/policies?id=${policyDocumentId}`;
 }
@@ -214,4 +232,14 @@ export function helpdeskTicketHref(
   if (options?.feedback) params.set("feedback", "1");
   if (options?.focus) params.set("focus", String(options.focus));
   return `/helpdesk?${params.toString()}`;
+}
+
+export function isAssetWarrantyNotification(type: NotificationType) {
+  return type === "ASSET_WARRANTY_EXPIRING";
+}
+
+/** Warranty expiry alerts go to DI; open the IT asset drawer. */
+export function assetWarrantyNotificationHref(assetId: string | null | undefined) {
+  if (!assetId) return "/assets";
+  return `/assets?asset=${assetId}`;
 }

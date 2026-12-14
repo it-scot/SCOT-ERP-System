@@ -11,7 +11,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { UserListItem } from "@/lib/users";
+import { formatStaffCardName, isInactiveStaff, type UserListItem } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 export function SearchableStaffSelect({
@@ -22,6 +22,9 @@ export function SearchableStaffSelect({
   disabled,
   placeholder = "Search staff…",
   emptyText = "No staff found.",
+  allowClear = false,
+  clearLabel = "No supervisor (auto-link)",
+  excludeUserIds,
 }: {
   staff: UserListItem[];
   value: string;
@@ -30,14 +33,17 @@ export function SearchableStaffSelect({
   disabled?: boolean;
   placeholder?: string;
   emptyText?: string;
+  /** Show a clear row that calls onChange(""). */
+  allowClear?: boolean;
+  clearLabel?: string;
+  excludeUserIds?: string[];
 }) {
   const [open, setOpen] = useState(false);
+  const excluded = useMemo(() => new Set(excludeUserIds ?? []), [excludeUserIds]);
   const activeStaff = useMemo(
     () =>
-      staff.filter(
-        (user) => user.status !== "RESIGNED" && user.status !== "TERMINATED",
-      ),
-    [staff],
+      staff.filter((user) => !isInactiveStaff(user) && !excluded.has(user.id)),
+    [staff, excluded],
   );
   const selected = activeStaff.find((user) => user.id === value) ?? null;
 
@@ -54,9 +60,12 @@ export function SearchableStaffSelect({
           <span className={cn("min-w-0 truncate", !selected && "text-muted-foreground")}>
             {selected ? (
               <>
-                {selected.fullName}
+                {formatStaffCardName(selected)}
                 {selected.department?.name ? (
                   <span className="text-muted-foreground"> · {selected.department.name}</span>
+                ) : null}
+                {selected.employeeId ? (
+                  <span className="text-muted-foreground"> · {selected.employeeId}</span>
                 ) : null}
               </>
             ) : loading ? (
@@ -74,10 +83,27 @@ export function SearchableStaffSelect({
           <CommandList>
             <CommandEmpty>{emptyText}</CommandEmpty>
             <CommandGroup>
+              {allowClear ? (
+                <CommandItem
+                  value="__clear__ none auto-link"
+                  onSelect={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                >
+                  <Check
+                    className={cn(
+                      "mr-2 size-4 shrink-0",
+                      !value ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  <span className="text-muted-foreground">{clearLabel}</span>
+                </CommandItem>
+              ) : null}
               {activeStaff.map((user) => (
                 <CommandItem
                   key={user.id}
-                  value={`${user.fullName} ${user.email} ${user.employeeId ?? ""} ${user.department?.name ?? ""}`}
+                  value={`${formatStaffCardName(user)} ${user.fullName} ${user.email} ${user.employeeId ?? ""} ${user.department?.name ?? ""}`}
                   onSelect={() => {
                     onChange(user.id);
                     setOpen(false);
@@ -90,7 +116,7 @@ export function SearchableStaffSelect({
                     )}
                   />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{user.fullName}</span>
+                    <span className="block truncate font-medium">{formatStaffCardName(user)}</span>
                     <span className="block truncate text-[11px] text-muted-foreground">
                       {user.department?.name ?? "No department"}
                       {user.employeeId ? ` · ID ${user.employeeId}` : ""}

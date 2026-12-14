@@ -14,6 +14,7 @@ import {
   Prisma,
   Role,
 } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConfirmAssetDocumentDto } from './dto/confirm-asset-document.dto';
@@ -44,6 +45,8 @@ const documentSelect = {
     select: {
       id: true,
       fullName: true,
+      firstName: true,
+      lastName: true,
       employeeId: true,
       email: true,
       department: { select: { id: true, name: true, code: true } },
@@ -53,6 +56,8 @@ const documentSelect = {
     select: {
       id: true,
       fullName: true,
+      firstName: true,
+      lastName: true,
       employeeId: true,
       email: true,
       role: true,
@@ -178,7 +183,7 @@ export class AssetDocumentsService {
       await this.notifyHr({
         type: NotificationType.ASSET_HANDOVER,
         title: 'Asset handover document',
-        message: `${document.issuedBy.fullName} prepared handover ${document.documentNo} for ${employee.fullName} (${assets.length} asset${assets.length === 1 ? '' : 's'}: ${assets
+        message: `${formatPersonName(document.issuedBy)} prepared handover ${document.documentNo} for ${formatPersonName(employee)} (${assets.length} asset${assets.length === 1 ? '' : 's'}: ${assets
           .slice(0, 3)
           .map((a) => a.assetCode)
           .join(', ')}${assets.length > 3 ? '…' : ''}).`,
@@ -278,7 +283,7 @@ export class AssetDocumentsService {
         title: damaged.length
           ? 'Asset clearance completed (damage reported)'
           : 'Asset clearance completed',
-        message: `${confirmed.issuedBy.fullName} cleared ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} for ${confirmed.employee.fullName} (${confirmed.documentNo}${codes.length ? `: ${codes.join(', ')}` : ''}${assetIds.length > codes.length ? '…' : ''}).${damagedLine}`,
+        message: `${formatPersonName(confirmed.issuedBy)} cleared ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} for ${formatPersonName(confirmed.employee)} (${confirmed.documentNo}${codes.length ? `: ${codes.join(', ')}` : ''}${assetIds.length > codes.length ? '…' : ''}).${damagedLine}`,
         assetDocumentId: confirmed.id,
         excludeUserId: dto.actorUserId,
       });
@@ -286,7 +291,7 @@ export class AssetDocumentsService {
       await this.notifyHr({
         type: NotificationType.ASSET_RETURN,
         title: 'Asset return recorded',
-        message: `${confirmed.issuedBy.fullName} recorded return ${confirmed.documentNo} for ${confirmed.employee.fullName} (${assetIds.length} asset${assetIds.length === 1 ? '' : 's'}).`,
+        message: `${formatPersonName(confirmed.issuedBy)} recorded return ${confirmed.documentNo} for ${formatPersonName(confirmed.employee)} (${assetIds.length} asset${assetIds.length === 1 ? '' : 's'}).`,
         assetDocumentId: confirmed.id,
         excludeUserId: dto.actorUserId,
       });
@@ -476,7 +481,7 @@ export class AssetDocumentsService {
     const hrs = await this.prisma.user.findMany({
       where: {
         role: Role.HR,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: { id: true },
     });
@@ -508,7 +513,12 @@ export class AssetDocumentsService {
   private async requireUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, fullName: true },
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!user) {
       throw new BadRequestException('Staff member not found');
@@ -522,6 +532,8 @@ export class AssetDocumentsService {
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         employeeId: true,
         email: true,
         departmentId: true,
@@ -549,7 +561,7 @@ export class AssetDocumentsService {
             name:
               category === AssetCategory.IT
                 ? 'Digital Infrastructure'
-                : 'Admin & Logistic',
+                : 'Admin & Logistics',
           },
         ],
       },

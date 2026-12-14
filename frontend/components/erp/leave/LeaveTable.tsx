@@ -40,6 +40,14 @@ export function LeaveTable({
 
   const filtered = useMemo(() => {
     if (status === "ALL") return requests;
+    if (status === "PENDING_SUPERVISOR") {
+      return requests.filter(
+        (row) =>
+          row.status === "PENDING_SUPERVISOR" ||
+          row.status === "PENDING_HOD" ||
+          row.status === "PENDING_HR",
+      );
+    }
     return requests.filter((row) => row.status === status);
   }, [requests, status]);
 
@@ -111,7 +119,9 @@ export function LeaveTable({
           aria-label="Filter by status"
         >
           <option value="ALL">All statuses</option>
-          {(Object.keys(LEAVE_STATUS_LABELS) as LeaveStatus[]).map((value) => (
+          {(
+            ["PENDING_SUPERVISOR", "APPROVED", "REJECTED", "CANCELLED"] as LeaveStatus[]
+          ).map((value) => (
             <option key={value} value={value}>
               {LEAVE_STATUS_LABELS[value]}
             </option>

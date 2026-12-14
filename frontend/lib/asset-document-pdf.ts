@@ -11,6 +11,7 @@ import {
   drawPdfLetterhead,
 } from "@/lib/pdf-letterhead";
 import { buildPdfFilename } from "@/lib/pdf-filename";
+import { formatStaffCardName } from "@/lib/users";
 
 export type AssetDocumentPdfKind = "HANDOVER" | "RETURN" | "CLEARANCE";
 
@@ -27,6 +28,8 @@ export type AssetDocumentPdfInput = {
   logoUrl?: string | null;
   employee: {
     fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     employeeId?: string | null;
     email?: string | null;
     departmentName?: string | null;
@@ -82,7 +85,7 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const employeeLines = [
-    `Name: ${input.employee.fullName}`,
+    `Name: ${formatStaffCardName(input.employee)}`,
     `Staff ID: ${input.employee.employeeId || "—"}`,
     `Department: ${input.employee.departmentName || "—"}`,
     `Email: ${input.employee.email || "—"}`,
@@ -185,7 +188,7 @@ export async function downloadAssetDocumentPdf(input: AssetDocumentPdfInput) {
       "scot",
       "asset",
       input.kind.toLowerCase(),
-      input.employee.fullName,
+      formatStaffCardName(input.employee),
       input.documentNo,
     ),
   );

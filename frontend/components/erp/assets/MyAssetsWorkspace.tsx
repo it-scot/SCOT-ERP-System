@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Package, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -13,12 +13,20 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useAssets } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { currentAssignee, formatAssetDate, type Asset } from "@/lib/assets";
-import { isStaffDashboard } from "@/lib/dashboard-view";
+import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
 type CategoryFilter = "ALL" | "IT" | "NON_IT";
 
-export function MyAssetsWorkspace() {
+export function MyAssetsWorkspace({
+  embedded = false,
+  basePath = "/my-assets",
+}: {
+  /** When true, omit the page header (used inside My Profile → Assets). */
+  embedded?: boolean;
+  /** List/detail URL base — `/my-assets` or `/profile` (with tab=assets). */
+  basePath?: string;
+} = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
@@ -27,6 +35,7 @@ export function MyAssetsWorkspace() {
   const selectedId = searchParams.get("asset");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("ALL");
+  const onProfile = embedded || basePath === "/profile";
 
   const assetsQuery = useAssets({ userId: userId ?? undefined }, { enabled: Boolean(userId) });
   const assets = assetsQuery.data ?? [];
@@ -59,33 +68,50 @@ export function MyAssetsWorkspace() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!isStaffDashboard(view)) router.replace("/");
-  }, [ready, router, view]);
+    if (!canAccessEmployeeSelfService(view)) {
+      router.replace("/");
+      return;
+    }
+    // Employee / HOD assets live under My Profile → Assets; keep deep links working.
+    if (!embedded && (view === "EMPLOYEE" || view === "HOD")) {
+      const next = new URLSearchParams();
+      next.set("tab", "assets");
+      const asset = searchParams.get("asset");
+      if (asset) next.set("asset", asset);
+      router.replace(`/profile?${next.toString()}`);
+    }
+  }, [embedded, ready, router, searchParams, view]);
 
-  if (!ready || !isStaffDashboard(view)) return null;
+  if (!ready || !canAccessEmployeeSelfService(view)) return null;
+  if (!embedded && (view === "EMPLOYEE" || view === "HOD")) return null;
+
+  const hrefFor = (assetId?: string | null) => {
+    const next = new URLSearchParams();
+    if (onProfile) next.set("tab", "assets");
+    if (assetId) next.set("asset", assetId);
+    const qs = next.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
+  };
 
   const openAsset = (asset: Asset) => {
-    const next = new URLSearchParams(searchParams.toString());
-    next.set("asset", asset.id);
-    router.push(`/my-assets?${next.toString()}`);
+    router.push(hrefFor(asset.id));
   };
 
   const closeAsset = () => {
-    const next = new URLSearchParams(searchParams.toString());
-    next.delete("asset");
-    const query = next.toString();
-    router.push(query ? `/my-assets?${query}` : "/my-assets");
+    router.push(hrefFor(null));
   };
 
   const showGrouped = category === "ALL";
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <PageHeader eyebrow={actor.workspace.eyebrow} title="My Assets">
-        <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
-          IT and Non-IT items currently assigned to you. Temporary loans are marked clearly.
-        </p>
-      </PageHeader>
+    <div className={cn(!embedded && "mx-auto max-w-7xl")}>
+      {!embedded && (
+        <PageHeader eyebrow={actor.workspace.eyebrow} title="My Assets">
+          <p className="max-w-md font-sans text-xs text-slate-500 dark:text-slate-400">
+            IT and Non-IT items currently assigned to you. Temporary loans are marked clearly.
+          </p>
+        </PageHeader>
+      )}
 
       {!assetsQuery.isLoading && !assetsQuery.isError && assets.length > 0 && (
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -175,9 +201,7 @@ export function MyAssetsWorkspace() {
         />
       )}
 
-      <AnimatePresence>
-        {selected && <MyAssetDrawer key={selected.id} asset={selected} onClose={closeAsset} />}
-      </AnimatePresence>
+      <MyAssetDrawer asset={selected} onClose={closeAsset} />
     </div>
   );
 }

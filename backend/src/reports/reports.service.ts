@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Role, TicketStatus, WorkLogType } from '@prisma/client';
+import { formatPersonName } from '../common/person-name';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   dayEndExclusiveColombo,
@@ -240,11 +241,13 @@ export class ReportsService {
     const staff = await this.prisma.user.findMany({
       where: {
         role: Role.DI,
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: {
         id: true,
         fullName: true,
+        firstName: true,
+        lastName: true,
         employeeId: true,
       },
       orderBy: { fullName: 'asc' },
@@ -306,6 +309,8 @@ export class ReportsService {
       return {
         userId: person.id,
         fullName: person.fullName,
+        firstName: person.firstName,
+        lastName: person.lastName,
         employeeId: person.employeeId,
         ticketsSolved: uniqueSolved.length,
         avgResolutionHours:
@@ -379,7 +384,9 @@ export class ReportsService {
           ticketNo: true,
           title: true,
           createdAt: true,
-          createdBy: { select: { fullName: true } },
+          createdBy: {
+            select: { fullName: true, firstName: true, lastName: true },
+          },
         },
         orderBy: { createdAt: 'desc' },
         take: 80,
@@ -406,7 +413,9 @@ export class ReportsService {
           title: true,
           workType: true,
           minutesSpent: true,
-          user: { select: { fullName: true } },
+          user: {
+            select: { fullName: true, firstName: true, lastName: true },
+          },
         },
         orderBy: { date: 'desc' },
         take: 80,
@@ -419,7 +428,7 @@ export class ReportsService {
         kind: 'TICKET_OPENED' as const,
         at: ticket.createdAt,
         title: ticket.title,
-        detail: `${ticket.ticketNo} opened by ${ticket.createdBy.fullName}`,
+        detail: `${ticket.ticketNo} opened by ${formatPersonName(ticket.createdBy)}`,
       })),
       ...closed.map((ticket) => ({
         id: `closed-${ticket.id}`,
@@ -433,7 +442,7 @@ export class ReportsService {
         kind: 'WORK_LOG' as const,
         at: log.date,
         title: log.title,
-        detail: `${log.user.fullName} · ${log.workType.toLowerCase()} · ${formatMinutes(log.minutesSpent)}`,
+        detail: `${formatPersonName(log.user)} · ${log.workType.toLowerCase()} · ${formatMinutes(log.minutesSpent)}`,
       })),
     ];
 

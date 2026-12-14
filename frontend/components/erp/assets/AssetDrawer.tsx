@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import {
   Activity,
   Archive,
@@ -38,6 +38,8 @@ import {
   AssetConditionBadge,
   RepairStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
+import { AssetWarrantyPanels } from "@/components/erp/assets/AssetWarrantyPanels";
+import { IssueScotSealDialog } from "@/components/erp/assets/IssueScotSealDialog";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   DrawerDarkHeader,
@@ -55,6 +57,7 @@ import {
   useAssetAssignments,
   useAssetHistory,
   useDeleteAsset,
+  useIssueScotSeal,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -74,7 +77,9 @@ import {
   type AssetMovementType,
   type RepairStatus,
 } from "@/lib/assets";
+import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
+import type { ApplyScotSealValues } from "@/components/erp/assets/ApplyScotSealDialog";
 
 const MOVEMENT_META: Record<
   AssetMovementType,
@@ -129,21 +134,28 @@ export function AssetDrawer({
   onRepair,
   onLoanReplacement,
 }: {
-  asset: Asset;
+  asset: Asset | null;
   onClose: () => void;
   onEdit: () => void;
   onAssign: () => void;
   onRepair: () => void;
   onLoanReplacement?: () => void;
 }) {
+  const cached = useRef<Asset | null>(asset);
+  if (asset) cached.current = asset;
+  const display = asset ?? cached.current;
+  const open = Boolean(asset);
   const actor = useDashboardActor();
   const deleteAsset = useDeleteAsset();
+  const issueSeal = useIssueScotSeal();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
-  const detailQuery = useAsset(asset.id);
-  const historyQuery = useAssetHistory(asset.id);
-  const assignmentsQuery = useAssetAssignments({ assetId: asset.id });
-  const detail = detailQuery.data ?? asset;
+  const [issueSealOpen, setIssueSealOpen] = useState(false);
+  const detailQuery = useAsset(display?.id ?? null);
+  const historyQuery = useAssetHistory(display?.id ?? null);
+  const assignmentsQuery = useAssetAssignments({ assetId: display?.id });
+  if (!display) return null;
+  const detail = detailQuery.data ?? display;
   const assignee = currentAssignee(detail);
   const repairs = detail.repairs ?? [];
   const assignments = assignmentsQuery.data ?? detail.assignments ?? [];
@@ -151,6 +163,7 @@ export function AssetDrawer({
   const specs = specEntries(detail.specifications);
   const TypeIcon = resolveAssetTypeIcon(detail.type);
   const canDelete = detail.status === "AVAILABLE" && Boolean(actor.user?.id);
+  const canIssueSeal = detail.status !== "RETIRED" && Boolean(actor.user?.id);
 
   const handleConfirmDelete = async () => {
     if (!actor.user?.id) return;
@@ -165,25 +178,31 @@ export function AssetDrawer({
     onClose();
   };
 
+  const handleIssueSeal = async (values: ApplyScotSealValues) => {
+    if (!actor.user?.id) return;
+    try {
+      await issueSeal.mutateAsync({
+        assetId: detail.id,
+        sealNumber: values.sealNumber,
+        appliedDate: values.sealAppliedDate,
+        validUntil: values.sealValidUntil || null,
+        notes: values.sealNotes,
+        actorUserId: actor.user.id,
+        actorRole: assetScopeRole(detail.category),
+      });
+      setIssueSealOpen(false);
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
   return (
     <TooltipProvider delayDuration={200}>
-      <motion.button
-        type="button"
-        aria-label="Close asset details"
-        className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm dark:bg-black/60"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-      />
-      <motion.aside
-        role="dialog"
-        aria-labelledby="asset-detail-title"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-[75] flex h-dvh w-full max-w-md flex-col border-l border-slate-200/80 bg-card shadow-2xl dark:border-border sm:max-w-xl"
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        labelledBy="asset-detail-title"
+        panelClassName="max-w-md sm:max-w-xl"
       >
         <DrawerDarkHeader
           eyebrow={detail.assetCode}
@@ -215,6 +234,14 @@ export function AssetDrawer({
               icon={Wrench}
               label="Record repair"
               onClick={onRepair}
+              variant="ghost"
+            />
+          )}
+          {canIssueSeal && (
+            <ActionButton
+              icon={ShieldCheck}
+              label="Issue SCOT Seal"
+              onClick={() => setIssueSealOpen(true)}
               variant="ghost"
             />
           )}
@@ -300,6 +327,8 @@ export function AssetDrawer({
             </DrawerSection>
           )}
 
+          <AssetWarrantyPanels asset={detail} baseDelay={0.09} />
+
           {detail.status === "RETIRED" && detail.deletionReason && (
             <DrawerSection title="Deletion reason" icon={Trash2} delay={0.1}>
               <p className="font-sans text-sm text-rose-800 dark:text-rose-200">
@@ -363,7 +392,7 @@ export function AssetDrawer({
                         </p>
                         {index === 0 && row.assignedBy?.fullName && (
                           <p className="mt-1 font-sans text-[11px] text-slate-400">
-                            Issued by {row.assignedBy.fullName}
+                            Issued by {formatStaffCardName(row.assignedBy)}
                           </p>
                         )}
                       </div>
@@ -487,10 +516,10 @@ export function AssetDrawer({
             )}
           </DrawerSection>
         </div>
-      </motion.aside>
+      </ViewDrawerChrome>
 
       <ProcurementConfirmDialog
-        open={deleteOpen}
+        open={deleteOpen && open}
         title={`Delete ${detail.assetCode}?`}
         description={`Delete ${detail.assetCode} (${detail.name})? This retires the asset so it no longer appears in the default list. Assigned or under-repair assets cannot be deleted.`}
         confirmLabel="Delete"
@@ -518,6 +547,16 @@ export function AssetDrawer({
           />
         </label>
       </ProcurementConfirmDialog>
+
+      <IssueScotSealDialog
+        open={issueSealOpen && open}
+        asset={detail}
+        confirming={issueSeal.isPending}
+        onClose={() => setIssueSealOpen(false)}
+        onIssue={(values) => {
+          void handleIssueSeal(values);
+        }}
+      />
     </TooltipProvider>
   );
 }

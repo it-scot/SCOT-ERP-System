@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import {
+  AlignLeft,
   Briefcase,
   Building2,
   CalendarDays,
@@ -12,14 +13,15 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -27,10 +29,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useCreateLetter, useDeleteLetter, useLetters } from "@/hooks/use-letters";
 import { useLeaveBalances } from "@/hooks/use-leave";
-import { pickBalance } from "@/lib/leave";
+import { formatCasualBalance, formatLeaveDays, pickBalance } from "@/lib/leave";
+import { cn } from "@/lib/utils";
 import {
   MARITAL_LABELS,
   ROLE_LABELS,
@@ -38,7 +42,9 @@ import {
   STATUS_LABELS,
   TITLE_LABELS,
   WEEKDAY_LABELS,
+  formatStaffCardName,
   formatStaffHeaderName,
+  formatYearsOfService,
   getDesignation,
   initials,
   isInactiveStaff,
@@ -73,7 +79,7 @@ export function StaffProfileDrawer({
   onPreviewPhoto,
   onClose,
 }: {
-  user: UserListItem;
+  user: UserListItem | null;
   detail?: UserDetail;
   loading: boolean;
   canManage?: boolean;
@@ -87,42 +93,35 @@ export function StaffProfileDrawer({
   onPreviewPhoto?: () => void;
   onClose: () => void;
 }) {
+  const cached = useRef<UserListItem | null>(user);
+  if (user) cached.current = user;
+  const subject = user ?? cached.current;
+  const open = Boolean(user);
   const { view } = useDashboardView();
   const actor = useDashboardActor();
   const canViewFull = PRIVILEGED_VIEWS.has(view);
-  const profile = detail ?? user;
-  const deleted = isInactiveStaff(profile);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [confirmReactivate, setConfirmReactivate] = useState(false);
   const leaveQuery = useLeaveBalances(
-    canViewFull ? user.id : null,
+    canViewFull && subject ? subject.id : null,
     new Date().getFullYear(),
   );
   const annual = pickBalance(leaveQuery.data?.balances, "ANNUAL");
   const casual = pickBalance(leaveQuery.data?.balances, "CASUAL");
-  const lettersQuery = useLetters(canViewFull ? user.id : null);
-  const createLetter = useCreateLetter(user.id);
-  const deleteLetter = useDeleteLetter(user.id);
+  const lettersQuery = useLetters(canViewFull && subject ? subject.id : null);
+  const createLetter = useCreateLetter(subject?.id ?? "");
+  const deleteLetter = useDeleteLetter(subject?.id ?? "");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReactivate, setConfirmReactivate] = useState(false);
+  if (!subject) return null;
+  const profile = detail ?? subject;
+  const deleted = isInactiveStaff(profile);
 
   return (
     <>
-      <motion.div
-        className="fixed inset-0 z-[60] bg-navy/30 backdrop-blur-sm dark:bg-black/55"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={(event) => {
-          if (event.target !== event.currentTarget) return;
-          if (document.querySelector('[role="dialog"][data-state="open"]')) return;
-          onClose();
-        }}
-      />
-      <motion.aside
-        className="fixed inset-y-0 right-0 z-[70] flex h-dvh w-full max-w-xl flex-col overflow-hidden border-l border-border bg-background shadow-2xl"
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", stiffness: 300, damping: 34 }}
+      <ViewDrawerChrome
+        open={open}
+        onClose={onClose}
+        panelClassName="max-w-xl overflow-hidden border-border bg-background"
+        backdropClassName="bg-navy/30 backdrop-blur-sm dark:bg-black/55"
       >
         <DrawerHero
           profile={profile}
@@ -141,6 +140,14 @@ export function StaffProfileDrawer({
             </div>
           ) : (
             <>
+              {detail?.bio?.trim() ? (
+                <Section icon={AlignLeft} title="About">
+                  <p className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-700 [overflow-wrap:anywhere] dark:text-slate-300">
+                    {detail.bio.trim()}
+                  </p>
+                </Section>
+              ) : null}
+
               <Section icon={UserRound} title="Personal info">
                 <FieldGrid>
                   <Field label="Title" value={profile.title ? TITLE_LABELS[profile.title] : "Not provided"} />
@@ -161,7 +168,7 @@ export function StaffProfileDrawer({
               <Section icon={Phone} title="Contact">
                 <FieldGrid>
                   <Field label="Official email" value={profile.email} />
-                  <Field label="Contact number" value={profile.phone ?? "Not provided"} />
+                  <Field label="Official Phone" value={profile.phone ?? "Not provided"} />
                   {canViewFull && (
                     <Field label="Personal email" value={detail?.personalEmail ?? "Not provided"} wide />
                   )}
@@ -173,7 +180,18 @@ export function StaffProfileDrawer({
                   <Field label="User role" value={ROLE_LABELS[profile.role]} />
                   <Field label="Status" value={STATUS_LABELS[profile.status]} />
                   <Field label="Date joined" value={formatDate(profile.joinedAt)} />
-                  <Field label="Supervisor" value={detail?.supervisor?.fullName ?? "Not assigned"} />
+                  <Field
+                    label="Years of service"
+                    value={formatYearsOfService(profile.joinedAt) ?? "Not provided"}
+                  />
+                  <Field
+                    label="Supervisor"
+                    value={
+                      detail?.supervisor
+                        ? formatStaffCardName(detail.supervisor)
+                        : "Not assigned"
+                    }
+                  />
                   <Field label="Department" value={profile.department?.name ?? "Unassigned"} />
                   {canViewFull && detail?.probationEndDate && (
                     <Field label="Probation ends" value={formatDate(detail.probationEndDate)} />
@@ -252,6 +270,10 @@ export function StaffProfileDrawer({
                         label="Casual leave"
                         used={casual?.used ?? 0}
                         total={casual?.entitled ?? 0}
+                        remainingLabel={formatCasualBalance(
+                          Math.max(0, (casual?.entitled ?? 0) - (casual?.used ?? 0)),
+                        )}
+                        totalLabel={formatLeaveDays(casual?.entitled ?? 0)}
                       />
                     </div>
                   </Section>
@@ -332,24 +354,25 @@ export function StaffProfileDrawer({
             Close
           </button>
         </div>
-      </motion.aside>
+      </ViewDrawerChrome>
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+      <AlertDialog open={confirmDelete && open} onOpenChange={setConfirmDelete}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this staff member?</AlertDialogTitle>
             <AlertDialogDescription>
-              {profile.fullName} will be marked as resigned and hidden from the active directory.
+              {formatStaffCardName(profile)} will be marked as resigned and hidden from the active directory.
               This does not permanently erase their record.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleting}
-              className="bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-              onClick={() => {
-                void (async () => {
+            <WriteButton
+              type="button"
+              pending={deleting}
+              className={cn(buttonVariants(), "bg-rose-600 text-white hover:bg-rose-700 cursor-pointer")}
+              onClick={() =>
+                (async () => {
                   try {
                     await onDelete?.();
                   } catch {
@@ -357,16 +380,16 @@ export function StaffProfileDrawer({
                   } finally {
                     setConfirmDelete(false);
                   }
-                })();
-              }}
+                })()
+              }
             >
               {deleting ? "Removing…" : "Delete"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={confirmReactivate} onOpenChange={setConfirmReactivate}>
+      <AlertDialog open={confirmReactivate && open} onOpenChange={setConfirmReactivate}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Reactivate this staff member?</AlertDialogTitle>
@@ -376,11 +399,12 @@ export function StaffProfileDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={reactivating}
-              className="cursor-pointer"
-              onClick={() => {
-                void (async () => {
+            <WriteButton
+              type="button"
+              pending={reactivating}
+              className={cn(buttonVariants(), "cursor-pointer")}
+              onClick={() =>
+                (async () => {
                   try {
                     await onReactivate?.();
                   } catch {
@@ -388,11 +412,11 @@ export function StaffProfileDrawer({
                   } finally {
                     setConfirmReactivate(false);
                   }
-                })();
-              }}
+                })()
+              }
             >
               {reactivating ? "Reactivating…" : "Confirm"}
-            </AlertDialogAction>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -451,19 +475,19 @@ function DrawerHero({
             transition={{ duration: 0.35, ease: "easeOut" }}
             onClick={onPreviewPhoto}
             className="relative size-16 shrink-0 sm:size-20 cursor-pointer"
-            aria-label={`Preview photo of ${profile.fullName}`}
+            aria-label={`Preview photo of ${formatStaffCardName(profile)}`}
           >
             <div className="size-full overflow-hidden rounded-2xl border-2 border-white/90 bg-navy shadow-lg ring-2 ring-gold transition-transform hover:scale-[1.03] dark:border-white/80">
               {photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={photoUrl}
-                  alt={profile.fullName}
+                  alt={formatStaffCardName(profile)}
                   className="size-full object-cover"
                 />
               ) : (
                 <div className="grid size-full place-items-center bg-gradient-navy font-sans text-lg font-bold text-gold sm:text-xl">
-                  {initials(profile.fullName)}
+                  {initials(formatStaffCardName(profile))}
                 </div>
               )}
             </div>
@@ -570,15 +594,29 @@ function Field({
   );
 }
 
-function LeaveCard({ label, used, total }: { label: string; used: number; total: number }) {
+function LeaveCard({
+  label,
+  used,
+  total,
+  remainingLabel,
+  totalLabel,
+}: {
+  label: string;
+  used: number;
+  total: number;
+  remainingLabel?: string;
+  totalLabel?: string;
+}) {
   const remaining = Math.max(0, total - used);
   const pct = total > 0 ? Math.min(100, Math.round((remaining / total) * 100)) : 0;
   return (
     <div className="rounded-xl border border-slate-200/80 bg-muted/40 p-3 dark:border-border">
       <div className="font-sans text-xs text-slate-500 dark:text-slate-400">{label}</div>
       <div className="mt-1 font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-        {remaining}
-        <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">/ {total} days</span>
+        {remainingLabel ?? remaining}
+        <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+          / {totalLabel ?? `${total} days`}
+        </span>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
         <div className="h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />

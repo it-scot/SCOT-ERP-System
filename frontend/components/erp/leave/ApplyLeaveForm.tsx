@@ -1,27 +1,38 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Info, Paperclip, UploadCloud, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
 import { useApplyLeave, useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
 import { assertTicketAttachmentFile, TICKET_ATTACHMENT_ACCEPT } from "@/lib/files";
 import {
+  addHoursToHhMm,
+  CASUAL_DURATION_LABELS,
+  CASUAL_DURATION_OPTIONS,
+  HALF_DAY_PERIOD_LABELS,
+  halfDayTimeWindow,
+  HOURS_PER_DAY,
   isoDate,
   LEAVE_TYPE_LABELS,
   leaveTypeOptions,
   remainingOf,
-  SHORT_LEAVE_LABELS,
-  SHORT_LEAVE_OPTIONS,
+  resolveShiftWindow,
+  SHORT_LEAVE_HOURS,
+  shortLeaveStartOptions,
   summarizeLeaveDateRange,
   validateLeaveDraft,
+  type CasualDurationOption,
+  type HalfDayPeriod,
+  type LeaveShiftHours,
   type LeaveType,
   type ShortLeaveDuration,
 } from "@/lib/leave";
 import { cvFileToDataUrl } from "@/lib/profile";
 import type { Gender, MaritalStatus, WorkSchedule } from "@/lib/users";
+import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -32,12 +43,14 @@ export function ApplyLeaveForm({
   gender,
   maritalStatus,
   schedules,
+  shift,
   onSuccess,
 }: {
   userId: string;
   gender?: Gender | null;
   maritalStatus?: MaritalStatus | null;
   schedules?: WorkSchedule[];
+  shift?: LeaveShiftHours | null;
   onSuccess?: () => void;
 }) {
   const year = new Date().getFullYear();
@@ -65,13 +78,41 @@ export function ApplyLeaveForm({
   const visible = options.filter((row) => !row.hidden);
 
   const [type, setType] = useState<LeaveType>("CASUAL");
+  const [casualDuration, setCasualDuration] = useState<CasualDurationOption>("FULL_DAY");
+  const [halfDayPeriod, setHalfDayPeriod] = useState<HalfDayPeriod>("MORNING");
   const [startDate, setStartDate] = useState(isoDate());
   const [endDate, setEndDate] = useState(isoDate());
-  const [shortLeaveDuration, setShortLeaveDuration] = useState<ShortLeaveDuration>("MIN_30");
-  const [isHalfDay, setIsHalfDay] = useState(false);
+  const [startTime, setStartTime] = useState("");
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
+
+  const shiftWindow = useMemo(() => resolveShiftWindow(shift), [shift]);
+
+  const shortLeaveDuration: ShortLeaveDuration | null =
+    type === "CASUAL" &&
+    (casualDuration === "MIN_30" || casualDuration === "HOUR_1" || casualDuration === "HOUR_1_5")
+      ? casualDuration
+      : null;
+  const isHalfDay = type === "CASUAL" && casualDuration === "HALF_DAY";
+  const isShort = Boolean(shortLeaveDuration);
+  const singleDay = isShort || isHalfDay;
+
+  const shortHours = shortLeaveDuration ? SHORT_LEAVE_HOURS[shortLeaveDuration] : 0;
+  const startTimeOptions = useMemo(
+    () => (isShort ? shortLeaveStartOptions(shortHours, shift) : []),
+    [isShort, shortHours, shift],
+  );
+
+  const endTime = useMemo(() => {
+    if (isHalfDay) {
+      return halfDayTimeWindow(halfDayPeriod, shift).endTime;
+    }
+    if (isShort && startTime) {
+      return addHoursToHhMm(startTime, shortHours) ?? "";
+    }
+    return "";
+  }, [halfDayPeriod, isHalfDay, isShort, shift, shortHours, startTime]);
 
   useEffect(() => {
     const current = options.find((row) => row.type === type);
@@ -80,16 +121,27 @@ export function ApplyLeaveForm({
     if (first) setType(first.type);
   }, [options, type]);
 
-  const singleDay = type === "SHORT_LEAVE" || type === "HALF_DAY" || isHalfDay;
-
   useEffect(() => {
     if (singleDay) setEndDate(startDate);
   }, [singleDay, startDate]);
 
+  // Keep short-leave start inside the allowed options when duration/shift changes.
   useEffect(() => {
-    if (type === "HALF_DAY") setIsHalfDay(true);
-    if (type === "SHORT_LEAVE") setIsHalfDay(false);
-  }, [type]);
+    if (!isShort) return;
+    if (startTimeOptions.length === 0) {
+      setStartTime("");
+      return;
+    }
+    if (!startTimeOptions.includes(startTime)) {
+      setStartTime(startTimeOptions[0]!);
+    }
+  }, [isShort, startTime, startTimeOptions]);
+
+  // Half day Morning/Afternoon sets fixed start from the shift window.
+  useEffect(() => {
+    if (!isHalfDay) return;
+    setStartTime(halfDayTimeWindow(halfDayPeriod, shift).startTime);
+  }, [halfDayPeriod, isHalfDay, shift]);
 
   const errors = useMemo(
     () =>
@@ -98,8 +150,12 @@ export function ApplyLeaveForm({
         startDate,
         endDate: singleDay ? startDate : endDate,
         reason,
-        isHalfDay: type === "HALF_DAY" ? true : isHalfDay,
-        shortLeaveDuration: type === "SHORT_LEAVE" ? shortLeaveDuration : null,
+        isHalfDay,
+        shortLeaveDuration,
+        halfDayPeriod: isHalfDay ? halfDayPeriod : null,
+        startTime: isShort || isHalfDay ? startTime : null,
+        endTime: isShort || isHalfDay ? endTime : null,
+        shift,
         existing: requestsQuery.data ?? [],
         schedules,
         balances: balancesQuery.data?.balances,
@@ -109,13 +165,18 @@ export function ApplyLeaveForm({
       balancesQuery.data?.balances,
       compOffRemaining,
       endDate,
+      endTime,
+      halfDayPeriod,
       isHalfDay,
+      isShort,
       reason,
       requestsQuery.data,
       schedules,
+      shift,
       shortLeaveDuration,
       singleDay,
       startDate,
+      startTime,
       type,
     ],
   );
@@ -128,8 +189,8 @@ export function ApplyLeaveForm({
         type,
         startDate,
         endDate: singleDay ? startDate : endDate,
-        isHalfDay: type === "HALF_DAY" ? true : isHalfDay,
-        shortLeaveDuration: type === "SHORT_LEAVE" ? shortLeaveDuration : null,
+        isHalfDay,
+        shortLeaveDuration,
         schedules,
       }),
     [endDate, isHalfDay, schedules, shortLeaveDuration, singleDay, startDate, type],
@@ -162,14 +223,17 @@ export function ApplyLeaveForm({
         type,
         startDate,
         endDate: singleDay ? startDate : endDate,
-        shortLeaveDuration: type === "SHORT_LEAVE" ? shortLeaveDuration : undefined,
-        isHalfDay: type === "HALF_DAY" ? true : isHalfDay,
+        shortLeaveDuration: shortLeaveDuration ?? undefined,
+        isHalfDay: isHalfDay || undefined,
+        halfDayPeriod: isHalfDay ? halfDayPeriod : undefined,
+        startTime: isShort || isHalfDay ? startTime : undefined,
+        endTime: isShort || isHalfDay ? endTime : undefined,
         reason: reason.trim(),
         attachmentUrl,
       });
       setReason("");
       setFile(null);
-      setIsHalfDay(false);
+      setCasualDuration("FULL_DAY");
       onSuccess?.();
     } catch {
       // toast handled by mutation
@@ -188,7 +252,7 @@ export function ApplyLeaveForm({
             onChange={(event) => {
               const next = event.target.value as LeaveType;
               setType(next);
-              if (next !== "CASUAL" && next !== "ANNUAL") setIsHalfDay(false);
+              if (next !== "CASUAL") setCasualDuration("FULL_DAY");
             }}
             className={field}
           >
@@ -204,81 +268,114 @@ export function ApplyLeaveForm({
           )}
         </label>
 
-        {type === "SHORT_LEAVE" && (
+        {type === "CASUAL" && (
           <div className="space-y-1.5 md:col-span-2">
             <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Duration</span>
             <div className="flex flex-wrap gap-2">
-              {SHORT_LEAVE_OPTIONS.map((option) => (
+              {CASUAL_DURATION_OPTIONS.map((option) => (
                 <button
                   key={option}
                   type="button"
-                  onClick={() => setShortLeaveDuration(option)}
+                  onClick={() => setCasualDuration(option)}
                   className={cn(
                     "rounded-full border px-3 py-1.5 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98]",
-                    shortLeaveDuration === option
+                    casualDuration === option
                       ? "border-gold bg-navy text-navy-foreground"
                       : "border-slate-200 bg-white text-slate-700 dark:border-border dark:bg-card dark:text-slate-300",
                   )}
                 >
-                  {SHORT_LEAVE_LABELS[option]}
+                  {CASUAL_DURATION_LABELS[option]}
                 </button>
               ))}
             </div>
+            <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
+              Shift {shiftWindow.startTime}–{shiftWindow.endTime} · lunch {shiftWindow.breakTime} ·
+              full day {HOURS_PER_DAY}h · half day 4.5h
+            </p>
           </div>
         )}
 
-        {(type === "CASUAL" || type === "ANNUAL") && (
-          <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 dark:border-border dark:bg-card/80 md:col-span-2">
-            <span className="text-sm text-slate-700 dark:text-slate-200">Half day</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isHalfDay}
-              onClick={() => setIsHalfDay((value) => !value)}
-              className={cn(
-                "relative h-6 w-11 rounded-full transition-colors",
-                isHalfDay ? "bg-gold" : "bg-slate-200 dark:bg-slate-700",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform",
-                  isHalfDay && "translate-x-5",
-                )}
-              />
-            </button>
-          </label>
+        {isHalfDay && (
+          <div className="space-y-1.5 md:col-span-2">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              Half day period
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {(["MORNING", "AFTERNOON"] as HalfDayPeriod[]).map((period) => {
+                const slot = halfDayTimeWindow(period, shift);
+                return (
+                  <button
+                    key={period}
+                    type="button"
+                    onClick={() => setHalfDayPeriod(period)}
+                    className={cn(
+                      "rounded-full border px-3 py-1.5 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98]",
+                      halfDayPeriod === period
+                        ? "border-gold bg-navy text-navy-foreground"
+                        : "border-slate-200 bg-white text-slate-700 dark:border-border dark:bg-card dark:text-slate-300",
+                    )}
+                  >
+                    {HALF_DAY_PERIOD_LABELS[period]} ({slot.startTime}–{slot.endTime})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
             {singleDay ? "Date" : "Start date"}
           </span>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-            className={field}
-          />
+          <DatePicker value={startDate} onChange={setStartDate} className={field} />
         </label>
         {!singleDay && (
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-slate-600 dark:text-slate-300">End date</span>
-            <input
-              type="date"
-              value={endDate}
-              min={startDate}
-              onChange={(event) => setEndDate(event.target.value)}
-              className={field}
-            />
+            <DatePicker value={endDate} min={startDate} onChange={setEndDate} className={field} />
           </label>
+        )}
+
+        {(isShort || isHalfDay) && (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Start time
+              </span>
+              {isHalfDay ? (
+                <input type="text" value={startTime} readOnly className={cn(field, "bg-muted/60")} />
+              ) : (
+                <select
+                  value={startTime}
+                  onChange={(event) => setStartTime(event.target.value)}
+                  className={field}
+                >
+                  {startTimeOptions.length === 0 ? (
+                    <option value="">No valid start times</option>
+                  ) : (
+                    startTimeOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))
+                  )}
+                </select>
+              )}
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                End time
+              </span>
+              <input type="text" value={endTime} readOnly className={cn(field, "bg-muted/60")} />
+            </label>
+          </>
         )}
 
         {dateSummary && (
           <div
             className={cn(
               "flex gap-2.5 rounded-xl border px-3.5 py-3 md:col-span-2",
-              dateSummary.billedDays <= 0 && type !== "SHORT_LEAVE"
+              dateSummary.billedDays <= 0 && !isShort
                 ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100"
                 : "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100",
             )}
@@ -292,7 +389,7 @@ export function ApplyLeaveForm({
                   {dateSummary.nonWorkingDays === 1 ? "" : "s"}
                 </p>
               )}
-              {dateSummary.billedDays <= 0 && type !== "SHORT_LEAVE" && (
+              {dateSummary.billedDays <= 0 && !isShort && (
                 <p className="opacity-90">Choose dates that include at least one working day.</p>
               )}
             </div>
@@ -350,7 +447,9 @@ export function ApplyLeaveForm({
 
       {errors.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800 dark:bg-amber-950/40">
-          <p className="font-sans text-xs font-medium text-amber-800 dark:text-amber-300">Please fix before submitting</p>
+          <p className="font-sans text-xs font-medium text-amber-800 dark:text-amber-300">
+            Please fix before submitting
+          </p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 font-sans text-xs text-amber-700 dark:text-amber-400">
             {errors.map((error) => (
               <li key={error}>{error}</li>
@@ -360,15 +459,15 @@ export function ApplyLeaveForm({
       )}
 
       <div className="flex justify-end">
-        <motion.button
+        <WriteButton
           type="button"
-          whileTap={{ scale: 0.97 }}
+          pending={apply.isPending}
           disabled={!canSubmit}
-          onClick={() => void submit()}
+          onClick={() => submit()}
           className="btn-primary h-10 rounded-lg px-5 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
           {apply.isPending ? "Submitting…" : "Submit leave request"}
-        </motion.button>
+        </WriteButton>
       </div>
     </div>
   );

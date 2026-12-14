@@ -1,18 +1,22 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { FilePenLine, ThumbsUp, X } from "lucide-react";
+import { FilePenLine, ThumbsUp, X, type LucideIcon } from "lucide-react";
 import type { LeaveStatus } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 
-const STEPS = [
-  { key: "submitted", label: "Submitted", emoji: "📝", Icon: FilePenLine },
-  { key: "hod", label: "HOD approved", emoji: "✅", Icon: ThumbsUp },
-] as const;
+const STEPS: Array<{
+  key: string;
+  label: string;
+  Icon: LucideIcon;
+}> = [
+  { key: "submitted", label: "Submitted", Icon: FilePenLine },
+  { key: "supervisor", label: "Supervisor approved", Icon: ThumbsUp },
+];
 
-export function leaveRejectedBy(status: LeaveStatus): "HOD" | null {
+export function leaveRejectedBy(status: LeaveStatus): "Supervisor" | null {
   if (status !== "REJECTED") return null;
-  return "HOD";
+  return "Supervisor";
 }
 
 export function LeaveProgress({
@@ -51,7 +55,7 @@ export function LeaveProgress({
           const label = rejectedHere
             ? status === "CANCELLED"
               ? "Cancelled"
-              : "HOD rejected"
+              : "Supervisor rejected"
             : step.label;
           return (
             <li key={step.key} className="relative z-10 flex flex-col items-center gap-1.5 text-center">
@@ -69,7 +73,7 @@ export function LeaveProgress({
                 }}
                 transition={{ type: "spring", stiffness: 380, damping: 22 }}
                 className={cn(
-                  "grid size-10 place-items-center rounded-full border text-sm sm:size-12",
+                  "grid size-10 place-items-center rounded-full border sm:size-12",
                   rejectedHere
                     ? "border-rose-300 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
                     : approved || completed
@@ -78,35 +82,23 @@ export function LeaveProgress({
                 )}
                 aria-hidden
               >
-                {rejectedHere ? (
-                  <motion.span
-                    initial={{ scale: 0.4, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    className="text-base leading-none sm:text-lg"
-                  >
-                    ❌
-                  </motion.span>
-                ) : completed ? (
-                  <motion.span
-                    initial={{ scale: 0.4, opacity: 0, rotate: -12 }}
-                    animate={{
-                      scale: 1,
-                      opacity: 1,
-                      rotate: 0,
-                      y: active ? [0, -1.5, 0] : 0,
-                    }}
-                    transition={
-                      active
-                        ? { y: { duration: 1.6, repeat: Infinity, ease: "easeInOut" }, duration: 0.35 }
-                        : { type: "spring", stiffness: 420, damping: 18 }
-                    }
-                    className="text-base leading-none sm:text-lg"
-                  >
-                    {step.emoji}
-                  </motion.span>
-                ) : (
+                <motion.span
+                  initial={{ scale: 0.4, opacity: 0, rotate: rejectedHere ? 0 : -12 }}
+                  animate={{
+                    scale: 1,
+                    opacity: 1,
+                    rotate: 0,
+                    y: active ? [0, -1.5, 0] : 0,
+                  }}
+                  transition={
+                    active
+                      ? { y: { duration: 1.6, repeat: Infinity, ease: "easeInOut" }, duration: 0.35 }
+                      : { type: "spring", stiffness: 420, damping: 18 }
+                  }
+                  className="grid place-items-center"
+                >
                   <Icon className="size-4 sm:size-5" />
-                )}
+                </motion.span>
               </motion.span>
               <span
                 className={cn(
@@ -132,6 +124,6 @@ function stepIndex(status: LeaveStatus) {
   if (status === "APPROVED") return 1;
   if (status === "REJECTED") return 1;
   if (status === "CANCELLED") return 0;
-  // PENDING_HOD / legacy PENDING_HR
+  // PENDING_SUPERVISOR / legacy PENDING_HOD / PENDING_HR
   return 0;
 }

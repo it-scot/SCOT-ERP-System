@@ -10,6 +10,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -20,6 +21,11 @@ import {
   StaffType,
   Title,
 } from '@prisma/client';
+import {
+  DOCUMENT_DATA_MIMES,
+  IsAllowedDataUrl,
+  PHOTO_DATA_MIMES,
+} from '../../common/validators/request-constraints';
 import {
   ChildDto,
   EmployeePersonalInfoDto,
@@ -42,8 +48,10 @@ export class CreateUserDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : value,
   )
-  @Matches(/^\d+$/, { message: 'Staff ID must contain numbers only' })
-  @MaxLength(10)
+  @Matches(/^(\d+|T\d+)$/, {
+    message: 'Staff ID must be digits (56) or temporary T# (T1)',
+  })
+  @MaxLength(12)
   employeeId?: string;
 
   @IsEnum(Title)
@@ -147,19 +155,29 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   departmentId?: string;
 
+  /** CUID of supervisor. Empty/null = auto-link to department HOD (or COO for HOD). */
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
-  supervisorId?: string;
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  supervisorId?: string | null;
 
-  @IsOptional()
   @IsString()
-  shiftId?: string;
+  @IsNotEmpty({ message: 'Working shift is required' })
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  shiftId!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(DOCUMENT_DATA_MIMES)
   cvUrl?: string;
 
   @IsOptional()
@@ -175,11 +193,13 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(PHOTO_DATA_MIMES)
   profileImageUrl?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
+  @IsAllowedDataUrl(PHOTO_DATA_MIMES)
   bannerImageUrl?: string;
 
   @IsOptional()

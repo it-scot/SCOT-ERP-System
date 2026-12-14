@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     default: "SCOT Campus ERP",
     template: "%s — SCOT Campus ERP",
   },
-  description: "Enterprise ERP for SCOT Campus staff, HR, assets and IT support.",
+  description: "UMS for SCOT Campus staff, HR, assets and IT support.",
   // favicon.ico + apple-icon.png in /app are picked up by the App Router file convention.
   // Explicit icons avoid stale /icon.svg references after cache clears.
   icons: {
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "SCOT Campus ERP",
-    description: "Enterprise ERP for SCOT Campus staff, HR, assets and IT support.",
+    description: "UMS for SCOT Campus staff, HR, assets and IT support.",
     images: [
       {
         url: "/opengraph-image.jpg",
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "SCOT Campus ERP",
-    description: "Enterprise ERP for SCOT Campus staff, HR, assets and IT support.",
+    description: "UMS for SCOT Campus staff, HR, assets and IT support.",
     images: ["/opengraph-image.jpg"],
   },
 };

@@ -60,7 +60,7 @@ export class LeaveService {
   async getOverview(year = new Date().getFullYear()) {
     const users = await this.prisma.user.findMany({
       where: {
-        status: { notIn: ['RESIGNED', 'TERMINATED'] },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
       },
       select: userSelect,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],

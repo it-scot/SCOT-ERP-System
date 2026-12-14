@@ -18,9 +18,13 @@ export type Status =
   | "Repair"
   | "Permanent"
   | "Probation"
+  | "Probationary"
   | "Contract"
+  | "Intern"
+  | "Trainee"
   | "Resigned"
   | "Terminated"
+  | "Dismissed"
   | "Present"
   | "Late"
   | "Absent"
@@ -50,7 +54,10 @@ const pending = new Set([
   "Repair",
   "Under Repair",
   "Probation",
+  "Probationary",
   "Contract",
+  "Intern",
+  "Trainee",
   "Late",
   "Holiday",
   "Low",

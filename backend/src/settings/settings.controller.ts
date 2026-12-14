@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Patch, Put } from '@nestjs/common';
+import { UpdateBookingLeadTimesDto } from './dto/update-booking-lead-times.dto';
 import { UpdateRoleLimitsDto } from './dto/update-role-limits.dto';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { SettingsService } from './settings.service';
@@ -25,5 +26,10 @@ export class SettingsController {
   @Patch()
   update(@Body() dto: UpdateSettingsDto) {
     return this.settingsService.update(dto);
+  }
+
+  @Patch('booking-lead-times')
+  updateBookingLeadTimes(@Body() dto: UpdateBookingLeadTimesDto) {
+    return this.settingsService.updateBookingLeadTimes(dto);
   }
 }

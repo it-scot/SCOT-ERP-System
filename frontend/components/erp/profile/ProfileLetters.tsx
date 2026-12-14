@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Download, FileBadge, Lock, Plus, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { WriteButton } from "@/components/erp/WriteButton";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -40,10 +42,10 @@ import {
   type LetterType,
   type StaffLetter,
 } from "@/lib/letters";
-import { downloadFromUrl, downloadNamedFile } from "@/lib/profile";
+import { downloadFromUrl } from "@/lib/profile";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
-import { formatProfileDate, type UserDetail } from "@/lib/users";
+import { formatProfileDate, formatStaffCardName, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
 import { cn } from "@/lib/utils";
 
@@ -75,30 +77,12 @@ export function ProfileLetters({
   const canDelete = Boolean(canUpload && onDelete);
 
   const download = (letter: StaffLetter) => {
-    if (letter.fileUrl?.startsWith("data:")) {
+    if (letter.fileUrl?.startsWith("data:") || letter.fileUrl?.startsWith("http")) {
       downloadFromUrl(letter.fileUrl, letter.fileName);
       toast.success("Download started");
       return;
     }
-    downloadNamedFile(
-      letter.fileName.replace(/\.pdf$/i, ".txt"),
-      [
-        "SCOT CAMPUS",
-        "Official Staff Letter",
-        "",
-        `Type: ${LETTER_TYPE_LABELS[letter.type]}`,
-        `Title: ${letter.title}`,
-        `Staff: ${user.fullName} (${user.employeeId ?? "—"})`,
-        `Issued: ${formatProfileDate(letter.issuedAt)}`,
-        `Uploaded by: ${letter.uploadedBy.fullName}`,
-        letter.notes ? `Notes: ${letter.notes}` : "",
-        "",
-        "This is a simulated letter file for the SCOT ERP prototype.",
-      ]
-        .filter((line) => line !== "")
-        .join("\n"),
-    );
-    toast.success("Download started");
+    toast.error("Letter file is not available to download");
   };
 
   return (
@@ -187,7 +171,7 @@ export function ProfileLetters({
                     {letter.title}
                   </p>
                   <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                    Uploaded by {letter.uploadedBy.fullName} · {letter.fileName}
+                    Uploaded by {formatStaffCardName(letter.uploadedBy)} · {letter.fileName}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -249,19 +233,20 @@ export function ProfileLetters({
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <button
+            <WriteButton
               type="button"
-              disabled={deleting || !pendingDelete}
+              pending={deleting}
+              disabled={!pendingDelete}
               onClick={() => {
                 if (!pendingDelete || !onDelete) return;
-                void onDelete(pendingDelete)
+                return onDelete(pendingDelete)
                   .then(() => setPendingDelete(null))
                   .catch(() => undefined);
               }}
               className="inline-flex h-9 items-center justify-center rounded-md bg-rose-600 px-4 text-sm font-medium text-white transition-all hover:scale-[1.02] hover:bg-rose-700 active:scale-[0.98] disabled:opacity-50 dark:bg-rose-700 dark:hover:bg-rose-600"
             >
               {deleting ? "Deleting…" : "Delete"}
-            </button>
+            </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -350,7 +335,8 @@ function UploadLetterDialog({
         <DialogHeader>
           <DialogTitle>Upload official letter</DialogTitle>
           <DialogDescription>
-            Adds a private letter to {user.fullName}'s profile. Employees can only download it.
+            Adds a private letter to {formatStaffCardName(user)}'s profile. Employees can only
+            download it.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 py-2">
@@ -380,11 +366,11 @@ function UploadLetterDialog({
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="letter-date">Issue date</Label>
-            <Input
+            <DatePicker
               id="letter-date"
-              type="date"
               value={issuedAt}
-              onChange={(event) => setIssuedAt(event.target.value)}
+              onChange={setIssuedAt}
+              className="h-9 rounded-md"
             />
           </div>
           <div className="grid gap-1.5">
@@ -431,15 +417,15 @@ function UploadLetterDialog({
           >
             Cancel
           </button>
-          <button
+          <WriteButton
             type="button"
-            disabled={uploading}
-            onClick={() => void submit()}
+            pending={uploading}
+            onClick={() => submit()}
             className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             <Upload className="size-3.5" />
             {uploading ? "Uploading…" : "Upload"}
-          </button>
+          </WriteButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

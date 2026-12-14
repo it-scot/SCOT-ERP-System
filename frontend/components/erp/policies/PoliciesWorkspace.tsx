@@ -26,7 +26,14 @@ import {
   type PolicyStatus,
 } from "@/lib/policies";
 
-export function PoliciesWorkspace() {
+export function PoliciesWorkspace({
+  embedded = false,
+  basePath = "/policies",
+}: {
+  embedded?: boolean;
+  /** List/detail URL base — `/policies` or `/approvals` (with tab=policy). */
+  basePath?: string;
+} = {}) {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const router = useRouter();
@@ -34,13 +41,38 @@ export function PoliciesWorkspace() {
   const selectedId = searchParams.get("id");
 
   const actorUserId = actor.user?.id ?? null;
-  const actorRole = actor.user?.role ?? (view === "HR" || view === "COO" ? view : null);
+  const actorRole =
+    actor.user?.role ??
+    (view === "HR" ||
+    view === "COO" ||
+    view === "DI" ||
+    view === "ADMIN_LOGISTICS"
+      ? view
+      : null);
   const isHr = view === "HR";
   const isCoo = view === "COO";
-  const canManage = isHr || isCoo;
+  // Same list/filter UX as HR: see pending + approved + rejected (upload stays HR-only).
+  const canSeeAllStatuses =
+    isHr || isCoo || view === "DI" || view === "ADMIN_LOGISTICS";
+  const onApprovals = basePath === "/approvals" || embedded;
+  // Approvals tab focuses the pending queue; the Policy page defaults to all statuses.
+  const defaultStatusFilter: PolicyStatus | "ALL" =
+    onApprovals && isCoo ? "PENDING" : "ALL";
+
+  const buildHref = (policyId?: string | null) => {
+    const params = new URLSearchParams();
+    if (onApprovals) params.set("tab", "policy");
+    if (policyId) params.set("id", policyId);
+    const qs = params.toString();
+    return qs
+      ? `${onApprovals ? "/approvals" : "/policies"}?${qs}`
+      : onApprovals
+        ? "/approvals?tab=policy"
+        : "/policies";
+  };
 
   const [statusFilter, setStatusFilter] = useState<PolicyStatus | "ALL">(
-    isCoo ? "PENDING" : "ALL",
+    defaultStatusFilter,
   );
   const [search, setSearch] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -56,20 +88,27 @@ export function PoliciesWorkspace() {
   const reject = useRejectPolicy();
 
   useEffect(() => {
-    if (!ready) return;
-    if (view !== "HR" && view !== "COO" && view !== "EMPLOYEE" && view !== "HOD") {
+    if (!ready || embedded) return;
+    if (
+      view !== "HR" &&
+      view !== "COO" &&
+      view !== "EMPLOYEE" &&
+      view !== "HOD" &&
+      view !== "ADMIN_LOGISTICS" &&
+      view !== "DI"
+    ) {
       router.replace("/");
     }
-  }, [ready, router, view]);
+  }, [embedded, ready, router, view]);
 
   // Drop legacy ?type= from the URL so old links do not keep filtering the grid.
   useEffect(() => {
-    if (!searchParams.has("type")) return;
+    if (embedded || !searchParams.has("type")) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete("type");
     const qs = params.toString();
-    router.replace(qs ? `/policies?${qs}` : "/policies");
-  }, [router, searchParams]);
+    router.replace(qs ? `${basePath}?${qs}` : basePath);
+  }, [basePath, embedded, router, searchParams]);
 
   const documents = useMemo(() => {
     if (isCoo && statusFilter === "PENDING") {
@@ -113,20 +152,16 @@ export function PoliciesWorkspace() {
     null;
 
   const openPolicy = (policy: PolicyDocument) => {
-    router.push(policyHref(policy.id));
+    router.push(onApprovals ? buildHref(policy.id) : policyHref(policy.id));
   };
 
   const openCard = (document: PolicyDocument | null) => {
     if (!document) return;
-    router.push(policyHref(document.id));
+    router.push(onApprovals ? buildHref(document.id) : policyHref(document.id));
   };
 
   const closeDrawer = () => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("id");
-    params.delete("type");
-    const qs = params.toString();
-    router.push(qs ? `/policies?${qs}` : "/policies");
+    router.push(buildHref(null));
   };
 
   if (!ready || !actorUserId || !actorRole) {
@@ -145,24 +180,36 @@ export function PoliciesWorkspace() {
     (isCoo && pendingQuery.isLoading);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <PageHeader
-        eyebrow={isHr ? "HR" : isCoo ? "COO" : "Campus"}
-        title={isCoo ? "Policy approvals" : "Campus policies"}
-      >
-        {isHr && (
-          <button
-            type="button"
-            onClick={() => setUploadOpen(true)}
-            className="btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm"
-          >
-            <Plus className="size-4" />
-            Upload policy
-          </button>
-        )}
-      </PageHeader>
+    <div className={embedded ? "space-y-5" : "mx-auto max-w-7xl space-y-5"}>
+      {!embedded && (
+        <PageHeader
+          eyebrow={
+            isHr
+              ? "HR"
+              : isCoo
+                ? "COO"
+                : view === "DI"
+                  ? "DI"
+                  : view === "ADMIN_LOGISTICS"
+                    ? "Admin"
+                    : "Campus"
+          }
+          title="Campus policies"
+        >
+          {isHr && (
+            <button
+              type="button"
+              onClick={() => setUploadOpen(true)}
+              className="btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm"
+            >
+              <Plus className="size-4" />
+              Upload policy
+            </button>
+          )}
+        </PageHeader>
+      )}
 
-      {isCoo && pendingCount > 0 && (
+      {onApprovals && isCoo && pendingCount > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
           {pendingCount} polic{pendingCount === 1 ? "y" : "ies"} awaiting your approval.
         </div>
@@ -179,7 +226,7 @@ export function PoliciesWorkspace() {
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          {canManage && (
+          {canSeeAllStatuses && (
             <select
               value={statusFilter}
               onChange={(event) =>
@@ -213,7 +260,7 @@ export function PoliciesWorkspace() {
           <p className="mt-1 font-sans text-xs text-slate-500">
             {isHr
               ? "Upload a PDF policy to start the COO approval flow."
-              : isCoo
+              : canSeeAllStatuses
                 ? "Nothing matches this filter right now."
                 : "Approved campus policies will appear here."}
           </p>
@@ -249,7 +296,7 @@ export function PoliciesWorkspace() {
         onClose={closeDrawer}
         onApprove={() => {
           if (!selected) return;
-          void approve.mutateAsync({
+          return approve.mutateAsync({
             id: selected.id,
             actorUserId,
             actorRole,

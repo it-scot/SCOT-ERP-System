@@ -11,6 +11,7 @@ datasource db {
 enum Role {
   EMPLOYEE
   HOD
+  DEPUTY_HOD
   HR
   ADMIN_LOGISTICS
   DI
@@ -31,14 +32,24 @@ enum StaffType {
   NON_ACADEMIC
 }
 
+/// Which staff types may be assigned this working shift.
+enum ShiftStaffType {
+  ACADEMIC
+  NON_ACADEMIC
+  BOTH
+}
+
 enum EmploymentStatus {
   PERMANENT
   PROBATION
   CONTRACT
+  INTERN
+  TRAINEE
   ACTIVE
   ON_LEAVE
   RESIGNED
   TERMINATED
+  DISMISSED
 }
 
 enum Title {
@@ -48,6 +59,7 @@ enum Title {
   MISS
   DR
   PROF
+  REV
 }
 
 enum MaritalStatus {
@@ -96,6 +108,8 @@ enum LeaveType {
 }
 
 enum LeaveStatus {
+  PENDING_SUPERVISOR
+  /// Legacy — migrated to PENDING_SUPERVISOR on read
   PENDING_HOD
   PENDING_HR
   APPROVED
@@ -107,6 +121,11 @@ enum ShortLeaveDuration {
   MIN_30
   HOUR_1
   HOUR_1_5
+}
+
+enum HalfDayPeriod {
+  MORNING
+  AFTERNOON
 }
 
 enum TicketCategory {
@@ -175,6 +194,7 @@ enum NotificationType {
   ASSET_HANDOVER
   ASSET_RETURN
   ASSET_CLEARANCE
+  ASSET_WARRANTY_EXPIRING
   POLICY_UPLOADED
   POLICY_APPROVED
   POLICY_REJECTED
@@ -299,12 +319,12 @@ model Department {
   updatedAt   DateTime @updatedAt
 
   employees              User[]
-  shifts                 Shift[]
   tasks                  Task[]
   assetAssignments       AssetAssignment[]
   assetsCurrentlyAt      Asset[]                 @relation("AssetCurrentDepartment")
   interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
   interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
+  bookings               Booking[]
 
   @@map("departments")
 }
@@ -322,17 +342,16 @@ model Designation {
 }
 
 model Shift {
-  id           String   @id @default(cuid())
-  name         String
-  startTime    String   // "08:00"
-  endTime      String   // "17:00"
-  breakMinutes Int      @default(20)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  department   Department? @relation(fields: [departmentId], references: [id])
-  departmentId String?
+  id        String         @id @default(cuid())
+  name      String         @unique
+  startTime String         // "08:00"
+  endTime   String         // "17:00"
+  /// Weekly off days using work-schedule numbering: 1=Mon … 7=Sun
+  offDays   Int[]          @default([])
+  staffType ShiftStaffType @default(BOTH)
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
   users User[]
 
@@ -418,8 +437,12 @@ model User {
   interDeptAssignments          InterDeptAssignment[]
   assetDocumentsReceived        AssetDocument[]      @relation("AssetDocumentEmployee")
   assetDocumentsIssued          AssetDocument[]      @relation("AssetDocumentIssuer")
+  scotSealsApplied              ScotWarrantySeal[]   @relation("ScotSealApplier")
   policiesUploaded              PolicyDocument[]     @relation("PolicyUploader")
   policiesReviewed              PolicyDocument[]     @relation("PolicyReviewer")
+  bookings                      Booking[]
+  bookingsBookedFor             BookingBookedFor[]   @relation("BookingBookedForUser")
+  managedHolidaysCreated        ManagedHoliday[]     @relation("ManagedHolidayCreator")
 
   @@map("users")
 }
@@ -452,13 +475,19 @@ model Spouse {
   id               String    @id @default(cuid())
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId           String    @unique
+  title            Title?
   name             String?
   nic              String?
   dateOfBirth      DateTime?
   workplace        String?
   designation      String?
+  /// Home / residential address (separate from workplaceAddress).
+  address          String?
   workplaceAddress String?
+  /// Mobile 1
   mobile           String?
+  mobile2          String?
+  landline         String?
   relationship     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -593,9 +622,15 @@ model LeaveRequest {
   durationHours      Float
   shortLeaveDuration ShortLeaveDuration?
   isHalfDay          Boolean             @default(false)
+  /// Morning / Afternoon slot for Casual (or legacy) half-day leave
+  halfDayPeriod      HalfDayPeriod?
+  /// HH:mm Asia/Colombo — required for short / half-day Casual leave
+  startTime          String?
+  /// HH:mm Asia/Colombo — auto-calculated from start + duration / half-day slot
+  endTime            String?
   reason             String              @db.Text
   attachmentUrl      String?             @db.Text
-  status             LeaveStatus         @default(PENDING_HOD)
+  status             LeaveStatus         @default(PENDING_SUPERVISOR)
   hodApprovedAt      DateTime?
   hodApprovedBy      User?               @relation("LeaveHodApprover", fields: [hodApprovedById], references: [id])
   hodApprovedById    String?
@@ -625,6 +660,12 @@ model SystemSettings {
   leavePolicyFileName String?
   /// SCOT Campus letterhead logo (data URL) for asset documents / PDFs
   campusLogoUrl       String?  @db.Text
+  /// Hours ahead a Generator facility must be booked. Default 96 (4 days).
+  generatorLeadTimeHours      Int @default(96)
+  /// Hours ahead every other facility type must be booked. Default 2.
+  otherFacilityLeadTimeHours  Int @default(2)
+  /// Hours ahead a classroom must be booked. Default 0 (no lead time).
+  classroomLeadTimeHours      Int @default(0)
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
@@ -769,6 +810,8 @@ model Notification {
   procurementRequestId String?
   assetDocument        AssetDocument?      @relation(fields: [assetDocumentId], references: [id], onDelete: SetNull)
   assetDocumentId      String?
+  asset                Asset?              @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  assetId              String?
   policyDocument       PolicyDocument?     @relation(fields: [policyDocumentId], references: [id], onDelete: SetNull)
   policyDocumentId     String?
   isRead               Boolean             @default(false)
@@ -838,18 +881,54 @@ model Asset {
   /// Current holding department (stock DI/Admin, assignee dept, or assigned department).
   currentDepartment    Department?     @relation("AssetCurrentDepartment", fields: [currentDepartmentId], references: [id], onDelete: SetNull)
   currentDepartmentId  String?
+  /// Manufacturer warranty
+  hasManufacturerWarranty Boolean      @default(false)
+  warrantyStartDate    DateTime?       @db.Date
+  warrantyEndDate      DateTime?       @db.Date
+  warrantyVendor       String?
+  warrantyNotes        String?         @db.Text
+  /// Set when the 30-day expiry notification was sent (for this warrantyEndDate).
+  warrantyExpiryNotifiedAt DateTime?
+  /// Purchase invoice details
+  invoiceNumber        String?
+  invoiceVendor        String?
+  invoicePhysicalLocation String?
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
   assignments          AssetAssignment[]
   repairs              RepairRecord[]
   movements            AssetMovement[]
+  scotSeals            ScotWarrantySeal[]
+  notifications        Notification[]
 
   @@index([category, status])
   @@index([managedBy, status])
   @@index([serialNumber])
   @@index([category, type])
   @@index([currentDepartmentId])
+  @@index([warrantyEndDate])
   @@map("assets")
+}
+
+/// SCOT campus warranty seal applied to an asset (history; only one isActive at a time).
+model ScotWarrantySeal {
+  id             String        @id @default(cuid())
+  asset          Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assetId        String
+  sealNumber     String        @unique
+  appliedDate    DateTime      @db.Date
+  validUntil     DateTime?     @db.Date
+  notes          String?       @db.Text
+  isActive       Boolean       @default(true)
+  appliedBy      User?         @relation("ScotSealApplier", fields: [appliedById], references: [id], onDelete: SetNull)
+  appliedById    String?
+  repairRecord   RepairRecord? @relation(fields: [repairRecordId], references: [id], onDelete: SetNull)
+  repairRecordId String?
+  createdAt      DateTime      @default(now())
+
+  @@index([assetId, isActive])
+  @@index([sealNumber])
+  @@map("scot_warranty_seals")
 }
 
 /// Persisted custom asset types (beyond the built-in IT / Non-IT lists).
@@ -912,6 +991,7 @@ model RepairRecord {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   temporaryLoans   AssetAssignment[]
+  scotSeals        ScotWarrantySeal[]
 
   @@index([assetId, status])
   @@index([status])
@@ -924,6 +1004,8 @@ model ProcurementRequest {
   requestedById    String
   linkedTicket     Ticket?           @relation(fields: [linkedTicketId], references: [id], onDelete: SetNull)
   linkedTicketId   String?
+  /// IT = DI-led flow; NON_IT = Admin-led flow (no DI / no handover).
+  category         AssetCategory     @default(IT)
   title            String
   description      String            @db.Text
   specifications   String            @db.Text
@@ -947,6 +1029,7 @@ model ProcurementRequest {
   notifications    Notification[]
 
   @@index([status])
+  @@index([category, status])
   @@index([requestedById])
   @@map("procurement_requests")
 }
@@ -1131,4 +1214,177 @@ model InterDeptAssignment {
   @@unique([requestId, assignedToId])
   @@index([assignedToId, status])
   @@map("inter_dept_assignments")
+}
+
+enum BookingType {
+  CLASSROOM
+  FACILITY
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+/// Simple repeat pattern. Null when the booking is not recurring.
+enum RecurrenceRule {
+  WEEKLY
+  BIWEEKLY
+}
+
+/// Why a classroom is booked. OTHER stores its own text in Booking.reason.
+enum BookingReasonType {
+  CLASS_CONDUCTION
+  LECTURE_CONDUCTION
+  EXAM_CONDUCTION
+  INTERVIEW_CONDUCTION
+  CLEARANCE
+  OTHER
+}
+
+/// Why a Projector room is needed. OTHER stores its own text in Booking.projectorReason.
+enum ProjectorReasonType {
+  PRESENTATION
+  LECTURE
+  MEETING
+  OTHER
+}
+
+/// Named campus building used by classroom `location` strings and the Building dropdown.
+model Building {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("buildings")
+}
+
+/// Campus room that can be booked. Built-in facilities are a many-to-many with FacilityType.
+/// `seats` is the fixed furniture in the room. `maxSeats` is the limit with extra seats brought in.
+/// `location` stores the building name (matches `Building.name`).
+model Classroom {
+  id                String   @id @default(cuid())
+  name              String
+  seats             Int
+  maxSeats          Int
+  location          String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  builtInFacilities FacilityType[] @relation("ClassroomBuiltInFacilities")
+  bookings          Booking[]
+
+  @@unique([name, location])
+  @@index([isActive, location])
+  @@map("classrooms")
+}
+
+/// Bookable equipment catalog. `category` + `assetType` point at an Asset type (Asset.category + Asset.type).
+/// When `assetType` is set, units available = assets of that type with status AVAILABLE (live count).
+/// When it is null, the stored `availableQuantity` is used. Booking never changes an asset's status.
+model FacilityType {
+  id                String        @id @default(cuid())
+  name              String        @unique
+  availableQuantity Int
+  assetType         String?
+  /// Hours of notice required. Generator defaults to 96; every other type defaults to 2.
+  leadTimeHours     Int           @default(2)
+  isActive          Boolean       @default(true)
+  category          AssetCategory
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  classrooms        Classroom[]   @relation("ClassroomBuiltInFacilities")
+  bookings          Booking[]
+
+  @@index([isActive, category])
+  @@map("facility_types")
+}
+
+/// A reservation. CLASSROOM rows set classroomId; FACILITY rows set facilityTypeId.
+/// Each recurring occurrence is its own row. Cancel applies to that row only.
+/// A facility linked to a classroom booking points at that classroom row and uses the same start and end.
+/// Classroom rows also store the reason type, department, who the booking is for, and an optional note.
+model Booking {
+  id                       String          @id @default(cuid())
+  type                     BookingType
+  classroom                Classroom?      @relation(fields: [classroomId], references: [id])
+  classroomId              String?
+  facilityType             FacilityType?   @relation(fields: [facilityTypeId], references: [id])
+  facilityTypeId           String?
+  linkedClassroomBooking   Booking?        @relation("LinkedClassroomFacilities", fields: [linkedClassroomBookingId], references: [id], onDelete: SetNull)
+  linkedClassroomBookingId String?
+  linkedFacilities         Booking[]       @relation("LinkedClassroomFacilities")
+  user                     User            @relation(fields: [userId], references: [id])
+  userId                   String
+  startDateTime   DateTime
+  endDateTime     DateTime
+  /// Seats requested for a classroom booking. Null on facility bookings.
+  seatCount       Int?
+  /// Classroom bookings only. Null on facility rows and on rows saved before reason types existed.
+  reasonType      BookingReasonType?
+  /// Free text. For a classroom booking it is only set when reasonType is OTHER.
+  reason          String?
+  /// Set when the classroom has a built-in Projector and the booker said they need it.
+  projectorReasonType ProjectorReasonType?
+  /// Free text for projectorReasonType OTHER only.
+  projectorReason String?
+  department      Department?     @relation(fields: [departmentId], references: [id])
+  departmentId    String?
+  specialNote     String?
+  /// Units of a facility this row reserves. Always 1 on classroom rows.
+  quantity        Int             @default(1)
+  bookedFor       BookingBookedFor[]
+  status          BookingStatus   @default(CONFIRMED)
+  cancelledReason String?
+  isRecurring     Boolean         @default(false)
+  recurrenceRule  RecurrenceRule?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([userId, status])
+  @@index([type, status, startDateTime])
+  @@index([classroomId, startDateTime])
+  @@index([facilityTypeId, startDateTime])
+  @@index([linkedClassroomBookingId])
+  @@index([departmentId])
+  @@map("bookings")
+}
+
+/// People a classroom booking is made for. The booker (Booking.userId) may or may not be one of them.
+model BookingBookedFor {
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId String
+  user      User    @relation("BookingBookedForUser", fields: [userId], references: [id])
+  userId    String
+
+  @@id([bookingId, userId])
+  @@index([userId])
+  @@map("booking_booked_for")
+}
+
+/// HR-managed campus holidays (company/event/extra statutory). Distinct from static Sri Lanka gazette list.
+enum ManagedHolidayType {
+  STATUTORY
+  COMPANY_DECLARED
+  EVENT
+}
+
+model ManagedHoliday {
+  id             String             @id @default(cuid())
+  /// Calendar day stored as UTC midnight for YYYY-MM-DD.
+  date           DateTime           @db.Date
+  name           String
+  type           ManagedHolidayType
+  disableBooking Boolean            @default(false)
+  note           String?
+  createdBy      User               @relation("ManagedHolidayCreator", fields: [createdById], references: [id])
+  createdById    String
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([date])
+  @@index([createdById])
+  @@index([disableBooking, date])
+  @@map("managed_holidays")
 }

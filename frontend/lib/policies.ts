@@ -14,6 +14,8 @@ export type PolicyType = {
 export type PolicyPerson = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   email: string;
   employeeId: string | null;
   role: Role;

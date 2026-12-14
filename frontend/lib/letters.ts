@@ -26,6 +26,8 @@ export type StaffLetter = {
   uploadedBy: {
     id: string;
     fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
     email: string;
     role: Role;
   };

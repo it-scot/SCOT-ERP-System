@@ -35,3 +35,18 @@ export function buildDefaultWorkSchedules(
     isWorking: !isWeeklyHoliday(staffType, dayOfWeek),
   }));
 }
+
+/** Build Mon–Sun rows from an assigned Working Shift (hours + offDays). */
+export function buildWorkSchedulesFromShift(shift: {
+  startTime: string;
+  endTime: string;
+  offDays: number[];
+}) {
+  const off = new Set(shift.offDays);
+  return [1, 2, 3, 4, 5, 6, 7].map((dayOfWeek) => ({
+    dayOfWeek,
+    startTime: shift.startTime,
+    endTime: shift.endTime,
+    isWorking: !off.has(dayOfWeek),
+  }));
+}

@@ -15,6 +15,7 @@ import { useDepartments } from "@/hooks/use-departments";
 import { useLeaveOverview } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
 import { downloadLeaveBalancesPdf } from "@/lib/leave-report";
+import { formatStaffCardName } from "@/lib/users";
 
 const ALL = "all";
 
@@ -44,7 +45,7 @@ export function LeaveBalancesPanel({
         : allRows.filter((row) => row.user.department?.id === departmentId);
     return scoped
       .map((row) => row.user)
-      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+      .sort((a, b) => formatStaffCardName(a).localeCompare(formatStaffCardName(b)));
   }, [allRows, departmentId]);
 
   useEffect(() => {
@@ -70,7 +71,10 @@ export function LeaveBalancesPanel({
   const employeeLabel =
     employeeId === ALL
       ? "All employees"
-      : (employees.find((user) => user.id === employeeId)?.fullName ?? "All employees");
+      : (() => {
+          const picked = employees.find((user) => user.id === employeeId);
+          return picked ? formatStaffCardName(picked) : "All employees";
+        })();
 
   const exportPdf = async () => {
     if (filteredRows.length === 0) {
@@ -151,7 +155,7 @@ export function LeaveBalancesPanel({
                 <SelectItem value={ALL}>All employees</SelectItem>
                 {employees.map((user) => (
                   <SelectItem key={user.id} value={user.id}>
-                    {user.fullName}
+                    {formatStaffCardName(user)}
                     {user.employeeId ? ` (${user.employeeId})` : ""}
                   </SelectItem>
                 ))}

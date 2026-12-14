@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { Role } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 
 export type TicketCategory = "NETWORK" | "HARDWARE" | "SOFTWARE" | "ACCOUNT" | "OTHER";
 export type TicketPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -9,6 +9,8 @@ export type TicketSolvingType = "ONSITE" | "REMOTE";
 export type TicketPerson = {
   id: string;
   fullName: string;
+  firstName?: string | null;
+  lastName?: string | null;
   email: string;
   employeeId: string | null;
   role: Role;
@@ -177,12 +179,11 @@ export const TICKET_STATUS_FLOW: TicketStatus[] = [
 export const TICKET_TIMELINE_STEPS: Array<{
   status: Exclude<TicketStatus, "REOPENED">;
   label: string;
-  emoji: string;
 }> = [
-  { status: "OPEN", label: "Open", emoji: "📝" },
-  { status: "IN_PROGRESS", label: "In-Progress", emoji: "🔧" },
-  { status: "RESOLVED", label: "Resolved", emoji: "✅" },
-  { status: "CLOSED", label: "Closed", emoji: "🎉" },
+  { status: "OPEN", label: "Open" },
+  { status: "IN_PROGRESS", label: "In-Progress" },
+  { status: "RESOLVED", label: "Resolved" },
+  { status: "CLOSED", label: "Closed" },
 ];
 
 export function nextTicketStatus(status: TicketStatus): TicketStatus | null {
@@ -223,7 +224,7 @@ export function raiserDepartment(ticket: Pick<TicketListItem, "createdBy">) {
 }
 
 export function formatAssignees(assignees: TicketPerson[] | undefined) {
-  const names = (assignees ?? []).map((person) => person.fullName);
+  const names = (assignees ?? []).map((person) => formatStaffCardName(person));
   if (names.length === 0) return "Unassigned";
   if (names.length === 1) return names[0] ?? "Unassigned";
   return `${names[0]} +${names.length - 1}`;
