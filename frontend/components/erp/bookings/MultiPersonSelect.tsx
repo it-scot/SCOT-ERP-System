@@ -17,13 +17,15 @@ export function MultiPersonSelect({
   label,
   loading = false,
   error = false,
+  emptyMessage = "No available colleagues in your department for this slot.",
 }: {
   options: PersonOption[];
   value: string[];
   onChange: (next: string[]) => void;
-  label: ReactNode;
+  label?: ReactNode | null;
   loading?: boolean;
   error?: boolean;
+  emptyMessage?: string;
 }) {
   const [query, setQuery] = useState("");
 
@@ -45,7 +47,9 @@ export function MultiPersonSelect({
 
   return (
     <div>
-      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">{label}</p>
+      {label != null && (
+        <p className="text-xs font-medium text-slate-700 dark:text-slate-300">{label}</p>
+      )}
       <div className="mt-1 flex min-h-8 flex-wrap gap-1.5">
         {selected.length === 0 && (
           <span className="text-xs text-slate-500 dark:text-slate-400">Choose at least one person.</span>
@@ -78,7 +82,9 @@ export function MultiPersonSelect({
         {loading && <li className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">Loading people…</li>}
         {error && <li className="px-3 py-2 text-xs text-rose-700 dark:text-rose-300">People could not be loaded.</li>}
         {!loading && !error && matches.length === 0 && (
-          <li className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">No one matches that search.</li>
+          <li className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+            {options.length === 0 ? emptyMessage : "No one matches that search."}
+          </li>
         )}
         {matches.map((person) => (
           <li key={person.id}>

@@ -69,7 +69,12 @@ export function OverviewBookingCalendar() {
       new Date(`${monthTo}T00:00:00+05:30`).getTime() + 24 * 60 * 60 * 1000;
     const rows = (mineQuery.data ?? []).filter((booking) => {
       if (booking.status !== "CONFIRMED") return false;
-      if (userId && booking.userId !== userId) return false;
+      if (userId) {
+        const onTheirCalendar =
+          booking.userId === userId ||
+          (booking.bookedFor ?? []).some((entry) => entry.user.id === userId);
+        if (!onTheirCalendar) return false;
+      }
       const start = new Date(booking.startDateTime).getTime();
       const end = new Date(booking.endDateTime).getTime();
       return end > monthStartMs && start < monthEndMs;

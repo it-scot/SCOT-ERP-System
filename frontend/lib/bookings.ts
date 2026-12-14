@@ -172,6 +172,8 @@ export function projectorReasonText(
 
 export type CreateBookingPayload = {
   userId: string;
+  /** DI / HR / Admin may Book for staff outside their department. */
+  actorRole?: Role;
   type: BookingType;
   classroomId?: string;
   facilityTypeId?: string;

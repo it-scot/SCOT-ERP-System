@@ -5,10 +5,11 @@ import {
   CalendarClock,
   CalendarOff,
   DoorOpen,
+  Eraser,
   Repeat,
   Wrench,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -24,6 +25,7 @@ import { ApiError } from "@/lib/api";
 import {
   bookingDisplayStatus,
   bookingReasonText,
+  colomboDateKey,
   extraSeatsNote,
   formatWhen,
   projectorReasonText,
@@ -32,6 +34,42 @@ import {
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import { formatStaffCardName, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
+
+const filterField =
+  "h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-steel dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
+
+function bookingBuilding(booking: BookingRecord) {
+  return booking.type === "CLASSROOM" && booking.classroom
+    ? booking.classroom.location
+    : "";
+}
+
+function bookingClassroomName(booking: BookingRecord) {
+  return booking.type === "CLASSROOM" && booking.classroom
+    ? booking.classroom.name
+    : "";
+}
+
+function bookingColomboDate(booking: BookingRecord) {
+  return colomboDateKey(new Date(booking.startDateTime));
+}
+
+function matchesMyBookingFilters(
+  booking: BookingRecord,
+  filters: { classroom: string; date: string; building: string },
+) {
+  if (filters.classroom) {
+    const name = bookingClassroomName(booking).toLowerCase();
+    if (!name.includes(filters.classroom.trim().toLowerCase())) return false;
+  }
+  if (filters.building && bookingBuilding(booking) !== filters.building) {
+    return false;
+  }
+  if (filters.date && bookingColomboDate(booking) !== filters.date) {
+    return false;
+  }
+  return true;
+}
 
 function bookingTitle(booking: BookingRecord) {
   if (booking.type === "CLASSROOM" && booking.classroom) {
@@ -98,11 +136,18 @@ export function BookingDetailLines({ booking }: { booking: BookingRecord }) {
 function BookingsEmptyState({
   variant,
   message,
+  hint,
 }: {
   variant: "upcoming" | "past";
   message: string;
+  hint?: string;
 }) {
   const Icon = variant === "upcoming" ? CalendarClock : CalendarOff;
+  const secondary =
+    hint ??
+    (variant === "upcoming"
+      ? "Book a classroom or facility from the Booking tab."
+      : "Finished and cancelled bookings will show up here.");
 
   return (
     <motion.div
@@ -142,9 +187,7 @@ function BookingsEmptyState({
         {message}
       </p>
       <p className="mt-1 max-w-[16rem] font-sans text-xs text-slate-500 dark:text-slate-400">
-        {variant === "upcoming"
-          ? "Book a classroom or facility from the Booking tab."
-          : "Finished and cancelled bookings will show up here."}
+        {secondary}
       </p>
     </motion.div>
   );
@@ -172,9 +215,51 @@ export function MyBookings({
   const cancel = useCancelBooking(userId);
   const [target, setTarget] = useState<BookingRecord | null>(null);
   const [reason, setReason] = useState("");
+  const [classroomFilter, setClassroomFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [buildingFilter, setBuildingFilter] = useState("");
   const now = Date.now();
-  const visibleBookings = bookings.filter((booking) => !booking.linkedClassroomBookingId);
-  const upcoming = visibleBookings
+  const filters = useMemo(
+    () => ({
+      classroom: classroomFilter,
+      date: dateFilter,
+      building: buildingFilter,
+    }),
+    [buildingFilter, classroomFilter, dateFilter],
+  );
+  const filtersActive = Boolean(
+    classroomFilter.trim() || dateFilter || buildingFilter,
+  );
+
+  const visibleBookings = useMemo(
+    () => bookings.filter((booking) => !booking.linkedClassroomBookingId),
+    [bookings],
+  );
+
+  const classroomOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const booking of visibleBookings) {
+      const name = bookingClassroomName(booking);
+      if (name) names.add(name);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [visibleBookings]);
+
+  const buildingOptions = useMemo(() => {
+    const buildings = new Set<string>();
+    for (const booking of visibleBookings) {
+      const building = bookingBuilding(booking);
+      if (building) buildings.add(building);
+    }
+    return Array.from(buildings).sort((a, b) => a.localeCompare(b));
+  }, [visibleBookings]);
+
+  const filteredBookings = useMemo(
+    () => visibleBookings.filter((booking) => matchesMyBookingFilters(booking, filters)),
+    [filters, visibleBookings],
+  );
+
+  const upcoming = filteredBookings
     .filter(
       (booking) =>
         booking.status === "CONFIRMED" && new Date(booking.endDateTime).getTime() > now,
@@ -183,12 +268,18 @@ export function MyBookings({
       (a, b) =>
         new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime(),
     );
-  const past = visibleBookings
+  const past = filteredBookings
     .filter((booking) => !upcoming.some((item) => item.id === booking.id))
     .sort(
       (a, b) =>
         new Date(b.startDateTime).getTime() - new Date(a.startDateTime).getTime(),
     );
+
+  const clearFilters = () => {
+    setClassroomFilter("");
+    setDateFilter("");
+    setBuildingFilter("");
+  };
 
   const submitCancel = async () => {
     if (!target || !userId || reason.trim().length < 3) return;
@@ -246,30 +337,104 @@ export function MyBookings({
         </div>
       )}
       {!loading && !error && (
-        <div className="mt-4 grid min-w-0 gap-5 lg:grid-cols-2">
-          <BookingColumn
-            title="Upcoming"
-            count={upcoming.length}
-            rows={upcoming}
-            emptyVariant="upcoming"
-            emptyMessage="No upcoming bookings"
-            userId={userId}
-            isAdmin={isAdmin}
-            allowCancel
-            onCancel={setTarget}
-          />
-          <BookingColumn
-            title="Past"
-            count={past.length}
-            rows={past}
-            emptyVariant="past"
-            emptyMessage="No past bookings"
-            userId={userId}
-            isAdmin={isAdmin}
-            allowCancel={false}
-            onCancel={setTarget}
-          />
-        </div>
+        <>
+          <div className="mt-4 grid min-w-0 gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-700/80 dark:bg-slate-950/40">
+            <label className="block min-w-0 space-y-1">
+              <span className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Classroom
+              </span>
+              <input
+                type="text"
+                list="my-bookings-classroom-options"
+                value={classroomFilter}
+                onChange={(event) => setClassroomFilter(event.target.value)}
+                placeholder="Search classroom"
+                className={filterField}
+              />
+              <datalist id="my-bookings-classroom-options">
+                {classroomOptions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </label>
+            <label className="block min-w-0 space-y-1">
+              <span className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Date
+              </span>
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(event) => setDateFilter(event.target.value)}
+                className={filterField}
+              />
+            </label>
+            <label className="block min-w-0 space-y-1">
+              <span className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Building
+              </span>
+              <select
+                value={buildingFilter}
+                onChange={(event) => setBuildingFilter(event.target.value)}
+                className={filterField}
+              >
+                <option value="">All buildings</option>
+                {buildingOptions.map((building) => (
+                  <option key={building} value={building}>
+                    {building}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex min-w-0 items-end">
+              <button
+                type="button"
+                disabled={!filtersActive}
+                onClick={clearFilters}
+                className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+              >
+                <Eraser className="size-3.5" aria-hidden />
+                Clear filters
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 grid min-w-0 gap-5 lg:grid-cols-2">
+            <BookingColumn
+              title="Upcoming"
+              count={upcoming.length}
+              rows={upcoming}
+              emptyVariant="upcoming"
+              emptyMessage={
+                filtersActive
+                  ? "No upcoming bookings match your filters"
+                  : "No upcoming bookings"
+              }
+              emptyHint={
+                filtersActive ? "Try another classroom, date, or building." : undefined
+              }
+              userId={userId}
+              isAdmin={isAdmin}
+              allowCancel
+              onCancel={setTarget}
+            />
+            <BookingColumn
+              title="Past"
+              count={past.length}
+              rows={past}
+              emptyVariant="past"
+              emptyMessage={
+                filtersActive ? "No past bookings match your filters" : "No past bookings"
+              }
+              emptyHint={
+                filtersActive ? "Try another classroom, date, or building." : undefined
+              }
+              userId={userId}
+              isAdmin={isAdmin}
+              allowCancel={false}
+              onCancel={setTarget}
+            />
+          </div>
+        </>
       )}
 
       <CancelBookingDialog
@@ -400,6 +565,7 @@ function BookingColumn({
   rows,
   emptyVariant,
   emptyMessage,
+  emptyHint,
   userId,
   isAdmin,
   allowCancel,
@@ -410,6 +576,7 @@ function BookingColumn({
   rows: BookingRecord[];
   emptyVariant: "upcoming" | "past";
   emptyMessage: string;
+  emptyHint?: string;
   userId: string | null;
   isAdmin: boolean;
   allowCancel: boolean;
@@ -426,7 +593,11 @@ function BookingColumn({
         </span>
       </div>
       {rows.length === 0 ? (
-        <BookingsEmptyState variant={emptyVariant} message={emptyMessage} />
+        <BookingsEmptyState
+          variant={emptyVariant}
+          message={emptyMessage}
+          hint={emptyHint}
+        />
       ) : (
         <ul className="custom-scrollbar max-h-[28rem] space-y-2.5 overflow-x-hidden overflow-y-auto pr-1">
           {rows.map((booking, index) => (

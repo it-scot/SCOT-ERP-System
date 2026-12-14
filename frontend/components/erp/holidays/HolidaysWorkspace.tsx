@@ -43,6 +43,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { canManageCampusHolidays } from "@/lib/dashboard-view";
 import {
+  MANAGED_HOLIDAY_FORM_TYPES,
   MANAGED_HOLIDAY_TYPE_LABELS,
   type ManagedHoliday,
   type ManagedHolidayItemInput,
@@ -406,13 +407,14 @@ export function HolidaysWorkspace() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {(Object.keys(MANAGED_HOLIDAY_TYPE_LABELS) as ManagedHolidayType[]).map(
-                          (type) => (
-                            <SelectItem key={type} value={type}>
-                              {MANAGED_HOLIDAY_TYPE_LABELS[type]}
-                            </SelectItem>
-                          ),
-                        )}
+                        {(row.type === "STATUTORY"
+                          ? (["STATUTORY", ...MANAGED_HOLIDAY_FORM_TYPES] as ManagedHolidayType[])
+                          : MANAGED_HOLIDAY_FORM_TYPES
+                        ).map((type) => (
+                          <SelectItem key={type} value={type}>
+                            {MANAGED_HOLIDAY_TYPE_LABELS[type]}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>

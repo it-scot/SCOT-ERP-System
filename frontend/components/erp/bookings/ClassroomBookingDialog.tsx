@@ -3,7 +3,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { MonitorPlay } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import {
@@ -50,13 +50,14 @@ import {
   type RecurrenceRule,
 } from "@/lib/bookings";
 import { cn } from "@/lib/utils";
-import { formatStaffCardName, type UserListItem } from "@/lib/users";
+import { formatStaffCardName, isInactiveStaff, type Role, type UserListItem } from "@/lib/users";
 
 const fieldClass =
   "mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-steel dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
 
 type DialogStep = "projector" | BookingWizardStepId;
 type ProjectorAnswer = "yes" | "no" | null;
+type BookForScope = "department" | "all";
 
 function Required() {
   return (
@@ -81,6 +82,26 @@ function roomFreeInSlot(
   });
 }
 
+/** True when the person is the booker or listed under Book for on an overlapping confirmed booking. */
+function personBusyInSlot(
+  personId: string,
+  date: string,
+  startMin: number,
+  endMin: number,
+  dayBookings: BookingRecord[],
+) {
+  return dayBookings.some((booking) => {
+    if (booking.status !== "CONFIRMED") return false;
+    const involved =
+      booking.userId === personId ||
+      (booking.bookedFor ?? []).some((entry) => entry.user.id === personId);
+    if (!involved) return false;
+    const window = bookingWindowOnDate(booking, date);
+    if (!window) return false;
+    return rangesOverlap(startMin, endMin, window.startMin, window.endMin);
+  });
+}
+
 export function ClassroomBookingDialog({
   open,
   date,
@@ -91,6 +112,8 @@ export function ClassroomBookingDialog({
   classroomLeadReady,
   userId,
   currentUser,
+  actorRole,
+  canBookAcrossDepartments = false,
   onClose,
   onClear,
   onRoomsChange,
@@ -104,6 +127,9 @@ export function ClassroomBookingDialog({
   classroomLeadReady: boolean;
   userId: string | null;
   currentUser: UserListItem | null;
+  actorRole?: Role;
+  /** DI / HR / Admin: Book for any department, with All / Department toggle. */
+  canBookAcrossDepartments?: boolean;
   onClose: () => void;
   onClear: () => void;
   /** Keep the Day timeline selection in sync when the user switches away from a Projector room. */
@@ -121,6 +147,8 @@ export function ClassroomBookingDialog({
           classroomLeadReady={classroomLeadReady}
           userId={userId}
           currentUser={currentUser}
+          actorRole={actorRole}
+          canBookAcrossDepartments={canBookAcrossDepartments}
           onClose={onClose}
           onClear={onClear}
           onRoomsChange={onRoomsChange}
@@ -139,6 +167,8 @@ function ClassroomBookingForm({
   classroomLeadReady,
   userId,
   currentUser,
+  actorRole,
+  canBookAcrossDepartments,
   onClose,
   onClear,
   onRoomsChange,
@@ -151,6 +181,8 @@ function ClassroomBookingForm({
   classroomLeadReady: boolean;
   userId: string | null;
   currentUser: UserListItem | null;
+  actorRole?: Role;
+  canBookAcrossDepartments: boolean;
   onClose: () => void;
   onClear: () => void;
   onRoomsChange?: (rowIds: string[]) => void;
@@ -174,12 +206,25 @@ function ClassroomBookingForm({
   const [reasonType, setReasonType] = useState<BookingReasonType | "">("");
   const [otherText, setOtherText] = useState("");
   const [departmentId, setDepartmentId] = useState(currentUser?.departmentId ?? "");
-  const [bookedFor, setBookedFor] = useState<string[]>(userId ? [userId] : []);
+  const [bookedFor, setBookedFor] = useState<string[]>(
+    userId && !currentUser?.isSystemAdmin ? [userId] : [],
+  );
+  /** Admins default to All — system admin accounts often have no personal department. */
+  const [bookForScope, setBookForScope] = useState<BookForScope>(
+    canBookAcrossDepartments ? "all" : "department",
+  );
   const [seatText, setSeatText] = useState("1");
   const [note, setNote] = useState("");
   const [recurring, setRecurring] = useState(false);
   const [rule, setRule] = useState<RecurrenceRule>("WEEKLY");
   const [countText, setCountText] = useState("4");
+
+  const restrictToDepartment =
+    !canBookAcrossDepartments || bookForScope === "department";
+  /** Booker's dept when set; otherwise the Department field on the form (admins). */
+  const filterDepartmentId = restrictToDepartment
+    ? currentUser?.departmentId || departmentId || null
+    : null;
 
   const selectedRooms = rooms.filter((room) => activeRowIds.includes(room.id));
   const needsProjectorReason = selectedRooms.some((room) => classroomHasProjector(room));
@@ -201,20 +246,79 @@ function ClassroomBookingForm({
   const extraLoading = extraQueries.some((query) => query.isLoading || query.isFetching);
   const extraError = extraQueries.some((query) => query.isError);
 
+  /** All campus bookings (classroom + facility) for Book-for availability across repeats. */
+  const personDayQueries = useQueries({
+    queries: dates.map((day) => ({
+      queryKey: ["bookings", "day", day, "ALL"] as const,
+      queryFn: () => fetchBookingsOnDate(day),
+    })),
+  });
+  const peopleLoading =
+    usersQuery.isLoading ||
+    personDayQueries.some((query) => query.isLoading || query.isFetching);
+
   const people = useMemo<PersonOption[]>(() => {
     const map = new Map<string, PersonOption>();
-    for (const user of usersQuery.data ?? []) {
-      map.set(user.id, { id: user.id, name: formatStaffCardName(user), hint: user.employeeId ?? user.department?.name ?? "" });
-    }
-    if (currentUser && !map.has(currentUser.id)) {
-      map.set(currentUser.id, {
-        id: currentUser.id,
-        name: formatStaffCardName(currentUser),
-        hint: currentUser.employeeId ?? currentUser.department?.name ?? "",
+
+    const isAvailable = (personId: string) =>
+      !dates.some((day, index) => {
+        const bookings = personDayQueries[index]?.data ?? [];
+        return personBusyInSlot(
+          personId,
+          day,
+          selection.startMin,
+          selection.endMin,
+          bookings,
+        );
       });
+
+    const consider = (user: UserListItem) => {
+      if (user.isSystemAdmin) return;
+      if (isInactiveStaff(user)) return;
+      if (restrictToDepartment) {
+        if (!filterDepartmentId) return;
+        if (user.departmentId !== filterDepartmentId) return;
+      }
+      if (!isAvailable(user.id)) return;
+      map.set(user.id, {
+        id: user.id,
+        name: formatStaffCardName(user),
+        hint:
+          !restrictToDepartment
+            ? user.department?.name || user.employeeId || ""
+            : user.employeeId ?? user.department?.name ?? "",
+      });
+    };
+
+    for (const user of usersQuery.data ?? []) {
+      consider(user);
+    }
+    if (currentUser && !currentUser.isSystemAdmin) {
+      consider(currentUser);
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [currentUser, usersQuery.data]);
+  }, [
+    currentUser,
+    dates,
+    filterDepartmentId,
+    personDayQueries,
+    restrictToDepartment,
+    selection.endMin,
+    selection.startMin,
+    usersQuery.data,
+  ]);
+
+  useEffect(() => {
+    if (peopleLoading) return;
+    const allowed = new Set(people.map((person) => person.id));
+    setBookedFor((prev) => {
+      const next = prev.filter((id) => allowed.has(id));
+      if (next.length === prev.length && next.every((id, index) => id === prev[index])) {
+        return prev;
+      }
+      return next;
+    });
+  }, [people, peopleLoading]);
 
   const departments = (departmentsQuery.data ?? []).filter((department) => department.isActive);
 
@@ -313,6 +417,7 @@ function ClassroomBookingForm({
       try {
         const result = await create.mutateAsync({
           userId,
+          ...(canBookAcrossDepartments && actorRole ? { actorRole } : {}),
           type: "CLASSROOM",
           classroomId: id,
           startDateTime: slot.start.toISOString(),
@@ -703,19 +808,57 @@ function ClassroomBookingForm({
               )}
             </label>
 
-            <MultiPersonSelect
-              label={
-                <>
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Book for
                   <Required />
-                </>
-              }
-              options={people}
-              value={bookedFor}
-              onChange={setBookedFor}
-              loading={usersQuery.isLoading}
-              error={usersQuery.isError}
-            />
+                </p>
+                {canBookAcrossDepartments && (
+                  <div
+                    role="group"
+                    aria-label="Book for scope"
+                    className="inline-flex rounded-lg border border-slate-200/80 bg-slate-50 p-0.5 dark:border-slate-600 dark:bg-slate-950/60"
+                  >
+                    {(
+                      [
+                        { id: "all" as const, label: "All" },
+                        { id: "department" as const, label: "Department" },
+                      ] as const
+                    ).map(({ id, label }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setBookForScope(id)}
+                        className={cn(
+                          "h-7 cursor-pointer rounded-md px-2.5 text-[11px] font-medium transition-colors",
+                          bookForScope === id
+                            ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
+                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <MultiPersonSelect
+                label={null}
+                options={people}
+                value={bookedFor}
+                onChange={setBookedFor}
+                loading={peopleLoading}
+                error={usersQuery.isError}
+                emptyMessage={
+                  restrictToDepartment && !filterDepartmentId
+                    ? "Choose a department above to list available staff."
+                    : restrictToDepartment
+                      ? "No available colleagues in this department for this slot."
+                      : "No available employees for this slot."
+                }
+              />
+            </div>
 
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Seats
@@ -749,6 +892,17 @@ function ClassroomBookingForm({
                   </p>
                 );
               })}
+
+            <div
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 dark:border-rose-900/70 dark:bg-rose-950/40"
+              role="note"
+            >
+              <p className="font-sans text-xs font-medium leading-relaxed text-rose-800 dark:text-rose-200">
+                If you need <span className="font-extrabold text-slate-800 dark:text-slate-200">additional equipment</span>, please book it separately through <span className="font-extrabold text-slate-800 dark:text-slate-200">Facility Booking</span>.
+                You can select this <span className="font-extrabold text-slate-800 dark:text-slate-200">same classroom booking</span> and book extra facilities from
+                there.
+              </p>
+            </div>
 
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Special note (optional)

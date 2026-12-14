@@ -50,6 +50,12 @@ export const MANAGED_HOLIDAY_TYPE_LABELS: Record<ManagedHolidayType, string> = {
   EVENT: "Event",
 };
 
+/** Types offered when adding/editing holidays in HR (Statutory kept for display of legacy rows). */
+export const MANAGED_HOLIDAY_FORM_TYPES: ManagedHolidayType[] = [
+  "COMPANY_DECLARED",
+  "EVENT",
+];
+
 export function fetchManagedHolidays(params?: { from?: string; to?: string }) {
   return apiGet<ManagedHoliday[]>("/holidays", {
     from: params?.from,

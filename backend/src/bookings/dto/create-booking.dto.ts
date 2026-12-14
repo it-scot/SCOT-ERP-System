@@ -22,6 +22,7 @@ import {
   BookingType,
   ProjectorReasonType,
   RecurrenceRule,
+  Role,
 } from '@prisma/client';
 
 /** How many weekly or biweekly rows one request may create. */
@@ -39,6 +40,11 @@ export class CreateBookingDto {
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId!: string;
+
+  /** Temporary dashboard role. DI / HR / Admin may Book for any department. */
+  @IsOptional()
+  @IsEnum(Role)
+  actorRole?: Role;
 
   @IsEnum(BookingType)
   type!: BookingType;

@@ -538,7 +538,12 @@ export class BookingsService {
 
   findMine(query: FindMyBookingsQueryDto) {
     return this.prisma.booking.findMany({
-      where: { userId: query.userId },
+      where: {
+        OR: [
+          { userId: query.userId },
+          { bookedFor: { some: { userId: query.userId } } },
+        ],
+      },
       include: bookingInclude,
       orderBy: { startDateTime: 'desc' },
     });
@@ -898,6 +903,13 @@ export class BookingsService {
     if (bookedForUserIds.length === 0) {
       throw new BadRequestException('Choose who this booking is for');
     }
+    const bookerProfile = await tx.user.findUnique({
+      where: { id: dto.userId },
+      select: { id: true, departmentId: true },
+    });
+    if (!bookerProfile) {
+      throw new NotFoundException('User not found');
+    }
     const bookedForUsers = await tx.user.findMany({
       where: { id: { in: bookedForUserIds } },
       select: {
@@ -906,6 +918,7 @@ export class BookingsService {
         firstName: true,
         lastName: true,
         status: true,
+        departmentId: true,
       },
     });
     if (bookedForUsers.length !== bookedForUserIds.length) {
@@ -918,6 +931,28 @@ export class BookingsService {
       throw new BadRequestException(
         `${formatPersonName(blockedPerson)} can no longer be booked for`,
       );
+    }
+    const canBookAnyDepartment =
+      dto.actorRole != null && isSystemAdminRole(dto.actorRole);
+    if (!canBookAnyDepartment) {
+      if (!bookerProfile.departmentId) {
+        const onlySelf =
+          bookedForUserIds.length === 1 && bookedForUserIds[0] === dto.userId;
+        if (!onlySelf) {
+          throw new BadRequestException(
+            'You need a department before booking for other people',
+          );
+        }
+      } else {
+        const outsideDept = bookedForUsers.find(
+          (person) => person.departmentId !== bookerProfile.departmentId,
+        );
+        if (outsideDept) {
+          throw new BadRequestException(
+            `${formatPersonName(outsideDept)} is not in your department`,
+          );
+        }
+      }
     }
 
     const settings = await tx.systemSettings.findUnique({
@@ -954,6 +989,55 @@ export class BookingsService {
       if (taken > 0) {
         throw new ConflictException(
           `${classroom.name} (${classroom.location}) is already booked ${formatColombo(slot.start)} – ${formatColombo(slot.end)}`,
+        );
+      }
+
+      const personBusy = await tx.booking.findFirst({
+        where: {
+          status: BookingStatus.CONFIRMED,
+          startDateTime: { lt: slot.end },
+          endDateTime: { gt: slot.start },
+          OR: [
+            { userId: { in: bookedForUserIds } },
+            { bookedFor: { some: { userId: { in: bookedForUserIds } } } },
+          ],
+        },
+        select: {
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          bookedFor: {
+            where: { userId: { in: bookedForUserIds } },
+            select: {
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  firstName: true,
+                  lastName: true,
+                },
+              },
+            },
+          },
+        },
+      });
+      if (personBusy) {
+        const conflictPerson =
+          personBusy.bookedFor[0]?.user ??
+          (bookedForUserIds.includes(personBusy.userId)
+            ? personBusy.user
+            : null);
+        const conflictName = conflictPerson
+          ? formatPersonName(conflictPerson)
+          : 'Someone on this booking';
+        throw new ConflictException(
+          `${conflictName} is already booked ${formatColombo(slot.start)} – ${formatColombo(slot.end)}`,
         );
       }
     }

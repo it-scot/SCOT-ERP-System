@@ -819,6 +819,8 @@ export function BookingsWorkspace() {
           classroomLeadReady={settingsQuery.isSuccess}
           userId={userId}
           currentUser={actor.user ?? null}
+          actorRole={view}
+          canBookAcrossDepartments={canOps}
           onClose={closeBookDialogs}
           onClear={clearClassrooms}
           onRoomsChange={(rowIds) => {
