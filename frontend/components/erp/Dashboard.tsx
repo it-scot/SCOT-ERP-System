@@ -12,18 +12,19 @@ import {
   TrendingUp,
   LogIn,
   LogOut,
-  RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
+import { useAttendance } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHasMounted } from "@/hooks/use-has-mounted";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { formatTaskDate, TASK_STATUS_LABELS, taskHref } from "@/lib/tasks";
+import { ATTENDANCE_STATUS_LABELS } from "@/lib/attendance";
 import { helpdeskTicketHref } from "@/lib/notifications";
 import {
   formatMinutesAsClock,
@@ -139,6 +140,14 @@ function Gauge({
 const fmt = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}h ${String(Math.floor(m % 60)).padStart(2, "0")}m`;
 
+function formatPunch(iso?: string | null) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function Dashboard() {
   const { firstName, displayName, user, detail, view } = useDashboardActor();
   const router = useRouter();
@@ -176,7 +185,6 @@ export function Dashboard() {
   const left = Math.max(0, shiftEndMins - mins);
   const ot = getOtCycle(mins, shiftEndMins);
   const overtime = ot.overtimeMins;
-  const predictedExitLabel = formatMinutesAsClock(shiftEndMins + 4);
   const notificationsQuery = useNotifications(user?.role === "HOD" ? user.id : null);
   const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
   const myTasks = useMyTasks(
@@ -191,19 +199,77 @@ export function Dashboard() {
   const assetsListHref = assetsInProfile ? "/profile?tab=assets" : "/my-assets";
 
   const actions = [
-    { label: "Apply Leave", icon: CalendarPlus, primary: true, href: "/leaves?apply=1" },
+    {
+      label: "Apply Leave",
+      icon: CalendarPlus,
+      primary: true,
+      href: "/leaves?apply=1",
+      tone: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+    },
     ...(view === "HOD"
       ? [
-          { label: "Assign Task", icon: ListTodo, href: "/tasks?assign=1" },
-          { label: "Leave Approvals", icon: ClipboardCheck, href: "/leaves/approvals" },
+          {
+            label: "Assign Task",
+            icon: ListTodo,
+            href: "/tasks?assign=1",
+            tone: "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
+          },
+          {
+            label: "Leave Approvals",
+            icon: ClipboardCheck,
+            href: "/leaves/approvals",
+            tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
+          },
         ]
-      : [{ label: "My Tasks", icon: ListTodo, href: "/tasks" }]),
+      : [
+          {
+            label: "My Tasks",
+            icon: ListTodo,
+            href: "/tasks",
+            tone: "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
+          },
+        ]),
     ...(view === "COO"
-      ? [{ label: "Approvals", icon: ClipboardCheck, href: "/approvals?tab=leave" }]
+      ? [
+          {
+            label: "Approvals",
+            icon: ClipboardCheck,
+            href: "/approvals?tab=leave",
+            tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
+          },
+        ]
       : []),
-    { label: "Raise IT Support Ticket", icon: LifeBuoy, href: "/helpdesk" },
-    { label: "My Assets", icon: Package, href: assetsListHref },
+    {
+      label: "Raise IT Support Ticket",
+      icon: LifeBuoy,
+      href: "/helpdesk",
+      tone: "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300",
+    },
+    {
+      label: "My Assets",
+      icon: Package,
+      href: assetsListHref,
+      tone: "bg-violet-100 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300",
+    },
   ];
+  const clock = now ?? new Date();
+  const attendanceQuery = useAttendance(user?.id ?? null, clock.getFullYear(), clock.getMonth() + 1);
+  const todayKey = `${clock.getFullYear()}-${String(clock.getMonth() + 1).padStart(2, "0")}-${String(clock.getDate()).padStart(2, "0")}`;
+  const monthRecords = attendanceQuery.data?.records ?? [];
+  const todayRecord =
+    monthRecords.find((row) => row.date.slice(0, 10) === todayKey) ?? null;
+  const usualExit = useMemo(() => {
+    const minutes = monthRecords
+      .map((row) => row.checkOut)
+      .filter((value): value is string => Boolean(value))
+      .map((iso) => {
+        const date = new Date(iso);
+        return date.getHours() * 60 + date.getMinutes();
+      });
+    if (minutes.length < 3) return null;
+    const average = Math.round(minutes.reduce((sum, value) => sum + value, 0) / minutes.length);
+    return formatMinutesAsClock(average);
+  }, [monthRecords]);
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -248,14 +314,14 @@ export function Dashboard() {
                   : "border-slate-200/80 bg-white/90 text-slate-700 backdrop-blur-md hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-900",
               )}
             >
-              <a.icon
+              <span
                 className={cn(
-                  "size-3.5 shrink-0",
-                  a.primary
-                    ? "text-gold dark:text-gold-foreground"
-                    : "text-steel dark:text-primary",
+                  "grid size-5 shrink-0 place-items-center rounded-md",
+                  a.primary ? "bg-white/15 text-gold dark:bg-black/10 dark:text-gold-foreground" : a.tone,
                 )}
-              />
+              >
+                <a.icon className="size-3.5" />
+              </span>
               <span className="text-[11px] font-semibold leading-none whitespace-nowrap sm:text-xs">
                 {a.label}
               </span>
@@ -351,9 +417,18 @@ export function Dashboard() {
                 </div>
               </div>
               <p className="mt-4 text-center text-xs text-muted-foreground">
-                Predicted exit{" "}
-                <span className="font-medium text-foreground">{predictedExitLabel}</span>{" "}
-                based on 30-day pattern
+                {usualExit ? (
+                  <>
+                    Usual exit{" "}
+                    <span className="font-medium text-foreground">{usualExit}</span> from this
+                    month&apos;s punches
+                  </>
+                ) : (
+                  <>
+                    Shift ends at{" "}
+                    <span className="font-medium text-foreground">{shiftEndLabel}</span>
+                  </>
+                )}
               </p>
             </>
           )}
@@ -364,23 +439,43 @@ export function Dashboard() {
             <span className="flex items-center gap-2 text-sm font-medium">
               <Fingerprint className="size-4 text-steel dark:text-primary" /> Attendance
             </span>
-            <span className="flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-              <RefreshCw className="size-3 animate-spin [animation-duration:3s]" /> ZKTeco synced
+            <span
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                todayRecord?.status === "PRESENT" &&
+                  "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
+                todayRecord?.status === "LATE" &&
+                  "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
+                todayRecord?.status === "ABSENT" &&
+                  "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300",
+                todayRecord?.status === "ON_LEAVE" &&
+                  "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300",
+                (!todayRecord || todayRecord.status === "HOLIDAY") &&
+                  "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300",
+              )}
+            >
+              {attendanceQuery.isLoading
+                ? "Loading"
+                : todayRecord
+                  ? ATTENDANCE_STATUS_LABELS[todayRecord.status]
+                  : "No record today"}
             </span>
           </div>
           <div className="mt-5 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-muted p-3">
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950/30">
+              <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
                 <LogIn className="size-3" /> In-Time
               </div>
-              <div className="mt-1 text-lg font-semibold tabular-nums">07:52 AM</div>
+              <div className="mt-1 text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatPunch(todayRecord?.checkIn)}
+              </div>
             </div>
-            <div className="rounded-xl bg-muted p-3">
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-950/30">
+              <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
                 <LogOut className="size-3" /> Out-Time
               </div>
-              <div className="mt-1 text-lg font-semibold text-muted-foreground tabular-nums">
-                {overtime > 0 ? "Pending" : "—:—"}
+              <div className="mt-1 text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatPunch(todayRecord?.checkOut)}
               </div>
             </div>
           </div>
@@ -390,7 +485,13 @@ export function Dashboard() {
                 <TrendingUp className="size-3.5" /> Overtime today
               </span>
               <span className="font-semibold tabular-nums">
-                {ot.inOt ? formatOtHours(ot.otHours) : fmt(overtime)}
+                {todayRecord
+                  ? todayRecord.otHours
+                    ? formatOtHours(todayRecord.otHours)
+                    : "—"
+                  : ot.inOt
+                    ? formatOtHours(ot.otHours)
+                    : fmt(overtime)}
               </span>
             </div>
             {ot.inOt && (
@@ -404,7 +505,9 @@ export function Dashboard() {
               </p>
             )}
           </div>
-          <p className="mt-3 text-[11px] text-muted-foreground">Device SC-ZK-04 · Main Gate · last ping 4s ago</p>
+          <Link href="/attendance" className="mt-3 inline-flex text-[11px] font-semibold text-steel hover:underline dark:text-primary">
+            Open My Attendance
+          </Link>
         </Card>
       </div>
 
