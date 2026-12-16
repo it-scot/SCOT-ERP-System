@@ -12,6 +12,7 @@ import { DesignationsController } from './designations/designations.controller';
 import { HealthModule } from './health/health.module';
 import { LeaveModule } from './leave/leave.module';
 import { LetterModule } from './letters/letter.module';
+import { SalarySlipModule } from './salary-slips/salary-slip.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ReportsModule } from './reports/reports.module';
@@ -102,6 +103,7 @@ import {
     HealthModule,
     UserModule,
     LetterModule,
+    SalarySlipModule,
     SettingsModule,
     LeaveModule,
     AttendanceModule,
