@@ -1,0 +1,15 @@
+title = "SCOT ERP"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local demo database password and documented placeholders"
+regexes = [
+  '''scot123''',
+  '''replace-with-a-long-password''',
+]
+paths = [
+  '''CHANGELOG_STATE\.md''',
+  '''scripts/check-secrets\.mjs''',
+]

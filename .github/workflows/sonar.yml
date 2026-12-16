@@ -1,0 +1,28 @@
+name: SonarQube
+
+on:
+  pull_request:
+  push:
+    branches: [Disitha, main]
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: SonarQube scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ] || [ -z "$SONAR_HOST_URL" ]; then
+            echo "::notice title=SonarQube::Add secrets SONAR_TOKEN and SONAR_HOST_URL to upload analysis. ESLint still runs in CI."
+            exit 0
+          fi
+          docker run --rm \
+            -e SONAR_TOKEN \
+            -e SONAR_HOST_URL \
+            -v "$PWD:/usr/src" \
+            sonarsource/sonar-scanner-cli

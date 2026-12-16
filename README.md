@@ -27,6 +27,10 @@ Uploads are checked before they are stored. Executable names and executable file
 
 The site sends a Content-Security-Policy plus `X-Content-Type-Options`, `X-Frame-Options`, and `X-XSS-Protection`. The API sends its own policy that allows no scripts, frames, or embedded objects. `X-XSS-Protection` is `0` because current browsers removed the old XSS filter and that header is unsafe when left on.
 
+## CI
+
+Pushes and pull requests to `Disitha` and `main` run tests, ESLint, production builds, Gitleaks, dependency audit, license checks, CodeQL, and a Trivy scan of the container images. Dependabot opens weekly update pull requests. SonarQube runs after the repository secrets `SONAR_TOKEN` and `SONAR_HOST_URL` are set.
+
 ## Secrets
 
 Passwords, `.env` files, SSH private keys, and cloud tokens stay out of git. Copy `backend/.env.example` and `frontend/.env.example` for local work, and `env.production.example` on the VM. Put `VM_SSH_KEY` and the database password in GitHub secrets or the VM env file.

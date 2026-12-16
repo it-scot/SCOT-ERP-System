@@ -5,16 +5,28 @@ on:
   push:
     branches: [Disitha, main]
 
+permissions:
+  contents: read
+
 jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: node scripts/check-secrets.mjs --self-test
-      - run: node scripts/check-secrets.mjs
+      - name: Repository secret check
+        run: |
+          node scripts/check-secrets.mjs --self-test
+          node scripts/check-secrets.mjs
+      - name: Gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" | tar -xz -C /tmp
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks detect --source . --config .gitleaks.toml --redact --no-banner
 
   backend:
     runs-on: ubuntu-latest
@@ -30,7 +42,13 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
-      - run: npx tsc -p tsconfig.build.json --pretty false
+      - name: Unit and integration tests
+        run: npm test -- --ci --watchman=false
+      - name: Production build
+        run: npm run build
+      - name: Dependency audit
+        working-directory: .
+        run: node scripts/npm-audit.mjs backend
 
   frontend:
     runs-on: ubuntu-latest
@@ -45,6 +63,68 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - name: Unit tests
+        run: node --experimental-strip-types --test lib/public-routes.test.ts
+      - name: Production build
+        run: npm run build
         env:
-          NEXT_PUBLIC_API_URL: http://localhost:3001/api
+          NEXT_PUBLIC_API_URL: http://127.0.0.1/api
+      - name: Dependency audit
+        working-directory: .
+        run: node scripts/npm-audit.mjs frontend
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - name: ESLint API
+        continue-on-error: true
+        working-directory: backend
+        run: npx eslint "src" "test"
+      - name: ESLint site
+        continue-on-error: true
+        working-directory: frontend
+        run: npm run lint
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/check-licenses.mjs
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build images
+        run: |
+          docker build -t scot-erp-backend:ci ./backend
+          docker build -t scot-erp-frontend:ci --build-arg NEXT_PUBLIC_API_URL=http://127.0.0.1/api ./frontend
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: image
+          image-ref: scot-erp-backend:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: image
+          image-ref: scot-erp-frontend:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
