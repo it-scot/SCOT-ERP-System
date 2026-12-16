@@ -431,6 +431,8 @@ model User {
   workSchedules                 WorkSchedule[]
   letters                       Letter[]         @relation("UserLetters")
   uploadedLetters               Letter[]         @relation("LetterUploader")
+  salarySlips                   SalarySlip[]     @relation("UserSalarySlips")
+  uploadedSalarySlips           SalarySlip[]     @relation("SalarySlipUploader")
   attendance                    Attendance[]
   leaveBalances                 LeaveBalance[]
   leaveRequests                 LeaveRequest[]    @relation("LeaveApplicant")
@@ -571,6 +573,26 @@ model Letter {
 
   @@index([userId])
   @@map("letters")
+}
+
+model SalarySlip {
+  id           String   @id @default(cuid())
+  user         User     @relation("UserSalarySlips", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  /// Calendar year, e.g. 2026
+  year         Int
+  /// Calendar month, 1 = January … 12 = December
+  month        Int
+  fileUrl      String
+  fileName     String
+  uploadedBy   User     @relation("SalarySlipUploader", fields: [uploadedById], references: [id])
+  uploadedById String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, year, month])
+  @@index([userId, year])
+  @@map("salary_slips")
 }
 
 model WorkSchedule {
