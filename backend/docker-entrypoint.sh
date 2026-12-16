@@ -2,7 +2,7 @@
 set -eu
 
 attempts=0
-until npx prisma db push --skip-generate; do
+until ./node_modules/.bin/prisma db push --skip-generate; do
   attempts=$((attempts + 1))
   if [ "$attempts" -ge 10 ]; then
     echo "Database schema push failed"

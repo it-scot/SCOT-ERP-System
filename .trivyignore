@@ -1,0 +1,7 @@
+# Prisma 6 still depends on these. The fixed releases are newer majors Prisma does not use.
+CVE-2026-40345
+CVE-2026-121707
+CVE-2026-32887
+
+# exceljs 4.4 pins unzipper 0.10. A forced upgrade breaks spreadsheet import.
+CVE-2026-59972

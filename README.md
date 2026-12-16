@@ -29,7 +29,7 @@ The site sends a Content-Security-Policy plus `X-Content-Type-Options`, `X-Frame
 
 ## CI
 
-Pushes and pull requests to `Disitha` and `main` run tests, ESLint, production builds, Gitleaks, dependency audit, license checks, CodeQL, and a Trivy scan of the container images. CodeQL writes its findings in the workflow log. Dependabot opens weekly update pull requests. SonarQube runs after the repository secrets `SONAR_TOKEN` and `SONAR_HOST_URL` are set.
+Pushes and pull requests to `Disitha` and `main` run tests, ESLint, production builds, Gitleaks, dependency audit, license checks, CodeQL, and a Trivy scan of the container images. CodeQL writes its findings in the workflow log. Dependabot opens weekly update pull requests. Deploy stays manual until the public API address exists: open Actions, choose Deploy, and run it after `NEXT_PUBLIC_API_URL` is set.
 
 ## Secrets
 

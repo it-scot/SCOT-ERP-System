@@ -117,6 +117,7 @@ jobs:
           image-ref: scot-erp-backend:ci
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore
           exit-code: "1"
           format: table
       - name: Scan frontend image
@@ -126,5 +127,6 @@ jobs:
           image-ref: scot-erp-frontend:ci
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore
           exit-code: "1"
           format: table
