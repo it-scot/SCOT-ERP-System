@@ -1,6 +1,20 @@
 # SCOT Campus ERP
 
-Campus ERP workspace with a Next.js UI and a NestJS API. The two projects are independent and are not wired together yet.
+Campus ERP workspace with a Next.js UI and a NestJS API.
+
+## Production
+
+Copy `env.production.example` to `.env.production`, set a real database password and the public site URL, then:
+
+```sh
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+Postgres stays on the private Docker network. Adminer is not included. The API refuses to start when `NODE_ENV=production` and the database URL still contains the local demo password. Apply the schema once the database is up:
+
+```sh
+docker compose --env-file .env.production -f docker-compose.prod.yml exec backend npx prisma db push
+```
 
 ## Structure
 

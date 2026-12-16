@@ -132,6 +132,20 @@ export function getEnv(): AppEnv {
 export function validateEnvOnStartup(): AppEnv {
   const logger = new Logger('Env');
   const env = getEnv();
+  if (env.nodeEnv === 'production' && env.databaseUrl.includes('scot123')) {
+    throw new Error(
+      'Refusing to start in production with the local demo database password',
+    );
+  }
+  if (
+    env.nodeEnv === 'production' &&
+    env.corsOrigins.every((origin) => /localhost|127\.0\.0\.1/.test(origin))
+  ) {
+    logger.warn(
+      'CORS_ORIGINS only allows localhost. Set the public site URL before exposing this API.',
+    );
+  }
+
   logger.log(
     `Environment OK (NODE_ENV=${env.nodeEnv}, PORT=${env.port}, CORS=${env.corsOrigins.join(', ')}, BODY_SIZE_LIMIT=${env.bodySizeLimit})`,
   );
