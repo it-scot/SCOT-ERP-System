@@ -30,6 +30,7 @@ import {
   Settings,
   ShoppingCart,
   Sun,
+  UserPlus,
   UserRound,
   Users,
   X,
@@ -41,8 +42,11 @@ import { useTheme } from "@/components/erp/ThemeProvider";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
+import { useTabNotificationBells } from "@/hooks/use-tab-notification-bells";
 import {
   canAccessBookings,
+  canAccessRecruitment,
   canAccessEmployeeSelfService,
   canAccessLeaveApprovals,
   canManageCampusHolidays,
@@ -97,6 +101,7 @@ function navFor(
   const settings = { to: "/settings", label: "Settings", icon: Settings };
   const policies = { to: "/policies", label: "Policies", icon: FileStack };
   const holidays = { to: "/holidays", label: "Holidays", icon: CalendarDays };
+  const recruitment = { to: "/recruitment", label: "Onboarding/Offboarding", icon: UserPlus };
   const approvals = {
     to: "/approvals",
     label: "Approvals",
@@ -121,6 +126,7 @@ function navFor(
     return [
       overview,
       manage,
+      recruitment,
       leaveRegister,
       staffAttendance,
       holidays,
@@ -137,6 +143,7 @@ function navFor(
     return [
       overview,
       helpdesk,
+      recruitment,
       itAssets,
       approvals,
       bookings,
@@ -276,6 +283,7 @@ function SidebarNav({
   showClose,
   onClose,
   onToggleCollapse,
+  tabCounts = {},
 }: {
   nav: NavItem[];
   path: string;
@@ -283,6 +291,7 @@ function SidebarNav({
   showClose?: boolean;
   onClose?: () => void;
   onToggleCollapse?: () => void;
+  tabCounts?: Record<string, number>;
 }) {
   const labelClass = collapsed ? "md:hidden" : undefined;
 
@@ -396,7 +405,8 @@ function SidebarNav({
             >
               {active && <span className="absolute top-2 -left-3 h-6 w-1 rounded-r-full bg-gold" />}
               <n.icon className="size-[18px] shrink-0" />
-              <span className={cn("whitespace-nowrap", labelClass)}>{n.label}</span>
+              <span className={cn("min-w-0 flex-1 whitespace-nowrap", labelClass)}>{n.label}</span>
+              <TabNotificationBell count={tabCounts[n.to] ?? 0} collapsed={collapsed} />
             </Link>
           );
         })}
@@ -430,6 +440,7 @@ function StaffShell({ children }: { children: ReactNode }) {
   const isFinanceHod =
     view === "HOD" &&
     (actor.user?.department?.name ?? "").toLowerCase() === "finance";
+  const { counts: tabCounts } = useTabNotificationBells(actor.user?.id ?? null, view, path);
   const nav = navFor(view, { hasTeam, isFinanceHod });
 
   useEffect(() => {
@@ -525,6 +536,9 @@ function StaffShell({ children }: { children: ReactNode }) {
     if (path.startsWith("/holidays") && !canManageCampusHolidays(view)) {
       router.replace("/");
     }
+    if (path.startsWith("/recruitment") && !canAccessRecruitment(view)) {
+      router.replace("/");
+    }
     if (path.startsWith("/classrooms") && !canManageClassrooms(view)) {
       router.replace("/");
     }
@@ -543,6 +557,7 @@ function StaffShell({ children }: { children: ReactNode }) {
           nav={nav}
           path={path}
           collapsed={collapsed}
+          tabCounts={tabCounts}
           onToggleCollapse={() => setCollapsed((c) => !c)}
         />
       </aside>
@@ -577,6 +592,7 @@ function StaffShell({ children }: { children: ReactNode }) {
               nav={nav}
               path={path}
               collapsed={false}
+              tabCounts={tabCounts}
               showClose
               onClose={() => setMobileOpen(false)}
             />
