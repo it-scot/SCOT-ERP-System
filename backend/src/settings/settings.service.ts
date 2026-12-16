@@ -109,20 +109,26 @@ export class SettingsService {
         throw new BadRequestException('Role limit must be at least 1, or Unlimited');
       }
 
-      await this.prisma.roleLimit.upsert({
-        where: { role: item.role },
-        update: {
-          maxCount: item.maxCount === undefined ? undefined : item.maxCount,
-        },
-        create: {
-          role: item.role,
-          maxCount:
-            item.maxCount === undefined
-              ? (DEFAULT_ROLE_LIMITS.find((d) => d.role === item.role)?.maxCount ??
-                null)
-              : item.maxCount,
-        },
-      });
+    }
+    if (dto.limits.length > 0) {
+      await this.prisma.$transaction(
+      dto.limits.map((item) =>
+        this.prisma.roleLimit.upsert({
+          where: { role: item.role },
+          update: {
+            maxCount: item.maxCount === undefined ? undefined : item.maxCount,
+          },
+          create: {
+            role: item.role,
+            maxCount:
+              item.maxCount === undefined
+                ? (DEFAULT_ROLE_LIMITS.find((d) => d.role === item.role)?.maxCount ??
+                  null)
+                : item.maxCount,
+          },
+        }),
+      ),
+    );
     }
 
     return this.getRoleLimits();
@@ -179,16 +185,13 @@ export class SettingsService {
   }
 
   private async ensureRoleLimitDefaults() {
-    for (const row of DEFAULT_ROLE_LIMITS) {
-      await this.prisma.roleLimit.upsert({
-        where: { role: row.role },
-        update: {},
-        create: {
-          role: row.role,
-          maxCount: row.maxCount,
-        },
-      });
-    }
+    await this.prisma.roleLimit.createMany({
+      data: DEFAULT_ROLE_LIMITS.map((row) => ({
+        role: row.role,
+        maxCount: row.maxCount,
+      })),
+      skipDuplicates: true,
+    });
   }
 
   /**

@@ -789,16 +789,17 @@ export class TicketsService {
     }
 
     if (!closing) {
-      for (const assignee of ticket.assignees) {
-        if (assignee.userId === actor.id) continue;
-        await this.notifications.create({
-          userId: assignee.userId,
-          type: NotificationType.TICKET_REOPENED,
-          title: 'IT ticket reopened',
-          message: `${formatPersonName(ticket.createdBy)} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
-          ticketId: ticket.id,
-        });
-      }
+      await this.notifications.createMany(
+        ticket.assignees
+          .filter((assignee) => assignee.userId !== actor.id)
+          .map((assignee) => ({
+            userId: assignee.userId,
+            type: NotificationType.TICKET_REOPENED,
+            title: 'IT ticket reopened',
+            message: `${formatPersonName(ticket.createdBy)} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
+            ticketId: ticket.id,
+          })),
+      );
     }
 
     const updated = await this.prisma.ticket.findUniqueOrThrow({

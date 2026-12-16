@@ -485,16 +485,17 @@ export class AssetDocumentsService {
       },
       select: { id: true },
     });
-    for (const hr of hrs) {
-      if (input.excludeUserId && hr.id === input.excludeUserId) continue;
-      await this.notifications.create({
-        userId: hr.id,
-        type: input.type,
-        title: input.title,
-        message: input.message,
-        assetDocumentId: input.assetDocumentId,
-      });
-    }
+    await this.notifications.createMany(
+      hrs
+        .filter((hr) => hr.id !== input.excludeUserId)
+        .map((hr) => ({
+          userId: hr.id,
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          assetDocumentId: input.assetDocumentId,
+        })),
+    );
   }
 
   private assertManager(role: Role, category: AssetCategory) {

@@ -245,15 +245,15 @@ export class PoliciesService {
         ? ` (amendment v${version})`
         : ` (v${version})`;
 
-    for (const coo of coos) {
-      await this.notifications.create({
+    await this.notifications.createMany(
+      coos.map((coo) => ({
         userId: coo.id,
         type: NotificationType.POLICY_UPLOADED,
         title: 'Policy awaiting approval',
         message: `${formatPersonName(uploader)} uploaded "${policy.title}" (${type.name})${amendmentLabel}.`,
         policyDocumentId: policy.id,
-      });
-    }
+      })),
+    );
 
     return policy;
   }

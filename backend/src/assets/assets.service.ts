@@ -21,9 +21,11 @@ import {
   builtinShortCode,
   builtinTypesFor,
   categoryPrefix,
+  claimShortCode,
   deriveShortCode,
   formatAssetCode,
   isBuiltinType,
+  shortCodesInUse,
   parseSequence,
 } from './asset-code.util';
 import { AssignAssetDto } from './dto/assign-asset.dto';
@@ -1319,35 +1321,40 @@ export class AssetsService {
   }
 
   private async syncOrphanCustomTypes(category: AssetCategory) {
-    const assetTypes = await this.prisma.asset.findMany({
-      where: { category },
-      distinct: ['type'],
-      select: { type: true },
-    });
+    const [assetTypes, customs] = await Promise.all([
+      this.prisma.asset.findMany({
+        where: { category },
+        distinct: ['type'],
+        select: { type: true },
+      }),
+      this.prisma.assetCustomType.findMany({
+        where: { category },
+        select: { name: true, shortCode: true },
+      }),
+    ]);
 
-    for (const row of assetTypes) {
-      const name = row.type.trim();
-      if (!name || isBuiltinType(category, name)) continue;
-      const existing = await this.prisma.assetCustomType.findFirst({
-        where: {
-          category,
-          name: { equals: name, mode: 'insensitive' },
-        },
-        select: { id: true },
-      });
-      if (existing) continue;
-      try {
-        const shortCode = await this.allocateShortCode(
-          category,
-          deriveShortCode(name),
-        );
-        await this.prisma.assetCustomType.create({
-          data: { category, name, shortCode, isActive: true },
-        });
-      } catch {
-        // Concurrent create or unique race — ignore
-      }
-    }
+    const known = new Set(customs.map((row) => row.name.trim().toLowerCase()));
+    const missing = [
+      ...new Set(
+        assetTypes
+          .map((row) => row.type.trim())
+          .filter(
+            (name) => name && !isBuiltinType(category, name) && !known.has(name.toLowerCase()),
+          ),
+      ),
+    ];
+    if (missing.length === 0) return;
+
+    const taken = shortCodesInUse(category, customs);
+    await this.prisma.assetCustomType.createMany({
+      data: missing.map((name) => ({
+        category,
+        name,
+        shortCode: claimShortCode(taken, deriveShortCode(name)),
+        isActive: true,
+      })),
+      skipDuplicates: true,
+    });
   }
 
   private async resolveShortCode(category: AssetCategory, typeName: string) {
@@ -1371,27 +1378,11 @@ export class AssetsService {
   }
 
   private async allocateShortCode(category: AssetCategory, preferred: string) {
-    let candidate =
-      preferred.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'CUS';
-    if (candidate.length > 4) candidate = candidate.slice(0, 4);
-
-    const taken = new Set<string>();
-    for (const name of builtinTypesFor(category)) {
-      const code = builtinShortCode(category, name);
-      if (code) taken.add(code.toUpperCase());
-    }
     const customs = await this.prisma.assetCustomType.findMany({
       where: { category },
       select: { shortCode: true },
     });
-    for (const row of customs) taken.add(row.shortCode.toUpperCase());
-
-    if (!taken.has(candidate)) return candidate;
-    for (let i = 2; i < 100; i += 1) {
-      const next = `${candidate.slice(0, 3)}${i}`.slice(0, 4);
-      if (!taken.has(next)) return next;
-    }
-    return `C${Date.now().toString(36).slice(-3)}`.toUpperCase();
+    return claimShortCode(shortCodesInUse(category, customs), preferred);
   }
 
   private async persistCustomType(category: AssetCategory, typeName: string) {

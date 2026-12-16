@@ -421,6 +421,16 @@ export class UserService {
         userId: string;
         supervisorStaffId: string;
       }> = [];
+      let cooId = (
+        await tx.user.findFirst({
+          where: {
+            role: Role.COO,
+            status: { in: ACTIVE_EMPLOYMENT_STATUSES },
+          },
+          select: { id: true },
+          orderBy: { createdAt: 'asc' },
+        })
+      )?.id;
 
       for (const row of prepared) {
         // Explicit Supervisor ID from the sheet (Staff ID → CUID).
@@ -429,16 +439,7 @@ export class UserService {
         if (row.supervisorStaffId) {
           supervisorId = userIdByStaffId.get(row.supervisorStaffId);
         } else if (row.role === Role.HOD) {
-          supervisorId = (
-            await tx.user.findFirst({
-              where: {
-                role: Role.COO,
-                status: { in: ACTIVE_EMPLOYMENT_STATUSES },
-              },
-              select: { id: true },
-              orderBy: { createdAt: 'asc' },
-            })
-          )?.id;
+          supervisorId = cooId;
         }
 
         const names = resolveNameParts({
@@ -577,6 +578,7 @@ export class UserService {
         }
 
         if (user.role === Role.COO) {
+          cooId = user.id;
           await tx.user.updateMany({
             where: {
               role: Role.HOD,
@@ -588,13 +590,23 @@ export class UserService {
         }
       }
 
-      for (const pending of pendingSupervisorByUserId) {
+      const supervisorLinks = pendingSupervisorByUserId.flatMap((pending) => {
         const supervisorUserId = userIdByStaffId.get(pending.supervisorStaffId);
-        if (!supervisorUserId || supervisorUserId === pending.userId) continue;
-        await tx.user.update({
-          where: { id: pending.userId },
-          data: { supervisorId: supervisorUserId },
-        });
+        if (!supervisorUserId || supervisorUserId === pending.userId) return [];
+        return [{ userId: pending.userId, supervisorUserId }];
+      });
+      if (supervisorLinks.length > 0) {
+        const values = Prisma.join(
+          supervisorLinks.map(
+            (link) => Prisma.sql`(${link.userId}, ${link.supervisorUserId})`,
+          ),
+        );
+        await tx.$executeRaw`
+          UPDATE "users" AS u
+          SET "supervisorId" = data.supervisor_id
+          FROM (VALUES ${values}) AS data(user_id, supervisor_id)
+          WHERE u.id = data.user_id
+        `;
       }
 
       // Blank Supervisor ID rows: attach to department HOD when still unlinked.
@@ -1114,17 +1126,12 @@ export class UserService {
       throw new BadRequestException('Shift not found');
     }
     const schedules = buildWorkSchedulesFromShift(shift);
-    for (const schedule of schedules) {
-      await this.prisma.workSchedule.upsert({
-        where: { userId_dayOfWeek: { userId, dayOfWeek: schedule.dayOfWeek } },
-        update: {
-          startTime: schedule.startTime,
-          endTime: schedule.endTime,
-          isWorking: schedule.isWorking,
-        },
-        create: { userId, ...schedule },
-      });
-    }
+    await this.prisma.$transaction([
+      this.prisma.workSchedule.deleteMany({ where: { userId } }),
+      this.prisma.workSchedule.createMany({
+        data: schedules.map((schedule) => ({ userId, ...schedule })),
+      }),
+    ]);
   }
 
   private assertAdmin(actorRole?: Role) {

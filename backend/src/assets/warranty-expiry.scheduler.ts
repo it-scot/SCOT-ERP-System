@@ -98,7 +98,7 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     });
     if (diUsers.length === 0) return;
 
-    for (const asset of assets) {
+    const notices = assets.flatMap((asset) => {
       const end = asset.warrantyEndDate
         ? asset.warrantyEndDate.toISOString().slice(0, 10)
         : todayIso;
@@ -110,24 +110,23 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
             86_400_000,
         ),
       );
+      const message = `${asset.assetCode} (${asset.name}) warranty ends in ${daysLeft} day${
+        daysLeft === 1 ? '' : 's'
+      }${asset.warrantyVendor ? ` · ${asset.warrantyVendor}` : ''}.`;
+      return diUsers.map((di) => ({
+        userId: di.id,
+        type: NotificationType.ASSET_WARRANTY_EXPIRING,
+        title: 'Manufacturer warranty expiring soon',
+        message,
+        assetId: asset.id,
+      }));
+    });
 
-      for (const di of diUsers) {
-        await this.notifications.create({
-          userId: di.id,
-          type: NotificationType.ASSET_WARRANTY_EXPIRING,
-          title: 'Manufacturer warranty expiring soon',
-          message: `${asset.assetCode} (${asset.name}) warranty ends in ${daysLeft} day${
-            daysLeft === 1 ? '' : 's'
-          }${asset.warrantyVendor ? ` · ${asset.warrantyVendor}` : ''}.`,
-          assetId: asset.id,
-        });
-      }
-
-      await this.prisma.asset.update({
-        where: { id: asset.id },
-        data: { warrantyExpiryNotifiedAt: new Date() },
-      });
-    }
+    await this.notifications.createMany(notices);
+    await this.prisma.asset.updateMany({
+      where: { id: { in: assets.map((asset) => asset.id) } },
+      data: { warrantyExpiryNotifiedAt: new Date() },
+    });
 
     this.logger.log(
       `Notified DI about ${assets.length} warranty expiry(s) within 30 days`,

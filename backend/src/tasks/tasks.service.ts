@@ -190,37 +190,36 @@ export class TasksService {
     const groupId = newTaskGroupId();
 
     const created = await this.prisma.$transaction(async (tx) => {
-      const tasks = [];
-      for (const assignee of assignees) {
-        const task = await tx.task.create({
-          data: {
-            groupId,
-            title,
-            description,
-            assignedToId: assignee.id,
-            assignedById: hod.id,
-            departmentId: hod.departmentId!,
-            dueDate,
-            priority,
-            status: TaskStatus.PENDING,
-            attachments,
-          },
-          include: taskInclude,
-        });
-        tasks.push(task);
-      }
-      return tasks;
+      const inserted = await tx.task.createManyAndReturn({
+        data: assignees.map((assignee) => ({
+          groupId,
+          title,
+          description,
+          assignedToId: assignee.id,
+          assignedById: hod.id,
+          departmentId: hod.departmentId!,
+          dueDate,
+          priority,
+          status: TaskStatus.PENDING,
+          attachments: attachments ?? Prisma.JsonNull,
+        })),
+        select: { id: true },
+      });
+      return tx.task.findMany({
+        where: { id: { in: inserted.map((row) => row.id) } },
+        include: taskInclude,
+      });
     });
 
-    for (const task of created) {
-      await this.notifications.create({
+    await this.notifications.createMany(
+      created.map((task) => ({
         userId: task.assignedToId,
         type: NotificationType.TASK_ASSIGNED,
         title: 'New team task',
         message: `${formatPersonName(hod)} assigned you “${task.title}”.`,
         taskId: task.id,
-      });
-    }
+      })),
+    );
 
     return Promise.all(created.map((task) => this.serializeWithGroup(task)));
   }
@@ -629,15 +628,15 @@ export class TasksService {
       });
     }
 
-    for (const createdTask of updated.created) {
-      await this.notifications.create({
+    await this.notifications.createMany(
+      updated.created.map((createdTask) => ({
         userId: createdTask.assignedToId,
         type: NotificationType.TASK_REASSIGNED,
         title: 'Task assigned to you',
         message: `${formatPersonName(hod)} assigned you “${createdTask.title}”.`,
         taskId: createdTask.id,
-      });
-    }
+      })),
+    );
 
     return this.serializeWithGroup(updated.primaryTask);
   }
@@ -667,15 +666,15 @@ export class TasksService {
     if (task.assignedToId !== actor.id) notifyIds.add(task.assignedToId);
     if (task.assignedById !== actor.id) notifyIds.add(task.assignedById);
 
-    for (const userId of notifyIds) {
-      await this.notifications.create({
+    await this.notifications.createMany(
+      [...notifyIds].map((userId) => ({
         userId,
         type: NotificationType.TASK_COMMENT,
         title: 'New task comment',
         message: `${formatPersonName(actor)} commented on “${task.title}”.`,
         taskId: task.id,
-      });
-    }
+      })),
+    );
 
     const refreshed = await this.requireTask(id);
     return this.serializeWithGroup(refreshed);

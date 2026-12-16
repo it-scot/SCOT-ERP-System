@@ -262,15 +262,13 @@ export class InterDeptRequestsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      for (const assignee of fresh) {
-        await tx.interDeptAssignment.create({
-          data: {
-            requestId: request.id,
-            assignedToId: assignee.id,
-            status: InterDeptAssignmentStatus.PENDING,
-          },
-        });
-      }
+      await tx.interDeptAssignment.createMany({
+        data: fresh.map((assignee) => ({
+          requestId: request.id,
+          assignedToId: assignee.id,
+          status: InterDeptAssignmentStatus.PENDING,
+        })),
+      });
 
       return tx.interDeptRequest.update({
         where: { id: request.id },
@@ -285,15 +283,15 @@ export class InterDeptRequestsService {
       });
     });
 
-    for (const assignee of fresh) {
-      await this.notifications.create({
+    await this.notifications.createMany(
+      fresh.map((assignee) => ({
         userId: assignee.id,
         type: NotificationType.INTER_DEPT_ASSIGNED,
         title: 'Inter-department assignment',
         message: `${formatPersonName(hod)} assigned you to “${updated.title}” from ${updated.fromDepartment.name}.`,
         interDeptRequestId: updated.id,
-      });
-    }
+      })),
+    );
 
     return this.serialize(updated);
   }

@@ -189,6 +189,165 @@ export class NotificationsService {
     return created;
   }
 
+  /**
+   * One insert for many recipients. Related ids are checked once, not once per person.
+   */
+  async createMany(
+    items: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      ticketId?: string | null;
+      leaveRequestId?: string | null;
+      taskId?: string | null;
+      interDeptRequestId?: string | null;
+      procurementRequestId?: string | null;
+      assetDocumentId?: string | null;
+      assetId?: string | null;
+      policyDocumentId?: string | null;
+      onboardingCandidateId?: string | null;
+    }>,
+    db: NotificationClient = this.prisma,
+  ) {
+    const pending = items.filter((item) => item.userId.trim());
+    if (pending.length === 0) return [];
+
+    const kept = await this.keepLinkedNotifications(pending, db);
+    if (kept.length === 0) return [];
+
+    const rows = await db.notification.createManyAndReturn({
+      data: kept.map((item) => ({
+        userId: item.userId.trim(),
+        type: item.type,
+        title: item.title,
+        message: item.message,
+        ticketId: item.ticketId?.trim() || null,
+        leaveRequestId: item.leaveRequestId?.trim() || null,
+        taskId: item.taskId?.trim() || null,
+        interDeptRequestId: item.interDeptRequestId?.trim() || null,
+        procurementRequestId: item.procurementRequestId?.trim() || null,
+        assetDocumentId: item.assetDocumentId?.trim() || null,
+        assetId: item.assetId?.trim() || null,
+        policyDocumentId: item.policyDocumentId?.trim() || null,
+        onboardingCandidateId: item.onboardingCandidateId?.trim() || null,
+      })),
+    });
+
+    if (db === this.prisma) {
+      for (const row of rows) {
+        if (!isRealtimeNotification(row.type)) continue;
+        try {
+          this.realtime.emitCreated(row);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'emit failed';
+          this.logger.warn(`Saved notification ${row.id} was not pushed: ${message}`);
+        }
+      }
+    }
+
+    return rows;
+  }
+
+  private async keepLinkedNotifications<T extends {
+    ticketId?: string | null;
+    leaveRequestId?: string | null;
+    taskId?: string | null;
+    interDeptRequestId?: string | null;
+    procurementRequestId?: string | null;
+    assetDocumentId?: string | null;
+    assetId?: string | null;
+    policyDocumentId?: string | null;
+    onboardingCandidateId?: string | null;
+  }>(items: T[], db: NotificationClient): Promise<T[]> {
+    const ids = (pick: (item: T) => string | null | undefined) =>
+      [...new Set(items.map((item) => pick(item)?.trim()).filter((id): id is string => Boolean(id)))];
+
+    const ticketIds = ids((item) => item.ticketId);
+    const leaveIds = ids((item) => item.leaveRequestId);
+    const taskIds = ids((item) => item.taskId);
+    const interDeptIds = ids((item) => item.interDeptRequestId);
+    const procurementIds = ids((item) => item.procurementRequestId);
+    const documentIds = ids((item) => item.assetDocumentId);
+    const assetIds = ids((item) => item.assetId);
+    const policyIds = ids((item) => item.policyDocumentId);
+    const onboardingIds = ids((item) => item.onboardingCandidateId);
+
+    const [
+      tickets,
+      leaves,
+      tasks,
+      interDept,
+      procurement,
+      documents,
+      assets,
+      policies,
+      onboarding,
+    ] = await Promise.all([
+      ticketIds.length
+        ? db.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true } })
+        : [],
+      leaveIds.length
+        ? db.leaveRequest.findMany({ where: { id: { in: leaveIds } }, select: { id: true } })
+        : [],
+      taskIds.length
+        ? db.task.findMany({ where: { id: { in: taskIds } }, select: { id: true } })
+        : [],
+      interDeptIds.length
+        ? db.interDeptRequest.findMany({
+            where: { id: { in: interDeptIds } },
+            select: { id: true },
+          })
+        : [],
+      procurementIds.length
+        ? db.procurementRequest.findMany({
+            where: { id: { in: procurementIds } },
+            select: { id: true },
+          })
+        : [],
+      documentIds.length
+        ? db.assetDocument.findMany({
+            where: { id: { in: documentIds } },
+            select: { id: true },
+          })
+        : [],
+      assetIds.length
+        ? db.asset.findMany({ where: { id: { in: assetIds } }, select: { id: true } })
+        : [],
+      policyIds.length
+        ? db.policyDocument.findMany({
+            where: { id: { in: policyIds } },
+            select: { id: true },
+          })
+        : [],
+      onboardingIds.length
+        ? db.onboardingCandidate.findMany({
+            where: { id: { in: onboardingIds } },
+            select: { id: true },
+          })
+        : [],
+    ]);
+
+    const has = (rows: Array<{ id: string }>, id?: string | null) => {
+      const value = id?.trim();
+      if (!value) return true;
+      return rows.some((row) => row.id === value);
+    };
+
+    return items.filter(
+      (item) =>
+        has(tickets, item.ticketId) &&
+        has(leaves, item.leaveRequestId) &&
+        has(tasks, item.taskId) &&
+        has(interDept, item.interDeptRequestId) &&
+        has(procurement, item.procurementRequestId) &&
+        has(documents, item.assetDocumentId) &&
+        has(assets, item.assetId) &&
+        has(policies, item.policyDocumentId) &&
+        has(onboarding, item.onboardingCandidateId),
+    );
+  }
+
   async findForUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

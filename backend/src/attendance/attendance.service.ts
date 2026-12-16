@@ -41,21 +41,27 @@ export class AttendanceService {
     const yearStart = new Date(Date.UTC(year, 0, 1));
     const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
 
-    const [records, yearRecords] = await Promise.all([
+    const [records, yearBuckets] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { userId, date: { gte: start, lt: end } },
         orderBy: { date: 'asc' },
       }),
-      this.prisma.attendance.findMany({
-        where: { userId, date: { gte: yearStart, lt: yearEnd } },
-        select: {
-          date: true,
-          status: true,
-          otHours: true,
-          lateMinutes: true,
-          isOffDayPunch: true,
-        },
-      }),
+      this.prisma.$queryRaw<YearAttendanceBucket[]>`
+        SELECT
+          EXTRACT(MONTH FROM date)::int AS month,
+          COUNT(*) FILTER (WHERE status = 'PRESENT')::int AS present,
+          COUNT(*) FILTER (WHERE status = 'LATE')::int AS late,
+          COUNT(*) FILTER (WHERE status = 'ABSENT')::int AS absent,
+          COUNT(*) FILTER (WHERE status = 'ON_LEAVE')::int AS "onLeave",
+          COUNT(*) FILTER (WHERE status = 'HOLIDAY')::int AS holiday,
+          COALESCE(SUM("otHours"), 0)::float AS "otHours",
+          COUNT(*) FILTER (WHERE "isOffDayPunch")::int AS "offDayPunches"
+        FROM attendance
+        WHERE "userId" = ${userId}
+          AND date >= ${yearStart}
+          AND date < ${yearEnd}
+        GROUP BY 1
+      `,
     ]);
 
     return {
@@ -76,7 +82,7 @@ export class AttendanceService {
         otHours: row.otHours,
         isOffDayPunch: row.isOffDayPunch,
       })),
-      yearTrend: buildYearTrend(yearRecords),
+      yearTrend: buildYearTrend(yearBuckets),
     };
   }
 
@@ -90,31 +96,14 @@ export class AttendanceService {
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 1));
 
-    const users = await this.prisma.user.findMany({
-      where: {
-        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
-        ...(userId ? { id: userId } : {}),
-        ...(departmentId && !userId ? { departmentId } : {}),
-      },
-      select: {
-        id: true,
-        fullName: true,
-        firstName: true,
-        lastName: true,
-        employeeId: true,
-        department: { select: { id: true, name: true } },
-      },
-      orderBy: { fullName: 'asc' },
-    });
-
-    if (users.length === 0) {
-      return { year, month, records: [], summary: summarize([]) };
-    }
-
     const records = await this.prisma.attendance.findMany({
       where: {
-        userId: { in: users.map((user) => user.id) },
         date: { gte: start, lt: end },
+        user: {
+          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+          ...(userId ? { id: userId } : {}),
+          ...(departmentId && !userId ? { departmentId } : {}),
+        },
       },
       orderBy: [{ date: 'asc' }, { user: { fullName: 'asc' } }],
       select: {
@@ -183,15 +172,18 @@ function summarize(
   };
 }
 
-function buildYearTrend(
-  records: Array<{
-    date: Date;
-    status: AttendanceStatus;
-    otHours: number;
-    lateMinutes: number;
-    isOffDayPunch: boolean;
-  }>,
-) {
+type YearAttendanceBucket = {
+  month: number;
+  present: number;
+  late: number;
+  absent: number;
+  onLeave: number;
+  holiday: number;
+  otHours: number;
+  offDayPunches: number;
+};
+
+function buildYearTrend(rows: YearAttendanceBucket[]) {
   const months = Array.from({ length: 12 }, (_, index) => ({
     month: index + 1,
     present: 0,
@@ -203,16 +195,16 @@ function buildYearTrend(
     offDayPunches: 0,
   }));
 
-  for (const row of records) {
-    const month = new Date(row.date).getUTCMonth();
-    const bucket = months[month];
-    if (row.status === AttendanceStatus.PRESENT) bucket.present += 1;
-    if (row.status === AttendanceStatus.LATE) bucket.late += 1;
-    if (row.status === AttendanceStatus.ABSENT) bucket.absent += 1;
-    if (row.status === AttendanceStatus.ON_LEAVE) bucket.onLeave += 1;
-    if (row.status === AttendanceStatus.HOLIDAY) bucket.holiday += 1;
-    bucket.otHours = round2(bucket.otHours + row.otHours);
-    if (row.isOffDayPunch) bucket.offDayPunches += 1;
+  for (const row of rows) {
+    const bucket = months[Number(row.month) - 1];
+    if (!bucket) continue;
+    bucket.present = Number(row.present);
+    bucket.late = Number(row.late);
+    bucket.absent = Number(row.absent);
+    bucket.onLeave = Number(row.onLeave);
+    bucket.holiday = Number(row.holiday);
+    bucket.otHours = round2(Number(row.otHours));
+    bucket.offDayPunches = Number(row.offDayPunches);
   }
 
   return months;

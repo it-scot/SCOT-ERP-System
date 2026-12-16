@@ -37,10 +37,20 @@ export class LeaveService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
-    await this.ensureBalances(userId, user.joinedAt, year, new Date(), {
-      gender: user.gender,
-      maritalStatus: user.maritalStatus,
-    });
+    await this.ensureBalancesFor(
+      [
+        {
+          userId,
+          joinedAt: user.joinedAt,
+          eligibility: {
+            gender: user.gender,
+            maritalStatus: user.maritalStatus,
+          },
+        },
+      ],
+      year,
+      new Date(),
+    );
 
     const rows = await this.prisma.leaveBalance.findMany({
       where: { userId, year },
@@ -66,12 +76,18 @@ export class LeaveService {
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
     });
 
-    for (const user of users) {
-      await this.ensureBalances(user.id, user.joinedAt, year, new Date(), {
-        gender: user.gender,
-        maritalStatus: user.maritalStatus,
-      });
-    }
+    await this.ensureBalancesFor(
+      users.map((user) => ({
+        userId: user.id,
+        joinedAt: user.joinedAt,
+        eligibility: {
+          gender: user.gender,
+          maritalStatus: user.maritalStatus,
+        },
+      })),
+      year,
+      new Date(),
+    );
 
     const rows = await this.prisma.leaveBalance.findMany({
       where: { year, userId: { in: users.map((user) => user.id) } },
@@ -102,22 +118,79 @@ export class LeaveService {
     eligibility?: LeaveBalanceEligibility,
   ) {
     const resolved = eligibility ?? (await this.loadEligibility(userId));
-    const creates = buildLeaveBalanceCreates(joinedAt, year, asOf, resolved);
-    for (const row of creates) {
-      await this.prisma.leaveBalance.upsert({
-        where: {
-          userId_year_leaveType: {
-            userId,
-            year: row.year,
-            leaveType: row.leaveType,
-          },
-        },
-        create: { userId, ...row },
-        update: {},
+    await this.ensureBalancesFor(
+      [{ userId, joinedAt, eligibility: resolved }],
+      year,
+      asOf,
+    );
+  }
+
+  /**
+   * Inserts any missing balance rows for the year in one statement.
+   * Existing rows are left untouched (`skipDuplicates`), matching the old upsert that never overwrote `used`.
+   */
+  private async ensureBalancesFor(
+    people: Array<{
+      userId: string;
+      joinedAt: Date | null;
+      eligibility: LeaveBalanceEligibility;
+    }>,
+    year: number,
+    asOf: Date,
+  ) {
+    if (people.length === 0) return;
+
+    const data = people.flatMap((person) =>
+      buildLeaveBalanceCreates(
+        person.joinedAt,
+        year,
+        asOf,
+        person.eligibility,
+      ).map((row) => ({ userId: person.userId, ...row })),
+    );
+
+    if (data.length > 0) {
+      await this.prisma.leaveBalance.createMany({
+        data,
+        skipDuplicates: true,
       });
     }
 
-    await this.pruneIneligibleParentalBalances(userId, year, resolved);
+    const dropMaternity = people
+      .filter((person) => !isMaternityEligible(person.eligibility))
+      .map((person) => person.userId);
+    const dropPaternity = people
+      .filter((person) => !isPaternityEligible(person.eligibility))
+      .map((person) => person.userId);
+
+    const removals: Array<Promise<unknown>> = [];
+    if (dropMaternity.length > 0) {
+      removals.push(
+        this.prisma.leaveBalance.deleteMany({
+          where: {
+            userId: { in: dropMaternity },
+            year,
+            leaveType: LeaveType.MATERNITY,
+            used: 0,
+          },
+        }),
+      );
+    }
+    if (dropPaternity.length > 0) {
+      removals.push(
+        this.prisma.leaveBalance.deleteMany({
+          where: {
+            userId: { in: dropPaternity },
+            year,
+            leaveType: LeaveType.PATERNITY,
+            used: 0,
+          },
+        }),
+      );
+    }
+    if (removals.length > 0) {
+      await Promise.all(removals);
+    }
   }
 
   async syncEntitlements(
@@ -133,27 +206,28 @@ export class LeaveService {
 
     await this.ensureBalances(userId, joinedAt, year, asOf, eligibility);
 
-    await this.prisma.leaveBalance.update({
-      where: {
-        userId_year_leaveType: {
-          userId,
-          year,
-          leaveType: LeaveType.ANNUAL,
+    await this.prisma.$transaction([
+      this.prisma.leaveBalance.update({
+        where: {
+          userId_year_leaveType: {
+            userId,
+            year,
+            leaveType: LeaveType.ANNUAL,
+          },
         },
-      },
-      data: { entitled: annual },
-    });
-
-    await this.prisma.leaveBalance.update({
-      where: {
-        userId_year_leaveType: {
-          userId,
-          year,
-          leaveType: LeaveType.CASUAL,
+        data: { entitled: annual },
+      }),
+      this.prisma.leaveBalance.update({
+        where: {
+          userId_year_leaveType: {
+            userId,
+            year,
+            leaveType: LeaveType.CASUAL,
+          },
         },
-      },
-      data: { entitled: casual },
-    });
+        data: { entitled: casual },
+      }),
+    ]);
   }
 
   async ensureCompOffBalance(userId: string, year = new Date().getFullYear()) {
@@ -190,33 +264,6 @@ export class LeaveService {
     };
   }
 
-  /**
-   * Removes unused maternity/paternity rows that no longer match gender + marital rules.
-   * Rows with used > 0 are kept so historical deductions are not lost.
-   */
-  private async pruneIneligibleParentalBalances(
-    userId: string,
-    year: number,
-    eligibility: LeaveBalanceEligibility,
-  ) {
-    const typesToRemove: LeaveType[] = [];
-    if (!isMaternityEligible(eligibility)) {
-      typesToRemove.push(LeaveType.MATERNITY);
-    }
-    if (!isPaternityEligible(eligibility)) {
-      typesToRemove.push(LeaveType.PATERNITY);
-    }
-    if (typesToRemove.length === 0) return;
-
-    await this.prisma.leaveBalance.deleteMany({
-      where: {
-        userId,
-        year,
-        leaveType: { in: typesToRemove },
-        used: 0,
-      },
-    });
-  }
 }
 
 function round1(value: number): number {

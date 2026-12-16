@@ -176,25 +176,19 @@ export class ShiftsService {
       where: { shiftId },
       select: { id: true },
     });
+    const userIds = assignees.map((user) => user.id);
+    if (userIds.length === 0) return;
 
-    for (const user of assignees) {
-      for (const schedule of schedules) {
-        await this.prisma.workSchedule.upsert({
-          where: {
-            userId_dayOfWeek: {
-              userId: user.id,
-              dayOfWeek: schedule.dayOfWeek,
-            },
-          },
-          update: {
-            startTime: schedule.startTime,
-            endTime: schedule.endTime,
-            isWorking: schedule.isWorking,
-          },
-          create: { userId: user.id, ...schedule },
-        });
-      }
-    }
+    await this.prisma.$transaction([
+      this.prisma.workSchedule.deleteMany({
+        where: { userId: { in: userIds } },
+      }),
+      this.prisma.workSchedule.createMany({
+        data: userIds.flatMap((userId) =>
+          schedules.map((schedule) => ({ userId, ...schedule })),
+        ),
+      }),
+    ]);
   }
 
   /** One-shot: align every user's work schedules with their assigned shift. */

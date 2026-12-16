@@ -127,6 +127,7 @@ type TxClient = Prisma.TransactionClient;
 @Injectable()
 export class LeaveRequestsService {
   private readonly logger = new Logger(LeaveRequestsService.name);
+  private legacyLeaveMigrated = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1154,9 +1155,15 @@ export class LeaveRequestsService {
       },
       select: { id: true },
     });
-    for (const hr of hrs) {
-      await this.notifyLeave(hr.id, type, title, message, leaveRequestId);
-    }
+    await this.notifications.createMany(
+      hrs.map((hr) => ({
+        userId: hr.id,
+        type,
+        title,
+        message,
+        leaveRequestId,
+      })),
+    );
   }
 
   private async loadApplicant(userId: string, tx?: TxClient): Promise<Applicant> {
@@ -1190,13 +1197,29 @@ export class LeaveRequestsService {
    * - PENDING_HR without stamp / PENDING_HOD → PENDING_SUPERVISOR
    */
   private async migrateLegacyPendingStatuses() {
+    if (this.legacyLeaveMigrated) return;
+
+    const leftover = await this.prisma.leaveRequest.count({
+      where: {
+        status: { in: [LeaveStatus.PENDING_HOD, LeaveStatus.PENDING_HR] },
+      },
+    });
+    if (leftover === 0) {
+      this.legacyLeaveMigrated = true;
+      return;
+    }
+
     await this.prisma.leaveRequest.updateMany({
       where: { status: LeaveStatus.PENDING_HOD },
       data: { status: LeaveStatus.PENDING_SUPERVISOR },
     });
+    await this.prisma.leaveRequest.updateMany({
+      where: { status: LeaveStatus.PENDING_HR, hodApprovedAt: null },
+      data: { status: LeaveStatus.PENDING_SUPERVISOR },
+    });
 
-    const legacyHr = await this.prisma.leaveRequest.findMany({
-      where: { status: LeaveStatus.PENDING_HR },
+    const stamped = await this.prisma.leaveRequest.findMany({
+      where: { status: LeaveStatus.PENDING_HR, hodApprovedAt: { not: null } },
       select: {
         id: true,
         userId: true,
@@ -1211,29 +1234,23 @@ export class LeaveRequestsService {
       },
     });
 
-    for (const row of legacyHr) {
-      if (row.hodApprovedAt) {
-        await this.prisma.$transaction(async (tx) => {
-          if (!row.balanceDeducted) {
-            const applicant = await this.loadApplicant(row.userId, tx);
-            await this.deductBalances(tx, row, applicant);
-          }
-          await tx.leaveRequest.update({
-            where: { id: row.id },
-            data: {
-              status: LeaveStatus.APPROVED,
-              balanceDeducted: true,
-            },
-          });
+    for (const row of stamped) {
+      await this.prisma.$transaction(async (tx) => {
+        if (!row.balanceDeducted) {
+          const applicant = await this.loadApplicant(row.userId, tx);
+          await this.deductBalances(tx, row, applicant);
+        }
+        await tx.leaveRequest.update({
+          where: { id: row.id },
+          data: {
+            status: LeaveStatus.APPROVED,
+            balanceDeducted: true,
+          },
         });
-        continue;
-      }
-
-      await this.prisma.leaveRequest.update({
-        where: { id: row.id },
-        data: { status: LeaveStatus.PENDING_SUPERVISOR },
       });
     }
+
+    this.legacyLeaveMigrated = true;
   }
 
   private toResponse(row: LeaveRequestWithUser) {

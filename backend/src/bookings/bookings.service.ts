@@ -1218,10 +1218,34 @@ export class BookingsService {
 
     this.assertLeadTime(slots[0], facility.leadTimeHours, facility.name);
 
+    const windowStart = slots.reduce(
+      (min, slot) => (slot.start < min ? slot.start : min),
+      slots[0].start,
+    );
+    const windowEnd = slots.reduce(
+      (max, slot) => (slot.end > max ? slot.end : max),
+      slots[0].end,
+    );
+    const overlapping = await tx.booking.findMany({
+      where: {
+        status: BookingStatus.CONFIRMED,
+        facilityTypeId,
+        startDateTime: { lt: windowEnd },
+        endDateTime: { gt: windowStart },
+      },
+      select: { startDateTime: true, endDateTime: true, quantity: true },
+    });
+
     for (let index = 0; index < slots.length; index += 1) {
       const slot = slots[index];
       const siblings = siblingOverlapCount(slots, index);
-      const taken = await this.unitsTaken(tx, facilityTypeId, slot);
+      const taken = overlapping.reduce(
+        (sum, row) =>
+          row.startDateTime < slot.end && row.endDateTime > slot.start
+            ? sum + row.quantity
+            : sum,
+        0,
+      );
       if (taken + (siblings + 1) * quantity > facility.units) {
         const overlapNote =
           siblings > 0
@@ -1280,40 +1304,45 @@ export class BookingsService {
       slots: BookingSlot[];
     },
   ) {
-    const created = [];
-    for (const slot of input.slots) {
-      const row = await tx.booking.create({
-        data: {
-          type: input.type,
-          classroomId: input.classroomId,
-          facilityTypeId: input.facilityTypeId,
-          linkedClassroomBookingId: input.linkedClassroomBookingId ?? null,
-          userId: input.userId,
-          seatCount: input.seatCount,
-          quantity: input.quantity ?? 1,
-          reasonType: input.reasonType ?? null,
-          projectorReasonType: input.projectorReasonType ?? null,
-          projectorReason: input.projectorReason ?? null,
-          departmentId: input.departmentId ?? null,
-          specialNote: input.specialNote ?? null,
-          ...(input.bookedForUserIds?.length
-            ? {
-                bookedFor: {
-                  create: input.bookedForUserIds.map((userId) => ({ userId })),
-                },
-              }
-            : {}),
-          startDateTime: slot.start,
-          endDateTime: slot.end,
-          reason: input.reason,
-          status: BookingStatus.CONFIRMED,
-          isRecurring: input.recurring,
-          recurrenceRule: input.recurrenceRule,
-        },
-        include: bookingInclude,
+    const inserted = await tx.booking.createManyAndReturn({
+      data: input.slots.map((slot) => ({
+        type: input.type,
+        classroomId: input.classroomId,
+        facilityTypeId: input.facilityTypeId,
+        linkedClassroomBookingId: input.linkedClassroomBookingId ?? null,
+        userId: input.userId,
+        seatCount: input.seatCount,
+        quantity: input.quantity ?? 1,
+        reasonType: input.reasonType ?? null,
+        projectorReasonType: input.projectorReasonType ?? null,
+        projectorReason: input.projectorReason ?? null,
+        departmentId: input.departmentId ?? null,
+        specialNote: input.specialNote ?? null,
+        startDateTime: slot.start,
+        endDateTime: slot.end,
+        reason: input.reason,
+        status: BookingStatus.CONFIRMED,
+        isRecurring: input.recurring,
+        recurrenceRule: input.recurrenceRule,
+      })),
+      select: { id: true },
+    });
+
+    if (input.bookedForUserIds?.length) {
+      await tx.bookingBookedFor.createMany({
+        data: inserted.flatMap((row) =>
+          input.bookedForUserIds!.map((userId) => ({
+            bookingId: row.id,
+            userId,
+          })),
+        ),
       });
-      created.push(row);
     }
-    return created;
+
+    return tx.booking.findMany({
+      where: { id: { in: inserted.map((row) => row.id) } },
+      include: bookingInclude,
+      orderBy: { startDateTime: 'asc' },
+    });
   }
 }

@@ -651,9 +651,58 @@ export class OnboardingService {
       where: { candidateId, releasedAt: null, convertedAt: null },
       include: { asset: { select: { id: true, assetCode: true, status: true } } },
     });
-    for (const hold of holds) {
-      await this.releaseHold(hold, actorUserId);
-    }
+    if (holds.length === 0) return;
+
+    const now = new Date();
+    const assetIds = [...new Set(holds.map((hold) => hold.assetId))];
+    await this.prisma.$transaction(async (tx) => {
+      await tx.onboardingAssetHold.updateMany({
+        where: { id: { in: holds.map((hold) => hold.id) } },
+        data: { releasedAt: now },
+      });
+      const assigned = await tx.assetAssignment.findMany({
+        where: { assetId: { in: assetIds }, returnedAt: null },
+        select: { assetId: true },
+      });
+      const stillHeld = await tx.onboardingAssetHold.findMany({
+        where: {
+          assetId: { in: assetIds },
+          releasedAt: null,
+          convertedAt: null,
+        },
+        select: { assetId: true },
+      });
+      const blocked = new Set([
+        ...assigned.map((row) => row.assetId),
+        ...stillHeld.map((row) => row.assetId),
+      ]);
+      const freeIds = [
+        ...new Set(
+          holds
+            .filter(
+              (hold) =>
+                !blocked.has(hold.assetId) &&
+                hold.asset.status !== AssetStatus.UNDER_REPAIR &&
+                hold.asset.status !== AssetStatus.RETIRED,
+            )
+            .map((hold) => hold.assetId),
+        ),
+      ];
+      if (freeIds.length > 0) {
+        await tx.asset.updateMany({
+          where: { id: { in: freeIds } },
+          data: { status: AssetStatus.AVAILABLE },
+        });
+      }
+      await tx.assetMovement.createMany({
+        data: holds.map((hold) => ({
+          assetId: hold.assetId,
+          type: AssetMovementType.RETURNED,
+          description: `Released onboarding hold for ${hold.asset.assetCode}`,
+          actorId: actorUserId,
+        })),
+      });
+    });
   }
 
   private async releaseHold(
@@ -712,15 +761,15 @@ export class OnboardingService {
       where: { role, isSystemAdmin: true },
       select: { id: true },
     });
-    for (const user of users) {
-      await this.notifications.create({
+    await this.notifications.createMany(
+      users.map((user) => ({
         userId: user.id,
         type,
         title,
         message,
         onboardingCandidateId: candidateId,
-      });
-    }
+      })),
+    );
   }
 
   private async requireActor(actorUserId: string, actorRole: Role, allowed: Role[]) {

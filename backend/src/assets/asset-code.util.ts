@@ -95,6 +95,39 @@ export function formatAssetCode(
   return `${categoryPrefix(category)}-${shortCode.toUpperCase()}-${padded}`;
 }
 
+export function shortCodesInUse(
+  category: AssetCategory,
+  customs: Array<{ shortCode: string }>,
+) {
+  const taken = new Set<string>();
+  for (const name of builtinTypesFor(category)) {
+    const code = builtinShortCode(category, name);
+    if (code) taken.add(code.toUpperCase());
+  }
+  for (const row of customs) taken.add(row.shortCode.toUpperCase());
+  return taken;
+}
+
+/** Picks a free code and records it on `taken` so the next call in the same batch stays unique. */
+export function claimShortCode(taken: Set<string>, preferred: string) {
+  let candidate = preferred.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'CUS';
+  if (candidate.length > 4) candidate = candidate.slice(0, 4);
+  if (!taken.has(candidate)) {
+    taken.add(candidate);
+    return candidate;
+  }
+  for (let index = 2; index < 100; index += 1) {
+    const next = `${candidate.slice(0, 3)}${index}`.slice(0, 4);
+    if (!taken.has(next)) {
+      taken.add(next);
+      return next;
+    }
+  }
+  const fallback = `C${Date.now().toString(36).slice(-3)}`.toUpperCase();
+  taken.add(fallback);
+  return fallback;
+}
+
 export function parseSequence(assetCode: string, prefix: string) {
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = assetCode.match(new RegExp(`^${escaped}(\\d+)$`, 'i'));

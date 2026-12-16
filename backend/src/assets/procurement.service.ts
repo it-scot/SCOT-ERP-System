@@ -907,16 +907,17 @@ export class ProcurementService {
       select: { id: true },
     });
 
-    for (const admin of admins) {
-      if (input.excludeUserId && admin.id === input.excludeUserId) continue;
-      await this.notifications.create({
-        userId: admin.id,
-        type: input.type,
-        title: input.title,
-        message: input.message,
-        procurementRequestId: input.procurementRequestId,
-      });
-    }
+    await this.notifications.createMany(
+      admins
+        .filter((admin) => admin.id !== input.excludeUserId)
+        .map((admin) => ({
+          userId: admin.id,
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          procurementRequestId: input.procurementRequestId,
+        })),
+    );
   }
 
   private async notifyCoos(input: {
@@ -934,16 +935,17 @@ export class ProcurementService {
       select: { id: true },
     });
 
-    for (const coo of coos) {
-      if (input.excludeUserId && coo.id === input.excludeUserId) continue;
-      await this.notifications.create({
-        userId: coo.id,
-        type: input.type,
-        title: input.title,
-        message: input.message,
-        procurementRequestId: input.procurementRequestId,
-      });
-    }
+    await this.notifications.createMany(
+      coos
+        .filter((coo) => coo.id !== input.excludeUserId)
+        .map((coo) => ({
+          userId: coo.id,
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          procurementRequestId: input.procurementRequestId,
+        })),
+    );
   }
 
   private async notifyFinanceAndCfo(input: {
@@ -969,16 +971,17 @@ export class ProcurementService {
       select: { id: true },
     });
 
-    for (const user of recipients) {
-      if (input.excludeUserId && user.id === input.excludeUserId) continue;
-      await this.notifications.create({
-        userId: user.id,
-        type: input.type,
-        title: input.title,
-        message: input.message,
-        procurementRequestId: input.procurementRequestId,
-      });
-    }
+    await this.notifications.createMany(
+      recipients
+        .filter((user) => user.id !== input.excludeUserId)
+        .map((user) => ({
+          userId: user.id,
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          procurementRequestId: input.procurementRequestId,
+        })),
+    );
   }
 
   private async logActivity(input: {

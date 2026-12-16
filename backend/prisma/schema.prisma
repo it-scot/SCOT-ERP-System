@@ -474,6 +474,11 @@ model User {
   employeeDocuments             EmployeeDocument[]
   onboardingAssetHoldsAssigned  OnboardingAssetHold[] @relation("OnboardingHoldAssigner")
 
+  @@index([departmentId])
+  @@index([supervisorId])
+  @@index([shiftId])
+  @@index([role, status])
+  @@index([isSystemAdmin, status])
   @@map("users")
 }
 
@@ -695,7 +700,8 @@ model LeaveRequest {
 
   @@index([userId, status])
   @@index([userId, startDate, endDate])
-  @@index([status])
+  @@index([status, createdAt])
+  @@index([createdAt])
   @@map("leave_requests")
 }
 
@@ -763,6 +769,7 @@ model Ticket {
   @@index([createdById])
   @@index([status, priority])
   @@index([createdAt])
+  @@index([closedAt])
   @@index([queueDate, queueNumber])
   @@map("tickets")
 }

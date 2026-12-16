@@ -129,10 +129,18 @@ export class ReportsService {
             updatedAt: { gte: from, lt: toExclusive },
           },
         }),
-        this.prisma.ticket.findMany({
-          where: { closedAt: { gte: from, lt: toExclusive } },
-          select: { createdAt: true, closedAt: true },
-        }),
+        this.prisma.$queryRaw<Array<{ closed: number; avgHours: number }>>`
+          SELECT
+            COUNT(*)::int AS closed,
+            COALESCE(
+              AVG(EXTRACT(EPOCH FROM ("closedAt" - "createdAt")) / 3600),
+              0
+            )::float AS "avgHours"
+          FROM tickets
+          WHERE "closedAt" IS NOT NULL
+            AND "closedAt" >= ${from}
+            AND "closedAt" < ${toExclusive}
+        `,
         this.prisma.ticketFeedback.count({
           where: {
             issueFixed: false,
@@ -142,21 +150,9 @@ export class ReportsService {
       ],
     );
 
-    const closed = closedTickets.length;
-    const resolutionHours = closedTickets
-      .filter((row) => row.closedAt)
-      .map(
-        (row) =>
-          (row.closedAt!.getTime() - row.createdAt.getTime()) /
-          (1000 * 60 * 60),
-      );
-    const avgResolutionHours =
-      resolutionHours.length === 0
-        ? 0
-        : round1(
-            resolutionHours.reduce((sum, hours) => sum + hours, 0) /
-              resolutionHours.length,
-          );
+    const closedRow = closedTickets[0];
+    const closed = Number(closedRow?.closed ?? 0);
+    const avgResolutionHours = round1(Number(closedRow?.avgHours ?? 0));
 
     return {
       opened,
