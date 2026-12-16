@@ -42,7 +42,11 @@ export type NotificationType =
   | "ASSET_WARRANTY_EXPIRING"
   | "POLICY_UPLOADED"
   | "POLICY_APPROVED"
-  | "POLICY_REJECTED";
+  | "POLICY_REJECTED"
+  | "ONBOARDING_SUBMITTED"
+  | "ONBOARDING_CONFIRMED"
+  | "ONBOARDING_ASSETS_READY"
+  | "ONBOARDING_ENROLLED";
 
 export type AppNotification = {
   id: string;
@@ -58,6 +62,7 @@ export type AppNotification = {
   assetDocumentId: string | null;
   assetId: string | null;
   policyDocumentId: string | null;
+  onboardingCandidateId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -236,6 +241,20 @@ export function helpdeskTicketHref(
 
 export function isAssetWarrantyNotification(type: NotificationType) {
   return type === "ASSET_WARRANTY_EXPIRING";
+}
+
+export function isOnboardingNotification(type: NotificationType) {
+  return (
+    type === "ONBOARDING_SUBMITTED" ||
+    type === "ONBOARDING_CONFIRMED" ||
+    type === "ONBOARDING_ASSETS_READY" ||
+    type === "ONBOARDING_ENROLLED"
+  );
+}
+
+export function onboardingNotificationHref(candidateId: string | null | undefined) {
+  if (!candidateId) return "/recruitment";
+  return `/recruitment?id=${candidateId}`;
 }
 
 /** Warranty expiry alerts go to DI; open the IT asset drawer. */

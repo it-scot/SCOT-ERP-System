@@ -10,6 +10,7 @@ import { cvFileToDataUrl, downloadFromUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { formatProfileDate, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
+import { OnboardingDocuments } from "@/components/erp/profile/OnboardingDocuments";
 
 export function ProfileFiles({
   user,
@@ -117,6 +118,7 @@ export function ProfileFiles({
           </p>
         </div>
       )}
+      <OnboardingDocuments documents={user.employeeDocuments} />
     </motion.section>
   );
 }

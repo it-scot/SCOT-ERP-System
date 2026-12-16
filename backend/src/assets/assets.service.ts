@@ -719,6 +719,16 @@ export class AssetsService {
       );
     }
 
+    const onboardingHold = await this.prisma.onboardingAssetHold.findFirst({
+      where: { assetId, releasedAt: null, convertedAt: null },
+      select: { id: true },
+    });
+    if (onboardingHold) {
+      throw new BadRequestException(
+        'This asset is held for an upcoming employee. Release that hold first.',
+      );
+    }
+
     if (dto.isTemporary && asset.status !== AssetStatus.AVAILABLE) {
       throw new BadRequestException(
         'Temporary replacements must be AVAILABLE assets',

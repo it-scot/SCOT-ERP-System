@@ -234,6 +234,10 @@ export function StaffFormDialog({
   saving,
   onCreate,
   onUpdate,
+  createTitle,
+  createDescription,
+  submitLabel,
+  prefill,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -242,6 +246,17 @@ export function StaffFormDialog({
   saving: boolean;
   onCreate: (payload: CreateStaffPayload) => Promise<unknown>;
   onUpdate: (payload: StaffWritePayload) => Promise<unknown>;
+  createTitle?: string;
+  createDescription?: string;
+  submitLabel?: string;
+  prefill?: {
+    firstName?: string;
+    lastName?: string;
+    fullName?: string;
+    dateOfBirth?: string;
+    joinedAt?: string;
+    personalEmail?: string;
+  };
 }) {
   const { data: departments = [] } = useDepartments();
   const { data: designations = [] } = useDesignations();
@@ -322,7 +337,15 @@ export function StaffFormDialog({
     setAddingDesignation(false);
     setNewDesignation("");
     if (!editing) {
-      setForm(emptyForm);
+      setForm({
+        ...emptyForm,
+        firstName: prefill?.firstName ?? "",
+        lastName: prefill?.lastName ?? "",
+        fullName: prefill?.fullName ?? "",
+        dateOfBirth: prefill?.dateOfBirth ?? "",
+        joinedAt: prefill?.joinedAt ?? "",
+        personalEmail: prefill?.personalEmail ?? "",
+      });
       lastAutoStaffId.current = "";
       return;
     }
@@ -750,11 +773,12 @@ export function StaffFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="shrink-0 border-b border-slate-200/80 px-6 py-4 dark:border-slate-700">
-          <DialogTitle>{editing ? "Edit staff" : "Add staff"}</DialogTitle>
+          <DialogTitle>{editing ? "Edit staff" : createTitle ?? "Add staff"}</DialogTitle>
           <DialogDescription>
             {editing
               ? "Choose Employment Status first, then Staff ID. Changing Staff ID asks for confirmation on Next. Role headcount limits apply (see Settings)."
-              : "Choose Employment Status first — Staff ID uses numbers or T# from that status. Prefills the next ID (editable); blank still auto-assigns on save. Role headcount limits apply (see Settings)."}
+              : createDescription ??
+                "Choose Employment Status first — Staff ID uses numbers or T# from that status. Prefills the next ID (editable); blank still auto-assigns on save. Role headcount limits apply (see Settings)."}
           </DialogDescription>
         </DialogHeader>
 
@@ -1733,7 +1757,7 @@ export function StaffFormDialog({
                 onClick={() => submit()}
                 className="btn-primary h-9 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
-                {saving ? "Saving…" : editing ? "Save changes" : "Create staff"}
+                {saving ? "Saving…" : editing ? "Save changes" : submitLabel ?? "Create staff"}
               </WriteButton>
             ) : (
               <WriteButton

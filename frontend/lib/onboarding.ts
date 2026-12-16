@@ -1,0 +1,228 @@
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { CreateStaffPayload, EmployeeDocumentKind, Role } from "@/lib/users";
+
+export type OnboardingStatus =
+  | "INVITED"
+  | "SUBMITTED"
+  | "CONFIRMED"
+  | "ENROLLED"
+  | "CANCELLED";
+
+export type OnboardingDocument = {
+  id: string;
+  kind: EmployeeDocumentKind;
+  fileName: string;
+  fileUrl?: string;
+  createdAt: string;
+};
+
+export type OnboardingAssetHold = {
+  id: string;
+  notes: string | null;
+  assignedAt: string;
+  releasedAt: string | null;
+  convertedAt: string | null;
+  assignmentId: string | null;
+  asset: {
+    id: string;
+    assetCode: string;
+    name: string;
+    type: string;
+    category: string;
+    status: string;
+    condition: string;
+  };
+  assignedBy: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+  };
+};
+
+export type OnboardingCandidate = {
+  id: string;
+  token?: string;
+  status: OnboardingStatus;
+  expectedName: string | null;
+  expectedEmail: string | null;
+  joiningDate: string;
+  notes: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  fullName: string | null;
+  dateOfBirth: string | null;
+  submittedAt: string | null;
+  confirmedAt: string | null;
+  enrolledAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  enrolledUserId: string | null;
+  displayName: string;
+  documentCount: number;
+  documents: OnboardingDocument[];
+  assetHolds: OnboardingAssetHold[];
+  createdBy: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+  };
+  enrolledUser: {
+    id: string;
+    email: string;
+    employeeId: string | null;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+  } | null;
+};
+
+export type PublicOnboardingInvite = {
+  status: OnboardingStatus;
+  expectedName: string | null;
+  joiningDate: string;
+  firstName: string | null;
+  lastName: string | null;
+  fullName: string | null;
+  dateOfBirth: string | null;
+  submittedAt: string | null;
+  maxDocumentSizeMB: number;
+  documents: OnboardingDocument[];
+  open: boolean;
+};
+
+export const ONBOARDING_STATUS_LABELS: Record<OnboardingStatus, string> = {
+  INVITED: "Invited",
+  SUBMITTED: "Submitted",
+  CONFIRMED: "Confirmed",
+  ENROLLED: "Enrolled",
+  CANCELLED: "Cancelled",
+};
+
+export const DOCUMENT_KIND_LABELS: Record<EmployeeDocumentKind, string> = {
+  NIC: "NIC scan copy",
+  BIRTH_CERTIFICATE: "Birth certificate",
+  POLICE_REPORT: "Police report",
+  MEDICAL_REPORT: "Medical report",
+  EDUCATION_CERTIFICATE: "Education certificates",
+  BANK_PASSBOOK: "Bank passbook",
+  CV: "CV",
+  SERVICE_LETTER: "Service letters",
+};
+
+export const PUBLIC_DOCUMENT_FIELDS: Array<{
+  kind: EmployeeDocumentKind;
+  required: boolean;
+  multiple: boolean;
+  hint: string;
+}> = [
+  { kind: "NIC", required: true, multiple: false, hint: "JPG, PNG, WEBP, or PDF" },
+  { kind: "BIRTH_CERTIFICATE", required: true, multiple: false, hint: "JPG, PNG, WEBP, or PDF" },
+  { kind: "POLICE_REPORT", required: false, multiple: false, hint: "Optional · JPG, PNG, WEBP, or PDF" },
+  { kind: "MEDICAL_REPORT", required: true, multiple: false, hint: "JPG, PNG, WEBP, or PDF" },
+  { kind: "EDUCATION_CERTIFICATE", required: true, multiple: true, hint: "One or more files" },
+  { kind: "BANK_PASSBOOK", required: true, multiple: false, hint: "Passbook photo or PDF" },
+  { kind: "CV", required: true, multiple: false, hint: "PDF, DOC, or DOCX" },
+  { kind: "SERVICE_LETTER", required: true, multiple: true, hint: "One or more files" },
+];
+
+export const SCAN_ACCEPT =
+  "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,application/pdf,.pdf";
+export const CV_ACCEPT =
+  "application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+export function fetchOnboardingList(params: {
+  actorRole: Role;
+  actorUserId: string;
+  search?: string;
+  status?: string;
+}) {
+  return apiGet<OnboardingCandidate[]>("/onboarding", {
+    actorRole: params.actorRole,
+    actorUserId: params.actorUserId,
+    search: params.search,
+    status: params.status,
+  });
+}
+
+export function fetchOnboardingDetail(id: string, actorRole: Role, actorUserId: string) {
+  return apiGet<OnboardingCandidate>(`/onboarding/${id}`, { actorRole, actorUserId });
+}
+
+export function createOnboardingInvite(payload: {
+  expectedName?: string;
+  expectedEmail?: string;
+  joiningDate: string;
+  notes?: string;
+  actorRole: Role;
+  actorUserId: string;
+}) {
+  return apiPost<OnboardingCandidate>("/onboarding/invites", payload);
+}
+
+export function confirmOnboarding(id: string, actorRole: Role, actorUserId: string) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/confirm`, { actorRole, actorUserId });
+}
+
+export function cancelOnboarding(id: string, actorRole: Role, actorUserId: string) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/cancel`, { actorRole, actorUserId });
+}
+
+export function enrollOnboarding(id: string, payload: CreateStaffPayload & { actorUserId: string }) {
+  return apiPost<{ candidate: OnboardingCandidate; user: { id: string; email: string } }>(
+    `/onboarding/${id}/enroll`,
+    payload,
+  );
+}
+
+export function assignOnboardingAsset(
+  id: string,
+  payload: { assetId: string; notes?: string; actorRole: Role; actorUserId: string },
+) {
+  return apiPost<OnboardingCandidate>(`/onboarding/${id}/assets`, payload);
+}
+
+export function releaseOnboardingAsset(
+  id: string,
+  holdId: string,
+  actorRole: Role,
+  actorUserId: string,
+) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/assets/${holdId}/return`, {
+    actorRole,
+    actorUserId,
+  });
+}
+
+export function fetchPublicOnboarding(token: string) {
+  return apiGet<PublicOnboardingInvite>(`/onboarding/public/${token}`);
+}
+
+export function savePublicOnboardingProfile(
+  token: string,
+  payload: { firstName: string; lastName: string; fullName: string; dateOfBirth: string },
+) {
+  return apiPost<PublicOnboardingInvite>(`/onboarding/public/${token}/profile`, payload);
+}
+
+export function uploadPublicOnboardingDocument(
+  token: string,
+  payload: { kind: EmployeeDocumentKind; fileName: string; fileUrl: string },
+) {
+  return apiPost<PublicOnboardingInvite>(`/onboarding/public/${token}/documents`, payload);
+}
+
+export function deletePublicOnboardingDocument(token: string, documentId: string) {
+  return apiDelete<PublicOnboardingInvite>(`/onboarding/public/${token}/documents/${documentId}`);
+}
+
+export function completePublicOnboarding(token: string) {
+  return apiPost<PublicOnboardingInvite>(`/onboarding/public/${token}/complete`, {});
+}
+
+export function onboardingLink(token: string) {
+  if (typeof window === "undefined") return `/onboarding/${token}`;
+  return `${window.location.origin}/onboarding/${token}`;
+}

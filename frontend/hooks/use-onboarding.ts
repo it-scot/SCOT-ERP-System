@@ -1,0 +1,256 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { assetKeys } from "@/hooks/use-assets";
+import { userKeys } from "@/hooks/use-users";
+import {
+  assignOnboardingAsset,
+  cancelOnboarding,
+  completePublicOnboarding,
+  confirmOnboarding,
+  createOnboardingInvite,
+  deletePublicOnboardingDocument,
+  enrollOnboarding,
+  fetchOnboardingDetail,
+  fetchOnboardingList,
+  fetchPublicOnboarding,
+  releaseOnboardingAsset,
+  savePublicOnboardingProfile,
+  uploadPublicOnboardingDocument,
+  type OnboardingCandidate,
+} from "@/lib/onboarding";
+import type { CreateStaffPayload, EmployeeDocumentKind, Role } from "@/lib/users";
+
+export const onboardingKeys = {
+  all: ["onboarding"] as const,
+  list: (actorUserId: string, search?: string, status?: string) =>
+    ["onboarding", "list", actorUserId, search ?? "", status ?? "ALL"] as const,
+  detail: (id: string) => ["onboarding", "detail", id] as const,
+  public: (token: string) => ["onboarding", "public", token] as const,
+};
+
+function invalidateOnboarding(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: onboardingKeys.all });
+}
+
+export function useOnboardingList(
+  actorUserId: string | null,
+  actorRole: Role | null,
+  filters?: { search?: string; status?: string },
+) {
+  return useQuery({
+    queryKey: onboardingKeys.list(actorUserId ?? "", filters?.search, filters?.status),
+    queryFn: () =>
+      fetchOnboardingList({
+        actorUserId: actorUserId!,
+        actorRole: actorRole!,
+        search: filters?.search,
+        status: filters?.status,
+      }),
+    enabled: Boolean(actorUserId && actorRole),
+  });
+}
+
+export function useOnboardingDetail(
+  id: string | null,
+  actorUserId: string | null,
+  actorRole: Role | null,
+) {
+  return useQuery({
+    queryKey: onboardingKeys.detail(id ?? ""),
+    queryFn: () => fetchOnboardingDetail(id!, actorRole!, actorUserId!),
+    enabled: Boolean(id && actorUserId && actorRole),
+  });
+}
+
+export function useCreateOnboardingInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createOnboardingInvite,
+    onSuccess: () => {
+      invalidateOnboarding(queryClient);
+      toast.success("Onboarding link created");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not create link");
+    },
+  });
+}
+
+export function useConfirmOnboarding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      actorRole: Role;
+      actorUserId: string;
+    }) => confirmOnboarding(id, actorRole, actorUserId),
+    onSuccess: () => {
+      invalidateOnboarding(queryClient);
+      toast.success("Application confirmed");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not confirm");
+    },
+  });
+}
+
+export function useCancelOnboarding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      actorRole: Role;
+      actorUserId: string;
+    }) => cancelOnboarding(id, actorRole, actorUserId),
+    onSuccess: () => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      toast.success("Invitation cancelled");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not cancel");
+    },
+  });
+}
+
+export function useEnrollOnboarding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: CreateStaffPayload & { actorUserId: string };
+    }) => enrollOnboarding(id, payload),
+    onSuccess: () => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      toast.success("Employee enrolled");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not enroll");
+    },
+  });
+}
+
+export function useAssignOnboardingAsset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      assetId,
+      notes,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      assetId: string;
+      notes?: string;
+      actorRole: Role;
+      actorUserId: string;
+    }) => assignOnboardingAsset(id, { assetId, notes, actorRole, actorUserId }),
+    onSuccess: (row: OnboardingCandidate) => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      void queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("IT asset held for this joiner");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not hold asset");
+    },
+  });
+}
+
+export function useReleaseOnboardingAsset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      holdId,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      holdId: string;
+      actorRole: Role;
+      actorUserId: string;
+    }) => releaseOnboardingAsset(id, holdId, actorRole, actorUserId),
+    onSuccess: () => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      toast.success("Asset hold released");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not release asset");
+    },
+  });
+}
+
+export function usePublicOnboarding(token: string) {
+  return useQuery({
+    queryKey: onboardingKeys.public(token),
+    queryFn: () => fetchPublicOnboarding(token),
+    enabled: Boolean(token),
+    retry: false,
+  });
+}
+
+export function useSavePublicOnboardingProfile(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      firstName: string;
+      lastName: string;
+      fullName: string;
+      dateOfBirth: string;
+    }) => savePublicOnboardingProfile(token, payload),
+    onSuccess: (data) => {
+      queryClient.setQueryData(onboardingKeys.public(token), data);
+    },
+  });
+}
+
+export function useUploadPublicOnboardingDocument(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      kind: EmployeeDocumentKind;
+      fileName: string;
+      fileUrl: string;
+    }) => uploadPublicOnboardingDocument(token, payload),
+    onSuccess: (data) => {
+      queryClient.setQueryData(onboardingKeys.public(token), data);
+    },
+  });
+}
+
+export function useDeletePublicOnboardingDocument(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (documentId: string) => deletePublicOnboardingDocument(token, documentId),
+    onSuccess: (data) => {
+      queryClient.setQueryData(onboardingKeys.public(token), data);
+    },
+  });
+}
+
+export function useCompletePublicOnboarding(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => completePublicOnboarding(token),
+    onSuccess: (data) => {
+      queryClient.setQueryData(onboardingKeys.public(token), data);
+      toast.success("Application submitted");
+    },
+  });
+}

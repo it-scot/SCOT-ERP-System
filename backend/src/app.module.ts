@@ -25,8 +25,10 @@ import { PoliciesModule } from './policies/policies.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { HolidaysModule } from './holidays/holidays.module';
 import { ShiftsModule } from './shifts/shifts.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
 import {
   isChatMessageRequest,
+  isOnboardingPublicWrite,
   isStrictRateLimitedRequest,
   WriteThrottlerGuard,
 } from './throttler/write-throttler.guard';
@@ -35,7 +37,20 @@ import {
   imports: [
     ThrottlerModule.forRoot({
       throttlers: [
-        { name: 'write', ttl: 10_000, limit: 5 },
+        {
+          name: 'write',
+          ttl: 10_000,
+          limit: 5,
+          skipIf: (context) => {
+            if (context.getType() !== 'http') return true;
+            const req = context.switchToHttp().getRequest<{
+              method?: string;
+              originalUrl?: string;
+              url?: string;
+            }>();
+            return isOnboardingPublicWrite(req.method, req.originalUrl ?? req.url);
+          },
+        },
         {
           name: 'chat',
           ttl: 1_000,
@@ -67,6 +82,20 @@ import {
             );
           },
         },
+        {
+          name: 'onboarding',
+          ttl: 60_000,
+          limit: 40,
+          skipIf: (context) => {
+            if (context.getType() !== 'http') return true;
+            const req = context.switchToHttp().getRequest<{
+              method?: string;
+              originalUrl?: string;
+              url?: string;
+            }>();
+            return !isOnboardingPublicWrite(req.method, req.originalUrl ?? req.url);
+          },
+        },
       ],
     }),
     PrismaModule,
@@ -87,6 +116,7 @@ import {
     BookingsModule,
     HolidaysModule,
     ShiftsModule,
+    OnboardingModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],
   providers: [

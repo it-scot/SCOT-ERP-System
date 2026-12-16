@@ -53,6 +53,7 @@ function toNotification(value: unknown): AppNotification | null {
     assetDocumentId: readString(row.assetDocumentId),
     assetId: readString(row.assetId),
     policyDocumentId: readString(row.policyDocumentId),
+    onboardingCandidateId: readString(row.onboardingCandidateId),
     isRead: row.isRead,
     createdAt,
     ticket,

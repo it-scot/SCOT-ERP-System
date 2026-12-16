@@ -24,6 +24,8 @@ export const TICKET_DATA_MIMES = [
   'application/pdf',
 ] as const;
 
+export const ONBOARDING_SCAN_DATA_MIMES = TICKET_DATA_MIMES;
+
 /**
  * Non-empty values must be a `data:<mime>;base64,...` URL whose mime is allowed.
  * `null` and `""` pass so callers can clear an optional file.

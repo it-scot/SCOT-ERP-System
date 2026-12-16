@@ -30,6 +30,9 @@ export const TICKET_ATTACHMENT_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
+export const ONBOARDING_SCAN_EXTENSIONS = TICKET_ATTACHMENT_EXTENSIONS;
+export const ONBOARDING_SCAN_MIME_TYPES = TICKET_ATTACHMENT_MIME_TYPES;
+
 export type UploadKind = 'photo' | 'document';
 
 export function fileExtension(fileName: string) {
@@ -77,6 +80,41 @@ export function assertUpload(options: {
     if (parsed.bytes > maxBytes) {
       throw new BadRequestException(
         `${options.kind === 'photo' ? 'Photos' : 'Documents'} must be ${options.maxSizeMB} MB or smaller`,
+      );
+    }
+  }
+}
+
+export function assertOnboardingFile(options: {
+  kind: 'scan' | 'cv';
+  fileName?: string | null;
+  dataUrl?: string | null;
+  maxSizeMB: number;
+}) {
+  if (options.kind === 'cv') {
+    assertUpload({
+      kind: 'document',
+      fileName: options.fileName,
+      dataUrl: options.dataUrl,
+      maxSizeMB: options.maxSizeMB,
+    });
+    return;
+  }
+
+  const ext = options.fileName ? fileExtension(options.fileName) : '';
+  if (options.fileName && ext && !ONBOARDING_SCAN_EXTENSIONS.has(ext)) {
+    throw new BadRequestException('Scans must be JPG, PNG, WEBP, or PDF');
+  }
+
+  const parsed = options.dataUrl ? parseDataUrl(options.dataUrl) : null;
+  if (parsed) {
+    if (parsed.mime && !ONBOARDING_SCAN_MIME_TYPES.has(parsed.mime)) {
+      throw new BadRequestException('Scans must be JPG, PNG, WEBP, or PDF');
+    }
+    const maxBytes = Math.round(options.maxSizeMB * 1024 * 1024);
+    if (parsed.bytes > maxBytes) {
+      throw new BadRequestException(
+        `Files must be ${options.maxSizeMB} MB or smaller`,
       );
     }
   }

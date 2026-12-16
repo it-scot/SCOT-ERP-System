@@ -205,6 +205,25 @@ export type UserDetail = UserListItem & {
     isActive?: boolean;
   } | null;
   workSchedules?: WorkSchedule[];
+  employeeDocuments?: EmployeeDocument[];
+};
+
+export type EmployeeDocumentKind =
+  | "NIC"
+  | "BIRTH_CERTIFICATE"
+  | "POLICE_REPORT"
+  | "MEDICAL_REPORT"
+  | "EDUCATION_CERTIFICATE"
+  | "BANK_PASSBOOK"
+  | "CV"
+  | "SERVICE_LETTER";
+
+export type EmployeeDocument = {
+  id: string;
+  kind: EmployeeDocumentKind;
+  fileName: string;
+  fileUrl: string;
+  createdAt: string;
 };
 
 export type UpdateProfilePayload = {

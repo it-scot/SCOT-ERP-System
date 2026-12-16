@@ -198,6 +198,29 @@ enum NotificationType {
   POLICY_UPLOADED
   POLICY_APPROVED
   POLICY_REJECTED
+  ONBOARDING_SUBMITTED
+  ONBOARDING_CONFIRMED
+  ONBOARDING_ASSETS_READY
+  ONBOARDING_ENROLLED
+}
+
+enum OnboardingStatus {
+  INVITED
+  SUBMITTED
+  CONFIRMED
+  ENROLLED
+  CANCELLED
+}
+
+enum OnboardingDocumentKind {
+  NIC
+  BIRTH_CERTIFICATE
+  POLICE_REPORT
+  MEDICAL_REPORT
+  EDUCATION_CERTIFICATE
+  BANK_PASSBOOK
+  CV
+  SERVICE_LETTER
 }
 
 enum AssetDocumentType {
@@ -443,6 +466,11 @@ model User {
   bookings                      Booking[]
   bookingsBookedFor             BookingBookedFor[]   @relation("BookingBookedForUser")
   managedHolidaysCreated        ManagedHoliday[]     @relation("ManagedHolidayCreator")
+  onboardingInvitesCreated      OnboardingCandidate[] @relation("OnboardingCreator")
+  onboardingConfirmed           OnboardingCandidate[] @relation("OnboardingConfirmer")
+  onboardingEnrolled            OnboardingCandidate?  @relation("OnboardingEnrolledUser")
+  employeeDocuments             EmployeeDocument[]
+  onboardingAssetHoldsAssigned  OnboardingAssetHold[] @relation("OnboardingHoldAssigner")
 
   @@map("users")
 }
@@ -814,6 +842,8 @@ model Notification {
   assetId              String?
   policyDocument       PolicyDocument?     @relation(fields: [policyDocumentId], references: [id], onDelete: SetNull)
   policyDocumentId     String?
+  onboardingCandidate  OnboardingCandidate? @relation(fields: [onboardingCandidateId], references: [id], onDelete: SetNull)
+  onboardingCandidateId String?
   isRead               Boolean             @default(false)
   createdAt            DateTime            @default(now())
 
@@ -900,6 +930,7 @@ model Asset {
   movements            AssetMovement[]
   scotSeals            ScotWarrantySeal[]
   notifications        Notification[]
+  onboardingHolds      OnboardingAssetHold[]
 
   @@index([category, status])
   @@index([managedBy, status])
@@ -1387,4 +1418,85 @@ model ManagedHoliday {
   @@index([createdById])
   @@index([disableBooking, date])
   @@map("managed_holidays")
+}
+
+/// Pre-hire candidate invited by HR. Enroll creates the ERP user.
+model OnboardingCandidate {
+  id              String           @id @default(cuid())
+  token           String           @unique
+  status          OnboardingStatus @default(INVITED)
+  expectedName    String?
+  expectedEmail   String?
+  joiningDate     DateTime         @db.Date
+  notes           String?
+  firstName       String?
+  lastName        String?
+  fullName        String?
+  dateOfBirth     DateTime?        @db.Date
+  submittedAt     DateTime?
+  confirmedAt     DateTime?
+  enrolledAt      DateTime?
+  cancelledAt     DateTime?
+  createdBy       User             @relation("OnboardingCreator", fields: [createdById], references: [id])
+  createdById     String
+  confirmedBy     User?            @relation("OnboardingConfirmer", fields: [confirmedById], references: [id])
+  confirmedById   String?
+  enrolledUser    User?            @relation("OnboardingEnrolledUser", fields: [enrolledUserId], references: [id])
+  enrolledUserId  String?          @unique
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  documents       OnboardingDocument[]
+  assetHolds      OnboardingAssetHold[]
+  notifications   Notification[]
+
+  @@index([status, joiningDate])
+  @@index([createdById])
+  @@map("onboarding_candidates")
+}
+
+model OnboardingDocument {
+  id          String                 @id @default(cuid())
+  candidate   OnboardingCandidate    @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidateId String
+  kind        OnboardingDocumentKind
+  fileUrl     String
+  fileName    String
+  createdAt   DateTime               @default(now())
+
+  @@index([candidateId, kind])
+  @@map("onboarding_documents")
+}
+
+/// Files copied onto the enrolled staff profile.
+model EmployeeDocument {
+  id        String                 @id @default(cuid())
+  user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  kind      OnboardingDocumentKind
+  fileUrl   String
+  fileName  String
+  createdAt DateTime               @default(now())
+
+  @@index([userId, kind])
+  @@map("employee_documents")
+}
+
+/// IT asset reserved for an upcoming employee before enroll.
+model OnboardingAssetHold {
+  id           String               @id @default(cuid())
+  candidate    OnboardingCandidate  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidateId  String
+  asset        Asset                @relation(fields: [assetId], references: [id])
+  assetId      String
+  assignedBy   User                 @relation("OnboardingHoldAssigner", fields: [assignedById], references: [id])
+  assignedById String
+  notes        String?
+  assignedAt   DateTime             @default(now())
+  releasedAt   DateTime?
+  convertedAt  DateTime?
+  assignmentId String?
+
+  @@index([candidateId, releasedAt])
+  @@index([assetId, releasedAt])
+  @@map("onboarding_asset_holds")
 }

@@ -244,6 +244,11 @@ export function canManageCampusHolidays(view: DashboardView) {
   return view === "HR";
 }
 
+/** Onboarding/Offboarding — HR reviews and enrolls; DI holds IT assets. */
+export function canAccessRecruitment(view: DashboardView) {
+  return view === "HR" || view === "DI";
+}
+
 /** Booking lead times — DI Settings only. */
 export function canManageBookingLeadTimes(view: DashboardView) {
   return view === "DI";

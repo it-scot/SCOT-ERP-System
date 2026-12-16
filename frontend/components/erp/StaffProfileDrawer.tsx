@@ -18,6 +18,7 @@ import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { OnboardingDocuments } from "@/components/erp/profile/OnboardingDocuments";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
@@ -278,16 +279,19 @@ export function StaffProfileDrawer({
                     </div>
                   </Section>
 
-                  {detail?.cvUrl && (
+                  {(detail?.cvUrl || (detail?.employeeDocuments?.length ?? 0) > 0) && (
                     <Section icon={FileText} title="Documents">
-                      <a
-                        href={detail.cvUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                      >
-                        Open CV
-                      </a>
+                      {detail?.cvUrl && (
+                        <a
+                          href={detail.cvUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                        >
+                          Open CV
+                        </a>
+                      )}
+                      <OnboardingDocuments documents={detail?.employeeDocuments} />
                     </Section>
                   )}
 

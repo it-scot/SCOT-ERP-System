@@ -25,7 +25,9 @@ import {
   isLeaveNotification,
   isLeaveApprovalsNotification,
   isLeaveHrInfoNotification,
+  isOnboardingNotification,
   isPolicyNotification,
+  onboardingNotificationHref,
   isProcurementNotification,
   isTaskNotification,
   leaveApprovalsHref,
@@ -182,6 +184,13 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (isAssetWarrantyNotification(item.type)) {
                       setView("DI");
                       router.push(assetWarrantyNotificationHref(item.assetId));
+                      return;
+                    }
+                    if (item.onboardingCandidateId || isOnboardingNotification(item.type)) {
+                      const role = actor.user?.role ?? null;
+                      if (role === "HR") setView("HR");
+                      if (role === "DI") setView("DI");
+                      router.push(onboardingNotificationHref(item.onboardingCandidateId));
                       return;
                     }
                     if (!item.ticketId) return;

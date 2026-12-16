@@ -27,6 +27,16 @@ export function isChatMessageRequest(
  * Stricter bucket for upload-heavy and future auth routes.
  * GET remains unlimited via shouldSkip.
  */
+export function isOnboardingPublicWrite(
+  method: string | undefined,
+  url: string | undefined,
+): boolean {
+  const verb = method?.toUpperCase() ?? '';
+  if (READ_METHODS.has(verb)) return false;
+  const path = (url ?? '').split('?')[0] ?? '';
+  return /\/onboarding\/public\//.test(path);
+}
+
 export function isStrictRateLimitedRequest(
   method: string | undefined,
   url: string | undefined,

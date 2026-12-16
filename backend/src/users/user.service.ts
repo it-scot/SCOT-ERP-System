@@ -140,6 +140,16 @@ const detailSelect = {
     },
     orderBy: { dayOfWeek: 'asc' },
   },
+  employeeDocuments: {
+    select: {
+      id: true,
+      kind: true,
+      fileName: true,
+      fileUrl: true,
+      createdAt: true,
+    },
+    orderBy: [{ kind: 'asc' as const }, { createdAt: 'asc' as const }],
+  },
 } satisfies Prisma.UserSelect;
 
 @Injectable()
