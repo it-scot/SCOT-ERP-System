@@ -20,6 +20,7 @@ import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { OnboardingDocuments } from "@/components/erp/profile/OnboardingDocuments";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
+import { SalarySlips } from "@/components/erp/profile/SalarySlips";
 import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
   AlertDialog,
@@ -309,6 +310,15 @@ export function StaffProfileDrawer({
                       deleteLetter.mutateAsync({ id: letter.id, actorRole: view })
                     }
                   />
+
+                  {view === "HR" && actor.user?.id && (
+                    <SalarySlips
+                      user={profile}
+                      actorId={actor.user.id}
+                      actorRole={actor.user.role}
+                      canUpload
+                    />
+                  )}
                 </>
               )}
             </>
