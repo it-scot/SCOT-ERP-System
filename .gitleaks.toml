@@ -12,4 +12,6 @@ regexes = [
 paths = [
   '''CHANGELOG_STATE\.md''',
   '''scripts/check-secrets\.mjs''',
+  '''backend/README\.md''',
+  '''backend/prisma/seed/classroom-bookings\.ts''',
 ]

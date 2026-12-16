@@ -22,3 +22,35 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:javascript-typescript
+          upload: never
+          output: codeql-results
+      - name: Report CodeQL findings
+        run: |
+          node --input-type=module <<'EOF'
+          import { readdirSync, readFileSync } from "node:fs";
+          import { join } from "node:path";
+
+          const dir = "codeql-results";
+          const files = readdirSync(dir).filter((name) => name.endsWith(".sarif"));
+          let count = 0;
+
+          for (const file of files) {
+            const sarif = JSON.parse(readFileSync(join(dir, file), "utf8"));
+            for (const run of sarif.runs ?? []) {
+              for (const result of run.results ?? []) {
+                count += 1;
+                const location = result.locations?.[0]?.physicalLocation;
+                const path = location?.artifactLocation?.uri ?? "unknown";
+                const line = location?.region?.startLine ?? "?";
+                console.log(`${result.ruleId} ${path}:${line}`);
+              }
+            }
+          }
+
+          if (count > 0) {
+            console.error(`CodeQL reported ${count} findings`);
+            process.exit(1);
+          }
+
+          console.log("CodeQL reported no findings");
+          EOF

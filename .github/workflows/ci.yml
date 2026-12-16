@@ -111,7 +111,7 @@ jobs:
           docker build -t scot-erp-backend:ci ./backend
           docker build -t scot-erp-frontend:ci --build-arg NEXT_PUBLIC_API_URL=http://127.0.0.1/api ./frontend
       - name: Scan backend image
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: scot-erp-backend:ci
@@ -120,7 +120,7 @@ jobs:
           exit-code: "1"
           format: table
       - name: Scan frontend image
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: scot-erp-frontend:ci
