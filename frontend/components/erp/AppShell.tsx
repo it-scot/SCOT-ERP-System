@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Armchair,
   BarChart3,
@@ -37,6 +37,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { themeForPath } from "@/lib/page-theme";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useTheme } from "@/components/erp/ThemeProvider";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -655,7 +656,15 @@ function StaffShell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        <main className="flex-1 p-6 lg:p-8">{children}</main>
+        <motion.main
+          key={path}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: "easeOut" }}
+          className={cn("page-stage flex-1 p-6 lg:p-8", themeForPath(path).canvas)}
+        >
+          {children}
+        </motion.main>
       </div>
     </div>
   );
@@ -670,15 +679,73 @@ export function PageHeader({
   title: string;
   children?: ReactNode;
 }) {
+  const path = usePathname();
+  const theme = themeForPath(path);
+  const onNavy = theme.banner.includes("from-[#071b3c]");
+
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p className="text-xs font-medium tracking-wider text-steel uppercase dark:text-primary">{eyebrow}</p>
-        <h1 className="mt-1 font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          {title}
-        </h1>
+    <div
+      className={cn(
+        "mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-4 py-4 shadow-sm sm:px-5",
+        theme.banner,
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <MotionMark icon={theme.icon} className={theme.mark} />
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "text-xs font-medium tracking-wider uppercase",
+              onNavy ? "text-[#f4b700]" : "text-steel dark:text-primary",
+            )}
+          >
+            {eyebrow}
+          </p>
+          <h1
+            className={cn(
+              "mt-1 font-sans text-2xl font-bold tracking-tight",
+              onNavy ? "text-white" : "text-slate-900 dark:text-slate-100",
+            )}
+          >
+            {title}
+          </h1>
+        </div>
       </div>
       {children}
     </div>
+  );
+}
+
+function MotionMark({
+  icon: Icon,
+  className,
+}: {
+  icon: LucideIcon;
+  className: string;
+}) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.span
+      aria-hidden
+      className={cn(
+        "relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-2xl shadow-sm",
+        className,
+      )}
+      animate={reduce ? undefined : { y: [0, -4, 0] }}
+      transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+    >
+      <motion.span
+        className="absolute inset-1 rounded-xl bg-white/40 dark:bg-white/10"
+        animate={reduce ? undefined : { scale: [0.85, 1.05, 0.85], opacity: [0.35, 0.7, 0.35] }}
+        transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <motion.span
+        animate={reduce ? undefined : { rotate: [0, -8, 8, 0] }}
+        transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
+        className="relative"
+      >
+        <Icon className="size-6" />
+      </motion.span>
+    </motion.span>
   );
 }

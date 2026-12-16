@@ -247,11 +247,17 @@ export function TasksWorkspace() {
       {/* Sticks under the AppShell header (h-16) while the task list scrolls */}
       <div className="sticky top-16 z-20 -mx-6 mt-5 space-y-3 border-b border-slate-200/70 bg-background/95 px-6 py-3 backdrop-blur-md dark:border-border dark:bg-background/90 lg:-mx-8 lg:px-8">
         <div className="inline-flex rounded-xl border bg-card p-1">
-          <TabButton active={activeTab === "tasks"} onClick={() => setTab("tasks")} label="Tasks" />
+          <TabButton
+            active={activeTab === "tasks"}
+            onClick={() => setTab("tasks")}
+            label="Tasks"
+            tone="bg-blue-600 text-white"
+          />
           <TabButton
             active={activeTab === "requests"}
             onClick={() => setTab("requests")}
             label="Requests"
+            tone="bg-violet-600 text-white"
           />
         </div>
 
@@ -487,20 +493,20 @@ function TabButton({
   active,
   onClick,
   label,
+  tone,
 }: {
   active: boolean;
   onClick: () => void;
   label: string;
+  tone: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        "h-9 rounded-lg px-4 text-sm font-medium transition-colors",
-        active
-          ? "bg-navy text-white dark:bg-gold dark:text-navy"
-          : "text-slate-600 hover:bg-muted dark:text-slate-300",
+        "h-9 rounded-lg px-4 text-sm font-medium transition-all",
+        active ? tone : "text-slate-600 hover:bg-muted dark:text-slate-300",
       )}
     >
       {label}

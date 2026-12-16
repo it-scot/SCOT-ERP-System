@@ -18,12 +18,32 @@ import { useUpdateProfile } from "@/hooks/use-users";
 import { cn } from "@/lib/utils";
 
 const BASE_TABS = [
-  { id: "overview", label: "Overview", icon: UserRound },
-  { id: "files", label: "Files", icon: FileText },
-  { id: "letters", label: "Letters", icon: Mail },
+  {
+    id: "overview",
+    label: "Overview",
+    icon: UserRound,
+    active: "bg-[#071b3c] text-white shadow-sm",
+  },
+  {
+    id: "files",
+    label: "Files",
+    icon: FileText,
+    active: "bg-amber-500 text-white shadow-sm",
+  },
+  {
+    id: "letters",
+    label: "Letters",
+    icon: Mail,
+    active: "bg-violet-600 text-white shadow-sm",
+  },
 ] as const;
 
-const ASSETS_TAB = { id: "assets", label: "Assets", icon: Package } as const;
+const ASSETS_TAB = {
+  id: "assets",
+  label: "Assets",
+  icon: Package,
+  active: "bg-teal-600 text-white shadow-sm",
+} as const;
 
 type BaseTabId = (typeof BASE_TABS)[number]["id"];
 type TabId = BaseTabId | typeof ASSETS_TAB.id;
@@ -122,11 +142,16 @@ export function MyProfile() {
               className={cn(
                 "relative flex h-10 min-w-[7.5rem] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.01] active:scale-[0.99] sm:flex-none",
                 active
-                  ? "bg-[#071b3c] text-white dark:bg-primary"
+                  ? item.active
                   : "text-slate-600 hover:bg-muted dark:text-slate-300",
               )}
             >
-              <item.icon className="size-4" />
+              <motion.span
+                animate={active ? { rotate: [0, -10, 10, 0], scale: [1, 1.15, 1] } : { scale: 1 }}
+                transition={{ duration: 0.55 }}
+              >
+                <item.icon className="size-4" />
+              </motion.span>
               {item.label}
             </button>
           );
