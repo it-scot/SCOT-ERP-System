@@ -8,6 +8,8 @@ export type AppEnv = {
   bodySizeLimit: string;
   maxImportFileSizeMB: number;
   logLevel: 'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose';
+  clamavHost: string | null;
+  clamavPort: number;
 };
 
 const LOG_LEVELS = [
@@ -111,6 +113,14 @@ export function getEnv(): AppEnv {
   if (cached) return cached;
 
   const nodeEnv = parseNodeEnv(process.env.NODE_ENV);
+  const clamavHost = process.env.CLAMAV_HOST?.trim() || null;
+  const clamavPort = Number(process.env.CLAMAV_PORT?.trim() || '3310');
+  if (nodeEnv === 'production' && !clamavHost) {
+    throw new Error('CLAMAV_HOST is required in production');
+  }
+  if (!Number.isInteger(clamavPort) || clamavPort < 1 || clamavPort > 65535) {
+    throw new Error(`Invalid CLAMAV_PORT: ${process.env.CLAMAV_PORT}`);
+  }
   const env: AppEnv = {
     nodeEnv,
     port: parsePort(process.env.PORT),
@@ -123,6 +133,8 @@ export function getEnv(): AppEnv {
       2,
     ),
     logLevel: parseLogLevel(process.env.LOG_LEVEL, nodeEnv),
+    clamavHost,
+    clamavPort,
   };
 
   cached = env;
@@ -147,7 +159,7 @@ export function validateEnvOnStartup(): AppEnv {
   }
 
   logger.log(
-    `Environment OK (NODE_ENV=${env.nodeEnv}, PORT=${env.port}, CORS=${env.corsOrigins.join(', ')}, BODY_SIZE_LIMIT=${env.bodySizeLimit})`,
+    `Environment OK (NODE_ENV=${env.nodeEnv}, PORT=${env.port}, CORS=${env.corsOrigins.join(', ')}, BODY_SIZE_LIMIT=${env.bodySizeLimit}, CLAMAV=${env.clamavHost ? `${env.clamavHost}:${env.clamavPort}` : 'off'})`,
   );
   return env;
 }

@@ -3,7 +3,7 @@ import './config/load-env';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { IoAdapter } from '@nestjs/platform-socket.io';
-import { json, urlencoded } from 'express';
+import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { nestLogLevels, validateEnvOnStartup } from './config/env';
@@ -20,11 +20,30 @@ async function bootstrap() {
   app.useWebSocketAdapter(new IoAdapter(app));
   app.use(
     helmet({
-      // API serves JSON / data-URLs; CSP is enforced by the Next.js frontend.
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'none'"],
+          baseUri: ["'none'"],
+          formAction: ["'none'"],
+          frameAncestors: ["'none'"],
+          objectSrc: ["'none'"],
+        },
+      },
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'no-referrer' },
     }),
   );
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-XSS-Protection', '0');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=()',
+    );
+    next();
+  });
   app.use(json({ limit: env.bodySizeLimit }));
   app.use(urlencoded({ extended: true, limit: env.bodySizeLimit }));
   app.setGlobalPrefix('api');

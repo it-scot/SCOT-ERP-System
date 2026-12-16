@@ -793,7 +793,7 @@ export class TasksService {
       if (!fileName || !url) {
         throw new BadRequestException('Each attachment needs a file name and file data');
       }
-      assertTicketAttachment({ fileName, dataUrl: url, maxSizeMB });
+      await assertTicketAttachment({ fileName, dataUrl: url, maxSizeMB });
       attachments.push({ url, fileName });
     }
 

@@ -1,4 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
+import {
+  assertSafeFileName,
+  assertSignature,
+  type FileSignature,
+} from './file-signature';
+import { scanForMalware } from './malware-scan';
 
 export const PHOTO_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
 export const DOCUMENT_EXTENSIONS = new Set(['pdf', 'doc', 'docx']);
@@ -41,58 +47,95 @@ export function fileExtension(fileName: string) {
 }
 
 export function parseDataUrl(value: string) {
-  if (!value.startsWith('data:')) {
-    return null;
-  }
-  const header = value.slice(5, value.indexOf(','));
-  const mime = header.split(';')[0]?.toLowerCase() ?? '';
-  const payload = value.slice(value.indexOf(',') + 1);
-  const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
-  const bytes = Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
-  return { mime, bytes };
+  const decoded = decodeDataUrl(value);
+  if (!decoded) return null;
+  return { mime: decoded.mime, bytes: decoded.bytes.length };
 }
 
-export function assertUpload(options: {
+export function decodeDataUrl(value: string) {
+  const comma = value.indexOf(',');
+  if (!value.startsWith('data:') || comma < 6) return null;
+  const header = value.slice(5, comma);
+  const mime = header.split(';')[0]?.trim().toLowerCase() ?? '';
+  const encoding = header.slice(mime.length).replace(/^;/, '').trim().toLowerCase();
+  if (encoding !== 'base64') return null;
+  const payload = value.slice(comma + 1).replace(/\s/g, '');
+  if (!payload || !/^[A-Za-z0-9+/]+=*$/.test(payload)) {
+    throw new BadRequestException('File data is not valid base64');
+  }
+  return { mime, bytes: Buffer.from(payload, 'base64') };
+}
+
+const PHOTO_SIGNATURES: readonly FileSignature[] = ['jpeg', 'png', 'webp'];
+const DOCUMENT_SIGNATURES: readonly FileSignature[] = ['pdf', 'doc', 'docx'];
+const SCAN_SIGNATURES: readonly FileSignature[] = ['jpeg', 'png', 'webp', 'pdf'];
+
+async function assertDataFile(options: {
+  fileName?: string | null;
+  dataUrl?: string | null;
+  maxSizeMB: number;
+  extensions: Set<string>;
+  mimes: Set<string>;
+  signatures: readonly FileSignature[];
+  typeLabel: string;
+  sizeLabel: string;
+}) {
+  if (options.fileName) assertSafeFileName(options.fileName);
+  const ext = options.fileName ? fileExtension(options.fileName) : '';
+  if (options.fileName && ext && !options.extensions.has(ext)) {
+    throw new BadRequestException(options.typeLabel);
+  }
+  if (!options.dataUrl) return;
+
+  const parsed = decodeDataUrl(options.dataUrl);
+  if (!parsed) {
+    throw new BadRequestException('File must be a base64 data URL of an allowed type');
+  }
+  if (parsed.mime && !options.mimes.has(parsed.mime)) {
+    throw new BadRequestException(options.typeLabel);
+  }
+  const maxBytes = Math.round(options.maxSizeMB * 1024 * 1024);
+  if (parsed.bytes.length > maxBytes) {
+    throw new BadRequestException(options.sizeLabel);
+  }
+  assertSignature({
+    fileName: options.fileName,
+    mime: parsed.mime,
+    bytes: parsed.bytes,
+    allowed: options.signatures,
+  });
+  await scanForMalware(parsed.bytes);
+}
+
+export async function assertUpload(options: {
   kind: UploadKind;
   fileName?: string | null;
   dataUrl?: string | null;
   maxSizeMB: number;
 }) {
-  const ext = options.fileName ? fileExtension(options.fileName) : '';
-  const allowedExt =
-    options.kind === 'photo' ? PHOTO_EXTENSIONS : DOCUMENT_EXTENSIONS;
-  const allowedMime =
-    options.kind === 'photo' ? PHOTO_MIME_TYPES : DOCUMENT_MIME_TYPES;
-  const label = options.kind === 'photo' ? 'photo' : 'document';
-  const types =
-    options.kind === 'photo' ? 'JPG, PNG, or WEBP' : 'PDF, DOC, or DOCX';
-
-  if (options.fileName && ext && !allowedExt.has(ext)) {
-    throw new BadRequestException(`That ${label} must be ${types}`);
-  }
-
-  const parsed = options.dataUrl ? parseDataUrl(options.dataUrl) : null;
-  if (parsed) {
-    if (parsed.mime && !allowedMime.has(parsed.mime)) {
-      throw new BadRequestException(`That ${label} must be ${types}`);
-    }
-    const maxBytes = Math.round(options.maxSizeMB * 1024 * 1024);
-    if (parsed.bytes > maxBytes) {
-      throw new BadRequestException(
-        `${options.kind === 'photo' ? 'Photos' : 'Documents'} must be ${options.maxSizeMB} MB or smaller`,
-      );
-    }
-  }
+  const photo = options.kind === 'photo';
+  await assertDataFile({
+    fileName: options.fileName,
+    dataUrl: options.dataUrl,
+    maxSizeMB: options.maxSizeMB,
+    extensions: photo ? PHOTO_EXTENSIONS : DOCUMENT_EXTENSIONS,
+    mimes: photo ? PHOTO_MIME_TYPES : DOCUMENT_MIME_TYPES,
+    signatures: photo ? PHOTO_SIGNATURES : DOCUMENT_SIGNATURES,
+    typeLabel: photo
+      ? 'That photo must be JPG, PNG, or WEBP'
+      : 'That document must be PDF, DOC, or DOCX',
+    sizeLabel: `${photo ? 'Photos' : 'Documents'} must be ${options.maxSizeMB} MB or smaller`,
+  });
 }
 
-export function assertOnboardingFile(options: {
+export async function assertOnboardingFile(options: {
   kind: 'scan' | 'cv';
   fileName?: string | null;
   dataUrl?: string | null;
   maxSizeMB: number;
 }) {
   if (options.kind === 'cv') {
-    assertUpload({
+    await assertUpload({
       kind: 'document',
       fileName: options.fileName,
       dataUrl: options.dataUrl,
@@ -101,45 +144,66 @@ export function assertOnboardingFile(options: {
     return;
   }
 
-  const ext = options.fileName ? fileExtension(options.fileName) : '';
-  if (options.fileName && ext && !ONBOARDING_SCAN_EXTENSIONS.has(ext)) {
-    throw new BadRequestException('Scans must be JPG, PNG, WEBP, or PDF');
-  }
-
-  const parsed = options.dataUrl ? parseDataUrl(options.dataUrl) : null;
-  if (parsed) {
-    if (parsed.mime && !ONBOARDING_SCAN_MIME_TYPES.has(parsed.mime)) {
-      throw new BadRequestException('Scans must be JPG, PNG, WEBP, or PDF');
-    }
-    const maxBytes = Math.round(options.maxSizeMB * 1024 * 1024);
-    if (parsed.bytes > maxBytes) {
-      throw new BadRequestException(
-        `Files must be ${options.maxSizeMB} MB or smaller`,
-      );
-    }
-  }
+  await assertDataFile({
+    fileName: options.fileName,
+    dataUrl: options.dataUrl,
+    maxSizeMB: options.maxSizeMB,
+    extensions: ONBOARDING_SCAN_EXTENSIONS,
+    mimes: ONBOARDING_SCAN_MIME_TYPES,
+    signatures: SCAN_SIGNATURES,
+    typeLabel: 'Scans must be JPG, PNG, WEBP, or PDF',
+    sizeLabel: `Files must be ${options.maxSizeMB} MB or smaller`,
+  });
 }
 
-export function assertTicketAttachment(options: {
+export async function assertTicketAttachment(options: {
   fileName?: string | null;
   dataUrl?: string | null;
   maxSizeMB: number;
 }) {
-  const ext = options.fileName ? fileExtension(options.fileName) : '';
-  if (options.fileName && ext && !TICKET_ATTACHMENT_EXTENSIONS.has(ext)) {
-    throw new BadRequestException('Attachments must be JPG, PNG, WEBP, or PDF');
-  }
+  await assertDataFile({
+    fileName: options.fileName,
+    dataUrl: options.dataUrl,
+    maxSizeMB: options.maxSizeMB,
+    extensions: TICKET_ATTACHMENT_EXTENSIONS,
+    mimes: TICKET_ATTACHMENT_MIME_TYPES,
+    signatures: SCAN_SIGNATURES,
+    typeLabel: 'Attachments must be JPG, PNG, WEBP, or PDF',
+    sizeLabel: `Attachments must be ${options.maxSizeMB} MB or smaller`,
+  });
+}
 
-  const parsed = options.dataUrl ? parseDataUrl(options.dataUrl) : null;
-  if (parsed) {
-    if (parsed.mime && !TICKET_ATTACHMENT_MIME_TYPES.has(parsed.mime)) {
-      throw new BadRequestException('Attachments must be JPG, PNG, WEBP, or PDF');
-    }
-    const maxBytes = Math.round(options.maxSizeMB * 1024 * 1024);
-    if (parsed.bytes > maxBytes) {
-      throw new BadRequestException(
-        `Attachments must be ${options.maxSizeMB} MB or smaller`,
-      );
-    }
+export async function assertImportFile(options: {
+  fileName: string;
+  bytes: Buffer;
+  maxSizeMB: number;
+}) {
+  const ext = fileExtension(options.fileName);
+  const maxBytes = Math.round(options.maxSizeMB * 1024 * 1024);
+  if (options.bytes.length > maxBytes) {
+    throw new BadRequestException(
+      `Import files must be ${options.maxSizeMB} MB or smaller`,
+    );
   }
+  if (ext === 'csv') {
+    assertSignature({
+      fileName: options.fileName,
+      mime: 'text/csv',
+      bytes: options.bytes,
+      allowed: ['csv'],
+    });
+  } else if (ext === 'xlsx' || ext === 'xls') {
+    assertSignature({
+      fileName: options.fileName,
+      mime:
+        ext === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/vnd.ms-excel',
+      bytes: options.bytes,
+      allowed: ext === 'xlsx' ? ['xlsx'] : ['doc'],
+    });
+  } else {
+    throw new BadRequestException('File must be .xlsx or .csv');
+  }
+  await scanForMalware(options.bytes);
 }

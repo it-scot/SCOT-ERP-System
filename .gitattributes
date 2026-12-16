@@ -1,0 +1,3 @@
+.githooks/pre-commit text eol=lf
+scripts/check-secrets.mjs text eol=lf
+.github/workflows/*.yml text eol=lf

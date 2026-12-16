@@ -142,7 +142,7 @@ export class LeaveRequestsService {
         where: { id: 'default' },
         select: { maxPhotoSizeMB: true, maxDocumentSizeMB: true },
       });
-      assertTicketAttachment({
+      await assertTicketAttachment({
         dataUrl: dto.attachmentUrl,
         maxSizeMB: Math.max(
           settings?.maxPhotoSizeMB ?? 2,

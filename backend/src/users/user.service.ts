@@ -1154,7 +1154,7 @@ export class UserService {
   }) {
     const limits = await this.settings.get();
     if (dto.profileImageUrl) {
-      assertUpload({
+      await assertUpload({
         kind: 'photo',
         fileName: 'photo.jpg',
         dataUrl: dto.profileImageUrl,
@@ -1162,7 +1162,7 @@ export class UserService {
       });
     }
     if (dto.bannerImageUrl) {
-      assertUpload({
+      await assertUpload({
         kind: 'photo',
         fileName: 'banner.jpg',
         dataUrl: dto.bannerImageUrl,
@@ -1170,7 +1170,7 @@ export class UserService {
       });
     }
     if (dto.cvUrl || dto.cvFileName) {
-      assertUpload({
+      await assertUpload({
         kind: 'document',
         fileName: dto.cvFileName,
         dataUrl: dto.cvUrl,

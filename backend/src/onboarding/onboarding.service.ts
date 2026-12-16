@@ -489,7 +489,7 @@ export class OnboardingService {
   async addPublicDocument(token: string, dto: PublicOnboardingDocumentDto) {
     const candidate = await this.requireOpenToken(token);
     const settings = await this.settings.get();
-    assertOnboardingFile({
+    await assertOnboardingFile({
       kind: dto.kind === OnboardingDocumentKind.CV ? 'cv' : 'scan',
       fileName: dto.fileName,
       dataUrl: dto.fileUrl,

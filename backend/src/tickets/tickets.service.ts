@@ -221,7 +221,7 @@ export class TicketsService {
 
     if (dto.attachmentUrl || dto.attachmentFileName) {
       const limits = await this.settings.get();
-      assertTicketAttachment({
+      await assertTicketAttachment({
         fileName: dto.attachmentFileName,
         dataUrl: dto.attachmentUrl,
         maxSizeMB: Math.max(limits.maxPhotoSizeMB, limits.maxDocumentSizeMB),

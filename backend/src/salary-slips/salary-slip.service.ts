@@ -58,7 +58,7 @@ export class SalarySlipService {
     const limits = await this.settings.get();
     const fileUrl = dto.fileUrl.trim();
     const fileName = dto.fileName.trim();
-    assertUpload({
+    await assertUpload({
       kind: 'document',
       fileName,
       dataUrl: fileUrl,

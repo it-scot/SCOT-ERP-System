@@ -2,19 +2,42 @@
 
 Campus ERP workspace with a Next.js UI and a NestJS API.
 
-## Production
+## Production (Linux VM)
 
-Copy `env.production.example` to `.env.production`, set a real database password and the public site URL, then:
+The VM only needs Docker. Caddy publishes ports 80 and 443. Postgres, the API, and the site stay on a private network. The API applies the database schema on startup and refuses the local demo password.
 
-```sh
-docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
-```
-
-Postgres stays on the private Docker network. Adminer is not included. The API refuses to start when `NODE_ENV=production` and the database URL still contains the local demo password. Apply the schema once the database is up:
+On the VM, as the deploy user:
 
 ```sh
-docker compose --env-file .env.production -f docker-compose.prod.yml exec backend npx prisma db push
+sudo mkdir -p /opt/scot-erp
+sudo chown "$USER" /opt/scot-erp
 ```
+
+Copy `env.production.example` to `/opt/scot-erp/.env.production`. Set a long letter-and-number password, `CORS_ORIGINS` to the site origin (for example `http://YOUR_VM_IP`), and `NEXT_PUBLIC_API_URL` to that same host plus `/api`. Use `SITE_ADDRESS=:80` for an IP. Use a domain name in `SITE_ADDRESS` when you want HTTPS.
+
+A first boot on the VM, from a clone of this repo:
+
+```sh
+docker compose --env-file /opt/scot-erp/.env.production -f docker-compose.prod.yml up -d --build
+```
+
+Pushes to `Disitha` run GitHub Actions. Add repository variable `NEXT_PUBLIC_API_URL` (the same `/api` URL). Add secrets `VM_HOST`, `VM_USER`, and `VM_SSH_KEY`. Optional secrets: `VM_SSH_PORT` (default 22) and `VM_PATH` (default `/opt/scot-erp`). The workflow publishes images to GHCR and updates the VM. The VM must already contain `.env.production`. The deploy job masks those secrets in the log, deletes the SSH key when the job ends, and logs Docker out of the registry on the VM.
+
+Uploads are checked before they are stored. Executable names and executable file signatures are rejected, and the file bytes must match the declared type (JPG, PNG, WEBP, PDF, DOC, DOCX, or a real spreadsheet/CSV for staff import). The production stack runs ClamAV and refuses the upload if that scanner is down. Locally, signature checks always run; set `CLAMAV_HOST=127.0.0.1` after `docker compose up` to scan as well.
+
+The site sends a Content-Security-Policy plus `X-Content-Type-Options`, `X-Frame-Options`, and `X-XSS-Protection`. The API sends its own policy that allows no scripts, frames, or embedded objects. `X-XSS-Protection` is `0` because current browsers removed the old XSS filter and that header is unsafe when left on.
+
+## Secrets
+
+Passwords, `.env` files, SSH private keys, and cloud tokens stay out of git. Copy `backend/.env.example` and `frontend/.env.example` for local work, and `env.production.example` on the VM. Put `VM_SSH_KEY` and the database password in GitHub secrets or the VM env file.
+
+A pre-commit hook blocks secret files and common tokens. After cloning, turn it on once:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+GitHub Actions runs the same check on every pull request and on pushes to `Disitha` and `main`. The local demo password `scot123` is allowed only for the development database.
 
 ## Structure
 

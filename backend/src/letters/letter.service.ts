@@ -89,7 +89,7 @@ export class LetterService {
     }
 
     const limits = await this.settings.get();
-    assertUpload({
+    await assertUpload({
       kind: 'document',
       fileName: dto.fileName,
       dataUrl: dto.fileUrl,

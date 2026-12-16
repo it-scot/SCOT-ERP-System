@@ -1059,7 +1059,7 @@ export class ProcurementService {
       where: { id: 'default' },
       select: { maxDocumentSizeMB: true },
     });
-    assertUpload({
+    await assertUpload({
       kind: 'document',
       fileName: fileName?.trim() || 'quotation.pdf',
       dataUrl: url,

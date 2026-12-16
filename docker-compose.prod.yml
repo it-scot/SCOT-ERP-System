@@ -1,5 +1,7 @@
-# Production stack. Copy env.production.example to .env.production and set a real password.
-# Does not publish Postgres or Adminer. The local docker-compose.yml stays for development.
+# Linux VM stack. Only ports 80 and 443 are published.
+# Copy env.production.example to .env.production on the server before the first start.
+name: scot-erp
+
 services:
   postgres:
     image: postgres:16
@@ -16,8 +18,14 @@ services:
       retries: 12
     restart: unless-stopped
 
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+
   backend:
+    image: ${BACKEND_IMAGE:-scot-erp-backend:local}
     build: ./backend
+    pull_policy: ${PULL_POLICY:-missing}
     environment:
       NODE_ENV: production
       PORT: 3001
@@ -26,27 +34,74 @@ services:
       BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-12mb}
       MAX_IMPORT_FILE_SIZE_MB: ${MAX_IMPORT_FILE_SIZE_MB:-2}
       LOG_LEVEL: warn
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "3001:3001"
+      clamav:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
     restart: unless-stopped
 
   frontend:
+    image: ${FRONTEND_IMAGE:-scot-erp-frontend:local}
     build:
       context: ./frontend
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    pull_policy: ${PULL_POLICY:-missing}
     environment:
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
-      - "3000:3000"
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   postgres_prod_data:
+  caddy_data:
+  caddy_config:

@@ -266,7 +266,7 @@ export class SettingsService {
         );
       }
       if (dto.campusLogoUrl) {
-        assertUpload({
+        await assertUpload({
           kind: 'photo',
           dataUrl: dto.campusLogoUrl,
           maxSizeMB: current.maxPhotoSizeMB,
@@ -286,7 +286,7 @@ export class SettingsService {
     }
 
     if (dto.leavePolicyPdfUrl !== undefined && dto.leavePolicyPdfUrl) {
-      assertLeavePolicyPdf({
+      await assertLeavePolicyPdf({
         dataUrl: dto.leavePolicyPdfUrl,
         fileName: dto.leavePolicyFileName,
         maxSizeMB: current.maxDocumentSizeMB,
@@ -334,7 +334,7 @@ export class SettingsService {
   }
 }
 
-function assertLeavePolicyPdf(options: {
+async function assertLeavePolicyPdf(options: {
   dataUrl: string;
   fileName?: string | null;
   maxSizeMB: number;
@@ -344,7 +344,7 @@ function assertLeavePolicyPdf(options: {
     throw new BadRequestException('Leave policy must be a PDF file');
   }
 
-  assertUpload({
+  await assertUpload({
     kind: 'document',
     fileName: name || 'leave-policy.pdf',
     dataUrl: options.dataUrl,

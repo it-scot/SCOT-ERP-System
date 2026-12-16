@@ -201,7 +201,7 @@ export class PoliciesService {
     this.assertPdf(dto.fileUrl, dto.fileName);
 
     const limits = await this.settings.get();
-    assertUpload({
+    await assertUpload({
       kind: 'document',
       fileName: dto.fileName,
       dataUrl: dto.fileUrl,

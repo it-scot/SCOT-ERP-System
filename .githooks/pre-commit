@@ -1,0 +1,8 @@
+#!/bin/sh
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+if ! command -v node >/dev/null 2>&1; then
+  echo "Commit blocked. Node.js is required for the secret check."
+  exit 1
+fi
+exec node scripts/check-secrets.mjs --staged

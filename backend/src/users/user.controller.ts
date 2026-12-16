@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { getEnv } from '../config/env';
+import { assertImportFile } from '../files/file-policy';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ImportUsersDto } from './dto/import-users.dto';
 import { FindMeQueryDto } from './dto/find-me-query.dto';
@@ -81,7 +82,7 @@ export class UserController {
       },
     }),
   )
-  importFile(
+  async importFile(
     @UploadedFile() file: UploadedCsv | undefined,
     @Body() body: ImportUsersDto,
   ) {
@@ -102,6 +103,11 @@ export class UserController {
     if (!looksCsv && !looksXlsx) {
       throw new BadRequestException('File must be .xlsx or .csv');
     }
+    await assertImportFile({
+      fileName: file.originalname ?? (looksXlsx ? 'import.xlsx' : 'import.csv'),
+      bytes: file.buffer,
+      maxSizeMB: getEnv().maxImportFileSizeMB,
+    });
     return this.userService.importFromFile(
       file.buffer,
       file.originalname ?? (looksXlsx ? 'import.xlsx' : 'import.csv'),

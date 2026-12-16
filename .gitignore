@@ -16,10 +16,25 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Environment
+# Environment and keys. Examples stay in git. Real values do not.
 .env
 .env.*
 !.env.example
+env.production
+images.env
+docker-compose.override.yml
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+id_rsa
+id_ed25519
+id_ecdsa
+id_dsa
+credentials.json
+**/service-account*.json
+secrets/
 
 # Test / coverage
 coverage/
