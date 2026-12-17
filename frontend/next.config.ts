@@ -23,7 +23,7 @@ function contentSecurityPolicy() {
     `script-src ${scriptSrc.join(" ")}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://api.dicebear.com https://images.unsplash.com",
     `connect-src 'self' ${origin} ${socketOrigin(origin)} http://localhost:3001 ws://localhost:3001`,
     "object-src 'none'",
     "frame-src 'none'",
@@ -37,6 +37,12 @@ function contentSecurityPolicy() {
 const nextConfig: NextConfig = {
   output: "standalone",
   agentRules: false,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "api.dicebear.com" },
+      { protocol: "https", hostname: "images.unsplash.com" },
+    ],
+  },
   async headers() {
     return [
       {
