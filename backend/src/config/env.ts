@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { assertProductionDatabase } from './database-url';
 
 export type AppEnv = {
   nodeEnv: 'development' | 'production' | 'test';
@@ -148,6 +149,9 @@ export function validateEnvOnStartup(): AppEnv {
     throw new Error(
       'Refusing to start in production with the local demo database password',
     );
+  }
+  if (env.nodeEnv === 'production') {
+    assertProductionDatabase(env.databaseUrl);
   }
   if (
     env.nodeEnv === 'production' &&

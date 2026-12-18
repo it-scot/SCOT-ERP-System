@@ -2,26 +2,74 @@
 
 Campus ERP workspace with a Next.js UI and a NestJS API.
 
-## Production (Linux VM)
+## Production (Linux VM + Cloud SQL)
 
-The VM only needs Docker. Caddy publishes ports 80 and 443. Postgres, the API, and the site stay on a private network. The API applies the database schema on startup and refuses the local demo password.
+The VM runs the site, the API, ClamAV, and Caddy. Caddy publishes ports 80 and 443. PostgreSQL does not run on the VM. Production uses Google Cloud SQL for PostgreSQL 19. Local development stays on PostgreSQL 16, and the same Prisma schema is applied to both. The API creates the tables on startup, requires `sslmode=require`, and refuses the local demo password.
 
-On the VM, as the deploy user:
+### 1. Cloud SQL
+
+In the Cloud SQL instance (PostgreSQL 19):
+
+1. Create a database named `scot_erp`.
+2. Create a database user whose password is letters and numbers only.
+3. Turn on the public IP and require SSL connections.
+4. Under authorized networks, allow only the Linux VM public IP.
+5. Copy the instance public IP. That address goes in `DATABASE_URL`.
+
+Do not open port 5432 on the VM. The VM connects outbound to Cloud SQL.
+
+### 2. Linux VM
+
+Install Docker Engine and the Docker Compose plugin. Allow inbound TCP 22, 80, and 443. The repository is private, so sign in to GitHub before cloning, or copy this project onto the VM another way. Then:
 
 ```sh
 sudo mkdir -p /opt/scot-erp
 sudo chown "$USER" /opt/scot-erp
+git clone https://github.com/it-scot/SCOT-ERP-System.git /opt/scot-erp
+cd /opt/scot-erp
+cp env.production.example .env.production
 ```
 
-Copy `env.production.example` to `/opt/scot-erp/.env.production`. Set a long letter-and-number password, `CORS_ORIGINS` to the site origin (for example `http://YOUR_VM_IP`), and `NEXT_PUBLIC_API_URL` to that same host plus `/api`. Use `SITE_ADDRESS=:80` for an IP. Use a domain name in `SITE_ADDRESS` when you want HTTPS.
+Edit `.env.production`:
 
-A first boot on the VM, from a clone of this repo:
+- `DATABASE_URL` — Cloud SQL user, password, public IP, database `scot_erp`, and `sslmode=require`
+- `CORS_ORIGINS` — `http://YOUR_VM_IP`
+- `NEXT_PUBLIC_API_URL` — `http://YOUR_VM_IP/api`
+- `SITE_ADDRESS` — `:80` until a domain is ready
+
+### 3. Start
+
+From `/opt/scot-erp`:
 
 ```sh
-docker compose --env-file /opt/scot-erp/.env.production -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.prod.yml ps
 ```
 
-Pushes to `Disitha` run GitHub Actions. Add repository variable `NEXT_PUBLIC_API_URL` (the same `/api` URL). Add secrets `VM_HOST`, `VM_USER`, and `VM_SSH_KEY`. Optional secrets: `VM_SSH_PORT` (default 22) and `VM_PATH` (default `/opt/scot-erp`). The workflow publishes images to GHCR and updates the VM. The VM must already contain `.env.production`. The deploy job masks those secrets in the log, deletes the SSH key when the job ends, and logs Docker out of the registry on the VM.
+Open `http://YOUR_VM_IP`. The API health check is `http://YOUR_VM_IP/api/health` and should report the database as up.
+
+The first start creates empty tables. It does not copy the data from this PC. To copy the current PostgreSQL 16 database, stop before the first start and restore a dump into Cloud SQL:
+
+Use the host and port from the local `DATABASE_URL` in the dump command.
+
+```sh
+pg_dump --no-owner --no-acl --format=custom --file=scot_erp.dump "postgresql://USER:PASSWORD@127.0.0.1:5432/scot_erp"
+pg_restore --no-owner --no-acl --dbname="postgresql://USER:PASSWORD@CLOUD_SQL_PUBLIC_IP:5432/scot_erp?sslmode=require" scot_erp.dump
+```
+
+Add this PC's public IP to Cloud SQL authorized networks only while running that restore, then remove it. A dump from PostgreSQL 16 restores onto PostgreSQL 19. Skip the dump when the Cloud SQL database should start empty, then from `backend/` on a machine that can reach Cloud SQL run `npx prisma db seed` with `DATABASE_URL` set to the same Cloud SQL URL. That seed creates departments, shifts, and the HR, DI, and Admin accounts. Leave `SEED_TEST_USERS` unset.
+
+### 4. Domain, later
+
+Point the domain's A record at the VM public IP. In `.env.production` set `SITE_ADDRESS` to the domain, `CORS_ORIGINS` to `https://the-domain`, and `NEXT_PUBLIC_API_URL` to `https://the-domain/api`. Rebuild so the site image picks up the new API URL:
+
+```sh
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+Caddy requests the certificate over ports 80 and 443.
+
+GitHub Actions can publish later. Add repository variable `NEXT_PUBLIC_API_URL` (the same `/api` URL). Add secrets `VM_HOST`, `VM_USER`, and `VM_SSH_KEY`. Optional secrets: `VM_SSH_PORT` (default 22) and `VM_PATH` (default `/opt/scot-erp`). The workflow publishes images to GHCR and updates the VM. The VM must already contain `.env.production`. The deploy job masks those secrets in the log, deletes the SSH key when the job ends, and logs Docker out of the registry on the VM.
 
 Uploads are checked before they are stored. Executable names and executable file signatures are rejected, and the file bytes must match the declared type (JPG, PNG, WEBP, PDF, DOC, DOCX, or a real spreadsheet/CSV for staff import). The production stack runs ClamAV and refuses the upload if that scanner is down. Locally, signature checks always run; set `CLAMAV_HOST=127.0.0.1` after `docker compose up` to scan as well.
 

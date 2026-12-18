@@ -1,0 +1,65 @@
+import { PoolConfig } from 'pg';
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'postgres']);
+const ENCRYPTED_MODES = new Set(['require', 'verify-ca', 'verify-full']);
+
+export function readSslMode(connectionString: string): string {
+  try {
+    return new URL(connectionString).searchParams.get('sslmode')?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Pool settings for the `pg` driver. Local URLs stay unencrypted. */
+export function pgPoolConfig(connectionString: string): PoolConfig {
+  const sslmode = readSslMode(connectionString);
+  if (!sslmode || sslmode === 'disable') {
+    return { connectionString };
+  }
+
+  if (sslmode === 'verify-ca' || sslmode === 'verify-full') {
+    const ca = process.env.DATABASE_SSL_CA?.replace(/\\n/g, '\n').trim();
+    if (!ca) {
+      throw new Error(
+        'DATABASE_SSL_CA is required when DATABASE_URL uses sslmode=verify-ca or sslmode=verify-full',
+      );
+    }
+    return {
+      connectionString,
+      ssl: { rejectUnauthorized: true, ca },
+    };
+  }
+
+  if (sslmode === 'require' || sslmode === 'prefer' || sslmode === 'no-verify') {
+    return {
+      connectionString,
+      ssl: { rejectUnauthorized: false },
+    };
+  }
+
+  throw new Error(`Unsupported DATABASE_URL sslmode: ${sslmode}`);
+}
+
+/** Production must reach Cloud SQL with TLS, not the local Postgres 16 service. */
+export function assertProductionDatabase(databaseUrl: string): void {
+  let host = '';
+  try {
+    host = new URL(databaseUrl).hostname;
+  } catch {
+    throw new Error('DATABASE_URL is not a valid connection URL');
+  }
+
+  if (LOCAL_HOSTS.has(host)) {
+    throw new Error(
+      'Production DATABASE_URL must use the Cloud SQL address, not the local database',
+    );
+  }
+
+  const sslmode = readSslMode(databaseUrl);
+  if (!ENCRYPTED_MODES.has(sslmode)) {
+    throw new Error(
+      'Production DATABASE_URL must include sslmode=require so Cloud SQL accepts the connection',
+    );
+  }
+}

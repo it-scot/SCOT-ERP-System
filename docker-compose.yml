@@ -1,4 +1,6 @@
 services:
+  # Local development database. Leave this on PostgreSQL 16.
+  # The hosted site uses Google Cloud SQL for PostgreSQL 19, and a 16 data folder cannot be switched to 19 in place.
   postgres:
     image: postgres:16
     container_name: scot-postgres

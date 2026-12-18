@@ -1,0 +1,40 @@
+import { assertProductionDatabase, pgPoolConfig } from './database-url';
+
+const cloud =
+  'postgresql://scot_erp:replace-with-a-long-password@203.0.113.10:5432/scot_erp?schema=public&sslmode=require';
+
+describe('Cloud SQL connection', () => {
+  it('encrypts a require URL and leaves the local URL plain', () => {
+    expect(pgPoolConfig(cloud).ssl).toEqual({ rejectUnauthorized: false });
+    expect(
+      pgPoolConfig(
+        'postgresql://scot:scot123@localhost:5432/scot_erp?schema=public',
+      ).ssl,
+    ).toBeUndefined();
+  });
+
+  it('requires the Cloud SQL certificate when verification is on', () => {
+    process.env.DATABASE_SSL_CA = '-----BEGIN CERTIFICATE-----\\nMII\\n-----END CERTIFICATE-----';
+    const verified =
+      'postgresql://scot_erp:replace-with-a-long-password@203.0.113.10:5432/scot_erp?sslmode=verify-ca';
+    expect(pgPoolConfig(verified).ssl).toMatchObject({
+      rejectUnauthorized: true,
+    });
+    delete process.env.DATABASE_SSL_CA;
+    expect(() => pgPoolConfig(verified)).toThrow(/DATABASE_SSL_CA/);
+  });
+
+  it('rejects a production URL that still points at Postgres 16', () => {
+    expect(() =>
+      assertProductionDatabase(
+        'postgresql://scot:scot123@localhost:5432/scot_erp?schema=public',
+      ),
+    ).toThrow(/Cloud SQL/);
+    expect(() =>
+      assertProductionDatabase(
+        'postgresql://scot_erp:replace-with-a-long-password@203.0.113.10:5432/scot_erp?schema=public',
+      ),
+    ).toThrow(/sslmode=require/);
+    expect(() => assertProductionDatabase(cloud)).not.toThrow();
+  });
+});
