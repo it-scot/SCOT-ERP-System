@@ -1,4 +1,10 @@
-import { PoolConfig } from 'pg';
+type PgPoolConfig = {
+  connectionString: string;
+  ssl?: {
+    rejectUnauthorized: boolean;
+    ca?: string;
+  };
+};
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'postgres']);
 const ENCRYPTED_MODES = new Set(['require', 'verify-ca', 'verify-full']);
@@ -12,7 +18,7 @@ export function readSslMode(connectionString: string): string {
 }
 
 /** Pool settings for the `pg` driver. Local URLs stay unencrypted. */
-export function pgPoolConfig(connectionString: string): PoolConfig {
+export function pgPoolConfig(connectionString: string): PgPoolConfig {
   const sslmode = readSslMode(connectionString);
   if (!sslmode || sslmode === 'disable') {
     return { connectionString };
