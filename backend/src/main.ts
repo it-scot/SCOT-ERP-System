@@ -60,7 +60,7 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(env.port);
+  await app.listen(env.port, '0.0.0.0');
   logger.log(`API listening on port ${env.port}`);
 }
 

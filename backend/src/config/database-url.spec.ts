@@ -1,13 +1,20 @@
-import { assertProductionDatabase, pgPoolConfig } from './database-url';
+import {
+  assertProductionDatabase,
+  pgPoolConfig,
+  readDatabaseSchema,
+} from './database-url';
 
 const cloud =
-  'postgresql://scot_erp:replace-with-a-long-password@203.0.113.10:5432/scot_erp?schema=public&sslmode=require';
+  'postgresql://scot_erp:replace-with-a-long-password@203.0.113.10:5432/scot-database?schema=public&sslmode=require';
 
 describe('Cloud SQL connection', () => {
   it('encrypts a require URL and leaves the local URL plain', () => {
     const config = pgPoolConfig(cloud);
     expect(config.ssl).toEqual({ rejectUnauthorized: false });
-    expect(config.connectionString).not.toContain('sslmode=');
+    expect(config).not.toHaveProperty('connectionString');
+    expect(config.host).toBe('203.0.113.10');
+    expect(config.database).toBe('scot-database');
+    expect(readDatabaseSchema(cloud)).toBe('public');
     expect(
       pgPoolConfig(
         'postgresql://scot:scot123@localhost:5432/scot_erp?schema=public',
