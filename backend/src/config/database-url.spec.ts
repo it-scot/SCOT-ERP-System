@@ -5,7 +5,9 @@ const cloud =
 
 describe('Cloud SQL connection', () => {
   it('encrypts a require URL and leaves the local URL plain', () => {
-    expect(pgPoolConfig(cloud).ssl).toEqual({ rejectUnauthorized: false });
+    const config = pgPoolConfig(cloud);
+    expect(config.ssl).toEqual({ rejectUnauthorized: false });
+    expect(config.connectionString).not.toContain('sslmode=');
     expect(
       pgPoolConfig(
         'postgresql://scot:scot123@localhost:5432/scot_erp?schema=public',

@@ -17,11 +17,28 @@ export function readSslMode(connectionString: string): string {
   }
 }
 
+/**
+ * `pg` parses `sslmode` from the URL and replaces any `ssl` option we pass.
+ * For `sslmode=require` that parsed value verifies the server certificate.
+ * Cloud SQL presents a certificate Node does not trust by default, so the
+ * driver URL drops `sslmode` and TLS is set explicitly below.
+ */
+function driverConnectionString(connectionString: string): string {
+  try {
+    const url = new URL(connectionString);
+    url.searchParams.delete('sslmode');
+    return url.toString();
+  } catch {
+    return connectionString;
+  }
+}
+
 /** Pool settings for the `pg` driver. Local URLs stay unencrypted. */
 export function pgPoolConfig(connectionString: string): PgPoolConfig {
   const sslmode = readSslMode(connectionString);
+  const driverUrl = driverConnectionString(connectionString);
   if (!sslmode || sslmode === 'disable') {
-    return { connectionString };
+    return { connectionString: driverUrl };
   }
 
   if (sslmode === 'verify-ca' || sslmode === 'verify-full') {
@@ -32,14 +49,14 @@ export function pgPoolConfig(connectionString: string): PgPoolConfig {
       );
     }
     return {
-      connectionString,
+      connectionString: driverUrl,
       ssl: { rejectUnauthorized: true, ca },
     };
   }
 
   if (sslmode === 'require' || sslmode === 'prefer' || sslmode === 'no-verify') {
     return {
-      connectionString,
+      connectionString: driverUrl,
       ssl: { rejectUnauthorized: false },
     };
   }
