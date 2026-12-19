@@ -10,6 +10,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends openssl \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm install prisma@6.16.3 --omit=dev --no-save

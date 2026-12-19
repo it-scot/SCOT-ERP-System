@@ -12,4 +12,4 @@ until ./node_modules/.bin/prisma db push --skip-generate; do
   sleep 3
 done
 
-exec node dist/main.js
+exec node dist/src/main.js
