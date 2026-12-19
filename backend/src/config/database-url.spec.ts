@@ -22,6 +22,23 @@ describe('Cloud SQL connection', () => {
     ).toBeUndefined();
   });
 
+  it('keeps a password that contains a raw percent sign', () => {
+    const raw = cloud.replace(
+      'replace-with-a-long-password',
+      'replace-with-a-long-password%done',
+    );
+    const encoded = cloud.replace(
+      'replace-with-a-long-password',
+      'replace-with-a-long-password%40',
+    );
+    expect(pgPoolConfig(raw).password).toBe(
+      'replace-with-a-long-password%done',
+    );
+    expect(pgPoolConfig(encoded).password).toBe(
+      'replace-with-a-long-password@',
+    );
+  });
+
   it('requires the Cloud SQL certificate when verification is on', () => {
     process.env.DATABASE_SSL_CA = '-----BEGIN CERTIFICATE-----\\nMII\\n-----END CERTIFICATE-----';
     const verified =

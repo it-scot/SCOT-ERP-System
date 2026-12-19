@@ -26,6 +26,18 @@ function parseDatabaseUrl(connectionString: string): URL {
   }
 }
 
+/**
+ * URL passwords may contain a raw `%`. `decodeURIComponent` throws on that,
+ * while a correctly encoded sequence such as `%40` still needs decoding.
+ */
+function decodeUrlPart(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function readSslMode(connectionString: string): string {
   try {
     return (
@@ -56,7 +68,7 @@ export function readDatabaseSchema(connectionString: string): string {
  */
 export function pgPoolConfig(connectionString: string): PgPoolConfig {
   const url = parseDatabaseUrl(connectionString);
-  const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+  const database = decodeUrlPart(url.pathname.replace(/^\//, ''));
   if (!url.hostname || !database) {
     throw new Error('DATABASE_URL must include a host and a database name');
   }
@@ -64,8 +76,8 @@ export function pgPoolConfig(connectionString: string): PgPoolConfig {
   const config: PgPoolConfig = {
     host: url.hostname,
     port: url.port ? Number(url.port) : 5432,
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
+    user: decodeUrlPart(url.username),
+    password: decodeUrlPart(url.password),
     database,
   };
 
