@@ -31,12 +31,21 @@ describe('Cloud SQL connection', () => {
       'replace-with-a-long-password',
       'replace-with-a-long-password%40',
     );
+    const mixed = cloud.replace(
+      'replace-with-a-long-password',
+      'replace-with-a-long-password@%done',
+    );
     expect(pgPoolConfig(raw).password).toBe(
       'replace-with-a-long-password%done',
     );
     expect(pgPoolConfig(encoded).password).toBe(
       'replace-with-a-long-password@',
     );
+    expect(pgPoolConfig(mixed).password).toBe(
+      'replace-with-a-long-password@%done',
+    );
+    expect(pgPoolConfig(mixed).user).toBe('scot_erp');
+    expect(pgPoolConfig(mixed).host).toBe('203.0.113.10');
   });
 
   it('requires the Cloud SQL certificate when verification is on', () => {

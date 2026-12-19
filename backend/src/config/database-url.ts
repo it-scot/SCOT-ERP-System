@@ -10,6 +10,16 @@ type PgPoolConfig = {
   };
 };
 
+type ParsedDatabaseUrl = {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  sslmode: string;
+  schema: string;
+};
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'postgres']);
 const ENCRYPTED_MODES = new Set(['require', 'verify-ca', 'verify-full']);
 
@@ -18,32 +28,98 @@ export function normalizeDatabaseUrl(connectionString: string): string {
   return connectionString.trim().replace(/^['"]|['"]$/g, '');
 }
 
-function parseDatabaseUrl(connectionString: string): URL {
+/**
+ * Decode `%40`-style sequences and leave a raw `%` in place. Node's URL parser
+ * rewrites `@` as `%40`; if the password also contains `%`, a whole-string
+ * decode fails and the API would otherwise send the rewritten password.
+ */
+function percentDecode(value: string): string {
+  const escaped = value.replace(/%(?![0-9A-Fa-f]{2})/g, '%25');
   try {
-    return new URL(normalizeDatabaseUrl(connectionString));
+    return decodeURIComponent(escaped);
   } catch {
-    throw new Error('DATABASE_URL is not a valid connection URL');
+    return escaped.replace(/%([0-9A-Fa-f]{2})/g, (match, hex: string) => {
+      try {
+        return decodeURIComponent(match);
+      } catch {
+        return match;
+      }
+    });
   }
 }
 
-/**
- * URL passwords may contain a raw `%`. `decodeURIComponent` throws on that,
- * while a correctly encoded sequence such as `%40` still needs decoding.
- */
-function decodeUrlPart(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
+function readQueryParam(query: string, name: string): string {
+  if (!query) return '';
+  for (const part of query.split('&')) {
+    const [key, ...rest] = part.split('=');
+    if (decodeURIComponent(key) === name) {
+      return percentDecode(rest.join('='));
+    }
   }
+  return '';
+}
+
+function parseHostPort(hostport: string): { host: string; port: number } {
+  if (hostport.startsWith('[')) {
+    const end = hostport.indexOf(']');
+    if (end === -1) {
+      throw new Error('DATABASE_URL is not a valid connection URL');
+    }
+    const host = hostport.slice(1, end);
+    const portText = hostport.slice(end + 1).replace(/^:/, '');
+    return { host, port: portText ? Number(portText) : 5432 };
+  }
+
+  const colon = hostport.lastIndexOf(':');
+  if (colon === -1) {
+    return { host: hostport, port: 5432 };
+  }
+  return {
+    host: hostport.slice(0, colon),
+    port: Number(hostport.slice(colon + 1)) || 5432,
+  };
+}
+
+function parseDatabaseUrl(connectionString: string): ParsedDatabaseUrl {
+  const raw = normalizeDatabaseUrl(connectionString);
+  const scheme = raw.match(/^(postgres(?:ql)?:\/\/)/i);
+  if (!scheme) {
+    throw new Error('DATABASE_URL is not a valid connection URL');
+  }
+
+  const rest = raw.slice(scheme[1].length);
+  const queryIndex = rest.indexOf('?');
+  const withoutQuery = queryIndex === -1 ? rest : rest.slice(0, queryIndex);
+  const query = queryIndex === -1 ? '' : rest.slice(queryIndex + 1);
+  const slash = withoutQuery.indexOf('/');
+  const authority = slash === -1 ? withoutQuery : withoutQuery.slice(0, slash);
+  const database = percentDecode(
+    slash === -1 ? '' : withoutQuery.slice(slash + 1),
+  );
+  const at = authority.lastIndexOf('@');
+  const userinfo = at === -1 ? '' : authority.slice(0, at);
+  const hostport = at === -1 ? authority : authority.slice(at + 1);
+  const colon = userinfo.indexOf(':');
+  const { host, port } = parseHostPort(hostport);
+
+  if (!host) {
+    throw new Error('DATABASE_URL is not a valid connection URL');
+  }
+
+  return {
+    host,
+    port,
+    user: percentDecode(colon === -1 ? userinfo : userinfo.slice(0, colon)),
+    password: percentDecode(colon === -1 ? '' : userinfo.slice(colon + 1)),
+    database,
+    sslmode: readQueryParam(query, 'sslmode').trim(),
+    schema: readQueryParam(query, 'schema').trim() || 'public',
+  };
 }
 
 export function readSslMode(connectionString: string): string {
   try {
-    return (
-      parseDatabaseUrl(connectionString).searchParams.get('sslmode')?.trim() ??
-      ''
-    );
+    return parseDatabaseUrl(connectionString).sslmode;
   } catch {
     return '';
   }
@@ -51,10 +127,7 @@ export function readSslMode(connectionString: string): string {
 
 export function readDatabaseSchema(connectionString: string): string {
   try {
-    return (
-      parseDatabaseUrl(connectionString).searchParams.get('schema')?.trim() ||
-      'public'
-    );
+    return parseDatabaseUrl(connectionString).schema;
   } catch {
     return 'public';
   }
@@ -67,21 +140,20 @@ export function readDatabaseSchema(connectionString: string): string {
  * `sslmode=require`: encrypt the session and do not require that check.
  */
 export function pgPoolConfig(connectionString: string): PgPoolConfig {
-  const url = parseDatabaseUrl(connectionString);
-  const database = decodeUrlPart(url.pathname.replace(/^\//, ''));
-  if (!url.hostname || !database) {
+  const parsed = parseDatabaseUrl(connectionString);
+  if (!parsed.database) {
     throw new Error('DATABASE_URL must include a host and a database name');
   }
 
   const config: PgPoolConfig = {
-    host: url.hostname,
-    port: url.port ? Number(url.port) : 5432,
-    user: decodeUrlPart(url.username),
-    password: decodeUrlPart(url.password),
-    database,
+    host: parsed.host,
+    port: parsed.port,
+    user: parsed.user,
+    password: parsed.password,
+    database: parsed.database,
   };
 
-  const sslmode = url.searchParams.get('sslmode')?.trim() ?? '';
+  const sslmode = parsed.sslmode;
   if (!sslmode || sslmode === 'disable') {
     return config;
   }
@@ -111,16 +183,15 @@ export function pgPoolConfig(connectionString: string): PgPoolConfig {
 
 /** Production must reach Cloud SQL with TLS, not the local Postgres 16 service. */
 export function assertProductionDatabase(databaseUrl: string): void {
-  const url = parseDatabaseUrl(databaseUrl);
+  const parsed = parseDatabaseUrl(databaseUrl);
 
-  if (LOCAL_HOSTS.has(url.hostname)) {
+  if (LOCAL_HOSTS.has(parsed.host)) {
     throw new Error(
       'Production DATABASE_URL must use the Cloud SQL address, not the local database',
     );
   }
 
-  const sslmode = url.searchParams.get('sslmode')?.trim() ?? '';
-  if (!ENCRYPTED_MODES.has(sslmode)) {
+  if (!ENCRYPTED_MODES.has(parsed.sslmode)) {
     throw new Error(
       'Production DATABASE_URL must include sslmode=require so Cloud SQL accepts the connection',
     );
