@@ -4,19 +4,19 @@ Campus ERP workspace with a Next.js UI and a NestJS API.
 
 ## Production (Linux VM + Cloud SQL)
 
-The VM runs the site, the API, ClamAV, and Caddy. Caddy publishes ports 80 and 443. PostgreSQL does not run on the VM. Production uses Google Cloud SQL for PostgreSQL 19. Local development stays on PostgreSQL 16, and the same Prisma schema is applied to both. The API creates the tables on startup, requires `sslmode=require`, and refuses the local demo password.
+The VM runs the site, the API, ClamAV, and Caddy. Caddy publishes ports 80 and 443. PostgreSQL does not run on the VM. Production uses Google Cloud SQL instance `prod-pg-as1-ums` (PostgreSQL 19) and database `scot-database`. The Windows attendance VM uses that same database. Prisma stays on 6.16. Prisma’s published list stops at PostgreSQL 18; PostgreSQL 19 accepts the same connection and the same schema. The API creates the ERP tables on startup, requires `sslmode=require`, and refuses the local demo password.
 
 ### 1. Cloud SQL
 
-In the Cloud SQL instance (PostgreSQL 19):
+In instance `prod-pg-as1-ums`:
 
-1. Create a database named `scot_erp`.
+1. Keep the database named `scot-database`.
 2. Create a database user whose password is letters and numbers only.
-3. Turn on the public IP and require SSL connections.
-4. Under authorized networks, allow only the Linux VM public IP.
-5. Copy the instance public IP. That address goes in `DATABASE_URL`.
+3. Keep the public IP `35.200.168.115` and require SSL connections.
+4. Under authorized networks, allow `35.244.59.111/32` (Linux VM) and `35.200.139.28/32` (Windows attendance VM).
+5. Put those values in `DATABASE_URL`. Quote the database name in SQL as `"scot-database"` because of the hyphen.
 
-Do not open port 5432 on the VM. The VM connects outbound to Cloud SQL.
+Do not open port 5432 on either VM. Both VMs connect outbound to Cloud SQL.
 
 ### 2. Linux VM
 
@@ -32,9 +32,9 @@ cp env.production.example .env.production
 
 Edit `.env.production`:
 
-- `DATABASE_URL` — Cloud SQL user, password, public IP, database `scot_erp`, and `sslmode=require`
-- `CORS_ORIGINS` — `http://YOUR_VM_IP`
-- `NEXT_PUBLIC_API_URL` — `http://YOUR_VM_IP/api`
+- `DATABASE_URL` — Cloud SQL user, password, `35.200.168.115`, database `scot-database`, and `sslmode=require`
+- `CORS_ORIGINS` — `http://35.244.59.111`
+- `NEXT_PUBLIC_API_URL` — `http://35.244.59.111/api`
 - `SITE_ADDRESS` — `:80` until a domain is ready
 
 ### 3. Start
@@ -46,7 +46,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 docker compose --env-file .env.production -f docker-compose.prod.yml ps
 ```
 
-Open `http://YOUR_VM_IP`. The API health check is `http://YOUR_VM_IP/api/health` and should report the database as up.
+Open `http://35.244.59.111`. The API health check is `http://35.244.59.111/api/health` and should report the database as up.
 
 The first start creates empty tables. It does not copy the data from this PC. To copy the current PostgreSQL 16 database, stop before the first start and restore a dump into Cloud SQL:
 
