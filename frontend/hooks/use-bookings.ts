@@ -17,6 +17,7 @@ import {
   fetchFacilities,
   fetchMyBookings,
   saveFacilityLink,
+  updateBuilding,
   updateClassroom,
   type AddLinkedFacilitiesPayload,
   type AllBookingsQuery,
@@ -145,6 +146,19 @@ export function useCreateBuilding() {
     mutationFn: (payload: { actorRole: Role; name: string }) => createBuilding(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: bookingKeys.buildings });
+    },
+  });
+}
+
+export function useUpdateBuilding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; actorRole: Role; name: string }) =>
+      updateBuilding(input.id, { actorRole: input.actorRole, name: input.name }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.buildings });
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.classrooms });
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.all });
     },
   });
 }

@@ -255,6 +255,10 @@ export function createBuilding(payload: { actorRole: Role; name: string }) {
   return apiPost<BuildingSummary>("/bookings/buildings", payload);
 }
 
+export function updateBuilding(id: string, payload: { actorRole: Role; name: string }) {
+  return apiPatch<BuildingSummary>(`/bookings/buildings/${id}`, payload);
+}
+
 export function deleteBuilding(id: string, actorRole: Role) {
   return apiDelete<{ ok: boolean }>(`/bookings/buildings/${id}`, { actorRole });
 }
