@@ -422,7 +422,7 @@ export function WorkingShiftsSettings() {
             </div>
           )}
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <button
               type="button"
               onClick={() => setDraft(null)}

@@ -139,18 +139,18 @@ export function StaffDirectory() {
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader eyebrow="People" title={canManage ? "Staff Management" : "Staff Directory"}>
-        <div className="flex items-center gap-3">
-          <span className="font-sans text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+          <span className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
             {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
           </span>
           {canManage && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:w-auto cursor-pointer"
               >
-                <Upload className="size-3.5" />
+                <Upload className="size-3.5 shrink-0" />
                 Import Staff
               </button>
               <button
@@ -159,9 +159,9 @@ export function StaffDirectory() {
                   setEditingId(null);
                   setFormOpen(true);
                 }}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:w-auto cursor-pointer"
               >
-                <Plus className="size-3.5" />
+                <Plus className="size-3.5 shrink-0" />
                 Add staff
               </button>
             </div>

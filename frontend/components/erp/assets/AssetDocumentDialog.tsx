@@ -467,7 +467,7 @@ export function AssetDocumentDialog({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 px-5 py-4 dark:border-border">
+            <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200/80 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:px-5 sm:py-4 dark:border-border [&_button]:h-11 [&_button]:w-full [&_button]:justify-center [&_button]:rounded-xl sm:[&_button]:h-9 sm:[&_button]:w-auto sm:[&_button]:rounded-lg">
               <button
                 type="button"
                 onClick={onClose}

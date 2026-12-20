@@ -270,7 +270,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
           )}
         </div>
 
-        <DialogFooter className="border-t border-slate-200/80 px-6 py-4 dark:border-border">
+        <DialogFooter className="shrink-0">
           <button
             type="button"
             onClick={() => handleClose(false)}
