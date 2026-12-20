@@ -559,6 +559,14 @@ export function fetchUsers(filters?: UsersFilters) {
   });
 }
 
+export function fetchUsersForExport(filters?: UsersFilters) {
+  return apiGet<UserDetail[]>("/users/export", {
+    departmentId: filters?.departmentId,
+    role: filters?.role,
+    search: filters?.search,
+  });
+}
+
 /** Administrator login accounts for the dashboard switcher (not staff). */
 export function fetchSystemAdmins() {
   return apiGet<UserListItem[]>("/users/system-admins");

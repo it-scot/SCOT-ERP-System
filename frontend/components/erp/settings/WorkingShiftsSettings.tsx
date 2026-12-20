@@ -330,7 +330,7 @@ export function WorkingShiftsSettings() {
                   id="shift-name"
                   value={draft.name}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                  placeholder="Standard 8-5"
+                  placeholder="Non-Academic 1"
                 />
               </div>
 

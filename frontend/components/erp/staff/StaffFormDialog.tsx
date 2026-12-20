@@ -276,7 +276,6 @@ export function StaffFormDialog({
       ? "either"
       : "numeric";
   const shiftsQuery = useShifts({
-    forStaffType: form.staffType,
     activeOnly: true,
     enabled: open,
   });
@@ -446,15 +445,6 @@ export function StaffFormDialog({
   }, [open, editing, suggestedEmployeeId, form.status]);
 
   const set = (key: keyof typeof emptyForm, value: string) => {
-    if (key === "staffType") {
-      // Always re-pick a shift when staff type changes (list is filtered by type).
-      setForm((prev) => ({
-        ...prev,
-        staffType: value as StaffType,
-        shiftId: "",
-      }));
-      return;
-    }
     if (key === "status" && !editing) {
       // Force suggestion refresh for the new ID format.
       lastAutoStaffId.current = "";
@@ -1212,7 +1202,7 @@ export function StaffFormDialog({
                   !shiftsQuery.isError &&
                   availableShifts.length === 0 && (
                     <p className="mt-1 font-sans text-xs text-amber-700 dark:text-amber-400">
-                      No active shifts for this staff type. HR can add them under Settings.
+                      No active working shifts configured. HR can add them under Settings.
                     </p>
                   )}
               </Field>

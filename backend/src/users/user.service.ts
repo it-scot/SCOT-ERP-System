@@ -394,25 +394,44 @@ export class UserService {
       prepared.push({ ...row, employeeId, departmentId });
     }
 
+    const activeShifts = await this.prisma.shift.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, startTime: true, endTime: true, offDays: true },
+    });
+    const shiftByName = new Map(
+      activeShifts.map((shift) => [shift.name.trim().toLowerCase(), shift]),
+    );
+
     const academicShiftId = await this.shifts.defaultShiftIdFor(StaffType.ACADEMIC);
     const nonAcademicShiftId = await this.shifts.defaultShiftIdFor(
       StaffType.NON_ACADEMIC,
     );
-    if (!academicShiftId || !nonAcademicShiftId) {
+    const defaultFallback = activeShifts[0];
+    const academicShift =
+      activeShifts.find((s) => s.id === academicShiftId) ?? defaultFallback;
+    const nonAcademicShift =
+      activeShifts.find((s) => s.id === nonAcademicShiftId) ?? defaultFallback;
+    if (!academicShift || !nonAcademicShift) {
       throw new BadRequestException(
         'No active working shifts are configured. Ask HR to create default shifts before importing staff.',
       );
     }
-    const academicShift = await this.prisma.shift.findUnique({
-      where: { id: academicShiftId },
-      select: { startTime: true, endTime: true, offDays: true },
-    });
-    const nonAcademicShift = await this.prisma.shift.findUnique({
-      where: { id: nonAcademicShiftId },
-      select: { startTime: true, endTime: true, offDays: true },
-    });
-    if (!academicShift || !nonAcademicShift) {
-      throw new BadRequestException('Default working shifts are missing');
+
+    const shiftErrors: StaffImportRowError[] = [];
+    for (const row of prepared) {
+      if (row.workingShift && !shiftByName.has(row.workingShift.trim().toLowerCase())) {
+        shiftErrors.push({
+          row: row.row,
+          field: 'workingShift',
+          message: `Unknown or inactive working shift: ${row.workingShift}`,
+        });
+      }
+    }
+    if (shiftErrors.length > 0) {
+      throw new BadRequestException({
+        message: 'Import validation failed',
+        errors: shiftErrors,
+      });
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -476,12 +495,14 @@ export class UserService {
             row.spouseAddress ||
             row.spouseWorkplaceAddress,
         );
-        const shiftId =
-          row.staffType === StaffType.ACADEMIC
-            ? academicShiftId
-            : nonAcademicShiftId;
-        const shiftHours =
-          row.staffType === StaffType.ACADEMIC ? academicShift : nonAcademicShift;
+        const matchedShift = row.workingShift
+          ? shiftByName.get(row.workingShift.trim().toLowerCase())
+          : undefined;
+        const resolvedShift =
+          matchedShift ??
+          (row.staffType === StaffType.ACADEMIC ? academicShift : nonAcademicShift);
+        const shiftId = resolvedShift.id;
+        const shiftHours = resolvedShift;
         const dto: CreateUserDto = {
           email: row.email,
           employeeId: row.employeeId,
@@ -648,6 +669,38 @@ export class UserService {
     return this.prisma.user.findMany({
       where,
       select: listSelect,
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    });
+  }
+
+  /** Full staff records for Excel export (same fields as staff import). */
+  async findAllForExport(filters?: FindUsersQueryDto) {
+    const where: Prisma.UserWhereInput = {
+      isSystemAdmin: false,
+    };
+
+    if (filters?.departmentId) {
+      where.departmentId = filters.departmentId;
+    }
+
+    if (filters?.role) {
+      where.role = filters.role;
+    }
+
+    if (filters?.search) {
+      const search = filters.search.trim();
+      where.OR = [
+        { email: { contains: search, mode: 'insensitive' } },
+        { firstName: { contains: search, mode: 'insensitive' } },
+        { lastName: { contains: search, mode: 'insensitive' } },
+        { fullName: { contains: search, mode: 'insensitive' } },
+        { employeeId: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    return this.prisma.user.findMany({
+      where,
+      select: detailSelect,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
     });
   }

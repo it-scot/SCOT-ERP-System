@@ -53,6 +53,11 @@ export class UserController {
     return this.userService.create(dto);
   }
 
+  @Get('export')
+  exportUsers(@Query() query: FindUsersQueryDto) {
+    return this.userService.findAllForExport(query);
+  }
+
   /** Must stay above `:id` so "import" is not treated as an id. */
   @Post('import')
   @HttpCode(HttpStatus.CREATED)

@@ -1,7 +1,8 @@
 "use client";
 
-import { LayoutGrid, Plus, Search, Table2, Upload, Users } from "lucide-react";
+import { Download, LayoutGrid, Plus, Search, Table2, Upload, Users } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { StaffProfileDrawer } from "@/components/erp/StaffProfileDrawer";
 import { ProfileImagePreview } from "@/components/erp/staff/ProfileImagePreview";
@@ -22,12 +23,14 @@ import {
 } from "@/hooks/use-users";
 import { canManageStaff, isAdminDashboard } from "@/lib/dashboard-view";
 import {
+  fetchUsersForExport,
   formatStaffCardName,
   isInactiveStaff,
   ROLE_LABELS,
   type Role,
   type UserListItem,
 } from "@/lib/users";
+import { exportStaffToExcel } from "@/lib/staff-import";
 import { cn } from "@/lib/utils";
 import {
   Select,
@@ -72,6 +75,7 @@ export function StaffDirectory() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; imageUrl?: string | null } | null>(
     null,
@@ -136,6 +140,31 @@ export function StaffDirectory() {
     });
   };
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const all = await fetchUsersForExport({
+        search: debouncedSearch || undefined,
+        departmentId: departmentId === "all" ? undefined : departmentId,
+      });
+      const filtered =
+        canViewDeleted && showDeleted
+          ? all
+          : all.filter((user) => !isInactiveStaff(user));
+      if (filtered.length === 0) {
+        toast.info("No staff records to export");
+        return;
+      }
+      await exportStaffToExcel(filtered);
+      toast.success(`Exported ${filtered.length} staff record${filtered.length === 1 ? "" : "s"}`);
+    } catch {
+      toast.error("Could not export staff data");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader eyebrow="People" title={canManage ? "Staff Management" : "Staff Directory"}>
@@ -145,6 +174,15 @@ export function StaffDirectory() {
           </span>
           {canManage && (
             <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void handleExport()}
+                className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:w-auto cursor-pointer"
+              >
+                <Download className="size-3.5 shrink-0" />
+                {exporting ? "Exporting…" : "Export"}
+              </button>
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
@@ -159,7 +197,7 @@ export function StaffDirectory() {
                   setEditingId(null);
                   setFormOpen(true);
                 }}
-                className="btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:w-auto cursor-pointer"
+                className="btn-primary col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:col-span-1 sm:w-auto cursor-pointer"
               >
                 <Plus className="size-3.5 shrink-0" />
                 Add staff

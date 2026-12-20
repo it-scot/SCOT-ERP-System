@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { useDesignations } from "@/hooks/use-designations";
 import { useDepartments } from "@/hooks/use-departments";
+import { useShifts } from "@/hooks/use-shifts";
 import { useImportStaff, useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
 import { formatStaffCardName, type Role } from "@/lib/users";
@@ -40,6 +41,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const { data: departments = [] } = useDepartments();
   const { data: designations = [] } = useDesignations();
+  const { data: shifts = [] } = useShifts({ activeOnly: true, enabled: open });
   const usersQuery = useUsers();
   const importStaff = useImportStaff();
   const [file, setFile] = useState<File | null>(null);
@@ -156,6 +158,7 @@ export function StaffImportDialog({ open, onOpenChange, actorRole }: Props) {
                 void downloadStaffImportTemplate({
                   departmentNames: departments.map((d) => d.name),
                   designationNames: designations.map((d) => d.name),
+                  shiftNames: shifts.map((s) => s.name),
                 })
                   .catch(() => {
                     toast.error("Could not generate Excel template");

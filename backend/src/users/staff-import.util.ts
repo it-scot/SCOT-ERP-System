@@ -36,6 +36,8 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   'epfName',
   /** Staff ID of the supervisor (not CUID). Blank → auto-link to department HOD. */
   'supervisorId',
+  /** Working shift name (optional; blank → default shift). */
+  'workingShift',
   'probationEndDate',
   'resignedDate',
   'dateOfBirth',
@@ -139,6 +141,8 @@ export type ParsedStaffImportRow = {
   epfName?: string;
   /** Supervisor Staff ID from the sheet (resolved to user CUID on import). */
   supervisorStaffId?: string;
+  /** Working shift name from the sheet (optional; resolved to Shift ID on import). */
+  workingShift?: string;
   gender: Gender;
   dateJoined: string;
   probationEndDate?: string;
@@ -911,6 +915,7 @@ export function parseAndValidateStaffTable(
       designation: designation!,
       epfName: getCell(line, 'epfName') || undefined,
       supervisorStaffId,
+      workingShift: getCell(line, 'workingShift') || undefined,
       gender: gender!,
       dateJoined,
       probationEndDate,
