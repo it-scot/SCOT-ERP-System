@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { Building2, DoorOpen, LayoutGrid, List, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -44,6 +44,7 @@ import {
   useDeleteClassroom,
   useFacilities,
   useSaveClassroom,
+  useUpdateBuilding,
 } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
 import {
@@ -106,14 +107,21 @@ export function ClassroomsWorkspace() {
   const saveClassroom = useSaveClassroom();
   const deleteClassroom = useDeleteClassroom();
   const createBuilding = useCreateBuilding();
+  const updateBuilding = useUpdateBuilding();
   const deleteBuilding = useDeleteBuilding();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [buildingFilter, setBuildingFilter] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
   const [activeTab, setActiveTab] = useState<"classrooms" | "buildings">("classrooms");
   const [creatingBuilding, setCreatingBuilding] = useState(false);
   const [newBuildingName, setNewBuildingName] = useState("");
   const [buildingError, setBuildingError] = useState<string | null>(null);
+  const [buildingDraft, setBuildingDraft] = useState<{ id: string | null; name: string } | null>(
+    null,
+  );
+  const [buildingModalError, setBuildingModalError] = useState<string | null>(null);
   const [pendingClassroomDelete, setPendingClassroomDelete] = useState<ClassroomSummary | null>(
     null,
   );
@@ -129,15 +137,18 @@ export function ClassroomsWorkspace() {
     [facilitiesQuery.data],
   );
   const rooms = useMemo(() => {
-    const list = [...(classroomsQuery.data ?? [])].sort((a, b) => {
+    let list = [...(classroomsQuery.data ?? [])].sort((a, b) => {
       const building = a.location.localeCompare(b.location);
       if (building !== 0) return building;
       return a.name.localeCompare(b.name);
     });
-    if (statusFilter === "active") return list.filter((room) => room.isActive);
-    if (statusFilter === "inactive") return list.filter((room) => !room.isActive);
+    if (statusFilter === "active") list = list.filter((room) => room.isActive);
+    if (statusFilter === "inactive") list = list.filter((room) => !room.isActive);
+    if (buildingFilter !== "all") {
+      list = list.filter((room) => room.location.trim() === buildingFilter);
+    }
     return list;
-  }, [classroomsQuery.data, statusFilter]);
+  }, [buildingFilter, classroomsQuery.data, statusFilter]);
 
   const buildings = useMemo(
     () => [...(buildingsQuery.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
@@ -157,6 +168,7 @@ export function ClassroomsWorkspace() {
     saveClassroom.isPending ||
     deleteClassroom.isPending ||
     createBuilding.isPending ||
+    updateBuilding.isPending ||
     deleteBuilding.isPending;
 
   const resetBuildingCreate = () => {
@@ -312,11 +324,70 @@ export function ClassroomsWorkspace() {
       if (draft?.location === pendingBuildingDelete.name) {
         setDraft((current) => (current ? { ...current, location: "" } : current));
       }
+      if (buildingFilter === pendingBuildingDelete.name) {
+        setBuildingFilter("all");
+      }
       setPendingBuildingDelete(null);
     } catch (caught) {
       const message = errorMessage(caught, "Could not delete the building");
       toast.error(message);
       setPendingBuildingDelete(null);
+    }
+  };
+
+  const openNewBuilding = () => {
+    setBuildingModalError(null);
+    setBuildingDraft({ id: null, name: "" });
+  };
+
+  const openEditBuilding = (building: BuildingSummary) => {
+    setBuildingModalError(null);
+    setBuildingDraft({ id: building.id, name: building.name });
+  };
+
+  const saveBuildingModal = async () => {
+    if (!buildingDraft) return;
+    const name = buildingDraft.name.trim();
+    if (!name) {
+      setBuildingModalError("Building name is required");
+      return;
+    }
+    if (name.length > 120) {
+      setBuildingModalError("Building name is too long");
+      return;
+    }
+    const duplicate = buildings.some(
+      (b) => b.id !== buildingDraft.id && b.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (duplicate) {
+      setBuildingModalError("That building already exists");
+      return;
+    }
+    setBuildingModalError(null);
+    try {
+      if (buildingDraft.id) {
+        const previous = buildings.find((b) => b.id === buildingDraft.id);
+        const updated = await updateBuilding.mutateAsync({
+          id: buildingDraft.id,
+          actorRole: view,
+          name,
+        });
+        if (previous && buildingFilter === previous.name) {
+          setBuildingFilter(updated.name);
+        }
+        toast.success("Building updated");
+      } else {
+        await createBuilding.mutateAsync({ actorRole: view, name });
+        toast.success("Building added");
+      }
+      setBuildingDraft(null);
+    } catch (caught) {
+      const message = errorMessage(
+        caught,
+        buildingDraft.id ? "Could not update the building" : "Could not add the building",
+      );
+      setBuildingModalError(message);
+      toast.error(message);
     }
   };
 
@@ -337,7 +408,16 @@ export function ClassroomsWorkspace() {
               <Plus className="size-4" />
               Add classroom
             </WriteButton>
-          ) : null}
+          ) : (
+            <WriteButton
+              pending={busy}
+              onClick={openNewBuilding}
+              className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <Plus className="size-4" />
+              Add building
+            </WriteButton>
+          )}
         </PageHeader>
         <p className="font-sans text-sm text-slate-500 dark:text-slate-400">
           Manage rooms for Bookings. Inactive classrooms stay off the booking calendar. Built-in
@@ -370,21 +450,73 @@ export function ClassroomsWorkspace() {
           value="classrooms"
           className="mt-3 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
         >
-          <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
-            <Label className="sr-only">Status filter</Label>
-            <Select
-              value={statusFilter}
-              onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}
+          <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Label className="sr-only">Status filter</Label>
+              <Select
+                value={statusFilter}
+                onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}
+              >
+                <SelectTrigger className="h-9 w-36 sm:w-40 dark:border-slate-600 dark:bg-slate-950">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="inactive">Inactive</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Label className="sr-only">Building filter</Label>
+              <Select value={buildingFilter} onValueChange={setBuildingFilter}>
+                <SelectTrigger className="h-9 w-44 sm:w-52 dark:border-slate-600 dark:bg-slate-950">
+                  <SelectValue placeholder="All buildings" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All buildings</SelectItem>
+                  {buildings.map((building) => (
+                    <SelectItem key={building.id} value={building.name}>
+                      {building.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div
+              className="inline-flex shrink-0 rounded-xl border border-slate-200/80 bg-muted/40 p-1 dark:border-slate-700 dark:bg-muted/30"
+              role="group"
+              aria-label="Classrooms layout"
             >
-              <SelectTrigger className="h-9 w-40 dark:border-slate-600 dark:bg-slate-950">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
+              <button
+                type="button"
+                aria-pressed={viewMode === "cards"}
+                onClick={() => setViewMode("cards")}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  viewMode === "cards"
+                    ? "bg-navy text-white shadow-sm dark:bg-gold dark:text-navy"
+                    : "text-slate-500 hover:bg-muted hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
+                )}
+              >
+                <LayoutGrid className="size-3.5" />
+                Cards
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "list"}
+                onClick={() => setViewMode("list")}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  viewMode === "list"
+                    ? "bg-navy text-white shadow-sm dark:bg-gold dark:text-navy"
+                    : "text-slate-500 hover:bg-muted hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
+                )}
+              >
+                <List className="size-3.5" />
+                List
+              </button>
+            </div>
           </div>
 
           <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
@@ -410,10 +542,10 @@ export function ClassroomsWorkspace() {
                   No classrooms match
                 </p>
                 <p className="max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Add a classroom or clear the status filter.
+                  Add a classroom or clear the active filters.
                 </p>
               </div>
-            ) : (
+            ) : viewMode === "cards" ? (
               <ul className="space-y-3 pb-2">
                 {rooms.map((room) => (
                   <li
@@ -483,6 +615,96 @@ export function ClassroomsWorkspace() {
                   </li>
                 ))}
               </ul>
+            ) : (
+              <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75">
+                <div className="custom-scrollbar overflow-x-auto">
+                  <table className="w-full min-w-[640px] font-sans text-sm text-slate-700 dark:text-slate-300">
+                    <thead className="bg-slate-50/90 text-left text-[11px] tracking-wider text-slate-500 uppercase dark:bg-muted/40 dark:text-slate-400">
+                      <tr className="border-b border-slate-200/80 dark:border-slate-700/80">
+                        <th className="px-4 py-2.5 font-medium">Room</th>
+                        <th className="px-4 py-2.5 font-medium">Building</th>
+                        <th className="px-4 py-2.5 font-medium">Capacity</th>
+                        <th className="px-4 py-2.5 font-medium">Facilities</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rooms.map((room) => (
+                        <tr
+                          key={room.id}
+                          className="border-b border-slate-100 last:border-0 transition-colors hover:bg-slate-50/70 dark:border-slate-800 dark:hover:bg-slate-800/40"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {room.name}
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                                  room.isActive
+                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                    : "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                                )}
+                              >
+                                {room.isActive ? "Active" : "Inactive"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">
+                            {room.location}
+                          </td>
+                          <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600 dark:text-slate-400">
+                            {classroomSeatLabel(room.seats, room.maxSeats)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <ClassroomFacilityBadges
+                              facilities={room.builtInFacilities}
+                              emptyLabel="None"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openEdit(room)}
+                                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+                              >
+                                <Pencil className="size-3.5" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void setActive(room, !room.isActive)}
+                                className={cn(
+                                  "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50",
+                                  room.isActive
+                                    ? "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200",
+                                )}
+                              >
+                                <Power className="size-3.5" />
+                                {room.isActive ? "Disable" : "Enable"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setPendingClassroomDelete(room)}
+                                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                              >
+                                <Trash2 className="size-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
           </div>
         </TabsContent>
@@ -493,7 +715,10 @@ export function ClassroomsWorkspace() {
         >
           <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
             {buildingsQuery.isLoading ? (
-              <div className="h-20 animate-pulse rounded-2xl bg-muted" />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="h-24 animate-pulse rounded-2xl bg-muted" />
+                <div className="h-24 animate-pulse rounded-2xl bg-muted" />
+              </div>
             ) : buildingsQuery.isError ? (
               <div className="rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-4 text-center dark:border-rose-900 dark:bg-rose-950/30">
                 <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
@@ -514,37 +739,54 @@ export function ClassroomsWorkspace() {
                   No buildings yet
                 </p>
                 <p className="mx-auto mt-1 max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Create one when adding a classroom.
+                  Add a building to group classrooms on the booking schedule.
                 </p>
               </div>
             ) : (
-              <ul className="grid gap-2 pb-2 sm:grid-cols-2">
+              <ul className="grid gap-3 pb-2 sm:grid-cols-2">
                 {buildings.map((building) => {
                   const roomCount = roomCountByBuilding.get(building.name) ?? 0;
                   return (
                     <li
                       key={building.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-3 py-2.5 dark:border-slate-700/80 dark:bg-slate-900/75"
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm transition-all duration-200 hover:shadow-md dark:border-slate-700/80 dark:bg-slate-900/75"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate font-sans text-sm font-medium text-slate-800 dark:text-slate-100">
-                          {building.name}
-                        </p>
-                        <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                          {roomCount === 0
-                            ? "No classrooms"
-                            : `${roomCount} classroom${roomCount === 1 ? "" : "s"}`}
-                        </p>
+                      <div className="flex items-start gap-3">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-navy/8 text-navy dark:bg-gold/15 dark:text-gold">
+                          <Building2 className="size-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                            {building.name}
+                          </h3>
+                          <p className="mt-1 inline-flex items-center gap-1.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+                            <DoorOpen className="size-3.5 shrink-0" />
+                            {roomCount === 0
+                              ? "No classrooms assigned"
+                              : `${roomCount} classroom${roomCount === 1 ? "" : "s"}`}
+                          </p>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setPendingBuildingDelete(building)}
-                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-                      >
-                        <Trash2 className="size-3.5" />
-                        Delete
-                      </button>
+                      <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => openEditBuilding(building)}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+                        >
+                          <Pencil className="size-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setPendingBuildingDelete(building)}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                        >
+                          <Trash2 className="size-3.5" />
+                          Delete
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -861,6 +1103,83 @@ export function ClassroomsWorkspace() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog
+        open={buildingDraft !== null}
+        onOpenChange={(open) => {
+          if (open || createBuilding.isPending || updateBuilding.isPending) return;
+          setBuildingDraft(null);
+          setBuildingModalError(null);
+        }}
+      >
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md dark:border-slate-700 dark:bg-slate-900">
+          <div className="border-b border-slate-200/80 px-4 py-4 pr-12 sm:px-6 dark:border-slate-700">
+            <DialogHeader className="space-y-1 text-left">
+              <DialogTitle className="font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                {buildingDraft?.id ? "Edit building" : "Add building"}
+              </DialogTitle>
+              <DialogDescription className="text-slate-500 dark:text-slate-400">
+                {buildingDraft?.id
+                  ? "Renaming a building also updates all classrooms assigned to it."
+                  : "Create a building to group classrooms on Bookings."}
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          {buildingDraft && (
+            <div className="space-y-3 px-4 py-4 sm:px-6">
+              <div>
+                <Label htmlFor="building-modal-name">Building name</Label>
+                <Input
+                  id="building-modal-name"
+                  value={buildingDraft.name}
+                  maxLength={120}
+                  onChange={(event) => {
+                    setBuildingDraft({ ...buildingDraft, name: event.target.value });
+                    setBuildingModalError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void saveBuildingModal();
+                    }
+                  }}
+                  placeholder="e.g. Building 03"
+                  className="mt-1 dark:border-slate-600 dark:bg-slate-950"
+                />
+              </div>
+              {buildingModalError && (
+                <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-sans text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                  {buildingModalError}
+                </p>
+              )}
+            </div>
+          )}
+          <DialogFooter className="shrink-0">
+            <button
+              type="button"
+              disabled={createBuilding.isPending || updateBuilding.isPending}
+              onClick={() => {
+                setBuildingDraft(null);
+                setBuildingModalError(null);
+              }}
+              className="cursor-pointer border border-slate-200 bg-white px-4 font-sans text-sm font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+            >
+              Cancel
+            </button>
+            <WriteButton
+              pending={createBuilding.isPending || updateBuilding.isPending}
+              onClick={() => void saveBuildingModal()}
+              className="btn-primary cursor-pointer px-4 font-sans text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98]"
+            >
+              {createBuilding.isPending || updateBuilding.isPending
+                ? "Saving…"
+                : buildingDraft?.id
+                  ? "Save changes"
+                  : "Add building"}
+            </WriteButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

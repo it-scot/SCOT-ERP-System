@@ -1,7 +1,8 @@
 "use client";
 
-import { LayoutGrid, Plus, Search, Table2, Upload, Users } from "lucide-react";
+import { Download, LayoutGrid, Plus, Search, Table2, Upload, Users } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { StaffProfileDrawer } from "@/components/erp/StaffProfileDrawer";
 import { ProfileImagePreview } from "@/components/erp/staff/ProfileImagePreview";
@@ -22,12 +23,18 @@ import {
 } from "@/hooks/use-users";
 import { canManageStaff, isAdminDashboard } from "@/lib/dashboard-view";
 import {
+  fetchUsersForExport,
   formatStaffCardName,
+  INACTIVE_EMPLOYMENT_STATUSES,
   isInactiveStaff,
   ROLE_LABELS,
+  STAFF_FORM_STATUS_OPTIONS,
+  STATUS_LABELS,
+  type EmploymentStatus,
   type Role,
   type UserListItem,
 } from "@/lib/users";
+import { exportStaffToExcel } from "@/lib/staff-import";
 import { cn } from "@/lib/utils";
 import {
   Select,
@@ -64,6 +71,7 @@ export function StaffDirectory() {
   const canViewDeleted = isAdminDashboard(view);
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<EmploymentStatus | "all">("all");
   const [sortKey, setSortKey] = useState<SortKey>("fullName");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
@@ -72,6 +80,7 @@ export function StaffDirectory() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; imageUrl?: string | null } | null>(
     null,
@@ -90,11 +99,30 @@ export function StaffDirectory() {
   const deleteUser = useDeleteUser();
   const reactivateUser = useReactivateUser();
 
+  const statusOptions = useMemo(() => {
+    const base =
+      canViewDeleted && showDeleted
+        ? STAFF_FORM_STATUS_OPTIONS
+        : STAFF_FORM_STATUS_OPTIONS.filter((s) => !INACTIVE_EMPLOYMENT_STATUSES.includes(s));
+    const extras = new Set<EmploymentStatus>();
+    for (const user of usersQuery.data ?? []) {
+      if (
+        !base.includes(user.status) &&
+        ((canViewDeleted && showDeleted) || !isInactiveStaff(user))
+      ) {
+        extras.add(user.status);
+      }
+    }
+    return [...base, ...extras];
+  }, [canViewDeleted, showDeleted, usersQuery.data]);
+
   const visibleUsers = useMemo(() => {
     const all = usersQuery.data ?? [];
-    if (canViewDeleted && showDeleted) return all;
-    return all.filter((user) => !isInactiveStaff(user));
-  }, [canViewDeleted, showDeleted, usersQuery.data]);
+    const activeFiltered =
+      canViewDeleted && showDeleted ? all : all.filter((user) => !isInactiveStaff(user));
+    if (statusFilter === "all") return activeFiltered;
+    return activeFiltered.filter((user) => user.status === statusFilter);
+  }, [canViewDeleted, showDeleted, statusFilter, usersQuery.data]);
 
   const sorted = useMemo(() => {
     const copy = [...visibleUsers];
@@ -136,21 +164,55 @@ export function StaffDirectory() {
     });
   };
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const all = await fetchUsersForExport({
+        search: debouncedSearch || undefined,
+        departmentId: departmentId === "all" ? undefined : departmentId,
+      });
+      const filtered =
+        canViewDeleted && showDeleted
+          ? all
+          : all.filter((user) => !isInactiveStaff(user));
+      if (filtered.length === 0) {
+        toast.info("No staff records to export");
+        return;
+      }
+      await exportStaffToExcel(filtered);
+      toast.success(`Exported ${filtered.length} staff record${filtered.length === 1 ? "" : "s"}`);
+    } catch {
+      toast.error("Could not export staff data");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader eyebrow="People" title={canManage ? "Staff Management" : "Staff Directory"}>
-        <div className="flex items-center gap-3">
-          <span className="font-sans text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+          <span className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
             {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
           </span>
           {canManage && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void handleExport()}
+                className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:w-auto cursor-pointer"
+              >
+                <Download className="size-3.5 shrink-0" />
+                {exporting ? "Exporting…" : "Export"}
+              </button>
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:w-auto cursor-pointer"
               >
-                <Upload className="size-3.5" />
+                <Upload className="size-3.5 shrink-0" />
                 Import Staff
               </button>
               <button
@@ -159,9 +221,9 @@ export function StaffDirectory() {
                   setEditingId(null);
                   setFormOpen(true);
                 }}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                className="btn-primary col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:col-span-1 sm:w-auto cursor-pointer"
               >
-                <Plus className="size-3.5" />
+                <Plus className="size-3.5 shrink-0" />
                 Add staff
               </button>
             </div>
@@ -203,13 +265,40 @@ export function StaffDirectory() {
                 ))}
               </SelectContent>
             </Select>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => {
+                setStatusFilter(value as EmploymentStatus | "all");
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-full bg-card sm:w-44">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {statusOptions.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {STATUS_LABELS[status] ?? status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {canViewDeleted && (
               <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200/80 bg-card px-3 font-sans text-xs text-slate-600 dark:border-border dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={showDeleted}
                   onChange={(event) => {
-                    setShowDeleted(event.target.checked);
+                    const checked = event.target.checked;
+                    setShowDeleted(checked);
+                    if (
+                      !checked &&
+                      statusFilter !== "all" &&
+                      INACTIVE_EMPLOYMENT_STATUSES.includes(statusFilter)
+                    ) {
+                      setStatusFilter("all");
+                    }
                     setPage(1);
                   }}
                   className="size-3.5 rounded border-slate-300 text-navy accent-[#071b3c] dark:border-border dark:accent-[#f4b700]"
@@ -256,7 +345,7 @@ export function StaffDirectory() {
             <Users className="size-8 text-slate-400 dark:text-slate-500" />
             <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-300">No staff found</p>
             <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-              Try a different name, email, or department.
+              Try a different name, email, department, or status.
             </p>
           </div>
         ) : (
@@ -389,9 +478,9 @@ export function StaffDirectory() {
         }
         onDelete={
           selected && canManageSelected
-            ? () =>
+            ? (status) =>
                 deleteUser
-                  .mutateAsync({ id: selected.id, actorRole: view })
+                  .mutateAsync({ id: selected.id, actorRole: view, status })
                   .then(() => {
                     setSelectedId(null);
                   })
@@ -400,9 +489,9 @@ export function StaffDirectory() {
         }
         onReactivate={
           selected && canReactivateSelected
-            ? () =>
+            ? (status) =>
                 reactivateUser
-                  .mutateAsync({ id: selected.id, actorRole: view })
+                  .mutateAsync({ id: selected.id, actorRole: view, status })
                   .then(() => {
                     setShowDeleted(false);
                     setSelectedId(null);

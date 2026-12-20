@@ -27,11 +27,33 @@ export type Title = "MR" | "MRS" | "MS" | "MISS" | "DR" | "PROF" | "REV";
 export type MaritalStatus = "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED" | "OTHER";
 export type Gender = "MALE" | "FEMALE" | "OTHER";
 
+/** Active statuses selectable when reactivating a soft-deleted staff member. */
+export type ReactivateEmploymentStatus =
+  | "PERMANENT"
+  | "PROBATION"
+  | "CONTRACT"
+  | "INTERN"
+  | "TRAINEE";
+
+export const REACTIVATE_EMPLOYMENT_STATUSES: readonly ReactivateEmploymentStatus[] = [
+  "PERMANENT",
+  "PROBATION",
+  "CONTRACT",
+  "INTERN",
+  "TRAINEE",
+];
+
 /** Soft-deleted / exited statuses (hidden from default directory and pickers). */
-export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
+export type InactiveEmploymentStatus = "RESIGNED" | "TERMINATED" | "DISMISSED";
+
+export const EXIT_EMPLOYMENT_STATUSES: readonly InactiveEmploymentStatus[] = [
   "RESIGNED",
   "TERMINATED",
   "DISMISSED",
+];
+
+export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
+  ...EXIT_EMPLOYMENT_STATUSES,
 ];
 
 /** Statuses that use temporary Staff IDs (T1, T2, …). */
@@ -559,6 +581,14 @@ export function fetchUsers(filters?: UsersFilters) {
   });
 }
 
+export function fetchUsersForExport(filters?: UsersFilters) {
+  return apiGet<UserDetail[]>("/users/export", {
+    departmentId: filters?.departmentId,
+    role: filters?.role,
+    search: filters?.search,
+  });
+}
+
 /** Administrator login accounts for the dashboard switcher (not staff). */
 export function fetchSystemAdmins() {
   return apiGet<UserListItem[]>("/users/system-admins");
@@ -616,10 +646,18 @@ export function updateUser(id: string, payload: StaffWritePayload) {
   return apiPatch<UserDetail>(`/users/${id}`, payload);
 }
 
-export function deleteUser(id: string, actorRole: Role) {
-  return apiDelete<UserListItem>(`/users/${id}`, { actorRole });
+export function deleteUser(
+  id: string,
+  actorRole: Role,
+  status: InactiveEmploymentStatus = "RESIGNED",
+) {
+  return apiDelete<UserListItem>(`/users/${id}`, { actorRole, status });
 }
 
-export function reactivateUser(id: string, actorRole: Role) {
-  return apiPost<UserDetail>(`/users/${id}/reactivate`, { actorRole });
+export function reactivateUser(
+  id: string,
+  actorRole: Role,
+  status: ReactivateEmploymentStatus = "PERMANENT",
+) {
+  return apiPost<UserDetail>(`/users/${id}/reactivate`, { actorRole, status });
 }

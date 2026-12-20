@@ -28,7 +28,9 @@ export const motionModalPanelEnter = {
 
 /** Footer actions: stacked full-width on mobile, inline on desktop. */
 export const modalSheetFooterClass = cn(
-  "flex flex-col gap-2 border-t border-slate-200/80 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700",
-  "sm:flex-row sm:justify-end sm:gap-2 sm:space-x-0 sm:px-6 sm:pb-3",
-  "[&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg",
+  "flex shrink-0 flex-col gap-2 border-t border-slate-200/80 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700",
+  "sm:flex-row sm:items-center sm:justify-end sm:gap-2 sm:space-x-0 sm:px-6 sm:pb-3",
+  "[&>div]:w-full sm:[&>div]:w-auto",
+  "[&_button]:h-11 [&_button]:w-full [&_button]:justify-center [&_button]:rounded-xl sm:[&_button]:h-9 sm:[&_button]:w-auto sm:[&_button]:rounded-lg",
+  "[&_a]:h-11 [&_a]:w-full [&_a]:justify-center [&_a]:rounded-xl sm:[&_a]:h-9 sm:[&_a]:w-auto sm:[&_a]:rounded-lg",
 );

@@ -15,7 +15,10 @@ import {
   reactivateUser,
   updateUser,
   type CreateStaffPayload,
+  STATUS_LABELS,
   type EmploymentStatus,
+  type InactiveEmploymentStatus,
+  type ReactivateEmploymentStatus,
   type Role,
   type StaffWritePayload,
   type UpdateProfilePayload,
@@ -170,11 +173,18 @@ export function useDeleteUser() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, actorRole }: { id: string; actorRole: Role }) =>
-      deleteUser(id, actorRole),
-    onSuccess: () => {
+    mutationFn: ({
+      id,
+      actorRole,
+      status,
+    }: {
+      id: string;
+      actorRole: Role;
+      status: InactiveEmploymentStatus;
+    }) => deleteUser(id, actorRole, status),
+    onSuccess: (_user, variables) => {
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
-      toast.success("Staff member removed");
+      toast.success(`Staff member marked as ${STATUS_LABELS[variables.status]}`);
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not remove staff");
@@ -186,13 +196,20 @@ export function useReactivateUser() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, actorRole }: { id: string; actorRole: Role }) =>
-      reactivateUser(id, actorRole),
-    onSuccess: (user) => {
+    mutationFn: ({
+      id,
+      actorRole,
+      status,
+    }: {
+      id: string;
+      actorRole: Role;
+      status: ReactivateEmploymentStatus;
+    }) => reactivateUser(id, actorRole, status),
+    onSuccess: (user, variables) => {
       queryClient.setQueryData(userKeys.detail(user.id), user);
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
       void queryClient.invalidateQueries({ queryKey: ["settings", "role-limits"] });
-      toast.success("Staff member reactivated");
+      toast.success(`Staff member reactivated as ${STATUS_LABELS[variables.status]}`);
     },
     onError: (error) => {
       toast.error(

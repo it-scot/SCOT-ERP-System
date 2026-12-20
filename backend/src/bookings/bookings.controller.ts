@@ -76,6 +76,11 @@ export class BookingsController {
     return this.bookings.createBuilding(dto);
   }
 
+  @Patch('buildings/:id')
+  updateBuilding(@Param('id') id: string, @Body() dto: SaveBuildingDto) {
+    return this.bookings.updateBuilding(id, dto);
+  }
+
   @Delete('buildings/:id')
   deleteBuilding(
     @Param('id') id: string,

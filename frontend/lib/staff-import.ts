@@ -8,6 +8,7 @@ import type {
   Role,
   StaffType,
   Title,
+  UserDetail,
 } from "@/lib/users";
 import {
   allowsEitherStaffIdFormat,
@@ -71,6 +72,8 @@ export const STAFF_IMPORT_OPTIONAL_HEADERS = [
   "epfName",
   /** Staff ID of the supervisor (not CUID). Blank → auto-link to department HOD. */
   "supervisorId",
+  /** Working shift name (optional; blank → default shift). */
+  "workingShift",
   "probationEndDate",
   "resignedDate",
   "dateOfBirth",
@@ -324,6 +327,7 @@ function resolveHeaderName(raw: string): string {
 export async function downloadStaffImportTemplate(options: {
   departmentNames: string[];
   designationNames: string[];
+  shiftNames?: string[];
 }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
@@ -359,10 +363,15 @@ export async function downloadStaffImportTemplate(options: {
     options.designationNames.length > 0
       ? [...options.designationNames].sort((a, b) => a.localeCompare(b))
       : ["Lecturer - Grade II"];
+  const shifts =
+    options.shiftNames && options.shiftNames.length > 0
+      ? [...options.shiftNames].sort((a, b) => a.localeCompare(b))
+      : [];
   const sampleDept = depts.includes("ME") ? "ME" : depts[0]!;
   const sampleDesignation = designations.includes("Lecturer - Grade II")
     ? "Lecturer - Grade II"
     : designations[0]!;
+  const sampleShift = shifts[0] ?? "";
 
   const sample: Record<string, string> = {
     employeeId: "",
@@ -376,6 +385,7 @@ export async function downloadStaffImportTemplate(options: {
     staffType: "ACADEMIC",
     employmentStatus: STATUS_LABELS.PERMANENT,
     dateJoined: "2024-01-15",
+    workingShift: sampleShift,
     firstName: "Kasun",
     lastName: "Rathnayake",
     nic: "199012345678",
@@ -411,6 +421,7 @@ export async function downloadStaffImportTemplate(options: {
   writeListColumn(8, designations);
   writeListColumn(9, BANK_VALUES);
   writeListColumn(10, SPOUSE_TITLE_VALUES);
+  if (shifts.length > 0) writeListColumn(11, shifts);
 
   const headerIndex = Object.fromEntries(
     STAFF_IMPORT_TEMPLATE_HEADERS.map((h, i) => [h, i + 1]),
@@ -451,6 +462,7 @@ export async function downloadStaffImportTemplate(options: {
   addListValidation("designation", 8, designations.length, false);
   addListValidation("bankName", 9, BANK_VALUES.length, true);
   addListValidation("spouseTitle", 10, SPOUSE_TITLE_VALUES.length, true);
+  if (shifts.length > 0) addListValidation("workingShift", 11, shifts.length, true);
   for (let n = 1; n <= 5; n += 1) {
     addListValidation(`child${n}Gender`, 4, GENDER_VALUES.length, true);
   }
@@ -936,4 +948,135 @@ export async function previewStaffImportFile(
     return previewStaffImportTable(await parseXlsxRows(file), options);
   }
   return previewStaffImportTable(parseCsvRows(await file.text()), options);
+}
+
+function formatExportDate(value?: string | null) {
+  if (!value) return "";
+  return value.slice(0, 10);
+}
+
+/** Export staff records to an .xlsx workbook matching the import template columns. */
+export async function exportStaffToExcel(users: UserDetail[]) {
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "SCOT Campus ERP";
+
+  const sheet = workbook.addWorksheet("Staff", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+
+  const headerRow = sheet.addRow([...STAFF_IMPORT_TEMPLATE_HEADERS]);
+  headerRow.height = 24;
+  headerRow.alignment = { vertical: "middle", wrapText: true };
+
+  STAFF_IMPORT_TEMPLATE_HEADERS.forEach((header, index) => {
+    const cell = headerRow.getCell(index + 1);
+    cell.font = { bold: true, color: { argb: "FF0F172A" } };
+    const amberRequired = REQUIRED_SET.has(header) && header !== "employeeId";
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: amberRequired ? "FFFDE68A" : "FFE2E8F0" },
+    };
+    cell.border = {
+      bottom: { style: "thin", color: { argb: "FF94A3B8" } },
+    };
+  });
+
+  for (const user of users) {
+    const p = user.personalInfo;
+    const s = user.spouse;
+    const childrenByOrder = new Map(
+      (user.children ?? []).map((child) => [child.order, child]),
+    );
+    const roles = user.secondaryRoles ?? [];
+
+    const rowMap: Record<string, string> = {
+      employeeId: user.employeeId ?? "",
+      employmentStatus: STATUS_LABELS[user.status] ?? user.status,
+      title: user.title ?? "",
+      gender: user.gender ?? "",
+      fullName: user.fullName ?? "",
+      email: user.email ?? "",
+      department: user.department?.name ?? "",
+      role: user.role ?? "",
+      designation: user.designation ?? "",
+      staffType: user.staffType ?? "",
+      dateJoined: formatExportDate(user.joinedAt),
+      firstName: user.firstName ?? "",
+      lastName: user.lastName ?? "",
+      nic: user.nic ?? "",
+      phone: user.phone ?? "",
+      epfName: user.epfName ?? "",
+      supervisorId: user.supervisor?.employeeId ?? "",
+      workingShift: user.shift?.name ?? "",
+      probationEndDate: formatExportDate(user.probationEndDate),
+      resignedDate: formatExportDate(user.resignedAt),
+      dateOfBirth: formatExportDate(user.dateOfBirth),
+      maritalStatus: user.maritalStatus ?? "",
+      address: user.address ?? "",
+      emergencyContact: user.emergencyContactName ?? "",
+      emergencyRelationship: user.emergencyContactRelationship ?? "",
+      emergencyPhone: user.emergencyContactPhone ?? "",
+      personalEmail: user.personalEmail ?? p?.personalEmail ?? "",
+      passportNumber: p?.passportNumber ?? "",
+      landline: p?.landline ?? "",
+      personalMobile: p?.personalMobile2 ?? "",
+      permanentAddress: p?.permanentAddress ?? "",
+      temporaryAddress: p?.temporaryAddress ?? "",
+      medicalConditions: p?.medicalConditions ?? "",
+      allergies: p?.allergies ?? "",
+      doctorName: p?.doctorName ?? "",
+      doctorPhone: p?.doctorPhone ?? "",
+      bankName: p?.bankName ?? "",
+      bankAccountNumber: p?.bankAccountNumber ?? "",
+      bankBranch: p?.bankBranch ?? "",
+      spouseTitle: s?.title ?? "",
+      spouseName: s?.name ?? "",
+      spouseNic: s?.nic ?? "",
+      spouseDateOfBirth: formatExportDate(s?.dateOfBirth),
+      spouseMobile: s?.mobile ?? "",
+      spouseMobile2: s?.mobile2 ?? "",
+      spouseLandline: s?.landline ?? "",
+      spouseWorkplace: s?.workplace ?? "",
+      spouseDesignation: s?.designation ?? "",
+      spouseRelationship: s?.relationship ?? "",
+      spouseAddress: s?.address ?? "",
+      spouseWorkplaceAddress: s?.workplaceAddress ?? "",
+    };
+
+    for (let n = 1; n <= 5; n += 1) {
+      const child = childrenByOrder.get(n);
+      rowMap[`child${n}Name`] = child?.name ?? "";
+      rowMap[`child${n}DateOfBirth`] = formatExportDate(child?.dateOfBirth);
+      rowMap[`child${n}Gender`] = child?.gender ?? "";
+    }
+
+    for (let n = 1; n <= 3; n += 1) {
+      const sr = roles[n - 1];
+      rowMap[`secondaryRole${n}`] = sr?.role ?? "";
+      rowMap[`secondaryRole${n}EffectiveDate`] = formatExportDate(sr?.effectiveDate);
+      rowMap[`secondaryRole${n}EndDate`] = formatExportDate(sr?.endDate);
+    }
+
+    sheet.addRow(STAFF_IMPORT_TEMPLATE_HEADERS.map((h) => rowMap[h] ?? ""));
+  }
+
+  STAFF_IMPORT_TEMPLATE_HEADERS.forEach((header, index) => {
+    sheet.getColumn(index + 1).width = Math.min(28, Math.max(12, header.length + 2));
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const stamp = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `scot-staff-export-${stamp}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

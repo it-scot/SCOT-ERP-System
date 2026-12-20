@@ -206,8 +206,8 @@ export class ShiftsService {
   async defaultShiftIdFor(staffType: StaffType): Promise<string | null> {
     const preferredName =
       staffType === StaffType.ACADEMIC
-        ? 'Academic 8:30-5:30'
-        : 'Standard 8-5';
+        ? 'Academic 2'
+        : 'Non-Academic 1';
     const preferred = await this.prisma.shift.findFirst({
       where: {
         isActive: true,
@@ -247,7 +247,7 @@ export class ShiftsService {
 
   async assertAssignableShift(
     shiftId: string,
-    staffType: StaffType,
+    _staffType: StaffType,
     options?: { requireActive?: boolean },
   ) {
     const shift = await this.prisma.shift.findUnique({
@@ -258,11 +258,6 @@ export class ShiftsService {
     if (options?.requireActive !== false && !shift.isActive) {
       throw new BadRequestException(
         `Shift "${shift.name}" is disabled and cannot be assigned`,
-      );
-    }
-    if (!shiftCompatibleWithStaffType(shift.staffType, staffType)) {
-      throw new BadRequestException(
-        `Shift "${shift.name}" is not available for ${staffType === StaffType.ACADEMIC ? 'Academic' : 'Non-Academic'} staff`,
       );
     }
     return shift;

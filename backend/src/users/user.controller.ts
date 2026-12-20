@@ -53,6 +53,11 @@ export class UserController {
     return this.userService.create(dto);
   }
 
+  @Get('export')
+  exportUsers(@Query() query: FindUsersQueryDto) {
+    return this.userService.findAllForExport(query);
+  }
+
   /** Must stay above `:id` so "import" is not treated as an id. */
   @Post('import')
   @HttpCode(HttpStatus.CREATED)
@@ -164,11 +169,11 @@ export class UserController {
   @Post(':id/reactivate')
   @HttpCode(HttpStatus.OK)
   reactivate(@Param('id') id: string, @Body() dto: ReactivateUserDto) {
-    return this.userService.reactivate(id, dto.actorRole);
+    return this.userService.reactivate(id, dto.actorRole, dto.status);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string, @Query() query: RemoveUserQueryDto) {
-    return this.userService.remove(id, query.actorRole);
+    return this.userService.remove(id, query.actorRole, query.status);
   }
 }

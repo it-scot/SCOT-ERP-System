@@ -307,6 +307,46 @@ export class BookingsService {
     }
   }
 
+  async updateBuilding(id: string, dto: SaveBuildingDto) {
+    this.assertClassroomManager(dto.actorRole);
+    const name = dto.name.trim();
+    if (!name) {
+      throw new BadRequestException('Building name is required');
+    }
+    const existing = await this.prisma.building.findUnique({
+      where: { id },
+      select: buildingSelect,
+    });
+    if (!existing) {
+      throw new NotFoundException('Building not found');
+    }
+    if (existing.name === name) {
+      return existing;
+    }
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.building.update({
+          where: { id: existing.id },
+          data: { name },
+          select: buildingSelect,
+        });
+        await tx.classroom.updateMany({
+          where: { location: existing.name },
+          data: { location: name },
+        });
+        return updated;
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('That building already exists');
+      }
+      throw error;
+    }
+  }
+
   async deleteBuilding(id: string, actorRole: Role) {
     this.assertClassroomManager(actorRole);
     const building = await this.prisma.building.findUnique({

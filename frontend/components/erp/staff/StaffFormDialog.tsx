@@ -276,7 +276,6 @@ export function StaffFormDialog({
       ? "either"
       : "numeric";
   const shiftsQuery = useShifts({
-    forStaffType: form.staffType,
     activeOnly: true,
     enabled: open,
   });
@@ -446,15 +445,6 @@ export function StaffFormDialog({
   }, [open, editing, suggestedEmployeeId, form.status]);
 
   const set = (key: keyof typeof emptyForm, value: string) => {
-    if (key === "staffType") {
-      // Always re-pick a shift when staff type changes (list is filtered by type).
-      setForm((prev) => ({
-        ...prev,
-        staffType: value as StaffType,
-        shiftId: "",
-      }));
-      return;
-    }
     if (key === "status" && !editing) {
       // Force suggestion refresh for the new ID format.
       lastAutoStaffId.current = "";
@@ -1212,7 +1202,7 @@ export function StaffFormDialog({
                   !shiftsQuery.isError &&
                   availableShifts.length === 0 && (
                     <p className="mt-1 font-sans text-xs text-amber-700 dark:text-amber-400">
-                      No active shifts for this staff type. HR can add them under Settings.
+                      No active working shifts configured. HR can add them under Settings.
                     </p>
                   )}
               </Field>
@@ -1732,11 +1722,11 @@ export function StaffFormDialog({
           </div>
         </div>
 
-        <DialogFooter className="shrink-0 border-t border-slate-200/80 px-6 py-4 dark:border-slate-700 sm:justify-between">
+        <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between">
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="btn-outline h-9 rounded-lg px-3 text-sm font-medium cursor-pointer"
+            className="btn-outline inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-medium cursor-pointer"
           >
             Cancel
           </button>
@@ -1745,7 +1735,7 @@ export function StaffFormDialog({
               type="button"
               disabled={step === 0}
               onClick={handleBack}
-              className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium disabled:opacity-40 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+              className="btn-outline inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium disabled:opacity-40 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
             >
               <ChevronLeft className="size-4" />
               Back
@@ -1755,7 +1745,7 @@ export function StaffFormDialog({
                 type="button"
                 pending={saving}
                 onClick={() => submit()}
-                className="btn-primary h-9 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                className="btn-primary inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 {saving ? "Saving…" : editing ? "Save changes" : submitLabel ?? "Create staff"}
               </WriteButton>
@@ -1764,7 +1754,7 @@ export function StaffFormDialog({
                 type="button"
                 pending={checkingStaffId}
                 onClick={() => handleNext()}
-                className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                className="btn-primary inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 {checkingStaffId ? "Checking…" : "Next"}
                 {!checkingStaffId && <ChevronRight className="size-4" />}
