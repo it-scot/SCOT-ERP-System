@@ -942,8 +942,22 @@ export class UserService {
     }
   }
 
-  async remove(id: string, actorRole?: Role) {
+  async remove(
+    id: string,
+    actorRole?: Role,
+    status: EmploymentStatus = EmploymentStatus.RESIGNED,
+  ) {
     this.assertStaffManager(actorRole);
+    const allowedExitStatuses: EmploymentStatus[] = [
+      EmploymentStatus.RESIGNED,
+      EmploymentStatus.TERMINATED,
+      EmploymentStatus.DISMISSED,
+    ];
+    if (!allowedExitStatuses.includes(status)) {
+      throw new BadRequestException(
+        'Exit status must be RESIGNED, TERMINATED, or DISMISSED',
+      );
+    }
     const existing = await this.findOne(id);
     if (existing.isSystemAdmin) {
       throw new BadRequestException('System administrator accounts cannot be deleted as staff');
@@ -951,14 +965,30 @@ export class UserService {
 
     return this.prisma.user.update({
       where: { id },
-      data: { status: EmploymentStatus.RESIGNED },
+      data: { status },
       select: listSelect,
     });
   }
 
   /** Restore a soft-deleted staff member (HR / DI). Role limits still apply. */
-  async reactivate(id: string, actorRole?: Role) {
+  async reactivate(
+    id: string,
+    actorRole?: Role,
+    status: EmploymentStatus = EmploymentStatus.PERMANENT,
+  ) {
     this.assertStaffManager(actorRole);
+    const allowedReactivateStatuses: EmploymentStatus[] = [
+      EmploymentStatus.PERMANENT,
+      EmploymentStatus.PROBATION,
+      EmploymentStatus.CONTRACT,
+      EmploymentStatus.INTERN,
+      EmploymentStatus.TRAINEE,
+    ];
+    if (!allowedReactivateStatuses.includes(status)) {
+      throw new BadRequestException(
+        'Reactivate status must be PERMANENT, PROBATION, CONTRACT, INTERN, or TRAINEE',
+      );
+    }
     const existing = await this.findOne(id);
     if (existing.isSystemAdmin) {
       throw new BadRequestException(
@@ -974,7 +1004,7 @@ export class UserService {
     return this.prisma.user.update({
       where: { id },
       data: {
-        status: EmploymentStatus.ACTIVE,
+        status,
         resignedAt: null,
       },
       select: detailSelect,

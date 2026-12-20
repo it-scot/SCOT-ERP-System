@@ -38,7 +38,9 @@ import { useLeaveBalances } from "@/hooks/use-leave";
 import { formatCasualBalance, formatLeaveDays, pickBalance } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 import {
+  EXIT_EMPLOYMENT_STATUSES,
   MARITAL_LABELS,
+  REACTIVATE_EMPLOYMENT_STATUSES,
   ROLE_LABELS,
   STAFF_TYPE_LABELS,
   STATUS_LABELS,
@@ -50,6 +52,8 @@ import {
   getDesignation,
   initials,
   isInactiveStaff,
+  type InactiveEmploymentStatus,
+  type ReactivateEmploymentStatus,
   type UserDetail,
   type UserListItem,
 } from "@/lib/users";
@@ -90,8 +94,8 @@ export function StaffProfileDrawer({
   deleting?: boolean;
   reactivating?: boolean;
   onEdit?: () => void;
-  onDelete?: () => void | Promise<unknown>;
-  onReactivate?: () => void | Promise<unknown>;
+  onDelete?: (status: InactiveEmploymentStatus) => void | Promise<unknown>;
+  onReactivate?: (status: ReactivateEmploymentStatus) => void | Promise<unknown>;
   onPreviewPhoto?: () => void;
   onClose: () => void;
 }) {
@@ -112,7 +116,10 @@ export function StaffProfileDrawer({
   const createLetter = useCreateLetter(subject?.id ?? "");
   const deleteLetter = useDeleteLetter(subject?.id ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteStatus, setDeleteStatus] = useState<InactiveEmploymentStatus>("RESIGNED");
   const [confirmReactivate, setConfirmReactivate] = useState(false);
+  const [reactivateStatus, setReactivateStatus] =
+    useState<ReactivateEmploymentStatus>("PERMANENT");
   if (!subject) return null;
   const profile = detail ?? subject;
   const deleted = isInactiveStaff(profile);
@@ -335,7 +342,10 @@ export function StaffProfileDrawer({
             <button
               type="button"
               disabled={reactivating}
-              onClick={() => setConfirmReactivate(true)}
+              onClick={() => {
+                setReactivateStatus("PERMANENT");
+                setConfirmReactivate(true);
+              }}
               className="btn-primary h-10 w-full rounded-lg text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
               {reactivating ? "Reactivating…" : "Reactivate"}
@@ -354,7 +364,10 @@ export function StaffProfileDrawer({
             <button
               type="button"
               disabled={deleting}
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => {
+                setDeleteStatus("RESIGNED");
+                setConfirmDelete(true);
+              }}
               className="h-10 w-full rounded-lg border border-rose-200 bg-rose-50 text-sm font-medium text-rose-700 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer"
             >
               Delete staff
@@ -375,10 +388,48 @@ export function StaffProfileDrawer({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this staff member?</AlertDialogTitle>
             <AlertDialogDescription>
-              {formatStaffCardName(profile)} will be marked as resigned and hidden from the active directory.
-              This does not permanently erase their record.
+              Choose the status to apply to {formatStaffCardName(profile)}. They will be marked as{" "}
+              <span className="font-medium text-slate-900 dark:text-slate-100">
+                {STATUS_LABELS[deleteStatus].toLowerCase()}
+              </span>{" "}
+              and hidden from the active directory. This does not permanently erase their record.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 py-1" role="radiogroup" aria-label="Exit status">
+            {EXIT_EMPLOYMENT_STATUSES.map((option) => {
+              const selected = deleteStatus === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={deleting}
+                  onClick={() => setDeleteStatus(option)}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-colors cursor-pointer disabled:opacity-50",
+                    selected
+                      ? "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+                      : "border-slate-200/80 bg-white/80 text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card/80 dark:text-slate-300 dark:hover:bg-muted/40",
+                  )}
+                >
+                  <span>{STATUS_LABELS[option]}</span>
+                  <span
+                    className={cn(
+                      "flex size-4 items-center justify-center rounded-full border transition-colors",
+                      selected
+                        ? "border-rose-600 bg-rose-600 dark:border-rose-400 dark:bg-rose-400"
+                        : "border-slate-300 dark:border-slate-600",
+                    )}
+                  >
+                    {selected && (
+                      <span className="size-1.5 rounded-full bg-white dark:bg-slate-950" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
             <WriteButton
@@ -388,7 +439,7 @@ export function StaffProfileDrawer({
               onClick={() =>
                 (async () => {
                   try {
-                    await onDelete?.();
+                    await onDelete?.(deleteStatus);
                   } catch {
                     // Mutation onError already toasts (e.g. ApiError).
                   } finally {
@@ -397,7 +448,7 @@ export function StaffProfileDrawer({
                 })()
               }
             >
-              {deleting ? "Removing…" : "Delete"}
+              {deleting ? "Removing…" : `Mark as ${STATUS_LABELS[deleteStatus]}`}
             </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -408,9 +459,49 @@ export function StaffProfileDrawer({
           <AlertDialogHeader>
             <AlertDialogTitle>Reactivate this staff member?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will restore the staff member as active. Role limits will still apply.
+              Choose the status to apply to {formatStaffCardName(profile)}. They will be restored
+              as{" "}
+              <span className="font-medium text-slate-900 dark:text-slate-100">
+                {STATUS_LABELS[reactivateStatus].toLowerCase()}
+              </span>
+              . Role limits will still apply.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 py-1" role="radiogroup" aria-label="Active status">
+            {REACTIVATE_EMPLOYMENT_STATUSES.map((option) => {
+              const selected = reactivateStatus === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={reactivating}
+                  onClick={() => setReactivateStatus(option)}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-colors cursor-pointer disabled:opacity-50",
+                    selected
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+                      : "border-slate-200/80 bg-white/80 text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card/80 dark:text-slate-300 dark:hover:bg-muted/40",
+                  )}
+                >
+                  <span>{STATUS_LABELS[option]}</span>
+                  <span
+                    className={cn(
+                      "flex size-4 items-center justify-center rounded-full border transition-colors",
+                      selected
+                        ? "border-emerald-600 bg-emerald-600 dark:border-emerald-400 dark:bg-emerald-400"
+                        : "border-slate-300 dark:border-slate-600",
+                    )}
+                  >
+                    {selected && (
+                      <span className="size-1.5 rounded-full bg-white dark:bg-slate-950" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
             <WriteButton
@@ -420,7 +511,7 @@ export function StaffProfileDrawer({
               onClick={() =>
                 (async () => {
                   try {
-                    await onReactivate?.();
+                    await onReactivate?.(reactivateStatus);
                   } catch {
                     // Mutation onError already toasts role-limit / API errors.
                   } finally {
@@ -429,7 +520,7 @@ export function StaffProfileDrawer({
                 })()
               }
             >
-              {reactivating ? "Reactivating…" : "Confirm"}
+              {reactivating ? "Reactivating…" : `Reactivate as ${STATUS_LABELS[reactivateStatus]}`}
             </WriteButton>
           </AlertDialogFooter>
         </AlertDialogContent>

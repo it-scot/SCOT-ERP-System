@@ -25,8 +25,12 @@ import { canManageStaff, isAdminDashboard } from "@/lib/dashboard-view";
 import {
   fetchUsersForExport,
   formatStaffCardName,
+  INACTIVE_EMPLOYMENT_STATUSES,
   isInactiveStaff,
   ROLE_LABELS,
+  STAFF_FORM_STATUS_OPTIONS,
+  STATUS_LABELS,
+  type EmploymentStatus,
   type Role,
   type UserListItem,
 } from "@/lib/users";
@@ -67,6 +71,7 @@ export function StaffDirectory() {
   const canViewDeleted = isAdminDashboard(view);
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<EmploymentStatus | "all">("all");
   const [sortKey, setSortKey] = useState<SortKey>("fullName");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
@@ -94,11 +99,30 @@ export function StaffDirectory() {
   const deleteUser = useDeleteUser();
   const reactivateUser = useReactivateUser();
 
+  const statusOptions = useMemo(() => {
+    const base =
+      canViewDeleted && showDeleted
+        ? STAFF_FORM_STATUS_OPTIONS
+        : STAFF_FORM_STATUS_OPTIONS.filter((s) => !INACTIVE_EMPLOYMENT_STATUSES.includes(s));
+    const extras = new Set<EmploymentStatus>();
+    for (const user of usersQuery.data ?? []) {
+      if (
+        !base.includes(user.status) &&
+        ((canViewDeleted && showDeleted) || !isInactiveStaff(user))
+      ) {
+        extras.add(user.status);
+      }
+    }
+    return [...base, ...extras];
+  }, [canViewDeleted, showDeleted, usersQuery.data]);
+
   const visibleUsers = useMemo(() => {
     const all = usersQuery.data ?? [];
-    if (canViewDeleted && showDeleted) return all;
-    return all.filter((user) => !isInactiveStaff(user));
-  }, [canViewDeleted, showDeleted, usersQuery.data]);
+    const activeFiltered =
+      canViewDeleted && showDeleted ? all : all.filter((user) => !isInactiveStaff(user));
+    if (statusFilter === "all") return activeFiltered;
+    return activeFiltered.filter((user) => user.status === statusFilter);
+  }, [canViewDeleted, showDeleted, statusFilter, usersQuery.data]);
 
   const sorted = useMemo(() => {
     const copy = [...visibleUsers];
@@ -241,13 +265,40 @@ export function StaffDirectory() {
                 ))}
               </SelectContent>
             </Select>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => {
+                setStatusFilter(value as EmploymentStatus | "all");
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-full bg-card sm:w-44">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {statusOptions.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {STATUS_LABELS[status] ?? status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {canViewDeleted && (
               <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200/80 bg-card px-3 font-sans text-xs text-slate-600 dark:border-border dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={showDeleted}
                   onChange={(event) => {
-                    setShowDeleted(event.target.checked);
+                    const checked = event.target.checked;
+                    setShowDeleted(checked);
+                    if (
+                      !checked &&
+                      statusFilter !== "all" &&
+                      INACTIVE_EMPLOYMENT_STATUSES.includes(statusFilter)
+                    ) {
+                      setStatusFilter("all");
+                    }
                     setPage(1);
                   }}
                   className="size-3.5 rounded border-slate-300 text-navy accent-[#071b3c] dark:border-border dark:accent-[#f4b700]"
@@ -294,7 +345,7 @@ export function StaffDirectory() {
             <Users className="size-8 text-slate-400 dark:text-slate-500" />
             <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-300">No staff found</p>
             <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-              Try a different name, email, or department.
+              Try a different name, email, department, or status.
             </p>
           </div>
         ) : (
@@ -427,9 +478,9 @@ export function StaffDirectory() {
         }
         onDelete={
           selected && canManageSelected
-            ? () =>
+            ? (status) =>
                 deleteUser
-                  .mutateAsync({ id: selected.id, actorRole: view })
+                  .mutateAsync({ id: selected.id, actorRole: view, status })
                   .then(() => {
                     setSelectedId(null);
                   })
@@ -438,9 +489,9 @@ export function StaffDirectory() {
         }
         onReactivate={
           selected && canReactivateSelected
-            ? () =>
+            ? (status) =>
                 reactivateUser
-                  .mutateAsync({ id: selected.id, actorRole: view })
+                  .mutateAsync({ id: selected.id, actorRole: view, status })
                   .then(() => {
                     setShowDeleted(false);
                     setSelectedId(null);

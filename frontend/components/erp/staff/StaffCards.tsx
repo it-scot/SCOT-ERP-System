@@ -7,6 +7,8 @@ import {
   formatStaffCardName,
   isInactiveStaff,
   ROLE_LABELS,
+  STATUS_LABELS,
+  type EmploymentStatus,
   type Role,
   type UserListItem,
 } from "@/lib/users";
@@ -28,6 +30,29 @@ const roleBadge: Record<Role, string> = {
   CAO: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800",
 };
 
+const statusBadge: Record<EmploymentStatus, string> = {
+  PERMANENT:
+    "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
+  PROBATION:
+    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
+  CONTRACT:
+    "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800",
+  INTERN:
+    "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
+  TRAINEE:
+    "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800",
+  ACTIVE:
+    "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
+  ON_LEAVE:
+    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
+  RESIGNED:
+    "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900",
+  TERMINATED:
+    "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900",
+  DISMISSED:
+    "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900",
+};
+
 export function StaffCards({
   users,
   onOpen,
@@ -45,7 +70,7 @@ export function StaffCards({
           No staff found
         </p>
         <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-          Try a different name, email, or department.
+          Try a different name, email, department, or status.
         </p>
       </div>
     );
@@ -145,11 +170,11 @@ function StaffCard({
             </p>
           </div>
           <div className="flex min-w-0 flex-wrap gap-1.5">
-            <StatusBadges deleted={deleted} role={user.role} compact />
+            <StatusBadges deleted={deleted} role={user.role} status={user.status} compact />
           </div>
         </div>
 
-        {/* Desktop: original name left / role badge right */}
+        {/* Desktop: original name left / role & status badges right */}
         <div className="hidden min-w-0 flex-1 sm:block">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -168,7 +193,7 @@ function StaffCard({
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <StatusBadges deleted={deleted} role={user.role} />
+              <StatusBadges deleted={deleted} role={user.role} status={user.status} />
             </div>
           </div>
         </div>
@@ -195,28 +220,20 @@ function StaffCard({
 function StatusBadges({
   deleted,
   role,
+  status,
   compact = false,
 }: {
   deleted: boolean;
   role: Role;
+  status: EmploymentStatus;
   compact?: boolean;
 }) {
   const pill = compact
     ? "inline-flex max-w-full break-words rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-snug [overflow-wrap:anywhere]"
-    : "inline-flex rounded-full border px-3 py-1 text-xs font-medium";
+    : "inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-snug";
 
   return (
     <>
-      {deleted && (
-        <span
-          className={cn(
-            pill,
-            "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300",
-          )}
-        >
-          Deleted
-        </span>
-      )}
       <span
         className={cn(
           pill,
@@ -226,6 +243,9 @@ function StatusBadges({
         )}
       >
         {ROLE_LABELS[role]}
+      </span>
+      <span className={cn(pill, statusBadge[status])}>
+        {STATUS_LABELS[status] ?? status}
       </span>
     </>
   );
