@@ -1,6 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AttendanceStatus, Prisma } from '@prisma/client';
+import { AttendanceStatus, LeaveStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  ComputedAttendanceRecord,
+  ScheduleEntry,
+  computeDailyAttendance,
+  toColomboDateKey,
+} from './attendance-calculator';
+import {
+  BiometricDbService,
+  RawBiometricPunch,
+  normalizePin,
+} from './biometric-db.service';
+
+const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 const userSelect = {
   id: true,
@@ -23,9 +36,46 @@ const userSelect = {
   },
 } satisfies Prisma.UserSelect;
 
+type AttendanceSource = 'BIOMETRIC' | 'ERP';
+
+/** Start/end UTC instants covering a Colombo calendar range `[startKey, endKey]`. */
+function colomboRangeToUtc(
+  startYear: number,
+  startMonth: number,
+  startDay: number,
+  endYear: number,
+  endMonth: number,
+  endDay: number,
+): { start: Date; end: Date } {
+  const start = new Date(
+    Date.UTC(startYear, startMonth - 1, startDay) - COLOMBO_OFFSET_MS,
+  );
+  const end = new Date(
+    Date.UTC(endYear, endMonth - 1, endDay) - COLOMBO_OFFSET_MS,
+  );
+  return { start, end };
+}
+
+function enumerateDateKeys(year: number, month: number, maxKey: string): string[] {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const keys: string[] = [];
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (key <= maxKey) keys.push(key);
+  }
+  return keys;
+}
+
+function dateToUtcKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 @Injectable()
 export class AttendanceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly biometricDb: BiometricDbService,
+  ) {}
 
   async getMonth(userId: string, year: number, month: number) {
     const user = await this.prisma.user.findUnique({
@@ -36,6 +86,96 @@ export class AttendanceService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
+    const pin = normalizePin(user.employeeId);
+    const now = new Date();
+    const todayKey = toColomboDateKey(now);
+
+    if (pin && this.biometricDb.isConfigured()) {
+      const yearBounds = colomboRangeToUtc(year, 1, 1, year + 1, 1, 1);
+      const bio = await this.biometricDb.fetchPunches({
+        start: yearBounds.start,
+        end: yearBounds.end,
+        pins: [pin],
+      });
+
+      if (bio.available) {
+        const [leaves, holidays] = await Promise.all([
+          this.prisma.leaveRequest.findMany({
+            where: {
+              userId,
+              status: LeaveStatus.APPROVED,
+              startDate: { lt: new Date(Date.UTC(year + 1, 0, 1)) },
+              endDate: { gte: new Date(Date.UTC(year, 0, 1)) },
+            },
+            select: { startDate: true, endDate: true },
+          }),
+          this.prisma.managedHoliday.findMany({
+            where: {
+              date: {
+                gte: new Date(Date.UTC(year, 0, 1)),
+                lt: new Date(Date.UTC(year + 1, 0, 1)),
+              },
+            },
+            select: { date: true },
+          }),
+        ]);
+
+        const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
+        const leaveSet = expandLeaveDates(leaves, year);
+        const punchesByDay = groupPunchesByDay(bio.rows);
+
+        const monthKeys = enumerateDateKeys(year, month, todayKey);
+        const records: ComputedAttendanceRecord[] = [];
+        for (const dateKey of monthKeys) {
+          const computed = computeDailyAttendance({
+            userId,
+            dateKey,
+            rawPunches: punchesByDay.get(dateKey) ?? [],
+            schedules: user.workSchedules,
+            isOnApprovedLeave: leaveSet.has(dateKey),
+            isHoliday: holidaySet.has(dateKey),
+            now,
+          });
+          if (computed) records.push(computed);
+        }
+
+        const yearTrend = computeYearTrendFromBiometric({
+          userId,
+          year,
+          todayKey,
+          punchesByDay,
+          schedules: user.workSchedules,
+          leaveSet,
+          holidaySet,
+          now,
+        });
+
+        return {
+          source: 'BIOMETRIC' as AttendanceSource,
+          lastSyncedAt: now.toISOString(),
+          user,
+          year,
+          month,
+          records,
+          summary: summarize(records),
+          dailyTrend: records.map((row) => ({
+            date: row.date,
+            status: row.status,
+            late: row.status === AttendanceStatus.LATE ? 1 : 0,
+            present:
+              row.status === AttendanceStatus.PRESENT ||
+              row.status === AttendanceStatus.LATE
+                ? 1
+                : 0,
+            otHours: row.otHours,
+            isOffDayPunch: row.isOffDayPunch,
+          })),
+          yearTrend,
+        };
+      }
+    }
+
+    // Fallback to Prisma attendance table
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 1));
     const yearStart = new Date(Date.UTC(year, 0, 1));
@@ -64,13 +204,17 @@ export class AttendanceService {
       `,
     ]);
 
+    const enriched = records.map(enrichPrismaRecord);
+
     return {
+      source: 'ERP' as AttendanceSource,
+      lastSyncedAt: now.toISOString(),
       user,
       year,
       month,
-      records,
-      summary: summarize(records),
-      dailyTrend: records.map((row) => ({
+      records: enriched,
+      summary: summarize(enriched),
+      dailyTrend: enriched.map((row) => ({
         date: row.date,
         status: row.status,
         late: row.status === AttendanceStatus.LATE ? 1 : 0,
@@ -93,6 +237,160 @@ export class AttendanceService {
     departmentId?: string;
   }) {
     const { year, month, userId, departmentId } = input;
+    const now = new Date();
+    const todayKey = toColomboDateKey(now);
+
+    if (this.biometricDb.isConfigured()) {
+      const staff = await this.prisma.user.findMany({
+        where: {
+          isSystemAdmin: false,
+          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+          ...(userId ? { id: userId } : {}),
+          ...(departmentId && !userId ? { departmentId } : {}),
+        },
+        orderBy: { fullName: 'asc' },
+        select: {
+          id: true,
+          fullName: true,
+          firstName: true,
+          lastName: true,
+          employeeId: true,
+          department: { select: { id: true, name: true } },
+          workSchedules: {
+            select: {
+              dayOfWeek: true,
+              startTime: true,
+              endTime: true,
+              isWorking: true,
+            },
+          },
+        },
+      });
+
+      const pins = staff
+        .map((u) => normalizePin(u.employeeId))
+        .filter(Boolean);
+
+      const nextMonthYear = month === 12 ? year + 1 : year;
+      const nextMonth = month === 12 ? 1 : month + 1;
+      const monthBounds = colomboRangeToUtc(
+        year,
+        month,
+        1,
+        nextMonthYear,
+        nextMonth,
+        1,
+      );
+
+      const bio = await this.biometricDb.fetchPunches({
+        start: monthBounds.start,
+        end: monthBounds.end,
+        pins: pins.length > 0 ? pins : undefined,
+      });
+
+      if (bio.available) {
+        const startDate = new Date(Date.UTC(year, month - 1, 1));
+        const endDate = new Date(Date.UTC(year, month, 1));
+        const staffIds = staff.map((s) => s.id);
+
+        const [leaves, holidays] = await Promise.all([
+          staffIds.length
+            ? this.prisma.leaveRequest.findMany({
+                where: {
+                  userId: { in: staffIds },
+                  status: LeaveStatus.APPROVED,
+                  startDate: { lt: endDate },
+                  endDate: { gte: startDate },
+                },
+                select: { userId: true, startDate: true, endDate: true },
+              })
+            : Promise.resolve([]),
+          this.prisma.managedHoliday.findMany({
+            where: { date: { gte: startDate, lt: endDate } },
+            select: { date: true },
+          }),
+        ]);
+
+        const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
+        const leavesByUser = new Map<string, Set<string>>();
+        for (const leave of leaves) {
+          const set = leavesByUser.get(leave.userId) ?? new Set<string>();
+          for (const key of expandLeaveDates([leave], year)) {
+            set.add(key);
+          }
+          leavesByUser.set(leave.userId, set);
+        }
+
+        const punchesByPinDay = new Map<string, Map<string, RawBiometricPunch[]>>();
+        for (const punch of bio.rows) {
+          const dayKey = toColomboDateKey(punch.eventTime);
+          let dayMap = punchesByPinDay.get(punch.pin);
+          if (!dayMap) {
+            dayMap = new Map();
+            punchesByPinDay.set(punch.pin, dayMap);
+          }
+          const list = dayMap.get(dayKey) ?? [];
+          list.push(punch);
+          dayMap.set(dayKey, list);
+        }
+
+        const monthKeys = enumerateDateKeys(year, month, todayKey);
+        const records: Array<
+          ComputedAttendanceRecord & {
+            user: {
+              id: string;
+              fullName: string;
+              firstName: string | null;
+              lastName: string | null;
+              employeeId: string | null;
+              department: { id: string; name: string } | null;
+            };
+          }
+        > = [];
+
+        for (const dateKey of monthKeys) {
+          for (const person of staff) {
+            const pin = normalizePin(person.employeeId);
+            const rawPunches = pin
+              ? (punchesByPinDay.get(pin)?.get(dateKey) ?? [])
+              : [];
+            const computed = computeDailyAttendance({
+              userId: person.id,
+              dateKey,
+              rawPunches,
+              schedules: person.workSchedules,
+              isOnApprovedLeave: leavesByUser.get(person.id)?.has(dateKey) ?? false,
+              isHoliday: holidaySet.has(dateKey),
+              now,
+            });
+            if (computed) {
+              records.push({
+                ...computed,
+                user: {
+                  id: person.id,
+                  fullName: person.fullName,
+                  firstName: person.firstName,
+                  lastName: person.lastName,
+                  employeeId: person.employeeId,
+                  department: person.department,
+                },
+              });
+            }
+          }
+        }
+
+        return {
+          source: 'BIOMETRIC' as AttendanceSource,
+          lastSyncedAt: now.toISOString(),
+          year,
+          month,
+          records,
+          summary: summarize(records),
+        };
+      }
+    }
+
+    // Fallback to Prisma attendance table
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 1));
 
@@ -132,13 +430,468 @@ export class AttendanceService {
       },
     });
 
+    const enriched = records.map((row) => ({
+      ...enrichPrismaRecord(row),
+      user: row.user,
+    }));
+
     return {
+      source: 'ERP' as AttendanceSource,
+      lastSyncedAt: now.toISOString(),
       year,
       month,
-      records,
-      summary: summarize(records),
+      records: enriched,
+      summary: summarize(enriched),
     };
   }
+
+  /**
+   * Real-time today's attendance for a single employee (Overview card).
+   * Returns first IN, last OUT, intermediate IN/OUT punches & sessions,
+   * worked minutes, break minutes, and live checked-in status.
+   */
+  async getToday(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: userSelect,
+    });
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+
+    const now = new Date();
+    const todayKey = toColomboDateKey(now);
+    const [y, m, d] = todayKey.split('-').map(Number);
+    const todayUtc = new Date(Date.UTC(y, m - 1, d));
+    const tomorrowUtc = new Date(Date.UTC(y, m - 1, d + 1));
+
+    const pin = normalizePin(user.employeeId);
+    if (pin && this.biometricDb.isConfigured()) {
+      const bounds = colomboRangeToUtc(y, m, d, y, m, d + 1);
+      const bio = await this.biometricDb.fetchPunches({
+        start: bounds.start,
+        end: bounds.end,
+        pins: [pin],
+      });
+
+      if (bio.available) {
+        const [leave, holiday] = await Promise.all([
+          this.prisma.leaveRequest.findFirst({
+            where: {
+              userId,
+              status: LeaveStatus.APPROVED,
+              startDate: { lte: todayUtc },
+              endDate: { gte: todayUtc },
+            },
+            select: { id: true },
+          }),
+          this.prisma.managedHoliday.findFirst({
+            where: { date: todayUtc },
+            select: { id: true },
+          }),
+        ]);
+
+        const record = computeDailyAttendance({
+          userId,
+          dateKey: todayKey,
+          rawPunches: bio.rows,
+          schedules: user.workSchedules,
+          isOnApprovedLeave: Boolean(leave),
+          isHoliday: Boolean(holiday),
+          now,
+        });
+
+        return {
+          source: 'BIOMETRIC' as AttendanceSource,
+          date: todayKey,
+          lastSyncedAt: now.toISOString(),
+          employeeId: user.employeeId,
+          record,
+        };
+      }
+    }
+
+    // Fallback to Prisma attendance table
+    const row = await this.prisma.attendance.findFirst({
+      where: {
+        userId,
+        date: { gte: todayUtc, lt: tomorrowUtc },
+      },
+    });
+
+    return {
+      source: 'ERP' as AttendanceSource,
+      date: todayKey,
+      lastSyncedAt: now.toISOString(),
+      employeeId: user.employeeId,
+      record: row ? enrichPrismaRecord(row) : null,
+    };
+  }
+
+  /**
+   * Real-time campus-wide attendance snapshot for today (HR / DI Overview).
+   */
+  async getCampusToday() {
+    const now = new Date();
+    const todayKey = toColomboDateKey(now);
+    const [y, m, d] = todayKey.split('-').map(Number);
+    const todayUtc = new Date(Date.UTC(y, m - 1, d));
+    const tomorrowUtc = new Date(Date.UTC(y, m - 1, d + 1));
+
+    const activeStaff = await this.prisma.user.findMany({
+      where: {
+        isSystemAdmin: false,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+      },
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+        employeeId: true,
+        department: { select: { id: true, name: true } },
+        workSchedules: {
+          select: {
+            dayOfWeek: true,
+            startTime: true,
+            endTime: true,
+            isWorking: true,
+          },
+        },
+      },
+    });
+
+    const staffByPin = new Map<string, (typeof activeStaff)[number]>();
+    for (const person of activeStaff) {
+      const pin = normalizePin(person.employeeId);
+      if (pin) staffByPin.set(pin, person);
+    }
+
+    if (this.biometricDb.isConfigured()) {
+      const bounds = colomboRangeToUtc(y, m, d, y, m, d + 1);
+      const bio = await this.biometricDb.fetchPunches({
+        start: bounds.start,
+        end: bounds.end,
+        pins: [...staffByPin.keys()],
+      });
+
+      if (bio.available) {
+        const [leaves, holiday] = await Promise.all([
+          this.prisma.leaveRequest.findMany({
+            where: {
+              status: LeaveStatus.APPROVED,
+              startDate: { lte: todayUtc },
+              endDate: { gte: todayUtc },
+            },
+            select: { userId: true },
+          }),
+          this.prisma.managedHoliday.findFirst({
+            where: { date: todayUtc },
+            select: { id: true },
+          }),
+        ]);
+
+        const onLeaveSet = new Set(leaves.map((l) => l.userId));
+        const punchesByPin = new Map<string, RawBiometricPunch[]>();
+        for (const punch of bio.rows) {
+          const list = punchesByPin.get(punch.pin) ?? [];
+          list.push(punch);
+          punchesByPin.set(punch.pin, list);
+        }
+
+        let present = 0;
+        let late = 0;
+        let currentlyIn = 0;
+        let onLeave = 0;
+        let notPunchedYet = 0;
+
+        for (const person of activeStaff) {
+          const pin = normalizePin(person.employeeId);
+          const rawPunches = pin ? (punchesByPin.get(pin) ?? []) : [];
+          const computed = computeDailyAttendance({
+            userId: person.id,
+            dateKey: todayKey,
+            rawPunches,
+            schedules: person.workSchedules,
+            isOnApprovedLeave: onLeaveSet.has(person.id),
+            isHoliday: Boolean(holiday),
+            now,
+          });
+          if (!computed) {
+            notPunchedYet += 1;
+            continue;
+          }
+          if (computed.status === AttendanceStatus.PRESENT) present += 1;
+          else if (computed.status === AttendanceStatus.LATE) late += 1;
+          else if (computed.status === AttendanceStatus.ON_LEAVE) onLeave += 1;
+          else notPunchedYet += 1;
+
+          if (computed.isCurrentlyIn) currentlyIn += 1;
+        }
+
+        const recentPunches = [...bio.rows]
+          .sort((a, b) => b.eventTime.getTime() - a.eventTime.getTime())
+          .slice(0, 8)
+          .map((punch) => {
+            const person = staffByPin.get(punch.pin);
+            return {
+              id: punch.id,
+              pin: punch.pin,
+              time: punch.eventTime.toISOString(),
+              readerName: punch.readerName,
+              deviceName: punch.deviceName,
+              user: person
+                ? {
+                    id: person.id,
+                    fullName: person.fullName,
+                    firstName: person.firstName,
+                    lastName: person.lastName,
+                    employeeId: person.employeeId,
+                    department: person.department,
+                  }
+                : null,
+            };
+          });
+
+        return {
+          source: 'BIOMETRIC' as AttendanceSource,
+          date: todayKey,
+          lastSyncedAt: now.toISOString(),
+          totalActiveStaff: activeStaff.length,
+          present: present + late,
+          onTime: present,
+          late,
+          currentlyIn,
+          onLeave,
+          notPunchedYet,
+          totalPunchesToday: bio.rows.length,
+          recentPunches,
+        };
+      }
+    }
+
+    // Fallback to Prisma attendance table
+    const [rows, leaves] = await Promise.all([
+      this.prisma.attendance.findMany({
+        where: {
+          date: { gte: todayUtc, lt: tomorrowUtc },
+          user: {
+            isSystemAdmin: false,
+            status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+          },
+        },
+        select: {
+          id: true,
+          userId: true,
+          checkIn: true,
+          checkOut: true,
+          status: true,
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              firstName: true,
+              lastName: true,
+              employeeId: true,
+              department: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.leaveRequest.count({
+        where: {
+          status: LeaveStatus.APPROVED,
+          startDate: { lte: todayUtc },
+          endDate: { gte: todayUtc },
+        },
+      }),
+    ]);
+
+    const onTime = rows.filter((r) => r.status === AttendanceStatus.PRESENT).length;
+    const late = rows.filter((r) => r.status === AttendanceStatus.LATE).length;
+    const currentlyIn = rows.filter((r) => r.checkIn && !r.checkOut).length;
+    const present = onTime + late;
+    const notPunchedYet = Math.max(0, activeStaff.length - present - leaves);
+
+    const recentPunches = rows
+      .filter((r) => r.checkIn || r.checkOut)
+      .sort(
+        (a, b) =>
+          (b.checkOut ?? b.checkIn)!.getTime() -
+          (a.checkOut ?? a.checkIn)!.getTime(),
+      )
+      .slice(0, 8)
+      .map((r) => ({
+        id: r.id,
+        pin: r.user.employeeId ?? '',
+        time: (r.checkOut ?? r.checkIn)!.toISOString(),
+        readerName: r.checkOut ? 'Check-Out' : 'Check-In',
+        deviceName: null,
+        user: r.user,
+      }));
+
+    return {
+      source: 'ERP' as AttendanceSource,
+      date: todayKey,
+      lastSyncedAt: now.toISOString(),
+      totalActiveStaff: activeStaff.length,
+      present,
+      onTime,
+      late,
+      currentlyIn,
+      onLeave: leaves,
+      notPunchedYet,
+      totalPunchesToday: rows.reduce(
+        (sum, r) => sum + (r.checkIn ? 1 : 0) + (r.checkOut ? 1 : 0),
+        0,
+      ),
+      recentPunches,
+    };
+  }
+}
+
+function enrichPrismaRecord(row: {
+  id: string;
+  userId: string;
+  date: Date;
+  checkIn: Date | null;
+  checkOut: Date | null;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  otHours: number;
+  otPay: number;
+  isDoubleOt: boolean;
+  status: AttendanceStatus;
+  isOffDayPunch: boolean;
+}): ComputedAttendanceRecord {
+  const punches: ComputedAttendanceRecord['punches'] = [];
+  if (row.checkIn) {
+    punches.push({
+      id: `${row.id}-in`,
+      time: row.checkIn.toISOString(),
+      direction: 'IN',
+      readerName: null,
+      deviceName: null,
+      verifyMode: null,
+    });
+  }
+  if (row.checkOut) {
+    punches.push({
+      id: `${row.id}-out`,
+      time: row.checkOut.toISOString(),
+      direction: 'OUT',
+      readerName: null,
+      deviceName: null,
+      verifyMode: null,
+    });
+  }
+  const workedMinutes =
+    row.checkIn && row.checkOut
+      ? Math.max(
+          0,
+          Math.round((row.checkOut.getTime() - row.checkIn.getTime()) / 60_000),
+        )
+      : 0;
+  const sessions: ComputedAttendanceRecord['sessions'] = row.checkIn
+    ? [
+        {
+          inTime: row.checkIn.toISOString(),
+          outTime: row.checkOut ? row.checkOut.toISOString() : null,
+          durationMinutes: workedMinutes,
+          isOpen: !row.checkOut,
+        },
+      ]
+    : [];
+
+  return {
+    ...row,
+    punches,
+    sessions,
+    intermediateCount: 0,
+    workedMinutes,
+    breakMinutes: 0,
+    isCurrentlyIn: Boolean(row.checkIn && !row.checkOut),
+  };
+}
+
+function groupPunchesByDay(
+  rows: RawBiometricPunch[],
+): Map<string, RawBiometricPunch[]> {
+  const map = new Map<string, RawBiometricPunch[]>();
+  for (const row of rows) {
+    const key = toColomboDateKey(row.eventTime);
+    const list = map.get(key) ?? [];
+    list.push(row);
+    map.set(key, list);
+  }
+  return map;
+}
+
+function expandLeaveDates(
+  leaves: Array<{ startDate: Date; endDate: Date }>,
+  year: number,
+): Set<string> {
+  const set = new Set<string>();
+  const minKey = `${year}-01-01`;
+  const maxKey = `${year}-12-31`;
+  for (const leave of leaves) {
+    const cursor = new Date(leave.startDate);
+    const end = new Date(leave.endDate);
+    while (cursor <= end) {
+      const key = dateToUtcKey(cursor);
+      if (key >= minKey && key <= maxKey) set.add(key);
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+  }
+  return set;
+}
+
+function computeYearTrendFromBiometric(input: {
+  userId: string;
+  year: number;
+  todayKey: string;
+  punchesByDay: Map<string, RawBiometricPunch[]>;
+  schedules: ScheduleEntry[];
+  leaveSet: Set<string>;
+  holidaySet: Set<string>;
+  now: Date;
+}) {
+  const months = Array.from({ length: 12 }, (_, index) => ({
+    month: index + 1,
+    present: 0,
+    late: 0,
+    absent: 0,
+    onLeave: 0,
+    holiday: 0,
+    otHours: 0,
+    offDayPunches: 0,
+  }));
+
+  for (let month = 1; month <= 12; month += 1) {
+    const keys = enumerateDateKeys(input.year, month, input.todayKey);
+    const bucket = months[month - 1];
+    for (const dateKey of keys) {
+      const computed = computeDailyAttendance({
+        userId: input.userId,
+        dateKey,
+        rawPunches: input.punchesByDay.get(dateKey) ?? [],
+        schedules: input.schedules,
+        isOnApprovedLeave: input.leaveSet.has(dateKey),
+        isHoliday: input.holidaySet.has(dateKey),
+        now: input.now,
+      });
+      if (!computed) continue;
+      if (computed.status === AttendanceStatus.PRESENT) bucket.present += 1;
+      else if (computed.status === AttendanceStatus.LATE) bucket.late += 1;
+      else if (computed.status === AttendanceStatus.ABSENT) bucket.absent += 1;
+      else if (computed.status === AttendanceStatus.ON_LEAVE) bucket.onLeave += 1;
+      else if (computed.status === AttendanceStatus.HOLIDAY) bucket.holiday += 1;
+      bucket.otHours = round2(bucket.otHours + computed.otHours);
+      if (computed.isOffDayPunch) bucket.offDayPunches += 1;
+    }
+  }
+
+  return months;
 }
 
 function summarize(

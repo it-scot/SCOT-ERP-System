@@ -134,6 +134,25 @@ export function readDatabaseSchema(connectionString: string): string {
 }
 
 /**
+ * Build a `pg.PoolConfig` pointing to a sibling database on the same server
+ * (same host, port, user, password, and TLS settings) — e.g. `biosecurity-boot`.
+ */
+export function pgPoolConfigForDatabase(
+  connectionString: string,
+  databaseName: string,
+): PgPoolConfig {
+  const base = pgPoolConfig(connectionString);
+  const trimmed = databaseName.trim();
+  if (!trimmed) {
+    throw new Error('Target database name must not be empty');
+  }
+  return {
+    ...base,
+    database: trimmed,
+  };
+}
+
+/**
  * Pass host, user, and TLS as separate fields. `pg` re-reads `sslmode` from a
  * connection string and then verifies the server certificate. Cloud SQL uses a
  * certificate Node does not trust by default, which matches libpq
