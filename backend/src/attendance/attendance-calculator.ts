@@ -80,32 +80,20 @@ function parseHm(value: string): number {
   return h * 60 + m;
 }
 
-/**
- * Determine whether a single punch is IN or OUT from reader metadata when
- * available, otherwise `null` so we fall back to alternating IN/OUT order.
- */
-function inferExplicitDirection(punch: RawBiometricPunch): PunchDirection | null {
-  const state = (punch.readerState ?? '').trim().toLowerCase();
-  if (state === '0' || state === 'in' || state === 'check-in' || state === 'checkin') {
-    return 'IN';
-  }
-  if (state === '1' || state === 'out' || state === 'check-out' || state === 'checkout') {
-    return 'OUT';
-  }
+const IPV4_PATTERN = /\b\d{1,3}(?:\.\d{1,3}){3}\b/;
 
-  const reader = `${punch.readerName ?? ''} ${punch.eventName ?? ''}`.toLowerCase();
-  if (/\b(in|entry|enter)\b/.test(reader) && !/\b(out|exit)\b/.test(reader)) {
-    return 'IN';
-  }
-  if (/\b(out|exit)\b/.test(reader) && !/\b(in|entry|enter)\b/.test(reader)) {
-    return 'OUT';
-  }
-
-  return null;
+function sanitizeLabel(value: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed || IPV4_PATTERN.test(trimmed)) return null;
+  return trimmed;
 }
 
 /**
- * Deduplicate rapid double-taps within 60 seconds and assign IN/OUT directions.
+ * Deduplicate rapid double-taps within 60 seconds and assign IN/OUT directions:
+ * - First event_time of the day is always First IN
+ * - Last event_time of the day (when 2+ punches exist) is always Last OUT
+ * - Punches in between are logged as intermediate OUT/IN punches
  */
 function normalizeDayPunches(raw: RawBiometricPunch[]): AttendancePunchDto[] {
   const sorted = [...raw].sort(
@@ -124,17 +112,22 @@ function normalizeDayPunches(raw: RawBiometricPunch[]): AttendancePunchDto[] {
     deduped.push(punch);
   }
 
-  let nextFallback: PunchDirection = 'IN';
-  return deduped.map((punch) => {
-    const explicit = inferExplicitDirection(punch);
-    const direction = explicit ?? nextFallback;
-    nextFallback = direction === 'IN' ? 'OUT' : 'IN';
+  return deduped.map((punch, index) => {
+    let direction: PunchDirection;
+    if (index === 0) {
+      direction = 'IN';
+    } else if (index === deduped.length - 1) {
+      direction = 'OUT';
+    } else {
+      direction = index % 2 === 1 ? 'OUT' : 'IN';
+    }
+
     return {
       id: punch.id,
       time: punch.eventTime.toISOString(),
       direction,
-      readerName: punch.readerName,
-      deviceName: punch.deviceName,
+      readerName: sanitizeLabel(punch.readerName),
+      deviceName: null,
       verifyMode: punch.verifyMode,
     };
   });

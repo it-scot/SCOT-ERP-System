@@ -234,15 +234,16 @@ export function AttendanceTable({
                                 ) : (
                                   <LogOut className="size-3.5 shrink-0" />
                                 )}
-                                <span className="font-semibold">{punch.direction}</span>
+                                <span className="font-semibold">
+                                  {idx === 0
+                                    ? "First IN"
+                                    : idx === punches.length - 1 && punches.length >= 2
+                                      ? "Last OUT"
+                                      : `Mid ${punch.direction}`}
+                                </span>
                                 <span className="tabular-nums font-medium">
                                   {formatClock(punch.time)}
                                 </span>
-                                {(punch.readerName || punch.deviceName) && (
-                                  <span className="max-w-[160px] truncate text-[11px] opacity-75">
-                                    · {punch.readerName ?? punch.deviceName}
-                                  </span>
-                                )}
                               </div>
                             ))}
                           </div>
