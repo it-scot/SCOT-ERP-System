@@ -1,4 +1,5 @@
-import { apiGet } from "@/lib/api";
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import type { Role } from "@/lib/users";
 import type { StaffType, WorkSchedule } from "@/lib/users";
 
 export type AttendanceStatus = "PRESENT" | "LATE" | "ABSENT" | "ON_LEAVE" | "HOLIDAY";
@@ -39,7 +40,43 @@ export type AttendanceRecord = {
   intermediateCount?: number;
   workedMinutes?: number;
   breakMinutes?: number;
+  intermediateMinutes?: number;
   isCurrentlyIn?: boolean;
+  offDayWorkApproved?: boolean;
+  needsOffDayReason?: boolean;
+  needsIntermediateReason?: boolean;
+  concerns?: AttendanceConcern[];
+};
+
+export type AttendanceConcernKind = "OFF_DAY_PUNCH" | "INTERMEDIATE_TIME";
+
+export type AttendanceConcern = {
+  id: string;
+  kind: AttendanceConcernKind;
+  hrNote: string | null;
+  askedAt: string;
+  employeeNote: string | null;
+  submittedAt: string | null;
+};
+
+export type OffDayWorkStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+export type OffDayWorkRequest = {
+  id: string;
+  userId: string;
+  date: string;
+  reason: string;
+  status: OffDayWorkStatus;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  user?: {
+    id: string;
+    fullName: string;
+    firstName: string | null;
+    lastName: string | null;
+    employeeId: string | null;
+  };
 };
 
 export type AttendanceStaff = {
@@ -116,6 +153,13 @@ export type AttendanceTodayResponse = {
   lastSyncedAt: string;
   employeeId: string | null;
   record: AttendanceRecord | null;
+  isOffDay?: boolean;
+  offDayWorkApproved?: boolean;
+  offDayWork?: {
+    id: string;
+    status: OffDayWorkStatus;
+    reason: string;
+  } | null;
 };
 
 export type CampusTodayAttendanceResponse = {
@@ -266,4 +310,51 @@ export function toAttendanceRegisterRecords(
       : null,
   };
   return data.records.map((row) => ({ ...row, user }));
+}
+
+export function fetchOffDayWork(actorUserId: string, actorRole: Role, userId?: string) {
+  return apiGet<OffDayWorkRequest[]>("/attendance/off-day-work", {
+    actorUserId,
+    actorRole,
+    userId,
+  });
+}
+
+export function createOffDayWork(payload: {
+  actorUserId: string;
+  actorRole: Role;
+  date: string;
+  reason: string;
+}) {
+  return apiPost<OffDayWorkRequest>("/attendance/off-day-work", payload);
+}
+
+export function decideOffDayWork(
+  id: string,
+  action: "approve" | "reject",
+  payload: { actorUserId: string; actorRole: Role; decisionNote?: string },
+) {
+  return apiPatch<OffDayWorkRequest>(`/attendance/off-day-work/${id}/${action}`, payload);
+}
+
+export function raiseAttendanceConcern(payload: {
+  actorUserId: string;
+  actorRole: Role;
+  userId: string;
+  date: string;
+  kind: AttendanceConcernKind;
+  hrNote?: string;
+}) {
+  return apiPost<AttendanceConcern>("/attendance/concerns", payload);
+}
+
+export function submitAttendanceNote(
+  id: string,
+  payload: { actorUserId: string; actorRole: Role; employeeNote: string },
+) {
+  return apiPost<AttendanceConcern>(`/attendance/concerns/${id}/note`, payload);
+}
+
+export function attendanceDateKey(value: string) {
+  return value.slice(0, 10);
 }

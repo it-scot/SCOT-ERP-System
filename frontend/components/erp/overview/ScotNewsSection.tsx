@@ -22,9 +22,10 @@ import {
 import { colomboDateKey } from "@/lib/bookings";
 import { assertPhotoFile, PHOTO_ACCEPT, readFileAsDataUrl } from "@/lib/files";
 import {
-  newsAgeDays,
   newsBadge,
-  newsFadeClass,
+  newsCardClass,
+  newsIsEnded,
+  newsPublisherDepartment,
   type CampusNewsItem,
 } from "@/lib/news";
 import { isSystemAdminRole } from "@/lib/system-admins";
@@ -39,6 +40,7 @@ type FormState = {
   imageFileName: string;
   externalUrl: string;
   publishedAt: string;
+  endsAt: string;
 };
 
 const emptyForm = (): FormState => ({
@@ -48,6 +50,7 @@ const emptyForm = (): FormState => ({
   imageFileName: "",
   externalUrl: "",
   publishedAt: colomboDateKey(),
+  endsAt: "",
 });
 
 export function ScotNewsSection() {
@@ -62,6 +65,7 @@ export function ScotNewsSection() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<CampusNewsItem | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const lastSubmit = useRef(0);
   const today = colomboDateKey();
@@ -72,6 +76,7 @@ export function ScotNewsSection() {
   const openCreate = () => {
     setEditing(null);
     setForm(emptyForm());
+    setPreviewOpen(false);
     setEditorOpen(true);
   };
 
@@ -84,7 +89,9 @@ export function ScotNewsSection() {
       imageFileName: item.imageFileName ?? "",
       externalUrl: item.externalUrl ?? "",
       publishedAt: item.publishedAt,
+      endsAt: item.endsAt ?? "",
     });
+    setPreviewOpen(false);
     setEditorOpen(true);
   };
 
@@ -103,6 +110,31 @@ export function ScotNewsSection() {
     }
   };
 
+  const validateForm = () => {
+    if (form.title.trim().length < 3) {
+      toast.error("Add a title");
+      return false;
+    }
+    if (form.description.trim().length < 8) {
+      toast.error("Add a short description");
+      return false;
+    }
+    if (!form.imageUrl) {
+      toast.error("Add an image or banner");
+      return false;
+    }
+    if (form.endsAt && form.endsAt < form.publishedAt) {
+      toast.error("End date must be on or after the publication date");
+      return false;
+    }
+    return true;
+  };
+
+  const openPreview = () => {
+    if (!validateForm()) return;
+    setPreviewOpen(true);
+  };
+
   const submit = async () => {
     if (!actor.user) return;
     const now = Date.now();
@@ -111,18 +143,7 @@ export function ScotNewsSection() {
       return;
     }
     lastSubmit.current = now;
-    if (form.title.trim().length < 3) {
-      toast.error("Add a title");
-      return;
-    }
-    if (form.description.trim().length < 8) {
-      toast.error("Add a short description");
-      return;
-    }
-    if (!form.imageUrl) {
-      toast.error("Add an image or banner");
-      return;
-    }
+    if (!validateForm()) return;
     setBusy(true);
     try {
       const payload = {
@@ -134,6 +155,7 @@ export function ScotNewsSection() {
         imageFileName: form.imageFileName || "banner.jpg",
         externalUrl: form.externalUrl.trim() || undefined,
         publishedAt: form.publishedAt,
+        endsAt: form.endsAt.trim() || null,
       };
       if (editing) {
         await updateNews.mutateAsync({ id: editing.id, payload });
@@ -141,6 +163,7 @@ export function ScotNewsSection() {
         await createNews.mutateAsync(payload);
         setPage(1);
       }
+      setPreviewOpen(false);
       setEditorOpen(false);
     } catch {
       // Mutation hooks already toast the error.
@@ -209,14 +232,14 @@ export function ScotNewsSection() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((item) => {
-            const badge = newsBadge(item);
-            const age = newsAgeDays(item.publishedAt, today);
+            const ended = newsIsEnded(item.endsAt, today);
+            const badge = ended ? null : newsBadge(item);
             return (
               <article
                 key={item.id}
                 className={cn(
                   "overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-300 hover:shadow-md dark:border-slate-700 dark:bg-slate-950/60",
-                  newsFadeClass(age),
+                  newsCardClass(item, today),
                 )}
               >
                 <div className="relative h-36 bg-navy/10 dark:bg-slate-800">
@@ -272,6 +295,11 @@ export function ScotNewsSection() {
                   </p>
                   <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
                     {item.department} · {item.publishedAt}
+                    {item.endsAt
+                      ? ended
+                        ? ` · ended ${item.endsAt}`
+                        : ` · until ${item.endsAt}`
+                      : ""}
                   </p>
                   {item.externalUrl ? (
                     <a
@@ -315,14 +343,63 @@ export function ScotNewsSection() {
         </div>
       ) : null}
 
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+      <Dialog
+        open={editorOpen}
+        onOpenChange={(open) => {
+          setEditorOpen(open);
+          if (!open) setPreviewOpen(false);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? "Update news" : "Publish news"}</DialogTitle>
+            <DialogTitle>
+              {previewOpen
+                ? "Preview news"
+                : editing
+                  ? "Update news"
+                  : "Publish news"}
+            </DialogTitle>
             <DialogDescription>
-              Title, short description, banner, optional link, and publication date.
+              {previewOpen
+                ? "This is how the news card will look after it is published."
+                : "Title, short description, banner, optional link, publication date, and optional end date."}
             </DialogDescription>
           </DialogHeader>
+          {previewOpen ? (
+            <div className="max-h-[60dvh] overflow-y-auto pr-1">
+              <article className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-950/60">
+                <div className="relative h-36 bg-navy/10 dark:bg-slate-800">
+                  {form.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={form.imageUrl} alt="" className="h-full w-full object-cover" />
+                  ) : null}
+                  <span className="absolute left-3 top-3 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+                    {editing ? "UPDATED" : "NEW"}
+                  </span>
+                </div>
+                <div className="space-y-2 p-4">
+                  <h3 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    {form.title.trim()}
+                  </h3>
+                  <p className="font-sans text-sm text-slate-700 dark:text-slate-300">
+                    {form.description.trim()}
+                  </p>
+                  <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                    {editing?.department ??
+                      newsPublisherDepartment(actor.user?.role, actor.user?.department?.name)}{" "}
+                    · {form.publishedAt}
+                    {form.endsAt ? ` · until ${form.endsAt}` : ""}
+                  </p>
+                  {form.externalUrl.trim() ? (
+                    <span className="inline-flex items-center gap-1 font-sans text-xs font-medium text-steel dark:text-primary">
+                      Read more
+                      <ExternalLink className="size-3" />
+                    </span>
+                  ) : null}
+                </div>
+              </article>
+            </div>
+          ) : (
           <div className="grid max-h-[60dvh] gap-3 overflow-y-auto pr-1">
             <label className="grid gap-1 font-sans text-xs text-slate-500">
               Title
@@ -378,23 +455,57 @@ export function ScotNewsSection() {
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </label>
+            <label className="grid gap-1 font-sans text-xs text-slate-500">
+              End date (optional)
+              <input
+                type="date"
+                min={form.publishedAt}
+                value={form.endsAt}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, endsAt: event.target.value }))
+                }
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </label>
           </div>
+          )}
           <DialogFooter>
-            <button
-              type="button"
-              onClick={() => setEditorOpen(false)}
-              className="rounded-xl border px-4 py-2 text-sm dark:border-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void submit()}
-              className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-60 dark:bg-gold dark:text-navy"
-            >
-              {busy ? "Saving…" : editing ? "Save changes" : "Publish"}
-            </button>
+            {previewOpen ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(false)}
+                  className="rounded-xl border px-4 py-2 text-sm dark:border-slate-700"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void submit()}
+                  className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-60 dark:bg-gold dark:text-navy"
+                >
+                  {busy ? "Saving…" : editing ? "Save changes" : "Publish"}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(false)}
+                  className="rounded-xl border px-4 py-2 text-sm dark:border-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={openPreview}
+                  className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white dark:bg-gold dark:text-navy"
+                >
+                  Preview
+                </button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

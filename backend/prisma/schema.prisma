@@ -202,6 +202,23 @@ enum NotificationType {
   ONBOARDING_CONFIRMED
   ONBOARDING_ASSETS_READY
   ONBOARDING_ENROLLED
+  OFF_DAY_WORK_SUBMITTED
+  OFF_DAY_WORK_APPROVED
+  OFF_DAY_WORK_REJECTED
+  ATTENDANCE_CONCERN_RAISED
+  ATTENDANCE_NOTE_SUBMITTED
+}
+
+enum OffDayWorkStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum AttendanceConcernKind {
+  OFF_DAY_PUNCH
+  INTERMEDIATE_TIME
 }
 
 enum OnboardingStatus {
@@ -475,6 +492,10 @@ model User {
   onboardingAssetHoldsAssigned  OnboardingAssetHold[] @relation("OnboardingHoldAssigner")
   dailyActivities               DailyActivity[]
   campusNewsCreated             CampusNews[]          @relation("CampusNewsCreator")
+  offDayWorkRequests            OffDayWorkRequest[]   @relation("OffDayWorkApplicant")
+  offDayWorkDecisions           OffDayWorkRequest[]   @relation("OffDayWorkDecider")
+  attendanceConcerns            AttendanceConcern[]   @relation("AttendanceConcernSubject")
+  attendanceConcernsRaised      AttendanceConcern[]   @relation("AttendanceConcernAsker")
 
   @@index([departmentId])
   @@index([supervisorId])
@@ -1563,6 +1584,7 @@ model CampusNews {
   imageFileName String?
   externalUrl   String?
   publishedAt   DateTime  @db.Date
+  endsAt        DateTime? @db.Date
   publisherRole Role
   createdBy     User      @relation("CampusNewsCreator", fields: [createdById], references: [id])
   createdById   String
@@ -1573,4 +1595,43 @@ model CampusNews {
   @@index([publishedAt, createdAt])
   @@index([deletedAt])
   @@map("campus_news")
+}
+
+/// Employee request to treat one off day as a working day.
+model OffDayWorkRequest {
+  id           String           @id @default(cuid())
+  user         User             @relation("OffDayWorkApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  date         DateTime         @db.Date
+  reason       String           @db.Text
+  status       OffDayWorkStatus @default(PENDING)
+  decidedBy    User?            @relation("OffDayWorkDecider", fields: [decidedById], references: [id])
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([userId, date])
+  @@index([status, date])
+  @@map("off_day_work_requests")
+}
+
+/// HR/DI question on one attendance day. Employee note is write-once.
+model AttendanceConcern {
+  id           String                 @id @default(cuid())
+  user         User                   @relation("AttendanceConcernSubject", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  date         DateTime               @db.Date
+  kind         AttendanceConcernKind
+  hrNote       String?                @db.Text
+  askedBy      User                   @relation("AttendanceConcernAsker", fields: [askedById], references: [id])
+  askedById    String
+  askedAt      DateTime               @default(now())
+  employeeNote String?                @db.Text
+  submittedAt  DateTime?
+
+  @@unique([userId, date, kind])
+  @@index([userId, date])
+  @@map("attendance_concerns")
 }

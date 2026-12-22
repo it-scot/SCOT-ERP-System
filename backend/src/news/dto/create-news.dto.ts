@@ -1,4 +1,5 @@
 import { Role } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsNotEmpty,
@@ -60,4 +61,14 @@ export class CreateNewsDto {
   @IsNotEmpty()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   publishedAt!: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === '' || value === null) return null;
+    return typeof value === 'string' ? value.trim() : value;
+  })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  endsAt?: string | null;
 }

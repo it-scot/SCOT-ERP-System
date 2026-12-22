@@ -269,6 +269,14 @@ export function Dashboard() {
     null;
   const todayPunches = todayRecord?.punches ?? [];
   const isLiveBiometric = todayAttendanceQuery.data?.source === "BIOMETRIC";
+  const jsDay = clock.getDay();
+  const isoDay = jsDay === 0 ? 7 : jsDay;
+  const weeklyOff = (assignedShift?.offDays ?? [6, 7]).includes(isoDay);
+  const isOffDay =
+    todayAttendanceQuery.data?.isOffDay ??
+    (weeklyOff || todayRecord?.status === "HOLIDAY");
+  const offDayWorkApproved = Boolean(todayAttendanceQuery.data?.offDayWorkApproved);
+  const closedOffDay = Boolean(isOffDay) && !offDayWorkApproved;
   const usualExit = useMemo(() => {
     const minutes = monthRecords
       .map((row) => row.checkOut)
@@ -343,42 +351,74 @@ export function Dashboard() {
 
       {/* Shift / predictor / attendance */}
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card dark delay={0}>
+        <Card dark delay={0} className={closedOffDay ? "opacity-55 grayscale" : undefined}>
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-xs tracking-wider uppercase opacity-70">
               <Clock className="size-3.5" /> Working Shift
             </span>
             <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-semibold text-gold-foreground">
-              {user ? STAFF_TYPE_LABELS[user.staffType] : "Staff"}
+              {closedOffDay ? "Off day" : user ? STAFF_TYPE_LABELS[user.staffType] : "Staff"}
             </span>
           </div>
           <div className="mt-6 text-3xl font-semibold tracking-tight">
-            {shiftStartLabel} – {shiftEndLabel}
+            {closedOffDay ? "Off day" : `${shiftStartLabel} – ${shiftEndLabel}`}
           </div>
           <p className="mt-1 text-sm opacity-70">
-            {assignedShift?.name ? `${assignedShift.name} · ` : null}
-            {workingDaysLabel}
+            {closedOffDay
+              ? "This is a non-working day. Apply for off-day work if you need to come in."
+              : (
+                <>
+                  {assignedShift?.name ? `${assignedShift.name} · ` : null}
+                  {workingDaysLabel}
+                </>
+              )}
           </p>
           <div className="mt-6 h-1.5 overflow-hidden rounded-full bg-navy-foreground/15">
-            <motion.div className="h-full bg-gold" initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ duration: 1 }} />
+            <motion.div
+              className="h-full bg-gold"
+              initial={{ width: 0 }}
+              animate={{ width: `${closedOffDay ? 0 : pct * 100}%` }}
+              transition={{ duration: 1 }}
+            />
           </div>
           <div className="mt-2 flex justify-between text-[11px] opacity-60">
-            <span>{shiftStartShort}</span>
-            <span>{Math.round(pct * 100)}% of shift</span>
-            <span>{shiftEndShort}</span>
+            {closedOffDay ? (
+              <span>No shift progress today</span>
+            ) : (
+              <>
+                <span>{shiftStartShort}</span>
+                <span>{Math.round(pct * 100)}% of shift</span>
+                <span>{shiftEndShort}</span>
+              </>
+            )}
           </div>
         </Card>
 
-        <Card delay={0.05}>
+        <Card delay={0.05} className={closedOffDay ? "opacity-55 grayscale" : undefined}>
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">
-              {ot.inOt ? "Overtime cycle" : "Time-to-Leave Predictor"}
+              {closedOffDay
+                ? "Off day"
+                : ot.inOt
+                  ? "Overtime cycle"
+                  : "Time-to-Leave Predictor"}
             </span>
-            <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <span className="size-1.5 animate-pulse rounded-full bg-success" /> Live
-            </span>
+            {!closedOffDay ? (
+              <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="size-1.5 animate-pulse rounded-full bg-success" /> Live
+              </span>
+            ) : null}
           </div>
-          {ot.inOt ? (
+          {closedOffDay ? (
+            <div className="mt-8 text-center">
+              <p className="text-2xl font-semibold tracking-tight text-slate-700 dark:text-slate-200">
+                Rest day
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Overtime cycle and leave countdown stay closed unless off-day work is approved.
+              </p>
+            </div>
+          ) : ot.inOt ? (
             <>
               <div className="relative mt-3 flex flex-col items-center">
                 <Gauge
@@ -445,7 +485,7 @@ export function Dashboard() {
           )}
         </Card>
 
-        <Card delay={0.1}>
+        <Card delay={0.1} className={closedOffDay ? "opacity-55 grayscale" : undefined}>
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium">
               <Fingerprint className="size-4 text-steel dark:text-primary" /> Attendance
@@ -473,11 +513,15 @@ export function Dashboard() {
             >
               {todayAttendanceQuery.isLoading && attendanceQuery.isLoading
                 ? "Loading"
-                : todayRecord
-                  ? todayRecord.isCurrentlyIn
-                    ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · In`
-                    : ATTENDANCE_STATUS_LABELS[todayRecord.status]
-                  : "No record today"}
+                : closedOffDay
+                  ? todayRecord?.checkIn
+                    ? "Off-day punch"
+                    : "Off day"
+                  : todayRecord
+                    ? todayRecord.isCurrentlyIn
+                      ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · In`
+                      : ATTENDANCE_STATUS_LABELS[todayRecord.status]
+                    : "No record today"}
             </span>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -548,32 +592,42 @@ export function Dashboard() {
             </div>
           )}
 
-          <div className="mt-3 rounded-xl border border-dashed p-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <TrendingUp className="size-3.5" /> Overtime today
-              </span>
-              <span className="font-semibold tabular-nums">
-                {todayRecord
-                  ? todayRecord.otHours
-                    ? formatOtHours(todayRecord.otHours)
-                    : "—"
-                  : ot.inOt
-                    ? formatOtHours(ot.otHours)
-                    : fmt(overtime)}
-              </span>
-            </div>
-            {ot.inOt && (
-              <p className="mt-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                Next cycle at{" "}
-                <span className="font-medium text-slate-700 dark:text-slate-200">
-                  {formatMinutesAsClock(ot.nextCycleAtMins)}
-                </span>
-                {" · "}
-                {fmt(ot.minsToNextCycle)} left
+          {closedOffDay ? (
+            <div className="mt-3 rounded-xl border border-dashed p-3">
+              <p className="font-sans text-xs text-muted-foreground">
+                {todayRecord?.checkIn
+                  ? "Attendance was recorded on an off day. HR may ask for a note on My Attendance."
+                  : "No overtime cycle on an off day."}
               </p>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="mt-3 rounded-xl border border-dashed p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <TrendingUp className="size-3.5" /> Overtime today
+                </span>
+                <span className="font-semibold tabular-nums">
+                  {todayRecord
+                    ? todayRecord.otHours
+                      ? formatOtHours(todayRecord.otHours)
+                      : "—"
+                    : ot.inOt
+                      ? formatOtHours(ot.otHours)
+                      : fmt(overtime)}
+                </span>
+              </div>
+              {ot.inOt && (
+                <p className="mt-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                  Next cycle at{" "}
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {formatMinutesAsClock(ot.nextCycleAtMins)}
+                  </span>
+                  {" · "}
+                  {fmt(ot.minsToNextCycle)} left
+                </p>
+              )}
+            </div>
+          )}
           <Link href="/attendance" className="mt-3 inline-flex text-[11px] font-semibold text-steel hover:underline dark:text-primary">
             Open My Attendance
           </Link>

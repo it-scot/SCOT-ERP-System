@@ -46,7 +46,12 @@ export type NotificationType =
   | "ONBOARDING_SUBMITTED"
   | "ONBOARDING_CONFIRMED"
   | "ONBOARDING_ASSETS_READY"
-  | "ONBOARDING_ENROLLED";
+  | "ONBOARDING_ENROLLED"
+  | "OFF_DAY_WORK_SUBMITTED"
+  | "OFF_DAY_WORK_APPROVED"
+  | "OFF_DAY_WORK_REJECTED"
+  | "ATTENDANCE_CONCERN_RAISED"
+  | "ATTENDANCE_NOTE_SUBMITTED";
 
 export type AppNotification = {
   id: string;
@@ -255,6 +260,16 @@ export function isOnboardingNotification(type: NotificationType) {
 export function onboardingNotificationHref(candidateId: string | null | undefined) {
   if (!candidateId) return "/recruitment";
   return `/recruitment?id=${candidateId}`;
+}
+
+export function isAttendanceNotification(type: NotificationType) {
+  return (
+    type === "OFF_DAY_WORK_SUBMITTED" ||
+    type === "OFF_DAY_WORK_APPROVED" ||
+    type === "OFF_DAY_WORK_REJECTED" ||
+    type === "ATTENDANCE_CONCERN_RAISED" ||
+    type === "ATTENDANCE_NOTE_SUBMITTED"
+  );
 }
 
 /** Warranty expiry alerts go to DI; open the IT asset drawer. */

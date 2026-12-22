@@ -9,6 +9,7 @@ export type CampusNewsItem = {
   imageFileName: string | null;
   externalUrl: string | null;
   publishedAt: string;
+  endsAt: string | null;
   publisherRole: Role;
   department: string;
   createdById: string;
@@ -34,6 +35,7 @@ export type NewsWritePayload = {
   imageFileName: string;
   externalUrl?: string;
   publishedAt: string;
+  endsAt?: string | null;
 };
 
 export function fetchCampusNews(page = 1, limit = 6) {
@@ -84,4 +86,20 @@ export function newsFadeClass(ageDays: number) {
   if (ageDays > 21) return "opacity-75 saturate-[0.7]";
   if (ageDays > 7) return "opacity-90";
   return "";
+}
+
+export function newsIsEnded(endsAt: string | null | undefined, today: string) {
+  return Boolean(endsAt && today >= endsAt);
+}
+
+export function newsCardClass(item: CampusNewsItem, today: string) {
+  if (newsIsEnded(item.endsAt, today)) return "opacity-55 grayscale saturate-50";
+  return newsFadeClass(newsAgeDays(item.publishedAt, today));
+}
+
+export function newsPublisherDepartment(role: Role | undefined, fallback?: string | null) {
+  if (role === "HR") return "HR Department";
+  if (role === "DI") return "Digital Infrastructure";
+  if (role === "ADMIN_LOGISTICS") return "Admin Department";
+  return fallback?.trim() || "SCOT Campus";
 }

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AttendanceStatus, LeaveStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AttendanceNotesService } from './attendance-notes.service';
 import {
   ComputedAttendanceRecord,
   ScheduleEntry,
@@ -75,6 +76,7 @@ export class AttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly biometricDb: BiometricDbService,
+    private readonly notes: AttendanceNotesService,
   ) {}
 
   async getMonth(userId: string, year: number, month: number) {
@@ -123,6 +125,11 @@ export class AttendanceService {
         const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
         const leaveSet = expandLeaveDates(leaves, year);
         const punchesByDay = groupPunchesByDay(bio.rows);
+        const approvedOffDays = await this.notes.approvedOffDayKeys(
+          [userId],
+          new Date(Date.UTC(year, 0, 1)),
+          new Date(Date.UTC(year, 11, 31)),
+        );
 
         const monthKeys = enumerateDateKeys(year, month, todayKey);
         const records: ComputedAttendanceRecord[] = [];
@@ -134,6 +141,7 @@ export class AttendanceService {
             schedules: user.workSchedules,
             isOnApprovedLeave: leaveSet.has(dateKey),
             isHoliday: holidaySet.has(dateKey),
+            isOffDayWorkApproved: approvedOffDays.has(`${userId}|${dateKey}`),
             now,
           });
           if (computed) records.push(computed);
@@ -147,8 +155,11 @@ export class AttendanceService {
           schedules: user.workSchedules,
           leaveSet,
           holidaySet,
+          approvedOffDays,
           now,
         });
+
+        const withMeta = await this.notes.attachMeta(records);
 
         return {
           source: 'BIOMETRIC' as AttendanceSource,
@@ -156,7 +167,7 @@ export class AttendanceService {
           user,
           year,
           month,
-          records,
+          records: withMeta,
           summary: summarize(records),
           dailyTrend: records.map((row) => ({
             date: row.date,
@@ -204,7 +215,7 @@ export class AttendanceService {
       `,
     ]);
 
-    const enriched = records.map(enrichPrismaRecord);
+    const enriched = await this.notes.attachMeta(records.map(enrichPrismaRecord));
 
     return {
       source: 'ERP' as AttendanceSource,
@@ -334,6 +345,12 @@ export class AttendanceService {
           dayMap.set(dayKey, list);
         }
 
+        const approvedOffDays = await this.notes.approvedOffDayKeys(
+          staffIds,
+          startDate,
+          new Date(Date.UTC(year, month, 0)),
+        );
+
         const monthKeys = enumerateDateKeys(year, month, todayKey);
         const records: Array<
           ComputedAttendanceRecord & {
@@ -361,6 +378,7 @@ export class AttendanceService {
               schedules: person.workSchedules,
               isOnApprovedLeave: leavesByUser.get(person.id)?.has(dateKey) ?? false,
               isHoliday: holidaySet.has(dateKey),
+              isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${dateKey}`),
               now,
             });
             if (computed) {
@@ -379,13 +397,15 @@ export class AttendanceService {
           }
         }
 
+        const withMeta = await this.notes.attachMeta(records);
+
         return {
           source: 'BIOMETRIC' as AttendanceSource,
           lastSyncedAt: now.toISOString(),
           year,
           month,
           staff,
-          records,
+          records: withMeta,
           summary: summarize(records),
         };
       }
@@ -459,10 +479,12 @@ export class AttendanceService {
       }),
     ]);
 
-    const enriched = records.map((row) => ({
-      ...enrichPrismaRecord(row),
-      user: row.user,
-    }));
+    const enriched = await this.notes.attachMeta(
+      records.map((row) => ({
+        ...enrichPrismaRecord(row),
+        user: row.user,
+      })),
+    );
 
     return {
       source: 'ERP' as AttendanceSource,
@@ -521,6 +543,7 @@ export class AttendanceService {
           }),
         ]);
 
+        const flags = await this.notes.todayFlags(userId, todayKey);
         const record = computeDailyAttendance({
           userId,
           dateKey: todayKey,
@@ -528,15 +551,18 @@ export class AttendanceService {
           schedules: user.workSchedules,
           isOnApprovedLeave: Boolean(leave),
           isHoliday: Boolean(holiday),
+          isOffDayWorkApproved: flags.offDayWorkApproved,
           now,
         });
+        const [withMeta] = record ? await this.notes.attachMeta([record]) : [null];
 
         return {
           source: 'BIOMETRIC' as AttendanceSource,
           date: todayKey,
           lastSyncedAt: now.toISOString(),
           employeeId: user.employeeId,
-          record,
+          record: withMeta,
+          ...flags,
         };
       }
     }
@@ -549,12 +575,18 @@ export class AttendanceService {
       },
     });
 
+    const flags = await this.notes.todayFlags(userId, todayKey);
+    const [withMeta] = row
+      ? await this.notes.attachMeta([enrichPrismaRecord(row)])
+      : [null];
+
     return {
       source: 'ERP' as AttendanceSource,
       date: todayKey,
       lastSyncedAt: now.toISOString(),
       employeeId: user.employeeId,
-      record: row ? enrichPrismaRecord(row) : null,
+      record: withMeta,
+      ...flags,
     };
   }
 
@@ -634,6 +666,11 @@ export class AttendanceService {
         let currentlyIn = 0;
         let onLeave = 0;
         let notPunchedYet = 0;
+        const approvedOffDays = await this.notes.approvedOffDayKeys(
+          activeStaff.map((person) => person.id),
+          todayUtc,
+          todayUtc,
+        );
 
         for (const person of activeStaff) {
           const pin = normalizePin(person.employeeId);
@@ -645,6 +682,7 @@ export class AttendanceService {
             schedules: person.workSchedules,
             isOnApprovedLeave: onLeaveSet.has(person.id),
             isHoliday: Boolean(holiday),
+            isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${todayKey}`),
             now,
           });
           if (!computed) {
@@ -846,7 +884,9 @@ function enrichPrismaRecord(row: {
     intermediateCount: 0,
     workedMinutes,
     breakMinutes: 0,
+    intermediateMinutes: 0,
     isCurrentlyIn: Boolean(row.checkIn && !row.checkOut),
+    offDayWorkApproved: false,
   };
 }
 
@@ -890,6 +930,7 @@ function computeYearTrendFromBiometric(input: {
   schedules: ScheduleEntry[];
   leaveSet: Set<string>;
   holidaySet: Set<string>;
+  approvedOffDays: Set<string>;
   now: Date;
 }) {
   const months = Array.from({ length: 12 }, (_, index) => ({
@@ -914,6 +955,9 @@ function computeYearTrendFromBiometric(input: {
         schedules: input.schedules,
         isOnApprovedLeave: input.leaveSet.has(dateKey),
         isHoliday: input.holidaySet.has(dateKey),
+        isOffDayWorkApproved: input.approvedOffDays.has(
+          `${input.userId}|${dateKey}`,
+        ),
         now: input.now,
       });
       if (!computed) continue;
