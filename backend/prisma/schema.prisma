@@ -473,6 +473,8 @@ model User {
   onboardingEnrolled            OnboardingCandidate?  @relation("OnboardingEnrolledUser")
   employeeDocuments             EmployeeDocument[]
   onboardingAssetHoldsAssigned  OnboardingAssetHold[] @relation("OnboardingHoldAssigner")
+  dailyActivities               DailyActivity[]
+  campusNewsCreated             CampusNews[]          @relation("CampusNewsCreator")
 
   @@index([departmentId])
   @@index([supervisorId])
@@ -1528,4 +1530,47 @@ model OnboardingAssetHold {
   @@index([candidateId, releasedAt])
   @@index([assetId, releasedAt])
   @@map("onboarding_asset_holds")
+}
+
+/// Per-user website visits and actions for one Asia/Colombo calendar day.
+model DailyActivity {
+  id             String   @id @default(cuid())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  day            DateTime @db.Date
+  visits         Int      @default(0)
+  actions        Int      @default(0)
+  leaveActions   Int      @default(0)
+  ticketActions  Int      @default(0)
+  bookingActions Int      @default(0)
+  taskActions    Int      @default(0)
+  otherActions   Int      @default(0)
+  score          Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, day])
+  @@index([userId, day])
+  @@map("daily_activities")
+}
+
+/// Campus news published by HR, Digital Infrastructure, or Admin.
+model CampusNews {
+  id            String    @id @default(cuid())
+  title         String
+  description   String
+  imageUrl      String?
+  imageFileName String?
+  externalUrl   String?
+  publishedAt   DateTime  @db.Date
+  publisherRole Role
+  createdBy     User      @relation("CampusNewsCreator", fields: [createdById], references: [id])
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  @@index([publishedAt, createdAt])
+  @@index([deletedAt])
+  @@map("campus_news")
 }

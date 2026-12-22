@@ -17,7 +17,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
+import { ActivityContributionGraph } from "@/components/erp/overview/ActivityContributionGraph";
 import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
+import { ScotNewsSection } from "@/components/erp/overview/ScotNewsSection";
 import { useAttendance, useAttendanceToday } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHasMounted } from "@/hooks/use-has-mounted";
@@ -580,6 +582,9 @@ export function Dashboard() {
 
       {/* Calendar higher up for better visibility */}
       <OverviewBookingCalendar />
+
+      <ActivityContributionGraph />
+      <ScotNewsSection />
 
       <Card className="mt-8" delay={0.16}>
         <div className="mb-1 flex items-center justify-between">
