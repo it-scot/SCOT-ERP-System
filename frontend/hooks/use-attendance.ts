@@ -5,6 +5,7 @@ import {
   decideOffDayWork,
   fetchAttendance,
   fetchAttendanceRegister,
+  fetchCoworkerAttendance,
   fetchAttendanceToday,
   fetchCampusTodayAttendance,
   fetchOffDayWork,
@@ -20,6 +21,8 @@ export const attendanceKeys = {
     ["attendance", userId, year, month] as const,
   register: (year: number, month: number, departmentId?: string, userId?: string) =>
     ["attendance", "register", year, month, departmentId ?? "all", userId ?? "all"] as const,
+  coworkers: (actorUserId: string, year: number, month: number) =>
+    ["attendance", "coworkers", actorUserId, year, month] as const,
   today: (userId: string) => ["attendance", "today", userId] as const,
   campusToday: () => ["attendance", "campus-today"] as const,
   offDayWork: (actorUserId: string, actorRole: string) =>
@@ -52,6 +55,28 @@ export function useAttendanceRegister(
         userId: filters.userId,
       }),
     enabled,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+}
+
+export function useCoworkerAttendance(
+  actorUserId: string | null,
+  actorRole: Role | null,
+  year: number,
+  month: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: attendanceKeys.coworkers(actorUserId ?? "", year, month),
+    queryFn: () =>
+      fetchCoworkerAttendance({
+        actorUserId: actorUserId!,
+        actorRole: actorRole!,
+        year,
+        month,
+      }),
+    enabled: enabled && Boolean(actorUserId && actorRole),
     refetchInterval: 30_000,
     staleTime: 15_000,
   });

@@ -219,6 +219,7 @@ enum OffDayWorkStatus {
 enum AttendanceConcernKind {
   OFF_DAY_PUNCH
   INTERMEDIATE_TIME
+  LATE_ARRIVAL
 }
 
 enum OnboardingStatus {

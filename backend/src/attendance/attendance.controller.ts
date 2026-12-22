@@ -14,6 +14,7 @@ import {
   SubmitAttendanceNoteDto,
 } from './dto/attendance-concern.dto';
 import { FindAttendanceQueryDto } from './dto/find-attendance-query.dto';
+import { FindCoworkerAttendanceQueryDto } from './dto/find-coworker-attendance-query.dto';
 import { FindAttendanceRegisterQueryDto } from './dto/find-attendance-register-query.dto';
 import { FindTodayAttendanceQueryDto } from './dto/find-today-attendance-query.dto';
 import {
@@ -32,6 +33,11 @@ export class AttendanceController {
   @Get('register')
   getRegister(@Query() query: FindAttendanceRegisterQueryDto) {
     return this.attendanceService.getRegister(query);
+  }
+
+  @Get('coworkers')
+  getCoworkers(@Query() query: FindCoworkerAttendanceQueryDto) {
+    return this.attendanceService.getCoworkerRegister(query);
   }
 
   @Get('today')

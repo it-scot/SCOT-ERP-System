@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Clock, Users } from "lucide-react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { AdminAttendancePanel } from "@/components/erp/attendance/AdminAttendancePanel";
+import { CoworkerAttendancePanel } from "@/components/erp/attendance/CoworkerAttendancePanel";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
 import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
 import { OffDayWorkPanel } from "@/components/erp/attendance/OffDayWorkPanel";
@@ -193,6 +194,8 @@ export function AttendanceWorkspace() {
               />
             </>
           ) : null}
+
+          <CoworkerAttendancePanel key={actor.user?.id ?? "none"} year={year} month={month} />
         </>
       )}
     </div>
