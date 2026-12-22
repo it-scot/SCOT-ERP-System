@@ -21,6 +21,8 @@ export function useAttendance(userId: string | null, year: number, month: number
     queryKey: attendanceKeys.month(userId ?? "", year, month),
     queryFn: () => fetchAttendance(userId!, year, month),
     enabled: Boolean(userId),
+    refetchInterval: 30_000,
+    staleTime: 15_000,
   });
 }
 
@@ -40,6 +42,8 @@ export function useAttendanceRegister(
         userId: filters.userId,
       }),
     enabled,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
   });
 }
 

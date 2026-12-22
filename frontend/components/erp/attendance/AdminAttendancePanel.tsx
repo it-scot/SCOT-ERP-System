@@ -23,7 +23,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
 import { downloadAttendancePdf } from "@/lib/attendance-report";
-import { MONTH_LABELS, toAttendanceRegisterRecords } from "@/lib/attendance";
+import { formatClock, MONTH_LABELS, toAttendanceRegisterRecords } from "@/lib/attendance";
 
 const ALL = "all";
 
@@ -155,6 +155,15 @@ export function AdminAttendancePanel({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {(viewingAll ? registerQuery.data?.source : monthQuery.data?.source) === "BIOMETRIC" && (
+              <span className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
+                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                Live Biometric
+                {(viewingAll ? registerQuery.data?.lastSyncedAt : monthQuery.data?.lastSyncedAt)
+                  ? ` · ${formatClock(viewingAll ? registerQuery.data?.lastSyncedAt : monthQuery.data?.lastSyncedAt)}`
+                  : ""}
+              </span>
+            )}
             <LeavePolicyDownloadButton
               pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}
               fileName={settingsQuery.data?.leavePolicyFileName}
