@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Download, Filter } from "lucide-react";
+import { Download, FileSpreadsheet, Filter } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
@@ -22,8 +22,14 @@ import { useLeaveBalances } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { formatStaffCardName, isInactiveStaff } from "@/lib/users";
+import { downloadAttendanceExcel } from "@/lib/attendance-excel";
 import { downloadAttendancePdf } from "@/lib/attendance-report";
-import { formatClock, MONTH_LABELS, toAttendanceRegisterRecords } from "@/lib/attendance";
+import {
+  formatClock,
+  MONTH_LABELS,
+  toAttendanceRegisterRecords,
+  type AttendanceRegisterStaff,
+} from "@/lib/attendance";
 
 const ALL = "all";
 
@@ -46,6 +52,7 @@ export function AdminAttendancePanel({
   const [departmentId, setDepartmentId] = useState(ALL);
   const [employeeId, setEmployeeId] = useState(ALL);
   const [exporting, setExporting] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const departments = departmentsQuery.data ?? [];
   const allStaff = useMemo(
@@ -131,6 +138,64 @@ export function AdminAttendancePanel({
     }
   };
 
+  const exportExcel = async () => {
+    const excelStaff: AttendanceRegisterStaff[] = viewingAll
+      ? (registerQuery.data?.staff ??
+          employees.map((user) => ({
+            id: user.id,
+            fullName: user.fullName,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            employeeId: user.employeeId,
+            department: user.department
+              ? { id: user.department.id, name: user.department.name }
+              : null,
+            workSchedules: [],
+          })))
+      : monthQuery.data?.user
+        ? [
+            {
+              id: monthQuery.data.user.id,
+              fullName: monthQuery.data.user.fullName,
+              firstName: monthQuery.data.user.firstName,
+              lastName: monthQuery.data.user.lastName,
+              employeeId: monthQuery.data.user.employeeId,
+              department: monthQuery.data.user.department
+                ? {
+                    id: monthQuery.data.user.department.id,
+                    name: monthQuery.data.user.department.name,
+                  }
+                : null,
+              workSchedules: monthQuery.data.user.workSchedules ?? [],
+            },
+          ]
+        : [];
+
+    if (excelStaff.length === 0) {
+      toast.error("No employees match the selected filters");
+      return;
+    }
+
+    setExportingExcel(true);
+    try {
+      await downloadAttendanceExcel({
+        staff: excelStaff,
+        rows: registerRows,
+        year,
+        month,
+        departmentLabel,
+        employeeLabel,
+      });
+      toast.success("Attendance Excel sheet downloaded");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not generate the Excel sheet",
+      );
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <motion.div
@@ -170,6 +235,15 @@ export function AdminAttendancePanel({
               loading={settingsQuery.isLoading}
               variant="muted"
             />
+            <button
+              type="button"
+              disabled={exportingExcel || dataLoading}
+              onClick={() => void exportExcel()}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-600 px-3.5 text-sm font-medium text-white shadow-sm transition-all hover:scale-[1.02] hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 cursor-pointer dark:border-emerald-500/40 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              <FileSpreadsheet className="size-3.5" />
+              {exportingExcel ? "Preparing Excel…" : "Download Excel"}
+            </button>
             <button
               type="button"
               disabled={exporting}

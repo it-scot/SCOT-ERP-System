@@ -219,33 +219,37 @@ export function AttendanceTable({
                           </div>
 
                           <div className="flex flex-wrap gap-2">
-                            {punches.map((punch, idx) => (
-                              <div
-                                key={`${punch.id}-${idx}`}
-                                className={cn(
-                                  "inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs",
-                                  punch.direction === "IN"
-                                    ? "border-emerald-200 bg-emerald-50/90 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                    : "border-amber-200 bg-amber-50/90 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300",
-                                )}
-                              >
-                                {punch.direction === "IN" ? (
-                                  <LogIn className="size-3.5 shrink-0" />
-                                ) : (
-                                  <LogOut className="size-3.5 shrink-0" />
-                                )}
-                                <span className="font-semibold">
-                                  {idx === 0
-                                    ? "First IN"
-                                    : idx === punches.length - 1 && punches.length >= 2
-                                      ? "Last OUT"
-                                      : `Mid ${punch.direction}`}
-                                </span>
-                                <span className="tabular-nums font-medium">
-                                  {formatClock(punch.time)}
-                                </span>
-                              </div>
-                            ))}
+                            {punches.map((punch, idx) => {
+                              const isFirst = idx === 0;
+                              const isLast = idx === punches.length - 1 && punches.length >= 2;
+                              return (
+                                <div
+                                  key={`${punch.id}-${idx}`}
+                                  className={cn(
+                                    "inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs",
+                                    isFirst
+                                      ? "border-emerald-200 bg-emerald-50/90 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                      : isLast
+                                        ? "border-amber-200 bg-amber-50/90 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300"
+                                        : "border-blue-200 bg-blue-50/80 text-blue-800 dark:border-blue-900/70 dark:bg-blue-950/40 dark:text-blue-300",
+                                  )}
+                                >
+                                  {isFirst ? (
+                                    <LogIn className="size-3.5 shrink-0" />
+                                  ) : isLast ? (
+                                    <LogOut className="size-3.5 shrink-0" />
+                                  ) : (
+                                    <Clock className="size-3.5 shrink-0" />
+                                  )}
+                                  <span className="font-semibold">
+                                    {isFirst ? "First IN" : isLast ? "Last OUT" : `Mid #${idx}`}
+                                  </span>
+                                  <span className="tabular-nums font-medium">
+                                    {formatClock(punch.time)}
+                                  </span>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       </td>

@@ -216,11 +216,16 @@ export function fetchAttendance(userId: string, year: number, month: number) {
   });
 }
 
+export type AttendanceRegisterStaff = AttendanceStaff & {
+  workSchedules: Pick<WorkSchedule, "dayOfWeek" | "startTime" | "endTime" | "isWorking">[];
+};
+
 export type AttendanceRegisterResponse = {
   source?: AttendanceSource;
   lastSyncedAt?: string;
   year: number;
   month: number;
+  staff?: AttendanceRegisterStaff[];
   records: AttendanceRegisterRecord[];
   summary: AttendanceSummary;
 };

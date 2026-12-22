@@ -215,9 +215,9 @@ export function HrOverview() {
                 </p>
               </div>
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 p-3 dark:border-blue-900/60 dark:bg-blue-950/30">
-                <p className="text-[11px] font-medium text-blue-700 dark:text-blue-300">Currently In</p>
+                <p className="text-[11px] font-medium text-blue-700 dark:text-blue-300">On Time</p>
                 <p className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                  {campusTodayQuery.data.currentlyIn}
+                  {campusTodayQuery.data.onTime}
                 </p>
               </div>
               <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
