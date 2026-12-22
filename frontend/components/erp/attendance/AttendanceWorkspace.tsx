@@ -22,7 +22,7 @@ import { useAttendance } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useLeaveBalances } from "@/hooks/use-leave";
 import { useSettings } from "@/hooks/use-settings";
-import { MONTH_LABELS } from "@/lib/attendance";
+import { formatClock, MONTH_LABELS } from "@/lib/attendance";
 import { canAccessEmployeeSelfService, isAdminDashboard } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +67,15 @@ export function AttendanceWorkspace() {
       <PageHeader eyebrow={eyebrow} title={title}>
         {isPersonal && (
           <div className="flex flex-wrap items-center gap-2">
+            {attendanceQuery.data?.source === "BIOMETRIC" && (
+              <span className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
+                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                Live Biometric
+                {attendanceQuery.data.lastSyncedAt
+                  ? ` · ${formatClock(attendanceQuery.data.lastSyncedAt)}`
+                  : ""}
+              </span>
+            )}
             <LeavePolicyDownloadButton
               pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}
               fileName={settingsQuery.data?.leavePolicyFileName}

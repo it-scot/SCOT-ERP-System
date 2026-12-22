@@ -499,15 +499,22 @@ export function Dashboard() {
 
           {todayPunches.length > 0 && (
             <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-border dark:bg-muted/30">
-              <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="font-medium">
                   Today&apos;s IN/OUT ({todayPunches.length})
                 </span>
-                {(todayRecord?.workedMinutes ?? 0) > 0 && (
-                  <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
-                    Worked {formatDurationMinutes(todayRecord?.workedMinutes)}
-                  </span>
-                )}
+                <span className="flex items-center gap-2 tabular-nums">
+                  {(todayRecord?.workedMinutes ?? 0) > 0 && (
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      Worked {formatDurationMinutes(todayRecord?.workedMinutes)}
+                    </span>
+                  )}
+                  {(todayRecord?.breakMinutes ?? 0) > 0 && (
+                    <span className="font-medium text-amber-700 dark:text-amber-300">
+                      Out {formatDurationMinutes(todayRecord?.breakMinutes)}
+                    </span>
+                  )}
+                </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {todayPunches.slice(0, 6).map((punch, idx) => (
@@ -520,7 +527,12 @@ export function Dashboard() {
                         : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300",
                     )}
                   >
-                    {punch.direction} {formatClock(punch.time)}
+                    {idx === 0
+                      ? "First IN"
+                      : idx === todayPunches.length - 1 && todayPunches.length >= 2
+                        ? "Last OUT"
+                        : `Mid ${punch.direction}`}{" "}
+                    {formatClock(punch.time)}
                   </span>
                 ))}
                 {todayPunches.length > 6 && (

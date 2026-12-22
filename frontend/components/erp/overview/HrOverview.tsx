@@ -51,6 +51,14 @@ const TILES: Array<{
     wash: "from-blue-500/10",
   },
   {
+    href: "/attendance",
+    title: "Attendance",
+    text: "Live biometric IN/OUT & reports",
+    icon: Fingerprint,
+    iconClass: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+    wash: "from-emerald-500/10",
+  },
+  {
     href: "/leaves/approvals",
     title: "Leave register",
     text: "Campus leave, view only",
