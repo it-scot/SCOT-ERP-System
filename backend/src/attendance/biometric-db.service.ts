@@ -20,6 +20,7 @@ type AccTransactionSchema = {
   idCol: string;
   pinCol: string;
   timeCol: string;
+  timeIsWithoutTz: boolean;
   readerNameCol: string | null;
   readerStateCol: string | null;
   deviceCol: string | null;
@@ -134,13 +135,19 @@ export class BiometricDbService implements OnModuleDestroy {
     if (Date.now() < this.unavailableUntil) return null;
 
     try {
-      const result = await this.pool.query<{ column_name: string }>(
-        `SELECT column_name
+      const result = await this.pool.query<{
+        column_name: string;
+        data_type: string;
+      }>(
+        `SELECT column_name, data_type
          FROM information_schema.columns
          WHERE table_schema = 'public'
            AND table_name = 'acc_transaction'`,
       );
-      const cols = new Set(result.rows.map((r) => r.column_name));
+      const colTypes = new Map<string, string>(
+        result.rows.map((r) => [r.column_name, r.data_type]),
+      );
+      const cols = new Set(colTypes.keys());
       if (cols.size === 0) {
         this.logger.warn('Table acc_transaction not found in biometric database');
         this.unavailableUntil = Date.now() + RETRY_COOLDOWN_MS;
@@ -165,10 +172,12 @@ export class BiometricDbService implements OnModuleDestroy {
       }
 
       const idCol = pickColumn(cols, ['id', 'transaction_id']) ?? timeCol;
+      const timeDataType = (colTypes.get(timeCol) ?? '').toLowerCase();
       this.schema = {
         idCol,
         pinCol,
         timeCol,
+        timeIsWithoutTz: timeDataType === 'timestamp without time zone',
         readerNameCol: pickColumn(cols, [
           'reader_name',
           'event_point_name',
@@ -196,7 +205,7 @@ export class BiometricDbService implements OnModuleDestroy {
       };
 
       this.logger.log(
-        `Resolved acc_transaction schema: pin=${pinCol}, time=${timeCol}, reader=${this.schema.readerNameCol ?? 'none'}, state=${this.schema.readerStateCol ?? 'none'}`,
+        `Resolved acc_transaction schema: pin=${pinCol}, time=${timeCol} (${timeDataType}), reader=${this.schema.readerNameCol ?? 'none'}, state=${this.schema.readerStateCol ?? 'none'}`,
       );
       return this.schema;
     } catch (err) {
@@ -223,10 +232,14 @@ export class BiometricDbService implements OnModuleDestroy {
       return { available: false, rows: [] };
     }
 
+    const timeExpr = schema.timeIsWithoutTz
+      ? `("${schema.timeCol}" AT TIME ZONE 'Asia/Colombo')`
+      : `"${schema.timeCol}"`;
+
     const selectParts = [
       `"${schema.idCol}"::text AS id`,
       `TRIM("${schema.pinCol}"::text) AS pin`,
-      `"${schema.timeCol}" AS event_time`,
+      `${timeExpr} AS event_time`,
       schema.readerNameCol
         ? `"${schema.readerNameCol}"::text AS reader_name`
         : `NULL::text AS reader_name`,
@@ -264,10 +277,10 @@ export class BiometricDbService implements OnModuleDestroy {
     const sql = `
       SELECT ${selectParts.join(', ')}
       FROM acc_transaction
-      WHERE "${schema.timeCol}" >= $1
-        AND "${schema.timeCol}" < $2
+      WHERE ${timeExpr} >= $1
+        AND ${timeExpr} < $2
         ${pinClause}
-      ORDER BY "${schema.timeCol}" ASC
+      ORDER BY ${timeExpr} ASC
     `;
 
     try {

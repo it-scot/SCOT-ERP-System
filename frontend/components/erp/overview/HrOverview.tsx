@@ -248,7 +248,7 @@ export function HrOverview() {
                           {punch.user ? formatStaffCardName(punch.user) : `PIN ${punch.pin}`}
                         </p>
                         <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {punch.readerName ?? punch.deviceName ?? "Biometric"}
+                          {punch.user?.department?.name ?? "Biometric punch"}
                         </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 font-semibold tabular-nums text-slate-700 dark:bg-muted dark:text-slate-200">

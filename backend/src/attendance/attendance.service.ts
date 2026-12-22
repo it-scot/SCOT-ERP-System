@@ -638,8 +638,8 @@ export class AttendanceService {
               id: punch.id,
               pin: punch.pin,
               time: punch.eventTime.toISOString(),
-              readerName: punch.readerName,
-              deviceName: punch.deviceName,
+              readerName: null,
+              deviceName: null,
               user: person
                 ? {
                     id: person.id,
