@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { AttendanceStatus, LeaveStatus, Prisma } from '@prisma/client';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AttendanceStatus, LeaveStatus, Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceNotesService } from './attendance-notes.service';
 import {
@@ -241,24 +241,61 @@ export class AttendanceService {
     };
   }
 
+  async getCoworkerRegister(input: {
+    actorUserId: string;
+    actorRole: Role;
+    year: number;
+    month: number;
+    userId?: string;
+  }) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: input.actorUserId },
+      select: {
+        id: true,
+        role: true,
+        isSystemAdmin: true,
+        departmentId: true,
+      },
+    });
+    if (!actor || actor.role !== input.actorRole) {
+      throw new ForbiddenException('Actor does not match this dashboard');
+    }
+    if (actor.isSystemAdmin) {
+      throw new ForbiddenException('Use Staff Attendance for campus reports');
+    }
+
+    const coworkerIds = await this.coworkerIds(actor);
+    if (input.userId && !coworkerIds.includes(input.userId)) {
+      throw new ForbiddenException('You can only view attendance for your coworkers');
+    }
+
+    const scopedIds = input.userId ? [input.userId] : coworkerIds;
+    const register = await this.getRegister({
+      year: input.year,
+      month: input.month,
+      userIds: scopedIds,
+    });
+
+    return {
+      ...register,
+      canView: coworkerIds.length > 0,
+    };
+  }
+
   async getRegister(input: {
     year: number;
     month: number;
     userId?: string;
     departmentId?: string;
+    userIds?: string[];
   }) {
-    const { year, month, userId, departmentId } = input;
+    const { year, month, userId, departmentId, userIds } = input;
     const now = new Date();
     const todayKey = toColomboDateKey(now);
 
     if (this.biometricDb.isConfigured()) {
       const staff = await this.prisma.user.findMany({
-        where: {
-          isSystemAdmin: false,
-          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
-          ...(userId ? { id: userId } : {}),
-          ...(departmentId && !userId ? { departmentId } : {}),
-        },
+        where: this.registerStaffWhere({ userId, departmentId, userIds }),
         orderBy: { fullName: 'asc' },
         select: {
           id: true,
@@ -417,12 +454,7 @@ export class AttendanceService {
 
     const [staff, records] = await Promise.all([
       this.prisma.user.findMany({
-        where: {
-          isSystemAdmin: false,
-          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
-          ...(userId ? { id: userId } : {}),
-          ...(departmentId && !userId ? { departmentId } : {}),
-        },
+        where: this.registerStaffWhere({ userId, departmentId, userIds }),
         orderBy: { fullName: 'asc' },
         select: {
           id: true,
@@ -445,11 +477,7 @@ export class AttendanceService {
       this.prisma.attendance.findMany({
         where: {
           date: { gte: start, lt: end },
-          user: {
-            status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
-            ...(userId ? { id: userId } : {}),
-            ...(departmentId && !userId ? { departmentId } : {}),
-          },
+          user: this.registerStaffWhere({ userId, departmentId, userIds }),
         },
         orderBy: [{ date: 'asc' }, { user: { fullName: 'asc' } }],
         select: {
@@ -495,6 +523,48 @@ export class AttendanceService {
       records: enriched,
       summary: summarize(enriched),
     };
+  }
+
+  private registerStaffWhere(input: {
+    userId?: string;
+    departmentId?: string;
+    userIds?: string[];
+  }): Prisma.UserWhereInput {
+    const inactive = ['RESIGNED', 'TERMINATED', 'DISMISSED'] as const;
+    return {
+      isSystemAdmin: false,
+      status: { notIn: [...inactive] },
+      ...(input.userIds ? { id: { in: input.userIds } } : {}),
+      ...(input.userId ? { id: input.userId } : {}),
+      ...(input.departmentId && !input.userId && !input.userIds
+        ? { departmentId: input.departmentId }
+        : {}),
+    };
+  }
+
+  /** People this staff member can review: direct reports, department for HOD, HODs for COO. */
+  private async coworkerIds(actor: {
+    id: string;
+    role: Role;
+    departmentId: string | null;
+  }) {
+    const leadsDepartment = actor.role === Role.HOD || actor.role === Role.DEPUTY_HOD;
+    const rows = await this.prisma.user.findMany({
+      where: {
+        id: { not: actor.id },
+        isSystemAdmin: false,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+        OR: [
+          { supervisorId: actor.id },
+          ...(leadsDepartment && actor.departmentId
+            ? [{ departmentId: actor.departmentId }]
+            : []),
+          ...(actor.role === Role.COO ? [{ role: Role.HOD }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   /**

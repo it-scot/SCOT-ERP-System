@@ -45,10 +45,11 @@ export type AttendanceRecord = {
   offDayWorkApproved?: boolean;
   needsOffDayReason?: boolean;
   needsIntermediateReason?: boolean;
+  needsLateReason?: boolean;
   concerns?: AttendanceConcern[];
 };
 
-export type AttendanceConcernKind = "OFF_DAY_PUNCH" | "INTERMEDIATE_TIME";
+export type AttendanceConcernKind = "OFF_DAY_PUNCH" | "INTERMEDIATE_TIME" | "LATE_ARRIVAL";
 
 export type AttendanceConcern = {
   id: string;
@@ -285,6 +286,26 @@ export function fetchAttendanceRegister(params: {
     month: String(params.month),
     userId: params.userId,
     departmentId: params.departmentId,
+  });
+}
+
+export type CoworkerAttendanceResponse = AttendanceRegisterResponse & {
+  canView: boolean;
+};
+
+export function fetchCoworkerAttendance(params: {
+  actorUserId: string;
+  actorRole: Role;
+  year: number;
+  month: number;
+  userId?: string;
+}) {
+  return apiGet<CoworkerAttendanceResponse>("/attendance/coworkers", {
+    actorUserId: params.actorUserId,
+    actorRole: params.actorRole,
+    year: String(params.year),
+    month: String(params.month),
+    userId: params.userId,
   });
 }
 

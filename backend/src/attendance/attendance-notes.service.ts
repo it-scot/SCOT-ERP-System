@@ -11,6 +11,8 @@ import {
   Prisma,
   Role,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
+import { formatPersonName } from '../common/person-name';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -42,6 +44,7 @@ export type AttendanceRowMeta = {
   concerns: AttendanceConcernDto[];
   needsOffDayReason: boolean;
   needsIntermediateReason: boolean;
+  needsLateReason: boolean;
 };
 
 @Injectable()
@@ -110,6 +113,7 @@ export class AttendanceNotesService {
         concerns: concernsForRow,
         needsOffDayReason: Boolean(row.isOffDayPunch),
         needsIntermediateReason: intermediate > INTERMEDIATE_LIMIT,
+        needsLateReason: (row.lateMinutes ?? 0) > 0,
       };
     });
   }
@@ -271,7 +275,16 @@ export class AttendanceNotesService {
     }
     const subject = await this.prisma.user.findUnique({
       where: { id: dto.userId },
-      select: { id: true, isSystemAdmin: true },
+      select: {
+        id: true,
+        isSystemAdmin: true,
+        supervisorId: true,
+        departmentId: true,
+        role: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!subject || subject.isSystemAdmin) {
       throw new NotFoundException('Staff member not found');
@@ -294,16 +307,19 @@ export class AttendanceNotesService {
         askedById: actor.id,
       },
     });
-    const label =
-      dto.kind === AttendanceConcernKind.OFF_DAY_PUNCH
-        ? 'off-day attendance'
-        : 'intermediate out time';
+    const label = this.concernLabel(dto.kind);
+    const staffName = formatPersonName(subject);
     await this.notifications.create({
       userId: dto.userId,
       type: NotificationType.ATTENDANCE_CONCERN_RAISED,
       title: 'Attendance reason requested',
       message: `HR asked for a note about ${label} on ${dto.date}.`,
     });
+    await this.notifySupervisorsOfConcern(subject, {
+      title: 'HR asked your staff for a reason',
+      message: `HR asked ${staffName} for a reason about ${label} on ${dto.date}.`,
+    });
+
     return {
       id: row.id,
       kind: row.kind,
@@ -331,12 +347,33 @@ export class AttendanceNotesService {
         submittedAt: new Date(),
       },
     });
+    const subject = await this.prisma.user.findUnique({
+      where: { id: row.userId },
+      select: {
+        id: true,
+        supervisorId: true,
+        departmentId: true,
+        role: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
+    });
+    const staffName = subject ? formatPersonName(subject) : 'A staff member';
+    const dateKey = this.dateKey(row.date);
     await this.notifications.create({
       userId: row.askedById,
       type: NotificationType.ATTENDANCE_NOTE_SUBMITTED,
       title: 'Attendance note submitted',
-      message: `A staff member submitted the attendance note for ${this.dateKey(row.date)}.`,
+      message: `${staffName} submitted the attendance note for ${dateKey}.`,
     });
+    if (subject) {
+      await this.notifySupervisorsOfConcern(subject, {
+        type: NotificationType.ATTENDANCE_NOTE_SUBMITTED,
+        title: 'Staff attendance note submitted',
+        message: `${staffName} submitted the attendance note HR asked for on ${dateKey}.`,
+      });
+    }
     return {
       id: updated.id,
       kind: updated.kind,
@@ -383,6 +420,49 @@ export class AttendanceNotesService {
       throw new ForbiddenException('Actor does not match this dashboard');
     }
     return user;
+  }
+
+  private concernLabel(kind: AttendanceConcernKind) {
+    if (kind === AttendanceConcernKind.OFF_DAY_PUNCH) {
+      return 'off-day attendance without an approved request';
+    }
+    if (kind === AttendanceConcernKind.LATE_ARRIVAL) {
+      return 'late arrival';
+    }
+    return 'intermediate out time over 20 minutes';
+  }
+
+  private async notifySupervisorsOfConcern(
+    subject: {
+      id: string;
+      supervisorId: string | null;
+      departmentId: string | null;
+      role: Role;
+    },
+    notice: { title: string; message: string; type?: NotificationType },
+  ) {
+    const recipients = new Set<string>();
+    if (subject.supervisorId && subject.supervisorId !== subject.id) {
+      recipients.add(subject.supervisorId);
+    }
+    if (subject.role !== Role.HOD && subject.role !== Role.COO) {
+      const hodId = await findActiveDepartmentHodId(
+        this.prisma,
+        subject.departmentId,
+        subject.id,
+      );
+      if (hodId) recipients.add(hodId);
+    }
+    await Promise.all(
+      [...recipients].map((userId) =>
+        this.notifications.create({
+          userId,
+          type: notice.type ?? NotificationType.ATTENDANCE_CONCERN_RAISED,
+          title: notice.title,
+          message: notice.message,
+        }),
+      ),
+    );
   }
 
   private async notifyOffDaySubmit(userId: string, date: string) {

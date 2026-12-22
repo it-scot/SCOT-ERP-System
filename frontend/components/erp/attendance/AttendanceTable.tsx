@@ -210,8 +210,10 @@ export function AttendanceTable({
                 const concerns = row.concerns ?? [];
                 const offDayConcern = concerns.find((item) => item.kind === "OFF_DAY_PUNCH");
                 const intermediateConcern = concerns.find((item) => item.kind === "INTERMEDIATE_TIME");
+                const lateConcern = concerns.find((item) => item.kind === "LATE_ARRIVAL");
                 const pendingNote = concerns.find((item) => !item.submittedAt);
                 const intermediateMins = row.intermediateMinutes ?? row.breakMinutes ?? 0;
+                const needsLateReason = row.needsLateReason ?? row.lateMinutes > 0;
 
                 return (
                   <Fragment key={row.id}>
@@ -308,6 +310,15 @@ export function AttendanceTable({
                               className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"
                             >
                               Ask intermediate reason
+                            </button>
+                          ) : null}
+                          {canAskReason && needsLateReason && !lateConcern ? (
+                            <button
+                              type="button"
+                              onClick={() => openAsk(row, "LATE_ARRIVAL")}
+                              className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                            >
+                              Ask late reason
                             </button>
                           ) : null}
                           {canSubmitNote && pendingNote ? (
@@ -461,7 +472,7 @@ export function AttendanceTable({
                   className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"
                 >
                   <p className="font-sans text-xs font-medium text-slate-500">
-                    {concern.kind === "OFF_DAY_PUNCH" ? "Off-day punch" : "Intermediate out time"}
+                    {concernKindLabel(concern.kind)}
                   </p>
                   {concern.hrNote ? (
                     <p className="mt-1 font-sans text-sm text-slate-700 dark:text-slate-300">
@@ -518,6 +529,12 @@ export function AttendanceTable({
       </Dialog>
     </>
   );
+}
+
+function concernKindLabel(kind: AttendanceConcernKind) {
+  if (kind === "OFF_DAY_PUNCH") return "Off-day punch";
+  if (kind === "LATE_ARRIVAL") return "Late arrival";
+  return "Intermediate out time";
 }
 
 function staffOf(row: AttendanceRecord | AttendanceRegisterRecord) {
