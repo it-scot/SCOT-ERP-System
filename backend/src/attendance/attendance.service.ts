@@ -629,8 +629,14 @@ export class AttendanceService {
           if (computed.isCurrentlyIn) currentlyIn += 1;
         }
 
+        const seenPins = new Set<string>();
         const recentPunches = [...bio.rows]
           .sort((a, b) => b.eventTime.getTime() - a.eventTime.getTime())
+          .filter((punch) => {
+            if (seenPins.has(punch.pin)) return false;
+            seenPins.add(punch.pin);
+            return true;
+          })
           .slice(0, 8)
           .map((punch) => {
             const person = staffByPin.get(punch.pin);

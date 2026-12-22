@@ -517,24 +517,26 @@ export function Dashboard() {
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {todayPunches.slice(0, 6).map((punch, idx) => (
-                  <span
-                    key={`${punch.id}-${idx}`}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums",
-                      punch.direction === "IN"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
-                        : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300",
-                    )}
-                  >
-                    {idx === 0
-                      ? "First IN"
-                      : idx === todayPunches.length - 1 && todayPunches.length >= 2
-                        ? "Last OUT"
-                        : `Mid ${punch.direction}`}{" "}
-                    {formatClock(punch.time)}
-                  </span>
-                ))}
+                {todayPunches.slice(0, 6).map((punch, idx) => {
+                  const isFirst = idx === 0;
+                  const isLast = idx === todayPunches.length - 1 && todayPunches.length >= 2;
+                  return (
+                    <span
+                      key={`${punch.id}-${idx}`}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums",
+                        isFirst
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          : isLast
+                            ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300"
+                            : "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300",
+                      )}
+                    >
+                      {isFirst ? "First IN" : isLast ? "Last OUT" : `Mid #${idx}`}{" "}
+                      {formatClock(punch.time)}
+                    </span>
+                  );
+                })}
                 {todayPunches.length > 6 && (
                   <span className="text-[10px] text-slate-500 dark:text-slate-400">
                     +{todayPunches.length - 6} more

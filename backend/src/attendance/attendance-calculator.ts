@@ -134,8 +134,9 @@ function normalizeDayPunches(raw: RawBiometricPunch[]): AttendancePunchDto[] {
 }
 
 /**
- * Pair normalized IN/OUT punches into work sessions and compute worked & break
- * durations.
+ * Build daily duration from First IN to Last OUT (or Now if today with 1 punch)
+ * and keep intermediate punch sessions clean without misclassifying internal
+ * door-access events as breaks.
  */
 function buildSessions(
   punches: AttendancePunchDto[],
@@ -147,61 +148,31 @@ function buildSessions(
   breakMinutes: number;
   isCurrentlyIn: boolean;
 } {
-  const sessions: AttendanceSessionDto[] = [];
-  let openIn: Date | null = null;
-
-  for (const punch of punches) {
-    const punchTime = new Date(punch.time);
-    if (punch.direction === 'IN') {
-      if (!openIn) {
-        openIn = punchTime;
-      }
-    } else {
-      if (openIn) {
-        const mins = Math.max(
-          0,
-          Math.round((punchTime.getTime() - openIn.getTime()) / 60_000),
-        );
-        sessions.push({
-          inTime: openIn.toISOString(),
-          outTime: punchTime.toISOString(),
-          durationMinutes: mins,
-          isOpen: false,
-        });
-        openIn = null;
-      }
-    }
+  if (punches.length === 0) {
+    return { sessions: [], workedMinutes: 0, breakMinutes: 0, isCurrentlyIn: false };
   }
 
-  let isCurrentlyIn = false;
-  if (openIn) {
-    isCurrentlyIn = isToday;
-    const endRef = isToday && now.getTime() > openIn.getTime() ? now : openIn;
-    const mins = isToday
-      ? Math.max(0, Math.round((endRef.getTime() - openIn.getTime()) / 60_000))
+  const firstIn = new Date(punches[0].time);
+  const hasOut = punches.length >= 2;
+  const lastOut = hasOut ? new Date(punches[punches.length - 1].time) : null;
+  const isCurrentlyIn = isToday && !hasOut;
+
+  const workedMinutes = lastOut
+    ? Math.max(0, Math.round((lastOut.getTime() - firstIn.getTime()) / 60_000))
+    : isToday && now.getTime() > firstIn.getTime()
+      ? Math.max(0, Math.round((now.getTime() - firstIn.getTime()) / 60_000))
       : 0;
-    sessions.push({
-      inTime: openIn.toISOString(),
-      outTime: null,
-      durationMinutes: mins,
-      isOpen: true,
-    });
-  }
 
-  const workedMinutes = sessions.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const sessions: AttendanceSessionDto[] = [
+    {
+      inTime: firstIn.toISOString(),
+      outTime: lastOut ? lastOut.toISOString() : null,
+      durationMinutes: workedMinutes,
+      isOpen: !lastOut,
+    },
+  ];
 
-  let breakMinutes = 0;
-  for (let i = 1; i < sessions.length; i += 1) {
-    const prevOut = sessions[i - 1].outTime;
-    if (!prevOut) continue;
-    const gap = Math.round(
-      (new Date(sessions[i].inTime).getTime() - new Date(prevOut).getTime()) /
-        60_000,
-    );
-    if (gap > 0) breakMinutes += gap;
-  }
-
-  return { sessions, workedMinutes, breakMinutes, isCurrentlyIn };
+  return { sessions, workedMinutes, breakMinutes: 0, isCurrentlyIn };
 }
 
 /**
