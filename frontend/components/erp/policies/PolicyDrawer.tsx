@@ -24,6 +24,7 @@ import {
   type PolicyDocument,
 } from "@/lib/policies";
 import { formatStaffCardName } from "@/lib/users";
+import { toast } from "sonner";
 import { usePolicyVersions } from "@/hooks/use-policies";
 import type { Role } from "@/lib/users";
 import { PolicyVersionTimeline } from "@/components/erp/policies/PolicyVersionTimeline";
@@ -263,7 +264,17 @@ export function PolicyDrawer({
 
                 <button
                   type="button"
-                  onClick={() => downloadPolicyFile(doc)}
+                  onClick={() => {
+                    void downloadPolicyFile(doc, { actorUserId, actorRole }).catch(
+                      (error: unknown) => {
+                        toast.error(
+                          error instanceof Error
+                            ? error.message
+                            : "Could not download this policy",
+                        );
+                      },
+                    );
+                  }}
                   className="btn-primary mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm sm:w-auto"
                 >
                   <Download className="size-4" />
@@ -302,6 +313,8 @@ export function PolicyDrawer({
                     currentVersionId={versionsQuery.data?.currentVersionId ?? null}
                     selectedId={doc.id}
                     onSelect={onSelectVersion}
+                    actorUserId={actorUserId}
+                    actorRole={actorRole}
                   />
                 )}
               </motion.section>

@@ -1,10 +1,10 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
+import { QuotationFileLink } from "@/components/erp/assets/QuotationFileLink";
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
@@ -171,17 +171,7 @@ export function CooProcurementPanel({
                           <span>{formatMoney(quote.amount)}</span>
                         </div>
                         {quote.notes && <p className="mt-1 text-slate-500">{quote.notes}</p>}
-                        {quote.fileUrl && (
-                          <a
-                            href={quote.fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 text-steel hover:underline dark:text-primary"
-                          >
-                            <FileText className="size-3" />
-                            {quote.fileName ?? "View PDF"}
-                          </a>
-                        )}
+                        <QuotationFileLink requestId={request.id} quote={quote} />
                         {quote.isSelected && (
                           <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
                         )}

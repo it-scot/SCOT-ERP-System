@@ -9,16 +9,22 @@ import {
   policyStatusBadgeClass,
   type PolicyTypeCardModel,
 } from "@/lib/policies";
+import type { Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function PolicyTypeCard({
   card,
   selected,
   onOpen,
+  actorUserId,
+  actorRole,
 }: {
   card: PolicyTypeCardModel;
   selected?: boolean;
   onOpen: () => void;
+  actorUserId: string;
+  actorRole: Role | null;
 }) {
   const empty = card.versionCount === 0;
   const approvedLabel = card.latestApproved
@@ -90,7 +96,17 @@ export function PolicyTypeCard({
             disabled={!card.latestApproved}
             onClick={(event) => {
               event.stopPropagation();
-              if (card.latestApproved) downloadPolicyFile(card.latestApproved);
+              if (!card.latestApproved) return;
+              void downloadPolicyFile(
+                card.latestApproved,
+                actorRole ? { actorUserId, actorRole } : undefined,
+              ).catch(
+                (error: unknown) => {
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not download this policy",
+                  );
+                },
+              );
             }}
             className="btn-outline inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
           >

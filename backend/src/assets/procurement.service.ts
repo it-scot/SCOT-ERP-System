@@ -79,6 +79,17 @@ const quotationSelect = {
   createdAt: true,
 } satisfies Prisma.QuotationSelect;
 
+const quotationListSelect = {
+  id: true,
+  procurementRequestId: true,
+  supplierName: true,
+  amount: true,
+  fileName: true,
+  isSelected: true,
+  notes: true,
+  createdAt: true,
+} satisfies Prisma.QuotationSelect;
+
 const commentSelect = {
   id: true,
   procurementRequestId: true,
@@ -136,6 +147,14 @@ const requestSelect = {
     orderBy: { createdAt: 'desc' },
     take: 100,
     select: activitySelect,
+  },
+} satisfies Prisma.ProcurementRequestSelect;
+
+const requestListSelect = {
+  ...requestSelect,
+  quotations: {
+    orderBy: { createdAt: 'asc' as const },
+    select: quotationListSelect,
   },
 } satisfies Prisma.ProcurementRequestSelect;
 
@@ -256,7 +275,7 @@ export class ProcurementService {
         ...(query.requestedById ? { requestedById: query.requestedById } : {}),
         ...(query.linkedTicketId ? { linkedTicketId: query.linkedTicketId } : {}),
       },
-      select: requestSelect,
+      select: requestListSelect,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });

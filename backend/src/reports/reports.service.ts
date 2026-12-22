@@ -92,13 +92,17 @@ export class ReportsService {
 
   /** Current helpdesk queue counts — same source as DI ticket queue summary. */
   private async liveTicketStatus() {
-    const [open, inProgress, resolved, reopened, closed] = await Promise.all([
-      this.prisma.ticket.count({ where: { status: TicketStatus.OPEN } }),
-      this.prisma.ticket.count({ where: { status: TicketStatus.IN_PROGRESS } }),
-      this.prisma.ticket.count({ where: { status: TicketStatus.RESOLVED } }),
-      this.prisma.ticket.count({ where: { status: TicketStatus.REOPENED } }),
-      this.prisma.ticket.count({ where: { status: TicketStatus.CLOSED } }),
-    ]);
+    const grouped = await this.prisma.ticket.groupBy({
+      by: ['status'],
+      _count: { _all: true },
+    });
+    const countFor = (status: TicketStatus) =>
+      grouped.find((row) => row.status === status)?._count._all ?? 0;
+    const open = countFor(TicketStatus.OPEN);
+    const inProgress = countFor(TicketStatus.IN_PROGRESS);
+    const resolved = countFor(TicketStatus.RESOLVED);
+    const reopened = countFor(TicketStatus.REOPENED);
+    const closed = countFor(TicketStatus.CLOSED);
     return {
       open,
       inProgress,

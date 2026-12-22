@@ -93,7 +93,7 @@ export class AttendanceService {
     const todayKey = toColomboDateKey(now);
 
     if (pin && this.biometricDb.isConfigured()) {
-      const yearBounds = colomboRangeToUtc(year, 1, 1, year + 1, 1, 1);
+      const yearBounds = this.yearPunchBounds(year, todayKey);
       const bio = await this.biometricDb.fetchPunches({
         start: yearBounds.start,
         end: yearBounds.end,
@@ -891,6 +891,18 @@ export class AttendanceService {
       ),
       recentPunches,
     };
+  }
+
+  /** Year-to-date punch window so current-year polls skip unused future days. */
+  private yearPunchBounds(year: number, todayKey: string) {
+    const [todayYear, todayMonth, todayDay] = todayKey.split('-').map(Number);
+    if (year < todayYear) {
+      return colomboRangeToUtc(year, 1, 1, year + 1, 1, 1);
+    }
+    if (year > todayYear) {
+      return colomboRangeToUtc(year, 1, 1, year, 1, 1);
+    }
+    return colomboRangeToUtc(year, 1, 1, todayYear, todayMonth, todayDay + 1);
   }
 }
 

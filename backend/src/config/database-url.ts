@@ -4,11 +4,20 @@ type PgPoolConfig = {
   user: string;
   password: string;
   database: string;
+  max?: number;
+  idleTimeoutMillis?: number;
+  connectionTimeoutMillis?: number;
   ssl?: {
     rejectUnauthorized: boolean;
     ca?: string;
   };
 };
+
+const POOL_LIMITS = {
+  max: 15,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+} as const;
 
 type ParsedDatabaseUrl = {
   host: string;
@@ -170,6 +179,7 @@ export function pgPoolConfig(connectionString: string): PgPoolConfig {
     user: parsed.user,
     password: parsed.password,
     database: parsed.database,
+    ...POOL_LIMITS,
   };
 
   const sslmode = parsed.sslmode;

@@ -1226,6 +1226,28 @@ export function fetchProcurement(filters?: {
   });
 }
 
+export function fetchProcurementRequest(id: string) {
+  return apiGet<ProcurementRequest>(`/procurement/${id}`);
+}
+
+export async function openQuotationFile(requestId: string, quote: Quotation) {
+  let fileUrl = quote.fileUrl;
+  if (!fileUrl) {
+    const full = await fetchProcurementRequest(requestId);
+    fileUrl = full.quotations.find((row) => row.id === quote.id)?.fileUrl ?? null;
+  }
+  if (!fileUrl) {
+    throw new Error("This quotation file is not available");
+  }
+  const anchor = document.createElement("a");
+  anchor.href = fileUrl;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export function createProcurement(payload: CreateProcurementPayload) {
   return apiPost<ProcurementRequest>("/procurement", payload);
 }

@@ -88,6 +88,34 @@ const taskInclude = {
   },
 } satisfies Prisma.TaskInclude;
 
+const taskListInclude = {
+  assignedTo: { select: personSelect },
+  assignedBy: { select: personSelect },
+  department: { select: { id: true, name: true, code: true } },
+} satisfies Prisma.TaskInclude;
+
+type TaskSerializeInput = {
+  id: string;
+  groupId: string;
+  title: string;
+  description: string | null;
+  assignedToId: string;
+  assignedById: string;
+  departmentId: string;
+  dueDate: Date;
+  priority: TaskPriority;
+  status: TaskStatus;
+  attachments?: Prisma.JsonValue | null;
+  createdAt: Date;
+  updatedAt: Date;
+  completedAt: Date | null;
+  cancelledAt: Date | null;
+  assignedTo: Prisma.UserGetPayload<{ select: typeof personSelect }>;
+  assignedBy: Prisma.UserGetPayload<{ select: typeof personSelect }>;
+  department: { id: string; name: string; code: string | null };
+  comments?: Prisma.TaskCommentGetPayload<{ select: typeof commentSelect }>[];
+};
+
 type TaskAttachment = {
   url: string;
   fileName: string;
@@ -221,7 +249,7 @@ export class TasksService {
       })),
     );
 
-    return Promise.all(created.map((task) => this.serializeWithGroup(task)));
+    return this.serializeManyWithGroup(created);
   }
 
   async findMine(query: FindMyTasksQueryDto) {
@@ -233,10 +261,11 @@ export class TasksService {
         ...(query.status ? { status: query.status } : {}),
         ...(dueDate ? { dueDate } : {}),
       },
-      include: taskInclude,
+      omit: { attachments: true },
+      include: taskListInclude,
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
     });
-    return Promise.all(rows.map((row) => this.serializeWithGroup(row)));
+    return this.serializeManyWithGroup(rows);
   }
 
   async findTeam(query: FindTeamTasksQueryDto) {
@@ -249,10 +278,11 @@ export class TasksService {
         ...(query.assignedToId ? { assignedToId: query.assignedToId } : {}),
         ...(dueDate ? { dueDate } : {}),
       },
-      include: taskInclude,
+      omit: { attachments: true },
+      include: taskListInclude,
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
     });
-    return Promise.all(rows.map((row) => this.serializeWithGroup(row)));
+    return this.serializeManyWithGroup(rows);
   }
 
   async departmentSummary(query: FindTaskSummaryQueryDto) {
@@ -800,11 +830,12 @@ export class TasksService {
     return attachments;
   }
 
-  private serialize(task: Prisma.TaskGetPayload<{ include: typeof taskInclude }>) {
+  private serialize(task: TaskSerializeInput) {
     const today = todayInColombo();
     return {
       ...task,
-      attachments: this.readAttachments(task.attachments),
+      comments: task.comments ?? [],
+      attachments: this.readAttachments(task.attachments ?? null),
       overdue: isOverdue(task.dueDate, task.status, today),
       groupAssignees: [
         {
@@ -817,31 +848,42 @@ export class TasksService {
     };
   }
 
-  private async serializeWithGroup(
-    task: Prisma.TaskGetPayload<{ include: typeof taskInclude }>,
-  ) {
+  private async serializeWithGroup(task: TaskSerializeInput) {
+    const [serialized] = await this.serializeManyWithGroup([task]);
+    return serialized!;
+  }
+
+  private async serializeManyWithGroup(tasks: TaskSerializeInput[]) {
+    if (tasks.length === 0) return [];
     const today = todayInColombo();
-    const base = this.serialize(task);
+    const groupIds = [...new Set(tasks.map((task) => task.groupId))];
     const siblings = await this.prisma.task.findMany({
-      where: { groupId: task.groupId },
+      where: { groupId: { in: groupIds } },
       select: {
         id: true,
+        groupId: true,
         status: true,
         dueDate: true,
         assignedTo: { select: personSelect },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    const byGroup = new Map<string, typeof siblings>();
+    for (const row of siblings) {
+      const list = byGroup.get(row.groupId) ?? [];
+      list.push(row);
+      byGroup.set(row.groupId, list);
+    }
 
-    return {
-      ...base,
-      groupAssignees: siblings.map((row) => ({
+    return tasks.map((task) => ({
+      ...this.serialize(task),
+      groupAssignees: (byGroup.get(task.groupId) ?? []).map((row) => ({
         taskId: row.id,
         status: row.status,
         overdue: isOverdue(row.dueDate, row.status, today),
         assignedTo: row.assignedTo,
       })),
-    };
+    }));
   }
 
   private readAttachments(value: Prisma.JsonValue | null): TaskAttachment[] {

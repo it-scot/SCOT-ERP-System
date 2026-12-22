@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { QuotationFileLink } from "@/components/erp/assets/QuotationFileLink";
 import { formatStaffCardName } from "@/lib/users";
 import {
   formatAssetDateTime,
@@ -132,17 +133,7 @@ function StageDetails({
               <span>{formatMoney(quote.amount)}</span>
             </div>
             {quote.notes && <p className="mt-1 text-slate-500">{quote.notes}</p>}
-            {quote.fileUrl && (
-              <a
-                href={quote.fileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-steel hover:underline dark:text-primary"
-              >
-                <FileText className="size-3" />
-                {quote.fileName ?? "View PDF"}
-              </a>
-            )}
+            <QuotationFileLink requestId={request.id} quote={quote} />
             {quote.isSelected && (
               <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
             )}

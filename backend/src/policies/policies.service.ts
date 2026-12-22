@@ -80,6 +80,26 @@ const policySelect = {
   },
 } satisfies Prisma.PolicyDocumentSelect;
 
+const policyListSelect = {
+  id: true,
+  typeId: true,
+  title: true,
+  description: true,
+  version: true,
+  status: true,
+  fileName: true,
+  uploadedById: true,
+  reviewedById: true,
+  rejectionReason: true,
+  approvedAt: true,
+  rejectedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  type: policySelect.type,
+  uploadedBy: policySelect.uploadedBy,
+  reviewedBy: policySelect.reviewedBy,
+} satisfies Prisma.PolicyDocumentSelect;
+
 @Injectable()
 export class PoliciesService {
   constructor(
@@ -139,7 +159,7 @@ export class PoliciesService {
 
     return this.prisma.policyDocument.findMany({
       where,
-      select: policySelect,
+      select: policyListSelect,
       orderBy: [{ type: { name: 'asc' } }, { version: 'desc' }],
     });
   }
@@ -150,7 +170,7 @@ export class PoliciesService {
 
     return this.prisma.policyDocument.findMany({
       where: { status: PolicyStatus.PENDING },
-      select: policySelect,
+      select: policyListSelect,
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -180,7 +200,7 @@ export class PoliciesService {
         typeId,
         ...(canSeeAll ? {} : { status: PolicyStatus.APPROVED }),
       },
-      select: policySelect,
+      select: policyListSelect,
       orderBy: { version: 'desc' },
     });
 

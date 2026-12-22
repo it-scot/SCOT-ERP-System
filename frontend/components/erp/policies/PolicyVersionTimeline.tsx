@@ -9,20 +9,30 @@ import {
   policyStatusBadgeClass,
   type PolicyDocument,
 } from "@/lib/policies";
-import { formatStaffCardName } from "@/lib/users";
+import { formatStaffCardName, type Role } from "@/lib/users";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function PolicyVersionTimeline({
   versions,
   currentVersionId,
   selectedId,
   onSelect,
+  actorUserId,
+  actorRole,
 }: {
   versions: PolicyDocument[];
   currentVersionId: string | null;
   selectedId?: string | null;
   onSelect?: (policy: PolicyDocument) => void;
+  actorUserId: string;
+  actorRole: Role;
 }) {
+  const download = (version: PolicyDocument) => {
+    void downloadPolicyFile(version, { actorUserId, actorRole }).catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : "Could not download this policy");
+    });
+  };
   if (versions.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-200/80 bg-slate-50/70 px-4 py-8 text-center dark:border-border dark:bg-muted/30">
@@ -144,13 +154,13 @@ export function PolicyVersionTimeline({
                 tabIndex={0}
                 onClick={(event) => {
                   event.stopPropagation();
-                  downloadPolicyFile(version);
+                  download(version);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     event.stopPropagation();
-                    downloadPolicyFile(version);
+                    download(version);
                   }
                 }}
                 className={cn(
