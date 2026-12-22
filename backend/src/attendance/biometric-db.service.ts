@@ -30,6 +30,8 @@ type AccTransactionSchema = {
 
 const DEFAULT_ATTENDANCE_DB = 'biosecurity-boot';
 const RETRY_COOLDOWN_MS = 60_000;
+const PUNCH_CACHE_TTL_MS = 20_000;
+const PUNCH_CACHE_MAX = 40;
 
 function pickColumn(
   available: Set<string>,
@@ -70,6 +72,10 @@ export class BiometricDbService implements OnModuleDestroy {
   private schema: AccTransactionSchema | null = null;
   private unavailableUntil = 0;
   private disabledReason: string | null = null;
+  private punchCache = new Map<
+    string,
+    { expires: number; rows: RawBiometricPunch[] }
+  >();
 
   constructor() {
     this.initPool();
@@ -232,6 +238,12 @@ export class BiometricDbService implements OnModuleDestroy {
       return { available: false, rows: [] };
     }
 
+    const cacheKey = this.punchCacheKey(input);
+    const cached = this.punchCache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) {
+      return { available: true, rows: cached.rows };
+    }
+
     const timeExpr = schema.timeIsWithoutTz
       ? `("${schema.timeCol}" AT TIME ZONE 'Asia/Colombo')`
       : `"${schema.timeCol}"`;
@@ -311,6 +323,7 @@ export class BiometricDbService implements OnModuleDestroy {
         }))
         .filter((row) => row.pin && !Number.isNaN(row.eventTime.getTime()));
 
+      this.rememberPunches(cacheKey, rows);
       return { available: true, rows };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -321,8 +334,27 @@ export class BiometricDbService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.punchCache.clear();
     if (this.pool) {
       await this.pool.end().catch(() => undefined);
     }
+  }
+
+  private punchCacheKey(input: { start: Date; end: Date; pins?: string[] }) {
+    const pins = [...new Set((input.pins ?? []).map((pin) => normalizePin(pin)).filter(Boolean))]
+      .sort()
+      .join(',');
+    return `${input.start.toISOString()}|${input.end.toISOString()}|${pins || '*'}`;
+  }
+
+  private rememberPunches(key: string, rows: RawBiometricPunch[]) {
+    if (this.punchCache.size >= PUNCH_CACHE_MAX) {
+      const oldest = this.punchCache.keys().next().value;
+      if (oldest) this.punchCache.delete(oldest);
+    }
+    this.punchCache.set(key, {
+      expires: Date.now() + PUNCH_CACHE_TTL_MS,
+      rows,
+    });
   }
 }

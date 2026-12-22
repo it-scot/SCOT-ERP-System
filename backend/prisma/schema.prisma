@@ -656,6 +656,7 @@ model Attendance {
 
   @@unique([userId, date])
   @@index([userId, date])
+  @@index([date])
   @@map("attendance")
 }
 

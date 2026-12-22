@@ -28,7 +28,7 @@ export type PolicyDocument = {
   description: string | null;
   version: number;
   status: PolicyStatus;
-  fileUrl: string;
+  fileUrl?: string | null;
   fileName: string;
   uploadedById: string;
   reviewedById: string | null;
@@ -134,10 +134,26 @@ export function rejectPolicy(
   return apiPatch<PolicyDocument>(`/policies/${id}/reject`, payload);
 }
 
-export function downloadPolicyFile(policy: Pick<PolicyDocument, "fileUrl" | "fileName">) {
+export async function downloadPolicyFile(
+  policy: Pick<PolicyDocument, "id" | "fileName"> & { fileUrl?: string | null },
+  actor?: { actorUserId: string; actorRole: Role },
+) {
+  let fileUrl = policy.fileUrl ?? "";
+  let fileName = policy.fileName || "policy.pdf";
+  if (!fileUrl) {
+    if (!actor?.actorUserId || !actor.actorRole) {
+      throw new Error("Could not download this policy");
+    }
+    const full = await fetchPolicy(policy.id, actor.actorUserId, actor.actorRole);
+    fileUrl = full.fileUrl ?? "";
+    fileName = full.fileName || fileName;
+  }
+  if (!fileUrl) {
+    throw new Error("This policy file is not available");
+  }
   const anchor = document.createElement("a");
-  anchor.href = policy.fileUrl;
-  anchor.download = policy.fileName || "policy.pdf";
+  anchor.href = fileUrl;
+  anchor.download = fileName;
   anchor.rel = "noopener";
   document.body.appendChild(anchor);
   anchor.click();

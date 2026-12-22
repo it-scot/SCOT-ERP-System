@@ -193,13 +193,10 @@ export class LeaveRequestsService {
       where.AND = [{ startDate: { lte: end } }, { endDate: { gte: start } }];
     }
 
-    const rows = await this.prisma.leaveRequest.findMany({
+    return this.listWithoutAttachments({
       where,
-      include: requestInclude,
       orderBy: [{ createdAt: 'desc' }],
     });
-
-    return rows.map((row) => this.toResponse(row));
   }
 
   async findOne(id: string, userId: string) {
@@ -334,9 +331,9 @@ export class LeaveRequestsService {
 
     const reportFilter: Prisma.UserWhereInput = { supervisorId: hodUserId };
 
-    const [subordinateCount, rows] = await this.prisma.$transaction([
+    const [subordinateCount, rows] = await Promise.all([
       this.prisma.user.count({ where: reportFilter }),
-      this.prisma.leaveRequest.findMany({
+      this.listWithoutAttachments({
         where: {
           status: {
             in: [LeaveStatus.PENDING_SUPERVISOR, LeaveStatus.PENDING_HOD],
@@ -344,14 +341,13 @@ export class LeaveRequestsService {
           userId: { not: hodUserId },
           user: reportFilter,
         },
-        include: requestInclude,
         orderBy: [{ createdAt: 'asc' }],
       }),
     ]);
 
     return {
       subordinateCount,
-      items: rows.map((row) => this.toResponse(row)),
+      items: rows,
     };
   }
 
@@ -366,20 +362,17 @@ export class LeaveRequestsService {
     }
     await this.migrateLegacyPendingStatuses();
 
-    const rows = await this.prisma.leaveRequest.findMany({
+    const items = await this.listWithoutAttachments({
       where: {
         ...(filters?.type ? { type: filters.type } : {}),
         ...(filters?.departmentId
           ? { user: { departmentId: filters.departmentId } }
           : {}),
       },
-      include: requestInclude,
       orderBy: [{ createdAt: 'desc' }],
     });
 
-    return {
-      items: rows.map((row) => this.toResponse(row)),
-    };
+    return { items };
   }
 
   async approveByHod(id: string, actorUserId: string) {
@@ -1253,6 +1246,33 @@ export class LeaveRequestsService {
     this.legacyLeaveMigrated = true;
   }
 
+  private async listWithoutAttachments(input: {
+    where: Prisma.LeaveRequestWhereInput;
+    orderBy: Prisma.LeaveRequestOrderByWithRelationInput[];
+  }) {
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: input.where,
+      omit: { attachmentUrl: true },
+      include: requestInclude,
+      orderBy: input.orderBy,
+    });
+    if (rows.length === 0) return [];
+
+    const withFiles = await this.prisma.leaveRequest.findMany({
+      where: {
+        id: { in: rows.map((row) => row.id) },
+        attachmentUrl: { not: null },
+      },
+      select: { id: true },
+    });
+    const attached = new Set(withFiles.map((row) => row.id));
+
+    return rows.map((row) => ({
+      ...this.toResponse({ ...row, attachmentUrl: null }),
+      hasAttachment: attached.has(row.id),
+    }));
+  }
+
   private toResponse(row: LeaveRequestWithUser) {
     const { user, ...rest } = row;
     const { _count, ...publicUser } = user;
@@ -1261,6 +1281,7 @@ export class LeaveRequestsService {
       user: publicUser,
       billedDays: hoursToDays(row.durationHours),
       skipsHodApproval: false,
+      hasAttachment: Boolean(row.attachmentUrl),
     };
   }
 }

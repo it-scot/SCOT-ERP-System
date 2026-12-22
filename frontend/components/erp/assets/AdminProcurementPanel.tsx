@@ -2,12 +2,13 @@
 
 import { motion } from "framer-motion";
 import { WriteButton } from "@/components/erp/WriteButton";
-import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ProcurementActivityLog } from "@/components/erp/assets/ProcurementActivityLog";
 import { ProcurementComments } from "@/components/erp/assets/ProcurementComments";
 import { ProcurementConfirmDialog } from "@/components/erp/assets/ProcurementConfirmDialog";
 import { ProcurementTimeline } from "@/components/erp/assets/ProcurementTimeline";
+import { QuotationFileLink } from "@/components/erp/assets/QuotationFileLink";
 import {
   ProcurementCategoryBadge,
   ProcurementStatusBadge,
@@ -298,18 +299,7 @@ export function AdminProcurementPanel({
                               <span>{formatMoney(quote.amount)}</span>
                             </div>
                             {quote.notes && <p className="mt-1 text-slate-500">{quote.notes}</p>}
-                            {quote.fileUrl && (
-                              <a
-                                href={quote.fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(event) => event.stopPropagation()}
-                                className="mt-1 inline-flex items-center gap-1 text-steel hover:underline dark:text-primary"
-                              >
-                                <FileText className="size-3" />
-                                {quote.fileName ?? "View PDF"}
-                              </a>
-                            )}
+                            <QuotationFileLink requestId={request.id} quote={quote} />
                             {quote.isSelected && (
                               <p className="mt-1 text-amber-700 dark:text-amber-300">Selected</p>
                             )}

@@ -18,17 +18,44 @@ type QueueRow = {
 
 @Injectable()
 export class TicketQueueService {
+  private queueCheckedAt = 0;
+  private queueCheckedDate = 0;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
   ) {}
 
   async ensureFresh() {
+    const date = currentQueueDate();
+    const now = Date.now();
+    if (now - this.queueCheckedAt < 5_000 && this.queueCheckedDate === date.getTime()) {
+      return;
+    }
+
+    const stale = await this.prisma.ticket.findFirst({
+      where: this.staleQueueWhere(date),
+      select: { id: true },
+    });
+    if (!stale) {
+      this.queueCheckedAt = now;
+      this.queueCheckedDate = date.getTime();
+      return;
+    }
+
     await this.prisma.$transaction((tx) => this.resetIfNeeded(tx));
+    this.queueCheckedAt = Date.now();
+    this.queueCheckedDate = date.getTime();
   }
 
   async resetIfNeeded(tx: DbClient) {
     const date = currentQueueDate();
+    const stale = await tx.ticket.findFirst({
+      where: this.staleQueueWhere(date),
+      select: { id: true },
+    });
+    if (!stale) return;
+
     const active = await tx.ticket.findMany({
       where: { status: { in: QUEUE_STATUSES } },
       select: {
@@ -39,15 +66,6 @@ export class TicketQueueService {
         createdAt: true,
       },
     });
-    const needsReset = active.some((row) => {
-      if (row.queueNumber == null && row.queueDate == null) return false;
-      return (
-        !row.queueDate ||
-        row.queueDate.getTime() < date.getTime() ||
-        row.queueNumber == null
-      );
-    });
-    if (!needsReset) return;
 
     const ordered = [...active].sort((a, b) => {
       const aNum = a.queueNumber ?? Number.MAX_SAFE_INTEGER;
@@ -259,5 +277,17 @@ export class TicketQueueService {
         tx,
       );
     }
+  }
+
+  private staleQueueWhere(date: Date): Prisma.TicketWhereInput {
+    return {
+      status: { in: QUEUE_STATUSES },
+      NOT: { queueNumber: null, queueDate: null },
+      OR: [
+        { queueDate: null },
+        { queueDate: { lt: date } },
+        { queueNumber: null },
+      ],
+    };
   }
 }

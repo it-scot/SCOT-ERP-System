@@ -7,12 +7,14 @@ import {
   formatLeaveDateRange,
   formatLeaveDateTime,
   formatLeaveDuration,
+  fetchLeaveRequest,
   formatLeaveStaffName,
   LEAVE_TYPE_LABELS,
   type LeaveRequest,
 } from "@/lib/leave";
 import { downloadFromUrl } from "@/lib/profile";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { toast } from "sonner";
 
 export function LeaveApprovalQueue({
   items,
@@ -192,12 +194,29 @@ export function LeaveApprovalQueue({
             </p>
           </div>
 
-          {row.attachmentUrl && (
+          {(row.attachmentUrl || row.hasAttachment) && (
             <button
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
-                downloadFromUrl(row.attachmentUrl!, `leave-${row.id}`);
+                void (async () => {
+                  try {
+                    const url =
+                      row.attachmentUrl ??
+                      (await fetchLeaveRequest(row.id, row.userId)).attachmentUrl;
+                    if (!url) {
+                      toast.error("This leave attachment is not available");
+                      return;
+                    }
+                    downloadFromUrl(url, `leave-${row.id}`);
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error
+                        ? error.message
+                        : "Could not download this attachment",
+                    );
+                  }
+                })();
               }}
               className="btn-outline mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs cursor-pointer"
             >

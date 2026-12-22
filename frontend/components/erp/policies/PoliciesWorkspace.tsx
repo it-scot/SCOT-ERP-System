@@ -281,6 +281,8 @@ export function PoliciesWorkspace({
                   selectedId === card.latestApproved?.id)
               }
               onOpen={() => openCard(card.openDocument)}
+              actorUserId={actorUserId ?? ""}
+              actorRole={actorRole}
             />
           ))}
         </motion.div>

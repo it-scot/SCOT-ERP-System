@@ -1509,7 +1509,8 @@ export class AssetsService {
   private async withConsistentAssignmentStatuses<
     T extends { id: string; status: AssetStatus; assignments: unknown[] },
   >(assets: T[]): Promise<T[]> {
-    const heals: Array<Promise<unknown>> = [];
+    const assignedIds: string[] = [];
+    const availableIds: string[] = [];
     const synced = assets.map((asset) => {
       if (
         asset.status === AssetStatus.UNDER_REPAIR ||
@@ -1522,17 +1523,24 @@ export class AssetsService {
         ? AssetStatus.ASSIGNED
         : AssetStatus.AVAILABLE;
       if (asset.status === expected) return asset;
-      heals.push(
-        this.prisma.asset.update({
-          where: { id: asset.id },
-          data: { status: expected },
-        }),
-      );
+      if (expected === AssetStatus.ASSIGNED) assignedIds.push(asset.id);
+      else availableIds.push(asset.id);
       return { ...asset, status: expected };
     });
-    if (heals.length) {
-      await Promise.all(heals);
-    }
+    await Promise.all([
+      assignedIds.length
+        ? this.prisma.asset.updateMany({
+            where: { id: { in: assignedIds } },
+            data: { status: AssetStatus.ASSIGNED },
+          })
+        : Promise.resolve(),
+      availableIds.length
+        ? this.prisma.asset.updateMany({
+            where: { id: { in: availableIds } },
+            data: { status: AssetStatus.AVAILABLE },
+          })
+        : Promise.resolve(),
+    ]);
     return synced;
   }
 

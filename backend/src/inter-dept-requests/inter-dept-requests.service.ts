@@ -73,7 +73,20 @@ const requestInclude = {
   },
 } satisfies Prisma.InterDeptRequestInclude;
 
+const requestListOmit = {
+  attachments: true,
+  resultAttachments: true,
+} satisfies Prisma.InterDeptRequestOmit;
+
 type RequestAttachment = { url: string; fileName: string };
+
+type RequestSerializeInput = Omit<
+  Prisma.InterDeptRequestGetPayload<{ include: typeof requestInclude }>,
+  'attachments' | 'resultAttachments'
+> & {
+  attachments?: Prisma.JsonValue | null;
+  resultAttachments?: Prisma.JsonValue | null;
+};
 
 const ASSIGNMENT_NEXT: Partial<
   Record<InterDeptAssignmentStatus, InterDeptAssignmentStatus>
@@ -169,10 +182,11 @@ export class InterDeptRequestsService {
         fromHodId: hod.id,
         ...(status ? { status: status as InterDeptRequestStatus } : {}),
       },
+      omit: requestListOmit,
       include: requestInclude,
       orderBy: [{ createdAt: 'desc' }],
     });
-    return rows.map((row) => this.serialize(row));
+    return rows.map((row) => this.serialize(row, false));
   }
 
   async findIncoming(hodUserId: string, status?: string) {
@@ -182,10 +196,11 @@ export class InterDeptRequestsService {
         toHodId: hod.id,
         ...(status ? { status: status as InterDeptRequestStatus } : {}),
       },
+      omit: requestListOmit,
       include: requestInclude,
       orderBy: [{ createdAt: 'desc' }],
     });
-    return rows.map((row) => this.serialize(row));
+    return rows.map((row) => this.serialize(row, false));
   }
 
   async findMyAssignments(userId: string) {
@@ -194,13 +209,13 @@ export class InterDeptRequestsService {
       where: { assignedToId: userId },
       include: {
         assignedTo: { select: personSelect },
-        request: { include: requestInclude },
+        request: { omit: requestListOmit, include: requestInclude },
       },
       orderBy: [{ createdAt: 'desc' }],
     });
     return rows.map((row) => ({
       ...this.serializeAssignment(row),
-      request: this.serialize(row.request),
+      request: this.serialize(row.request, false),
     }));
   }
 
@@ -524,12 +539,17 @@ export class InterDeptRequestsService {
   }
 
   private serialize(
-    request: Prisma.InterDeptRequestGetPayload<{ include: typeof requestInclude }>,
+    request: RequestSerializeInput,
+    includeAttachments = true,
   ) {
     return {
       ...request,
-      attachments: this.readAttachments(request.attachments),
-      resultAttachments: this.readAttachments(request.resultAttachments),
+      attachments: includeAttachments
+        ? this.readAttachments(request.attachments ?? null)
+        : [],
+      resultAttachments: includeAttachments
+        ? this.readAttachments(request.resultAttachments ?? null)
+        : [],
       assignments: request.assignments.map((row) => this.serializeAssignment(row)),
     };
   }

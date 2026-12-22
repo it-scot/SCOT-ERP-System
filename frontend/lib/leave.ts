@@ -120,6 +120,7 @@ export type LeaveRequest = {
   endTime?: string | null;
   reason: string;
   attachmentUrl: string | null;
+  hasAttachment?: boolean;
   status: LeaveStatus;
   hodApprovedAt: string | null;
   hodApprovedById: string | null;
