@@ -55,6 +55,8 @@ export function isStrictRateLimitedRequest(
   if (/\/salary-slips$/.test(path) && verb === 'POST') return true;
   if (/\/settings$/.test(path) && (verb === 'PATCH' || verb === 'PUT')) return true;
   if (/\/policies$/.test(path) && verb === 'POST') return true;
+  if (/\/news$/.test(path) && verb === 'POST') return true;
+  if (/\/news\/[^/]+$/.test(path) && verb === 'PATCH') return true;
   if (/\/tickets$/.test(path) && verb === 'POST') return true;
   if (/\/leaves$/.test(path) && verb === 'POST') return true;
   if (/\/tasks$/.test(path) && verb === 'POST') return true;

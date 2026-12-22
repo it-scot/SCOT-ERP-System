@@ -19,6 +19,7 @@ import {
   OverviewPanel,
   OverviewSummaryCards,
 } from "@/components/erp/overview/OverviewPrimitives";
+import { ScotNewsSection } from "@/components/erp/overview/ScotNewsSection";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useCampusTodayAttendance } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -372,6 +373,7 @@ export function HrOverview() {
           </Link>
         </OverviewPanel>
       </div>
+      <ScotNewsSection />
     </div>
   );
 }

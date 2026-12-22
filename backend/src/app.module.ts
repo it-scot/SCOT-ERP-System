@@ -27,6 +27,8 @@ import { BookingsModule } from './bookings/bookings.module';
 import { HolidaysModule } from './holidays/holidays.module';
 import { ShiftsModule } from './shifts/shifts.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
+import { ActivityModule } from './activity/activity.module';
+import { NewsModule } from './news/news.module';
 import {
   isChatMessageRequest,
   isOnboardingPublicWrite,
@@ -119,6 +121,8 @@ import {
     HolidaysModule,
     ShiftsModule,
     OnboardingModule,
+    ActivityModule,
+    NewsModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],
   providers: [

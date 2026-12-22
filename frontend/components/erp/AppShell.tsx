@@ -40,6 +40,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { themeForPath } from "@/lib/page-theme";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useTheme } from "@/components/erp/ThemeProvider";
+import { ActivityVisitTracker } from "@/components/erp/overview/ActivityVisitTracker";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
@@ -547,6 +548,7 @@ function StaffShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen w-full">
+      <ActivityVisitTracker />
       {/* Desktop sidebar — no slide animation */}
       <aside
         className={cn(
