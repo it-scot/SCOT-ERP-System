@@ -1,6 +1,7 @@
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
   isAssetWarrantyNotification,
+  isAttendanceNotification,
   isInterDeptNotification,
   isLeaveApprovalsNotification,
   isLeaveNotification,
@@ -27,6 +28,7 @@ export function notificationTabPath(
   if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
     return "/recruitment";
   }
+  if (isAttendanceNotification(item.type)) return "/attendance";
   if (isTicketNotification(item)) return "/helpdesk";
   if (isTaskNotification(item.type) || item.taskId) return "/tasks";
   if (isInterDeptNotification(item.type) || item.interDeptRequestId) return "/tasks";

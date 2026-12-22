@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/erp/AppShell";
 import { AdminAttendancePanel } from "@/components/erp/attendance/AdminAttendancePanel";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
 import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
+import { OffDayWorkPanel } from "@/components/erp/attendance/OffDayWorkPanel";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
 import { LeaveBalancesPanel } from "@/components/erp/attendance/LeaveBalancesPanel";
 import { LeavePolicyDownloadButton } from "@/components/erp/attendance/LeavePolicyCard";
@@ -157,6 +158,11 @@ export function AttendanceWorkspace() {
             />
           )}
 
+          <OffDayWorkPanel
+            canApply={Boolean(actor.user && !actor.user.isSystemAdmin)}
+            canDecide
+          />
+
           {attendanceQuery.isLoading ? (
             <AttendanceSkeleton />
           ) : attendanceQuery.isError ? (
@@ -181,6 +187,9 @@ export function AttendanceWorkspace() {
               <AttendanceTable
                 key={`${userId}-${year}-${month}`}
                 records={attendanceQuery.data.records}
+                canSubmitNote
+                actorUserId={actor.user?.id}
+                actorRole={actor.user?.role}
               />
             </>
           ) : null}

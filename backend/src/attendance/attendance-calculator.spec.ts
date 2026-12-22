@@ -53,7 +53,8 @@ describe('computeDailyAttendance', () => {
     expect(result!.punches).toHaveLength(4);
     expect(result!.intermediateCount).toBe(2);
     expect(result!.workedMinutes).toBe(590); // 08:15 -> 18:05 = 9h 50m = 590m
-    expect(result!.breakMinutes).toBe(0);
+    expect(result!.breakMinutes).toBe(45);
+    expect(result!.intermediateMinutes).toBe(45);
     expect(result!.punches.every((p) => p.readerName === null && p.deviceName === null)).toBe(true);
   });
 

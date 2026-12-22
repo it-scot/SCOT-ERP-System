@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
 import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
+import { OffDayWorkPanel } from "@/components/erp/attendance/OffDayWorkPanel";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
 import { LeavePolicyDownloadButton } from "@/components/erp/attendance/LeavePolicyCard";
 import { SummaryStrip } from "@/components/erp/attendance/SummaryStrip";
@@ -46,9 +48,11 @@ export function AdminAttendancePanel({
   onYearChange: (year: number) => void;
   onMonthChange: (month: number) => void;
 }) {
+  const actor = useDashboardActor();
   const departmentsQuery = useDepartments();
   const usersQuery = useUsers();
   const settingsQuery = useSettings();
+  const canAskReason = actor.user?.role === "HR" || actor.user?.role === "DI";
   const [departmentId, setDepartmentId] = useState(ALL);
   const [employeeId, setEmployeeId] = useState(ALL);
   const [exporting, setExporting] = useState(false);
@@ -198,6 +202,7 @@ export function AdminAttendancePanel({
 
   return (
     <div className="space-y-5">
+      <OffDayWorkPanel canApply={false} canDecide={canAskReason} />
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -379,6 +384,9 @@ export function AdminAttendancePanel({
             key={`${departmentId}-${employeeId}-${year}-${month}`}
             records={registerRows}
             showStaff
+            canAskReason={canAskReason}
+            actorUserId={actor.user?.id}
+            actorRole={actor.user?.role}
             emptyTitle="No attendance records match these filters"
             emptyHint="Try another department, employee, or month to see punch data."
           />

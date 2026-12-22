@@ -153,19 +153,22 @@ export function ActivityContributionGraph() {
       ) : (
         <>
           <div className="overflow-x-auto pb-1">
-            <div className="inline-flex min-w-max gap-1">
-              <div className="mr-1 flex flex-col gap-[3px] pt-5">
+            <div className="flex w-full min-w-[36rem] gap-1">
+              <div className="mr-1 grid w-6 shrink-0 grid-rows-7 gap-[3px] pt-5">
                 {WEEKDAYS.map((label, index) => (
                   <span
                     key={`${label}-${index}`}
-                    className="h-[11px] font-sans text-[9px] leading-[11px] text-slate-400"
+                    className="flex items-center font-sans text-[9px] leading-none text-slate-400"
                   >
                     {label}
                   </span>
                 ))}
               </div>
-              <div>
-                <div className="mb-1 flex gap-[3px]">
+              <div className="min-w-0 flex-1">
+                <div
+                  className="mb-1 grid gap-[3px]"
+                  style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}
+                >
                   {weeks.map((week, index) => {
                     const firstInYear = week.find((date) => date.startsWith(String(year)));
                     const month = firstInYear ? Number(firstInYear.slice(5, 7)) - 1 : -1;
@@ -175,14 +178,17 @@ export function ActivityContributionGraph() {
                     return (
                       <span
                         key={`m-${week[0]}`}
-                        className="w-[11px] font-sans text-[9px] text-slate-400"
+                        className="truncate font-sans text-[9px] text-slate-400"
                       >
                         {showMonth && month >= 0 ? MONTHS[month] : ""}
                       </span>
                     );
                   })}
                 </div>
-                <div className="flex gap-[3px]">
+                <div
+                  className="grid gap-[3px]"
+                  style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}
+                >
                   {weeks.map((week) => (
                     <div key={week[0]} className="flex flex-col gap-[3px]">
                       {week.map((date) => {
@@ -205,7 +211,7 @@ export function ActivityContributionGraph() {
                               inYear ? setHover(day ?? { date }) : undefined
                             }
                             className={cn(
-                              "size-[11px] rounded-[2px]",
+                              "aspect-square w-full rounded-[2px]",
                               cellClass(day, inYear),
                               inYear && "hover:ring-1 hover:ring-gold",
                             )}

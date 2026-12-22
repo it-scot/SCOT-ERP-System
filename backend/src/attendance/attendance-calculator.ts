@@ -37,7 +37,9 @@ export type ComputedAttendanceRecord = {
   intermediateCount: number;
   workedMinutes: number;
   breakMinutes: number;
+  intermediateMinutes: number;
   isCurrentlyIn: boolean;
+  offDayWorkApproved: boolean;
 };
 
 export type ScheduleEntry = {
@@ -187,6 +189,7 @@ export function computeDailyAttendance(input: {
   schedules: ScheduleEntry[];
   isOnApprovedLeave: boolean;
   isHoliday: boolean;
+  isOffDayWorkApproved?: boolean;
   now?: Date;
 }): ComputedAttendanceRecord | null {
   const now = input.now ?? new Date();
@@ -237,7 +240,10 @@ export function computeDailyAttendance(input: {
   const checkInMins = toColomboMinutes(checkIn);
   const checkOutMins = checkOut ? toColomboMinutes(checkOut) : null;
 
-  const isOffDayPunch = !schedule.isWorking || input.isHoliday;
+  const offDayWorkApproved = Boolean(input.isOffDayWorkApproved);
+  const isOffDayPunch =
+    (!schedule.isWorking || input.isHoliday) && !offDayWorkApproved;
+  const intermediateMinutes = intermediateMinutesFromPunches(punches);
   const lateMinutes =
     !isOffDayPunch && checkInMins > shiftStartMins
       ? checkInMins - shiftStartMins
@@ -278,9 +284,32 @@ export function computeDailyAttendance(input: {
     sessions,
     intermediateCount,
     workedMinutes,
-    breakMinutes,
+    breakMinutes: intermediateMinutes,
+    intermediateMinutes,
     isCurrentlyIn,
+    offDayWorkApproved,
   };
+}
+
+/** Minutes spent outside between a mid OUT and the following mid IN. */
+export function intermediateMinutesFromPunches(
+  punches: AttendancePunchDto[],
+): number {
+  let total = 0;
+  for (let index = 1; index < punches.length - 1; index += 1) {
+    const current = punches[index];
+    const next = punches[index + 1];
+    if (current?.direction === 'OUT' && next?.direction === 'IN') {
+      total += Math.max(
+        0,
+        Math.round(
+          (new Date(next.time).getTime() - new Date(current.time).getTime()) /
+            60_000,
+        ),
+      );
+    }
+  }
+  return total;
 }
 
 function emptyRecord(
@@ -307,6 +336,8 @@ function emptyRecord(
     intermediateCount: 0,
     workedMinutes: 0,
     breakMinutes: 0,
+    intermediateMinutes: 0,
     isCurrentlyIn: false,
+    offDayWorkApproved: false,
   };
 }

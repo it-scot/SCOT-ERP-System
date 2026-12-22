@@ -20,6 +20,7 @@ import {
   helpdeskTicketHref,
   interDeptNotificationHref,
   isAssetWarrantyNotification,
+  isAttendanceNotification,
   isFeedbackNotification,
   isInterDeptNotification,
   isLeaveNotification,
@@ -184,6 +185,10 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     if (isAssetWarrantyNotification(item.type)) {
                       setView("DI");
                       router.push(assetWarrantyNotificationHref(item.assetId));
+                      return;
+                    }
+                    if (isAttendanceNotification(item.type)) {
+                      router.push("/attendance");
                       return;
                     }
                     if (item.onboardingCandidateId || isOnboardingNotification(item.type)) {

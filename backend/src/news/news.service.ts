@@ -33,6 +33,7 @@ const newsSelect = {
   imageFileName: true,
   externalUrl: true,
   publishedAt: true,
+  endsAt: true,
   publisherRole: true,
   createdById: true,
   createdAt: true,
@@ -71,7 +72,7 @@ export class NewsService {
 
   async create(dto: CreateNewsDto) {
     const publisher = await this.assertPublisher(dto.actorUserId, dto.actorRole);
-    this.assertPublishedAt(dto.publishedAt);
+    this.assertDateRange(dto.publishedAt, dto.endsAt);
     await this.assertImage(dto.imageFileName, dto.imageUrl);
     const row = await this.prisma.campusNews.create({
       data: {
@@ -81,6 +82,7 @@ export class NewsService {
         imageFileName: dto.imageFileName.trim(),
         externalUrl: dto.externalUrl?.trim() || null,
         publishedAt: this.dateOnly(dto.publishedAt),
+        endsAt: dto.endsAt ? this.dateOnly(dto.endsAt) : null,
         publisherRole: publisher.role,
         createdById: publisher.id,
       },
@@ -95,7 +97,14 @@ export class NewsService {
     }
     await this.assertPublisher(dto.actorUserId, dto.actorRole);
     const existing = await this.requireNews(id);
-    if (dto.publishedAt) this.assertPublishedAt(dto.publishedAt);
+    const publishedAt = dto.publishedAt ?? this.dateKey(existing.publishedAt);
+    const endsAt =
+      dto.endsAt === undefined
+        ? existing.endsAt
+          ? this.dateKey(existing.endsAt)
+          : null
+        : dto.endsAt;
+    this.assertDateRange(publishedAt, endsAt);
     if (dto.imageUrl || dto.imageFileName) {
       await this.assertImage(
         dto.imageFileName ?? existing.imageFileName,
@@ -118,6 +127,9 @@ export class NewsService {
           : {}),
         ...(dto.publishedAt !== undefined
           ? { publishedAt: this.dateOnly(dto.publishedAt) }
+          : {}),
+        ...(dto.endsAt !== undefined
+          ? { endsAt: dto.endsAt ? this.dateOnly(dto.endsAt) : null }
           : {}),
       },
       select: newsSelect,
@@ -183,6 +195,17 @@ export class NewsService {
     colomboDayBounds(date);
   }
 
+  private assertDateRange(publishedAt: string, endsAt?: string | null) {
+    this.assertPublishedAt(publishedAt);
+    if (!endsAt) return;
+    this.assertPublishedAt(endsAt);
+    if (endsAt < publishedAt) {
+      throw new BadRequestException(
+        'End date must be on or after the publication date',
+      );
+    }
+  }
+
   private dateOnly(date: string) {
     return new Date(`${date}T00:00:00.000Z`);
   }
@@ -205,6 +228,7 @@ export class NewsService {
       imageFileName: row.imageFileName,
       externalUrl: row.externalUrl,
       publishedAt: this.dateKey(row.publishedAt),
+      endsAt: row.endsAt ? this.dateKey(row.endsAt) : null,
       publisherRole: row.publisherRole,
       department: DEPARTMENT_LABEL[row.publisherRole] ?? 'SCOT Campus',
       createdById: row.createdById,
