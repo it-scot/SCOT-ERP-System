@@ -384,6 +384,7 @@ export class AttendanceService {
           lastSyncedAt: now.toISOString(),
           year,
           month,
+          staff,
           records,
           summary: summarize(records),
         };
@@ -394,41 +395,69 @@ export class AttendanceService {
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 1));
 
-    const records = await this.prisma.attendance.findMany({
-      where: {
-        date: { gte: start, lt: end },
-        user: {
+    const [staff, records] = await Promise.all([
+      this.prisma.user.findMany({
+        where: {
+          isSystemAdmin: false,
           status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
           ...(userId ? { id: userId } : {}),
           ...(departmentId && !userId ? { departmentId } : {}),
         },
-      },
-      orderBy: [{ date: 'asc' }, { user: { fullName: 'asc' } }],
-      select: {
-        id: true,
-        userId: true,
-        date: true,
-        checkIn: true,
-        checkOut: true,
-        lateMinutes: true,
-        earlyLeaveMinutes: true,
-        otHours: true,
-        otPay: true,
-        isDoubleOt: true,
-        status: true,
-        isOffDayPunch: true,
-        user: {
-          select: {
-            id: true,
-            fullName: true,
-            firstName: true,
-            lastName: true,
-            employeeId: true,
-            department: { select: { id: true, name: true } },
+        orderBy: { fullName: 'asc' },
+        select: {
+          id: true,
+          fullName: true,
+          firstName: true,
+          lastName: true,
+          employeeId: true,
+          department: { select: { id: true, name: true } },
+          workSchedules: {
+            select: {
+              dayOfWeek: true,
+              startTime: true,
+              endTime: true,
+              isWorking: true,
+            },
+            orderBy: { dayOfWeek: 'asc' },
           },
         },
-      },
-    });
+      }),
+      this.prisma.attendance.findMany({
+        where: {
+          date: { gte: start, lt: end },
+          user: {
+            status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+            ...(userId ? { id: userId } : {}),
+            ...(departmentId && !userId ? { departmentId } : {}),
+          },
+        },
+        orderBy: [{ date: 'asc' }, { user: { fullName: 'asc' } }],
+        select: {
+          id: true,
+          userId: true,
+          date: true,
+          checkIn: true,
+          checkOut: true,
+          lateMinutes: true,
+          earlyLeaveMinutes: true,
+          otHours: true,
+          otPay: true,
+          isDoubleOt: true,
+          status: true,
+          isOffDayPunch: true,
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              firstName: true,
+              lastName: true,
+              employeeId: true,
+              department: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+    ]);
 
     const enriched = records.map((row) => ({
       ...enrichPrismaRecord(row),
@@ -440,6 +469,7 @@ export class AttendanceService {
       lastSyncedAt: now.toISOString(),
       year,
       month,
+      staff,
       records: enriched,
       summary: summarize(enriched),
     };
