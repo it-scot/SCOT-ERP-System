@@ -2,6 +2,24 @@ import { apiGet } from "@/lib/api";
 import type { StaffType, WorkSchedule } from "@/lib/users";
 
 export type AttendanceStatus = "PRESENT" | "LATE" | "ABSENT" | "ON_LEAVE" | "HOLIDAY";
+export type AttendanceSource = "BIOMETRIC" | "ERP";
+export type PunchDirection = "IN" | "OUT";
+
+export type AttendancePunch = {
+  id: string;
+  time: string;
+  direction: PunchDirection;
+  readerName: string | null;
+  deviceName: string | null;
+  verifyMode: string | null;
+};
+
+export type AttendanceSession = {
+  inTime: string;
+  outTime: string | null;
+  durationMinutes: number;
+  isOpen: boolean;
+};
 
 export type AttendanceRecord = {
   id: string;
@@ -16,6 +34,12 @@ export type AttendanceRecord = {
   isDoubleOt: boolean;
   status: AttendanceStatus;
   isOffDayPunch: boolean;
+  punches?: AttendancePunch[];
+  sessions?: AttendanceSession[];
+  intermediateCount?: number;
+  workedMinutes?: number;
+  breakMinutes?: number;
+  isCurrentlyIn?: boolean;
 };
 
 export type AttendanceStaff = {
@@ -57,6 +81,8 @@ export type AttendanceYearTrend = {
 };
 
 export type AttendanceMonthResponse = {
+  source?: AttendanceSource;
+  lastSyncedAt?: string;
   user: {
     id: string;
     fullName: string;
@@ -82,6 +108,36 @@ export type AttendanceMonthResponse = {
     isOffDayPunch: boolean;
   }>;
   yearTrend: AttendanceYearTrend[];
+};
+
+export type AttendanceTodayResponse = {
+  source: AttendanceSource;
+  date: string;
+  lastSyncedAt: string;
+  employeeId: string | null;
+  record: AttendanceRecord | null;
+};
+
+export type CampusTodayAttendanceResponse = {
+  source: AttendanceSource;
+  date: string;
+  lastSyncedAt: string;
+  totalActiveStaff: number;
+  present: number;
+  onTime: number;
+  late: number;
+  currentlyIn: number;
+  onLeave: number;
+  notPunchedYet: number;
+  totalPunchesToday: number;
+  recentPunches: Array<{
+    id: string;
+    pin: string;
+    time: string;
+    readerName: string | null;
+    deviceName: string | null;
+    user: AttendanceStaff | null;
+  }>;
 };
 
 export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
@@ -138,6 +194,15 @@ export function formatMinutes(value: number) {
   return `${hours}h ${minutes}m`;
 }
 
+export function formatDurationMinutes(value?: number | null) {
+  if (!value || value <= 0) return "—";
+  const hours = Math.floor(value / 60);
+  const minutes = value % 60;
+  if (hours <= 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
 export function formatHours(value: number) {
   if (!value) return "—";
   return value.toFixed(2);
@@ -152,6 +217,8 @@ export function fetchAttendance(userId: string, year: number, month: number) {
 }
 
 export type AttendanceRegisterResponse = {
+  source?: AttendanceSource;
+  lastSyncedAt?: string;
   year: number;
   month: number;
   records: AttendanceRegisterRecord[];
@@ -170,6 +237,14 @@ export function fetchAttendanceRegister(params: {
     userId: params.userId,
     departmentId: params.departmentId,
   });
+}
+
+export function fetchAttendanceToday(userId: string) {
+  return apiGet<AttendanceTodayResponse>("/attendance/today", { userId });
+}
+
+export function fetchCampusTodayAttendance() {
+  return apiGet<CampusTodayAttendanceResponse>("/attendance/campus-today");
 }
 
 export function toAttendanceRegisterRecords(

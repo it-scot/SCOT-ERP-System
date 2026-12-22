@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchAttendance, fetchAttendanceRegister } from "@/lib/attendance";
+import {
+  fetchAttendance,
+  fetchAttendanceRegister,
+  fetchAttendanceToday,
+  fetchCampusTodayAttendance,
+} from "@/lib/attendance";
 
 export const attendanceKeys = {
   all: ["attendance"] as const,
@@ -7,6 +12,8 @@ export const attendanceKeys = {
     ["attendance", userId, year, month] as const,
   register: (year: number, month: number, departmentId?: string, userId?: string) =>
     ["attendance", "register", year, month, departmentId ?? "all", userId ?? "all"] as const,
+  today: (userId: string) => ["attendance", "today", userId] as const,
+  campusToday: () => ["attendance", "campus-today"] as const,
 };
 
 export function useAttendance(userId: string | null, year: number, month: number) {
@@ -33,5 +40,25 @@ export function useAttendanceRegister(
         userId: filters.userId,
       }),
     enabled,
+  });
+}
+
+export function useAttendanceToday(userId: string | null) {
+  return useQuery({
+    queryKey: attendanceKeys.today(userId ?? ""),
+    queryFn: () => fetchAttendanceToday(userId!),
+    enabled: Boolean(userId),
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+}
+
+export function useCampusTodayAttendance(enabled = true) {
+  return useQuery({
+    queryKey: attendanceKeys.campusToday(),
+    queryFn: () => fetchCampusTodayAttendance(),
+    enabled,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
   });
 }

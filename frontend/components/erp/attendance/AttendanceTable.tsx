@@ -1,13 +1,14 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { CalendarX2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CalendarX2, ChevronDown, ChevronRight, Clock, LogIn, LogOut } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   ATTENDANCE_STATUS_LABELS,
   formatAttendanceDate,
   formatClock,
+  formatDurationMinutes,
   formatHours,
   formatMinutes,
   type AttendanceRecord,
@@ -33,6 +34,7 @@ export function AttendanceTable({
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const sorted = useMemo(() => {
     const copy = [...records];
@@ -57,6 +59,7 @@ export function AttendanceTable({
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const rows = sorted.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const colSpan = showStaff ? 11 : 8;
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
@@ -94,7 +97,7 @@ export function AttendanceTable({
       className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md dark:border-border dark:bg-card/90"
     >
       <div className="overflow-x-auto">
-        <table className={cn("w-full text-left", showStaff ? "min-w-[1080px]" : "min-w-[760px]")}>
+        <table className={cn("w-full text-left", showStaff ? "min-w-[1160px]" : "min-w-[860px]")}>
           <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs text-slate-500 dark:border-border dark:bg-muted/50 dark:text-slate-400">
             <tr>
               {showStaff && <Th onClick={() => toggleSort("name")} active={sortKey === "name"} dir={sortDir}>Staff name</Th>}
@@ -103,6 +106,7 @@ export function AttendanceTable({
               <Th onClick={() => toggleSort("date")} active={sortKey === "date"} dir={sortDir}>Date</Th>
               <Th>Check-in</Th>
               <Th>Check-out</Th>
+              <Th>In / Out Logs</Th>
               <Th onClick={() => toggleSort("lateMinutes")} active={sortKey === "lateMinutes"} dir={sortDir}>Late arrival</Th>
               <Th>Early leave</Th>
               <Th onClick={() => toggleSort("otHours")} active={sortKey === "otHours"} dir={sortDir}>OT hours</Th>
@@ -110,55 +114,151 @@ export function AttendanceTable({
             </tr>
           </thead>
           <tbody className="font-sans text-sm text-slate-700 dark:text-slate-300">
-            {rows.map((row) => (
-              <tr
-                key={row.id}
-                className={cn(
-                  "border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30",
-                  row.isOffDayPunch &&
-                    "bg-amber-50/90 hover:bg-amber-50 dark:bg-amber-950/35 dark:hover:bg-amber-950/45 border-l-4 border-l-[#f4b700]",
-                )}
-              >
-                {showStaff && (
-                  <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900 dark:text-slate-100">
-                    {staffName(row)}
-                  </td>
-                )}
-                {showStaff && (
-                  <td className="px-4 py-3 tabular-nums">{staffId(row)}</td>
-                )}
-                {showStaff && <td className="px-4 py-3">{staffDepartment(row)}</td>}
-                <td className="px-4 py-3 whitespace-nowrap">
-                  <div>{formatAttendanceDate(row.date)}</div>
-                  {row.isOffDayPunch && (
-                    <p className="font-sans text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      Punch on non-working day
-                    </p>
+            {rows.map((row) => {
+              const punches = row.punches ?? [];
+              const hasPunches = punches.length > 0;
+              const isExpanded = expandedId === row.id;
+              const midCount = row.intermediateCount ?? Math.max(0, punches.length - (row.checkOut ? 2 : 1));
+
+              return (
+                <Fragment key={row.id}>
+                  <tr
+                    className={cn(
+                      "border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30",
+                      row.isOffDayPunch &&
+                        "bg-amber-50/90 hover:bg-amber-50 dark:bg-amber-950/35 dark:hover:bg-amber-950/45 border-l-4 border-l-[#f4b700]",
+                    )}
+                  >
+                    {showStaff && (
+                      <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900 dark:text-slate-100">
+                        {staffName(row)}
+                      </td>
+                    )}
+                    {showStaff && (
+                      <td className="px-4 py-3 tabular-nums">{staffId(row)}</td>
+                    )}
+                    {showStaff && <td className="px-4 py-3">{staffDepartment(row)}</td>}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div>{formatAttendanceDate(row.date)}</div>
+                      {row.isOffDayPunch && (
+                        <p className="font-sans text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          Punch on non-working day
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">{formatClock(row.checkIn)}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatClock(row.checkOut)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {hasPunches ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId(isExpanded ? null : row.id)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                            midCount > 0
+                              ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950/80"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-border dark:bg-muted/60 dark:text-slate-300",
+                          )}
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="size-3.5" />
+                          ) : (
+                            <ChevronRight className="size-3.5" />
+                          )}
+                          <span>{punches.length} punch{punches.length === 1 ? "" : "es"}</span>
+                          {midCount > 0 && (
+                            <span className="rounded-full bg-blue-600/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-400/20 dark:text-blue-200">
+                              +{midCount} mid
+                            </span>
+                          )}
+                        </button>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">{formatMinutes(row.lateMinutes)}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatMinutes(row.earlyLeaveMinutes)}</td>
+                    <td className="px-4 py-3 tabular-nums">
+                      {formatHours(row.otHours)}
+                      {row.isDoubleOt && row.otHours > 0 && (
+                        <span className="ml-1 font-sans text-[10px] text-amber-700 dark:text-amber-300">
+                          2×
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusPill status={ATTENDANCE_STATUS_LABELS[row.status]} />
+                    </td>
+                  </tr>
+
+                  {isExpanded && hasPunches && (
+                    <tr className="border-b border-slate-100 bg-slate-50/70 dark:border-border/60 dark:bg-muted/20">
+                      <td colSpan={colSpan} className="px-4 py-3.5">
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                              <Clock className="size-3.5 text-[#224c94] dark:text-primary" />
+                              All IN / OUT punches ({punches.length})
+                            </span>
+                            <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-slate-300">
+                              <span>
+                                Worked:{" "}
+                                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                                  {formatDurationMinutes(row.workedMinutes)}
+                                </strong>
+                              </span>
+                              {(row.breakMinutes ?? 0) > 0 && (
+                                <span>
+                                  Intermediate out:{" "}
+                                  <strong className="font-semibold text-amber-700 dark:text-amber-300">
+                                    {formatDurationMinutes(row.breakMinutes)}
+                                  </strong>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            {punches.map((punch, idx) => (
+                              <div
+                                key={`${punch.id}-${idx}`}
+                                className={cn(
+                                  "inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs",
+                                  punch.direction === "IN"
+                                    ? "border-emerald-200 bg-emerald-50/90 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                    : "border-amber-200 bg-amber-50/90 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300",
+                                )}
+                              >
+                                {punch.direction === "IN" ? (
+                                  <LogIn className="size-3.5 shrink-0" />
+                                ) : (
+                                  <LogOut className="size-3.5 shrink-0" />
+                                )}
+                                <span className="font-semibold">{punch.direction}</span>
+                                <span className="tabular-nums font-medium">
+                                  {formatClock(punch.time)}
+                                </span>
+                                {(punch.readerName || punch.deviceName) && (
+                                  <span className="max-w-[160px] truncate text-[11px] opacity-75">
+                                    · {punch.readerName ?? punch.deviceName}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
                   )}
-                </td>
-                <td className="px-4 py-3 tabular-nums">{formatClock(row.checkIn)}</td>
-                <td className="px-4 py-3 tabular-nums">{formatClock(row.checkOut)}</td>
-                <td className="px-4 py-3 tabular-nums">{formatMinutes(row.lateMinutes)}</td>
-                <td className="px-4 py-3 tabular-nums">{formatMinutes(row.earlyLeaveMinutes)}</td>
-                <td className="px-4 py-3 tabular-nums">
-                  {formatHours(row.otHours)}
-                  {row.isDoubleOt && row.otHours > 0 && (
-                    <span className="ml-1 font-sans text-[10px] text-amber-700 dark:text-amber-300">
-                      2×
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  <StatusPill status={ATTENDANCE_STATUS_LABELS[row.status]} />
-                </td>
-              </tr>
-            ))}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/40 px-4 py-3 dark:border-border dark:bg-muted/20">
         <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-          {sorted.length} rows · gold rows are punches on a non-working day
+          {sorted.length} rows · click a punch pill to view intermediate IN/OUT logs · gold rows are non-working day punches
         </p>
         <div className="flex items-center gap-2">
           <button

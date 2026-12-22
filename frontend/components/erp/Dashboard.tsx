@@ -18,13 +18,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
-import { useAttendance } from "@/hooks/use-attendance";
+import { useAttendance, useAttendanceToday } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHasMounted } from "@/hooks/use-has-mounted";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { formatTaskDate, TASK_STATUS_LABELS, taskHref } from "@/lib/tasks";
-import { ATTENDANCE_STATUS_LABELS } from "@/lib/attendance";
+import {
+  ATTENDANCE_STATUS_LABELS,
+  formatClock,
+  formatDurationMinutes,
+} from "@/lib/attendance";
 import { helpdeskTicketHref } from "@/lib/notifications";
 import {
   formatMinutesAsClock,
@@ -254,10 +258,15 @@ export function Dashboard() {
   ];
   const clock = now ?? new Date();
   const attendanceQuery = useAttendance(user?.id ?? null, clock.getFullYear(), clock.getMonth() + 1);
+  const todayAttendanceQuery = useAttendanceToday(user?.id ?? null);
   const todayKey = `${clock.getFullYear()}-${String(clock.getMonth() + 1).padStart(2, "0")}-${String(clock.getDate()).padStart(2, "0")}`;
   const monthRecords = attendanceQuery.data?.records ?? [];
   const todayRecord =
-    monthRecords.find((row) => row.date.slice(0, 10) === todayKey) ?? null;
+    todayAttendanceQuery.data?.record ??
+    monthRecords.find((row) => row.date.slice(0, 10) === todayKey) ??
+    null;
+  const todayPunches = todayRecord?.punches ?? [];
+  const isLiveBiometric = todayAttendanceQuery.data?.source === "BIOMETRIC";
   const usualExit = useMemo(() => {
     const minutes = monthRecords
       .map((row) => row.checkOut)
@@ -435,9 +444,15 @@ export function Dashboard() {
         </Card>
 
         <Card delay={0.1}>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium">
               <Fingerprint className="size-4 text-steel dark:text-primary" /> Attendance
+              {isLiveBiometric && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                  Live
+                </span>
+              )}
             </span>
             <span
               className={cn(
@@ -454,14 +469,16 @@ export function Dashboard() {
                   "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300",
               )}
             >
-              {attendanceQuery.isLoading
+              {todayAttendanceQuery.isLoading && attendanceQuery.isLoading
                 ? "Loading"
                 : todayRecord
-                  ? ATTENDANCE_STATUS_LABELS[todayRecord.status]
+                  ? todayRecord.isCurrentlyIn
+                    ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · In`
+                    : ATTENDANCE_STATUS_LABELS[todayRecord.status]
                   : "No record today"}
             </span>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950/30">
               <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
                 <LogIn className="size-3" /> In-Time
@@ -479,6 +496,42 @@ export function Dashboard() {
               </div>
             </div>
           </div>
+
+          {todayPunches.length > 0 && (
+            <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-border dark:bg-muted/30">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">
+                  Today&apos;s IN/OUT ({todayPunches.length})
+                </span>
+                {(todayRecord?.workedMinutes ?? 0) > 0 && (
+                  <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                    Worked {formatDurationMinutes(todayRecord?.workedMinutes)}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {todayPunches.slice(0, 6).map((punch, idx) => (
+                  <span
+                    key={`${punch.id}-${idx}`}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums",
+                      punch.direction === "IN"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300",
+                    )}
+                  >
+                    {punch.direction} {formatClock(punch.time)}
+                  </span>
+                ))}
+                {todayPunches.length > 6 && (
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    +{todayPunches.length - 6} more
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="mt-3 rounded-xl border border-dashed p-3">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
