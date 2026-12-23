@@ -43,8 +43,11 @@ import {
 import { ApiError } from "@/lib/api";
 import { canManageCampusHolidays } from "@/lib/dashboard-view";
 import {
+  HOLIDAY_AUDIENCE_LABELS,
+  HOLIDAY_AUDIENCES,
   MANAGED_HOLIDAY_FORM_TYPES,
   MANAGED_HOLIDAY_TYPE_LABELS,
+  type HolidayAudience,
   type ManagedHoliday,
   type ManagedHolidayItemInput,
   type ManagedHolidayType,
@@ -56,6 +59,7 @@ type DraftRow = {
   date: string;
   name: string;
   type: ManagedHolidayType;
+  audience: HolidayAudience;
   disableBooking: "yes" | "no";
   note: string;
 };
@@ -65,6 +69,7 @@ const EMPTY_ROW = (): DraftRow => ({
   date: "",
   name: "",
   type: "COMPANY_DECLARED",
+  audience: "ALL_STAFF",
   disableBooking: "no",
   note: "",
 });
@@ -124,6 +129,7 @@ export function HolidaysWorkspace() {
         date: holiday.date,
         name: holiday.name,
         type: holiday.type,
+        audience: holiday.audience ?? "ALL_STAFF",
         disableBooking: holiday.disableBooking ? "yes" : "no",
         note: holiday.note ?? "",
       },
@@ -150,6 +156,7 @@ export function HolidaysWorkspace() {
         date: row.date,
         name,
         type: row.type,
+        audience: row.audience,
         disableBooking: row.disableBooking === "yes",
         note: row.note.trim() || undefined,
       });
@@ -176,6 +183,7 @@ export function HolidaysWorkspace() {
             date: item.date,
             name: item.name,
             type: item.type,
+            audience: item.audience ?? "ALL_STAFF",
             disableBooking: item.disableBooking,
             note: item.note ?? null,
           },
@@ -291,6 +299,9 @@ export function HolidaysWorkspace() {
                             </p>
                             <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[10px] font-medium text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200">
                               {MANAGED_HOLIDAY_TYPE_LABELS[holiday.type]}
+                            </span>
+                            <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-medium text-sky-800 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200">
+                              {HOLIDAY_AUDIENCE_LABELS[holiday.audience ?? "ALL_STAFF"]}
                             </span>
                             {holiday.disableBooking ? (
                               <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
@@ -413,6 +424,26 @@ export function HolidaysWorkspace() {
                         ).map((type) => (
                           <SelectItem key={type} value={type}>
                             {MANAGED_HOLIDAY_TYPE_LABELS[type]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Audience</Label>
+                    <Select
+                      value={row.audience}
+                      onValueChange={(value) =>
+                        updateRow(row.key, { audience: value as HolidayAudience })
+                      }
+                    >
+                      <SelectTrigger className="dark:border-slate-600 dark:bg-slate-950">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {HOLIDAY_AUDIENCES.map((audience) => (
+                          <SelectItem key={audience} value={audience}>
+                            {HOLIDAY_AUDIENCE_LABELS[audience]}
                           </SelectItem>
                         ))}
                       </SelectContent>

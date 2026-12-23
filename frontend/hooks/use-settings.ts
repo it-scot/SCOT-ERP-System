@@ -27,14 +27,19 @@ export function useUpdateSettings() {
     mutationFn: (payload: UpdateSettingsPayload) => patchSettings(payload),
     onSuccess: (data, payload) => {
       queryClient.setQueryData(settingsKeys.all, data);
+      if (payload.otConfirmationMinutes !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      }
       toast.success(
-        payload.campusLogoUrl !== undefined
-          ? "Campus logo saved"
-          : payload.leavePolicyPdfUrl !== undefined
-            ? payload.leavePolicyPdfUrl
-              ? "Leave policy PDF saved"
-              : "Leave policy PDF removed"
-            : "Upload limits saved",
+        payload.otConfirmationMinutes !== undefined
+          ? "OT confirmation interval saved"
+          : payload.campusLogoUrl !== undefined
+            ? "Campus logo saved"
+            : payload.leavePolicyPdfUrl !== undefined
+              ? payload.leavePolicyPdfUrl
+                ? "Leave policy PDF saved"
+                : "Leave policy PDF removed"
+              : "Upload limits saved",
       );
     },
     onError: (error) => {

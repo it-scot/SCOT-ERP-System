@@ -207,6 +207,10 @@ enum NotificationType {
   OFF_DAY_WORK_REJECTED
   ATTENDANCE_CONCERN_RAISED
   ATTENDANCE_NOTE_SUBMITTED
+  ANNUAL_LEAVE_SUBMISSION_OPENED
+  ANNUAL_LEAVE_SUBMISSION_SUBMITTED
+  ANNUAL_LEAVE_SUBMISSION_APPROVED
+  ANNUAL_LEAVE_SUBMISSION_REJECTED
 }
 
 enum OffDayWorkStatus {
@@ -220,6 +224,8 @@ enum AttendanceConcernKind {
   OFF_DAY_PUNCH
   INTERMEDIATE_TIME
   LATE_ARRIVAL
+  LEAVE_PUNCH
+  ABSENT
 }
 
 enum OnboardingStatus {
@@ -497,6 +503,9 @@ model User {
   offDayWorkDecisions           OffDayWorkRequest[]   @relation("OffDayWorkDecider")
   attendanceConcerns            AttendanceConcern[]   @relation("AttendanceConcernSubject")
   attendanceConcernsRaised      AttendanceConcern[]   @relation("AttendanceConcernAsker")
+  openedAnnualLeaveWindows      AnnualLeaveWindow[]   @relation("AnnualLeaveWindowOpener")
+  annualLeaveSubmissions        AnnualLeaveSubmission[] @relation("AnnualLeaveSubmissions")
+  reviewedAnnualLeaveSubmissions AnnualLeaveSubmission[] @relation("AnnualLeaveSubmissionReviewer")
 
   @@index([departmentId])
   @@index([supervisorId])
@@ -747,6 +756,8 @@ model SystemSettings {
   otherFacilityLeadTimeHours  Int @default(2)
   /// Hours ahead a classroom must be booked. Default 0 (no lead time).
   classroomLeadTimeHours      Int @default(0)
+  /// Minutes to wait after a post-shift punch before confirming out and stopping OT. Default 20.
+  otConfirmationMinutes       Int @default(20)
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
@@ -1448,11 +1459,18 @@ model BookingBookedFor {
   @@map("booking_booked_for")
 }
 
-/// HR-managed campus holidays (company/event/extra statutory). Distinct from static Sri Lanka gazette list.
+/// HR-managed campus holidays (public/company/event/extra statutory). Distinct from static Sri Lanka gazette list.
 enum ManagedHolidayType {
   STATUTORY
+  PUBLIC_HOLIDAY
   COMPANY_DECLARED
   EVENT
+}
+
+enum HolidayAudience {
+  ALL_STAFF
+  ACADEMIC
+  NON_ACADEMIC
 }
 
 model ManagedHoliday {
@@ -1461,6 +1479,7 @@ model ManagedHoliday {
   date           DateTime           @db.Date
   name           String
   type           ManagedHolidayType
+  audience       HolidayAudience    @default(ALL_STAFF)
   disableBooking Boolean            @default(false)
   note           String?
   createdBy      User               @relation("ManagedHolidayCreator", fields: [createdById], references: [id])
@@ -1636,4 +1655,51 @@ model AttendanceConcern {
   @@unique([userId, date, kind])
   @@index([userId, date])
   @@map("attendance_concerns")
+}
+
+enum AnnualLeaveSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// HR-opened window for employees to pre-submit next year's annual leave dates.
+model AnnualLeaveWindow {
+  id          String                  @id @default(cuid())
+  targetYear  Int                     @unique
+  deadline    DateTime                @db.Date
+  isOpen      Boolean                 @default(true)
+  openedBy    User                    @relation("AnnualLeaveWindowOpener", fields: [openedById], references: [id])
+  openedById  String
+  openedAt    DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  submissions AnnualLeaveSubmission[]
+
+  @@map("annual_leave_windows")
+}
+
+/// Employee's pre-planned annual leave submission for a target year.
+model AnnualLeaveSubmission {
+  id              String                      @id @default(cuid())
+  window          AnnualLeaveWindow           @relation(fields: [windowId], references: [id], onDelete: Cascade)
+  windowId        String
+  user            User                        @relation("AnnualLeaveSubmissions", fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  targetYear      Int
+  /// Sorted unique YYYY-MM-DD dates selected by the employee
+  dates           String[]
+  totalDays       Int
+  entitledDays    Int
+  status          AnnualLeaveSubmissionStatus @default(PENDING)
+  note            String?                     @db.Text
+  rejectionReason String?                     @db.Text
+  reviewedBy      User?                       @relation("AnnualLeaveSubmissionReviewer", fields: [reviewedById], references: [id])
+  reviewedById    String?
+  reviewedAt      DateTime?
+  submittedAt     DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  @@unique([userId, targetYear])
+  @@index([targetYear, status])
+  @@map("annual_leave_submissions")
 }

@@ -22,6 +22,7 @@ import {
 import { colomboDateKey } from "@/lib/bookings";
 import { assertPhotoFile, PHOTO_ACCEPT, readFileAsDataUrl } from "@/lib/files";
 import {
+  isMarketingHod,
   newsBadge,
   newsCardClass,
   newsIsEnded,
@@ -56,7 +57,10 @@ const emptyForm = (): FormState => ({
 export function ScotNewsSection() {
   const actor = useDashboardActor();
   const settingsQuery = useSettings();
-  const canPublish = Boolean(actor.user && isSystemAdminRole(actor.user.role));
+  const canPublish = Boolean(
+    actor.user &&
+      (isSystemAdminRole(actor.user.role) || isMarketingHod(actor.user)),
+  );
   const [page, setPage] = useState(1);
   const query = useCampusNews(page, PAGE_SIZE);
   const createNews = useCreateCampusNews();

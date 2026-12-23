@@ -1,9 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { LeaveType, Prisma } from '@prisma/client';
+import { EmploymentStatus, LeaveType, Prisma } from '@prisma/client';
 import {
   annualEntitlement,
   buildLeaveBalanceCreates,
   casualEntitlement,
+  isEmployeeOnProbation,
   isMaternityEligible,
   isPaternityEligible,
   type LeaveBalanceEligibility,
@@ -21,6 +22,8 @@ const userSelect = {
   role: true,
   gender: true,
   maritalStatus: true,
+  status: true,
+  probationEndDate: true,
   department: { select: { id: true, name: true, code: true } },
 } satisfies Prisma.UserSelect;
 
@@ -45,6 +48,8 @@ export class LeaveService {
           eligibility: {
             gender: user.gender,
             maritalStatus: user.maritalStatus,
+            status: user.status,
+            probationEndDate: user.probationEndDate,
           },
         },
       ],
@@ -84,6 +89,8 @@ export class LeaveService {
         eligibility: {
           gender: user.gender,
           maritalStatus: user.maritalStatus,
+          status: user.status,
+          probationEndDate: user.probationEndDate,
         },
       })),
       year,
@@ -157,6 +164,66 @@ export class LeaveService {
       });
     }
 
+    // Sync Casual entitlement for probation accrual (0.5/month) and probation-end reset (full 7 days, used = 0).
+    const casualSyncOps: Array<Promise<unknown>> = [];
+    for (const person of people) {
+      const join = person.joinedAt ?? asOf;
+      const probation = {
+        probationEndDate: person.eligibility.probationEndDate,
+        status: person.eligibility.status,
+      };
+      const onProbation = isEmployeeOnProbation(probation, asOf);
+      const expected = casualEntitlement(join, year, asOf, probation);
+
+      if (onProbation) {
+        if (expected > 0) {
+          casualSyncOps.push(
+            this.prisma.leaveBalance.updateMany({
+              where: {
+                userId: person.userId,
+                year,
+                leaveType: LeaveType.CASUAL,
+                entitled: { lt: expected },
+              },
+              data: { entitled: expected },
+            }),
+          );
+        }
+      } else if (expected === 7) {
+        // Probation ended (or permanent): cancel unused probation casual leave and grant full 7 days.
+        casualSyncOps.push(
+          this.prisma.leaveBalance.updateMany({
+            where: {
+              userId: person.userId,
+              year,
+              leaveType: LeaveType.CASUAL,
+              entitled: { lt: 7 },
+            },
+            data: { entitled: 7, used: 0 },
+          }),
+        );
+        if (
+          person.eligibility.status === EmploymentStatus.PROBATION &&
+          person.eligibility.probationEndDate &&
+          asOf.getTime() >= person.eligibility.probationEndDate.getTime() &&
+          typeof this.prisma.user?.updateMany === 'function'
+        ) {
+          casualSyncOps.push(
+            this.prisma.user.updateMany({
+              where: {
+                id: person.userId,
+                status: EmploymentStatus.PROBATION,
+              },
+              data: { status: EmploymentStatus.PERMANENT },
+            }),
+          );
+        }
+      }
+    }
+    if (casualSyncOps.length > 0) {
+      await Promise.all(casualSyncOps);
+    }
+
     const dropMaternity = people
       .filter((person) => !isMaternityEligible(person.eligibility))
       .map((person) => person.userId);
@@ -201,11 +268,15 @@ export class LeaveService {
     asOf: Date = new Date(),
     eligibility?: LeaveBalanceEligibility,
   ) {
+    const resolved = eligibility ?? (await this.loadEligibility(userId));
     const join = joinedAt ?? asOf;
     const annual = annualEntitlement(join, year);
-    const casual = casualEntitlement(join, year, asOf);
+    const casual = casualEntitlement(join, year, asOf, {
+      probationEndDate: resolved.probationEndDate,
+      status: resolved.status,
+    });
 
-    await this.ensureBalances(userId, joinedAt, year, asOf, eligibility);
+    await this.ensureBalances(userId, joinedAt, year, asOf, resolved);
 
     await this.prisma.$transaction([
       this.prisma.leaveBalance.update({
@@ -257,11 +328,18 @@ export class LeaveService {
   private async loadEligibility(userId: string): Promise<LeaveBalanceEligibility> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { gender: true, maritalStatus: true },
+      select: {
+        gender: true,
+        maritalStatus: true,
+        status: true,
+        probationEndDate: true,
+      },
     });
     return {
       gender: user?.gender ?? null,
       maritalStatus: user?.maritalStatus ?? null,
+      status: user?.status ?? null,
+      probationEndDate: user?.probationEndDate ?? null,
     };
   }
 

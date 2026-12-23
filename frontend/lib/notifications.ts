@@ -51,7 +51,11 @@ export type NotificationType =
   | "OFF_DAY_WORK_APPROVED"
   | "OFF_DAY_WORK_REJECTED"
   | "ATTENDANCE_CONCERN_RAISED"
-  | "ATTENDANCE_NOTE_SUBMITTED";
+  | "ATTENDANCE_NOTE_SUBMITTED"
+  | "ANNUAL_LEAVE_SUBMISSION_OPENED"
+  | "ANNUAL_LEAVE_SUBMISSION_SUBMITTED"
+  | "ANNUAL_LEAVE_SUBMISSION_APPROVED"
+  | "ANNUAL_LEAVE_SUBMISSION_REJECTED";
 
 export type AppNotification = {
   id: string;
@@ -142,13 +146,23 @@ export function isFeedbackNotification(type: NotificationType) {
   return type === "TICKET_RESOLVED";
 }
 
+export function isAnnualLeavePlanNotification(type: NotificationType) {
+  return (
+    type === "ANNUAL_LEAVE_SUBMISSION_OPENED" ||
+    type === "ANNUAL_LEAVE_SUBMISSION_SUBMITTED" ||
+    type === "ANNUAL_LEAVE_SUBMISSION_APPROVED" ||
+    type === "ANNUAL_LEAVE_SUBMISSION_REJECTED"
+  );
+}
+
 export function isLeaveNotification(type: NotificationType) {
   return (
     type === "LEAVE_SUBMITTED" ||
     type === "LEAVE_PENDING_HR" ||
     type === "LEAVE_HOD_APPROVED" ||
     type === "LEAVE_HR_APPROVED" ||
-    type === "LEAVE_REJECTED"
+    type === "LEAVE_REJECTED" ||
+    isAnnualLeavePlanNotification(type)
   );
 }
 
@@ -303,6 +317,19 @@ export function isAttendanceNotification(type: NotificationType) {
     type === "ATTENDANCE_CONCERN_RAISED" ||
     type === "ATTENDANCE_NOTE_SUBMITTED"
   );
+}
+
+/** Extract YYYY-MM-DD from an attendance notification message and build a deep link. */
+export function attendanceNotificationHref(
+  message: string | null | undefined,
+  focus?: number,
+) {
+  const params = new URLSearchParams();
+  const match = message?.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (match?.[1]) params.set("date", match[1]);
+  if (focus) params.set("focus", String(focus));
+  const qs = params.toString();
+  return qs ? `/attendance?${qs}` : "/attendance";
 }
 
 /** Warranty expiry alerts go to DI; open the IT asset drawer. */

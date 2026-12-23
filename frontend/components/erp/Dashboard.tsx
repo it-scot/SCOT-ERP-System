@@ -277,6 +277,51 @@ export function Dashboard() {
     (weeklyOff || todayRecord?.status === "HOLIDAY");
   const offDayWorkApproved = Boolean(todayAttendanceQuery.data?.offDayWorkApproved);
   const closedOffDay = Boolean(isOffDay) && !offDayWorkApproved;
+
+  const otConfirmationMinutes = todayRecord?.otConfirmationMinutes ?? 20;
+  const tentativeOutDate = todayRecord?.tentativeOutAt
+    ? new Date(todayRecord.tentativeOutAt)
+    : null;
+  const confirmedOutDate = todayRecord?.confirmedOutAt
+    ? new Date(todayRecord.confirmedOutAt)
+    : null;
+  const tentativeElapsed =
+    todayRecord?.otStatus === "TENTATIVE_OUT" &&
+    tentativeOutDate !== null &&
+    now !== null &&
+    now.getTime() - tentativeOutDate.getTime() >= otConfirmationMinutes * 60_000;
+  const isConfirmedOut =
+    todayRecord?.otStatus === "CONFIRMED_OUT" || tentativeElapsed;
+  const isTentativeOut =
+    todayRecord?.otStatus === "TENTATIVE_OUT" && !tentativeElapsed;
+  const isStillWorking =
+    !isConfirmedOut &&
+    !isTentativeOut &&
+    (todayRecord?.otStatus === "STILL_WORKING" || Boolean(todayRecord?.isCurrentlyIn));
+  const effectiveConfirmedOutDate = isConfirmedOut
+    ? (confirmedOutDate ?? tentativeOutDate)
+    : null;
+  const confirmedOutMins = effectiveConfirmedOutDate
+    ? effectiveConfirmedOutDate.getHours() * 60 +
+      effectiveConfirmedOutDate.getMinutes() +
+      effectiveConfirmedOutDate.getSeconds() / 60
+    : null;
+  const displayedOt =
+    isConfirmedOut && confirmedOutMins !== null
+      ? getOtCycle(confirmedOutMins, shiftEndMins)
+      : ot;
+  const confirmedOtHours =
+    isConfirmedOut && todayRecord
+      ? todayRecord.otHours
+      : displayedOt.otHours;
+  const tentativeRemainingMins =
+    isTentativeOut && tentativeOutDate && now
+      ? Math.max(
+          0,
+          otConfirmationMinutes -
+            (now.getTime() - tentativeOutDate.getTime()) / 60_000,
+        )
+      : 0;
   const usualExit = useMemo(() => {
     const minutes = monthRecords
       .map((row) => row.checkOut)
@@ -404,9 +449,20 @@ export function Dashboard() {
                   : "Time-to-Leave Predictor"}
             </span>
             {!closedOffDay ? (
-              <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                <span className="size-1.5 animate-pulse rounded-full bg-success" /> Live
-              </span>
+              isConfirmedOut && ot.inOt ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  Confirmed out
+                </span>
+              ) : isTentativeOut && ot.inOt ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                  Tentative out
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <span className="size-1.5 animate-pulse rounded-full bg-success" />{" "}
+                  {ot.inOt && isStillWorking ? "Still working" : "Live"}
+                </span>
+              )
             ) : null}
           </div>
           {closedOffDay ? (
@@ -419,43 +475,100 @@ export function Dashboard() {
               </p>
             </div>
           ) : ot.inOt ? (
-            <>
-              <div className="relative mt-3 flex flex-col items-center">
-                <Gauge
-                  pct={ot.cycleProgress}
-                  arcClassName="stroke-[#0bfa02] dark:stroke-[#0bfa02]/90"
-                />
-                <div className="absolute bottom-0 text-center">
-                  <div className="text-2xl font-semibold tabular-nums text-foreground">
-                    {formatOtHours(ot.otHours)}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">OT credited</div>
-                </div>
-              </div>
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Next cycle in</span>
-                  <span className="font-semibold tabular-nums text-foreground">
-                    {fmt(ot.minsToNextCycle)}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <motion.div
-                    className="h-full rounded-full bg-[#0bfa02] dark:bg-[#0bfa02]/90"
-                    initial={false}
-                    animate={{ width: `${ot.cycleProgress * 100}%` }}
-                    transition={{ duration: 0.35, ease: "easeOut" }}
+            isConfirmedOut ? (
+              <>
+                <div className="relative mt-3 flex flex-col items-center">
+                  <Gauge
+                    pct={confirmedOtHours > 0 ? 1 : 0}
+                    arcClassName="stroke-emerald-500 dark:stroke-emerald-400"
                   />
+                  <div className="absolute bottom-0 text-center">
+                    <div className="text-2xl font-semibold tabular-nums text-foreground">
+                      {formatOtHours(confirmedOtHours)}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">Final OT credited</div>
+                  </div>
                 </div>
-                <p className="text-center text-[11px] text-muted-foreground">
-                  Next cycle at{" "}
-                  <span className="font-medium text-foreground">
-                    {formatMinutesAsClock(ot.nextCycleAtMins)}
-                  </span>
-                  {" · "}30-min blocks from {shiftEndLabel}
-                </p>
-              </div>
-            </>
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Confirmed out</span>
+                    <span className="font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {formatPunch(effectiveConfirmedOutDate?.toISOString() ?? todayRecord?.checkOut)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
+                      style={{ width: confirmedOtHours > 0 ? "100%" : "0%" }}
+                    />
+                  </div>
+                  <p className="text-center text-[11px] text-muted-foreground">
+                    OT stopped after {otConfirmationMinutes}-min confirmation interval.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="relative mt-3 flex flex-col items-center">
+                  <Gauge
+                    pct={ot.cycleProgress}
+                    arcClassName={
+                      isTentativeOut
+                        ? "stroke-amber-500 dark:stroke-amber-400"
+                        : "stroke-[#0bfa02] dark:stroke-[#0bfa02]/90"
+                    }
+                  />
+                  <div className="absolute bottom-0 text-center">
+                    <div className="text-2xl font-semibold tabular-nums text-foreground">
+                      {formatOtHours(ot.otHours)}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">OT credited</div>
+                  </div>
+                </div>
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">
+                      {isTentativeOut ? "Confirming out in" : "Next cycle in"}
+                    </span>
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {isTentativeOut ? fmt(tentativeRemainingMins) : fmt(ot.minsToNextCycle)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <motion.div
+                      className={cn(
+                        "h-full rounded-full",
+                        isTentativeOut
+                          ? "bg-amber-500 dark:bg-amber-400"
+                          : "bg-[#0bfa02] dark:bg-[#0bfa02]/90",
+                      )}
+                      initial={false}
+                      animate={{ width: `${ot.cycleProgress * 100}%` }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                    />
+                  </div>
+                  <p className="text-center text-[11px] text-muted-foreground">
+                    {isTentativeOut ? (
+                      <>
+                        Tentative out at{" "}
+                        <span className="font-medium text-foreground">
+                          {formatPunch(tentativeOutDate?.toISOString())}
+                        </span>
+                        {" · "}another punch within {otConfirmationMinutes}m continues OT
+                      </>
+                    ) : (
+                      <>
+                        Next cycle at{" "}
+                        <span className="font-medium text-foreground">
+                          {formatMinutesAsClock(ot.nextCycleAtMins)}
+                        </span>
+                        {" · "}30-min blocks from {shiftEndLabel}
+                      </>
+                    )}
+                  </p>
+                </div>
+              </>
+            )
           ) : (
             <>
               <div className="relative mt-3 flex flex-col items-center">
@@ -518,9 +631,13 @@ export function Dashboard() {
                     ? "Off-day punch"
                     : "Off day"
                   : todayRecord
-                    ? todayRecord.isCurrentlyIn
-                      ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · In`
-                      : ATTENDANCE_STATUS_LABELS[todayRecord.status]
+                    ? isConfirmedOut
+                      ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · Confirmed out`
+                      : isTentativeOut
+                        ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · Tentative out`
+                        : isStillWorking
+                          ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · Still working`
+                          : ATTENDANCE_STATUS_LABELS[todayRecord.status]
                     : "No record today"}
             </span>
           </div>
@@ -618,12 +735,32 @@ export function Dashboard() {
               </div>
               {ot.inOt && (
                 <p className="mt-1.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                  Next cycle at{" "}
-                  <span className="font-medium text-slate-700 dark:text-slate-200">
-                    {formatMinutesAsClock(ot.nextCycleAtMins)}
-                  </span>
-                  {" · "}
-                  {fmt(ot.minsToNextCycle)} left
+                  {isConfirmedOut ? (
+                    <>
+                      Confirmed out at{" "}
+                      <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                        {formatPunch(effectiveConfirmedOutDate?.toISOString() ?? todayRecord?.checkOut)}
+                      </span>
+                      {" · "}OT stopped
+                    </>
+                  ) : isTentativeOut ? (
+                    <>
+                      Tentative out at{" "}
+                      <span className="font-medium text-amber-700 dark:text-amber-300">
+                        {formatPunch(tentativeOutDate?.toISOString())}
+                      </span>
+                      {" · "}confirming in {fmt(tentativeRemainingMins)}
+                    </>
+                  ) : (
+                    <>
+                      Next cycle at{" "}
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {formatMinutesAsClock(ot.nextCycleAtMins)}
+                      </span>
+                      {" · "}
+                      {fmt(ot.minsToNextCycle)} left
+                    </>
+                  )}
                 </p>
               )}
             </div>

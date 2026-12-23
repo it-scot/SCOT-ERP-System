@@ -54,6 +54,7 @@ import {
   useRangeBookings,
 } from "@/hooks/use-bookings";
 import { useManagedHolidays } from "@/hooks/use-managed-holidays";
+import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { ApiError } from "@/lib/api";
@@ -187,7 +188,13 @@ export function BookingsWorkspace() {
   const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
   const usersQuery = useUsers();
   const cancel = useCancelBooking(userId);
-  const managedHolidays = managedHolidaysQuery.data ?? [];
+  const managedHolidays = useMemo(
+    () =>
+      (managedHolidaysQuery.data ?? []).filter((holiday) =>
+        isHolidayVisibleForStaff(holiday, actor.user),
+      ),
+    [managedHolidaysQuery.data, actor.user],
+  );
   const bookingBlockedDates = useMemo(
     () => bookingBlockedDateSet(managedHolidays),
     [managedHolidays],

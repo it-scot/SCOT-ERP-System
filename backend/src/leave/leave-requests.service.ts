@@ -51,6 +51,7 @@ import {
   parseDateOnly,
   round4,
   todayInColombo,
+  utcDateKey,
 } from './leave-rules';
 
 const ADMIN_ROLES = new Set<Role>([Role.HR, Role.ADMIN_LOGISTICS, Role.DI]);
@@ -151,7 +152,11 @@ export class LeaveRequestsService {
       });
     }
     const applicant = await this.loadApplicant(dto.userId);
-    const parsed = this.parseCreateInput(dto, applicant);
+    const managedHolidayKeys = await this.loadManagedHolidayKeysForRange(
+      dto.startDate,
+      dto.endDate ?? dto.startDate,
+    );
+    const parsed = this.parseCreateInput(dto, applicant, managedHolidayKeys);
 
     await this.assertCreateRules(applicant, parsed);
     // Heal missing employee → department HOD link so the queue + notify work.
@@ -461,7 +466,37 @@ export class LeaveRequestsService {
     );
   }
 
-  private parseCreateInput(dto: CreateLeaveRequestDto, applicant: Applicant) {
+  private async loadManagedHolidayKeys(
+    start: Date,
+    end: Date,
+    client: PrismaService | TxClient = this.prisma,
+  ): Promise<Set<string>> {
+    const rows = await client.managedHoliday.findMany({
+      where: { date: { gte: start, lte: end } },
+      select: { date: true },
+    });
+    return new Set(rows.map((row) => utcDateKey(row.date)));
+  }
+
+  private async loadManagedHolidayKeysForRange(
+    startIso: string,
+    endIso: string,
+  ): Promise<Set<string>> {
+    try {
+      const start = parseDateOnly(startIso, 'startDate');
+      const end = parseDateOnly(endIso, 'endDate');
+      if (end.getTime() < start.getTime()) return new Set();
+      return await this.loadManagedHolidayKeys(start, end);
+    } catch {
+      return new Set();
+    }
+  }
+
+  private parseCreateInput(
+    dto: CreateLeaveRequestDto,
+    applicant: Applicant,
+    managedHolidayKeys?: ReadonlySet<string>,
+  ) {
     let startDate: Date;
     let endDate: Date;
     try {
@@ -476,6 +511,24 @@ export class LeaveRequestsService {
     }
 
     const type = dto.type;
+    if (
+      Boolean(dto.isHalfDay) &&
+      type !== LeaveType.CASUAL &&
+      type !== LeaveType.HALF_DAY
+    ) {
+      throw new BadRequestException(
+        'Half-day leave is only allowed for casual leave',
+      );
+    }
+    if (
+      dto.shortLeaveDuration &&
+      type !== LeaveType.CASUAL &&
+      type !== LeaveType.SHORT_LEAVE
+    ) {
+      throw new BadRequestException(
+        'Short leave is only allowed for casual leave',
+      );
+    }
     const isHalfDay = type === LeaveType.HALF_DAY ? true : Boolean(dto.isHalfDay);
     const shortLeaveDuration =
       type === LeaveType.SHORT_LEAVE ||
@@ -552,6 +605,7 @@ export class LeaveRequestsService {
       shortLeaveDuration,
       staffType: applicant.staffType,
       schedules: applicant.workSchedules,
+      managedHolidayKeys,
     });
 
     if (durationHours <= 0) {
@@ -578,6 +632,7 @@ export class LeaveRequestsService {
         shortLeaveDuration,
         staffType: applicant.staffType,
         schedules: applicant.workSchedules,
+        managedHolidayKeys,
       }),
       reason: dto.reason.trim(),
       attachmentUrl: dto.attachmentUrl?.trim() || null,
@@ -807,7 +862,10 @@ export class LeaveRequestsService {
       },
     });
 
-    const applicant = await this.loadApplicant(userId);
+    const [applicant, managedHolidayKeys] = await Promise.all([
+      this.loadApplicant(userId),
+      this.loadManagedHolidayKeys(yearStart, yearEnd),
+    ]);
     const pending = new Map<LeaveType, number>();
     for (const row of rows) {
       const hoursByYear = billedHoursByYear({
@@ -818,6 +876,7 @@ export class LeaveRequestsService {
         shortLeaveDuration: row.shortLeaveDuration,
         staffType: applicant.staffType,
         schedules: applicant.workSchedules,
+        managedHolidayKeys,
       });
       const hours = hoursByYear.get(year) ?? 0;
       if (hours <= 0) continue;
@@ -839,6 +898,11 @@ export class LeaveRequestsService {
     },
     applicant: Applicant,
   ) {
+    const managedHolidayKeys = await this.loadManagedHolidayKeys(
+      row.startDate,
+      row.endDate,
+      tx,
+    );
     const hoursByYear = billedHoursByYear({
       type: row.type,
       startDate: row.startDate,
@@ -847,6 +911,7 @@ export class LeaveRequestsService {
       shortLeaveDuration: row.shortLeaveDuration,
       staffType: applicant.staffType,
       schedules: applicant.workSchedules,
+      managedHolidayKeys,
     });
     const bucket = balanceBucket(row.type);
 
@@ -888,6 +953,11 @@ export class LeaveRequestsService {
     },
     applicant: Applicant,
   ) {
+    const managedHolidayKeys = await this.loadManagedHolidayKeys(
+      row.startDate,
+      row.endDate,
+      tx,
+    );
     const hoursByYear = billedHoursByYear({
       type: row.type,
       startDate: row.startDate,
@@ -896,6 +966,7 @@ export class LeaveRequestsService {
       shortLeaveDuration: row.shortLeaveDuration,
       staffType: applicant.staffType,
       schedules: applicant.workSchedules,
+      managedHolidayKeys,
     });
     const bucket = balanceBucket(row.type);
 

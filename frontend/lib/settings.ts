@@ -12,6 +12,7 @@ export type SystemSettings = {
   generatorLeadTimeHours: number;
   otherFacilityLeadTimeHours: number;
   classroomLeadTimeHours: number;
+  otConfirmationMinutes: number;
   updatedAt: string;
 };
 
@@ -27,12 +28,17 @@ export type UpdateSettingsPayload = {
   leavePolicyPdfUrl?: string | null;
   leavePolicyFileName?: string | null;
   campusLogoUrl?: string | null;
+  otConfirmationMinutes?: number;
   actorRole: Role;
 };
 
-export const DEFAULT_SETTINGS: Pick<SystemSettings, "maxPhotoSizeMB" | "maxDocumentSizeMB"> = {
+export const DEFAULT_SETTINGS: Pick<
+  SystemSettings,
+  "maxPhotoSizeMB" | "maxDocumentSizeMB" | "otConfirmationMinutes"
+> = {
   maxPhotoSizeMB: 2,
   maxDocumentSizeMB: 5,
+  otConfirmationMinutes: 20,
 };
 
 export function fetchSettings() {

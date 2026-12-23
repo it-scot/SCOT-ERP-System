@@ -41,12 +41,16 @@ export function AdminAttendancePanel({
   month,
   onYearChange,
   onMonthChange,
+  highlightDate,
+  highlightFocus,
 }: {
   year: number;
   years: number[];
   month: number;
   onYearChange: (year: number) => void;
   onMonthChange: (month: number) => void;
+  highlightDate?: string | null;
+  highlightFocus?: string | null;
 }) {
   const actor = useDashboardActor();
   const departmentsQuery = useDepartments();
@@ -387,6 +391,8 @@ export function AdminAttendancePanel({
             canAskReason={canAskReason}
             actorUserId={actor.user?.id}
             actorRole={actor.user?.role}
+            highlightDate={highlightDate}
+            highlightFocus={highlightFocus}
             emptyTitle="No attendance records match these filters"
             emptyHint="Try another department, employee, or month to see punch data."
           />

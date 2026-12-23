@@ -49,7 +49,7 @@ describe('computeDailyAttendance', () => {
     expect(result!.status).toBe(AttendanceStatus.LATE);
     expect(result!.lateMinutes).toBe(15);
     expect(result!.earlyLeaveMinutes).toBe(0);
-    expect(result!.otHours).toBe(1); // 65 min past 17:00 -> 2 x 0.5h blocks
+    expect(result!.otHours).toBe(0.5); // 35 min past 17:30 grace -> 1 x 0.5h block
     expect(result!.punches).toHaveLength(4);
     expect(result!.intermediateCount).toBe(2);
     expect(result!.workedMinutes).toBe(590); // 08:15 -> 18:05 = 9h 50m = 590m
@@ -80,5 +80,226 @@ describe('computeDailyAttendance', () => {
       now: new Date('2026-12-22T10:00:00+05:30'),
     });
     expect(onLeave?.status).toBe(AttendanceStatus.ON_LEAVE);
+  });
+
+  describe('OT confirmation logic based on punch intervals', () => {
+    it('treats a punch after shift end as TENTATIVE_OUT while within the confirmation interval', () => {
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:10:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 25,
+        now: new Date('2026-12-22T17:25:00+05:30'), // 15 min after 17:10 (< 25 min)
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.otStatus).toBe('TENTATIVE_OUT');
+      expect(result!.confirmedOutAt).toBeNull();
+      expect(result!.tentativeOutAt?.toISOString()).toBe(
+        new Date('2026-12-22T17:10:00+05:30').toISOString(),
+      );
+      expect(result!.otHours).toBe(0);
+    });
+
+    it('confirms out and stops OT when no punch arrives within the confirmation interval', () => {
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:35:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 25,
+        now: new Date('2026-12-22T18:05:00+05:30'), // 30 min after 17:35 (>= 25 min)
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.otStatus).toBe('CONFIRMED_OUT');
+      expect(result!.confirmedOutAt?.toISOString()).toBe(
+        new Date('2026-12-22T17:35:00+05:30').toISOString(),
+      );
+      expect(result!.tentativeOutAt).toBeNull();
+      expect(result!.otHours).toBe(0); // 17:35 is only 5 min past 30-min grace (17:30) -> 0h OT
+      expect(result!.isCurrentlyIn).toBe(false);
+    });
+
+    it('continues OT as STILL_WORKING when another punch arrives within the confirmation interval', () => {
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:10:00'), // tentative out
+          punch('3', '2026-12-22T17:25:00'), // 15 min later (<= 25 min) -> still working
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 25,
+        now: new Date('2026-12-22T18:05:00+05:30'),
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.otStatus).toBe('STILL_WORKING');
+      expect(result!.confirmedOutAt).toBeNull();
+      expect(result!.tentativeOutAt).toBeNull();
+      expect(result!.isCurrentlyIn).toBe(true);
+      expect(result!.otHours).toBe(0.5); // 18:05 - 17:30 (post-grace) = 35 min -> 0.5h live OT
+    });
+
+    it('confirms out on a subsequent punch after returning and credits full OT up to that punch', () => {
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:10:00'), // tentative out
+          punch('3', '2026-12-22T17:25:00'), // within 25m -> still working
+          punch('4', '2026-12-22T18:10:00'), // new tentative out
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 25,
+        now: new Date('2026-12-22T18:40:00+05:30'), // 30m after 18:10 -> confirmed out at 18:10
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.otStatus).toBe('CONFIRMED_OUT');
+      expect(result!.confirmedOutAt?.toISOString()).toBe(
+        new Date('2026-12-22T18:10:00+05:30').toISOString(),
+      );
+      expect(result!.otHours).toBe(0.5); // 40 min past 17:30 grace -> 0.5h
+    });
+
+    it('does not calculate further OT for punches arriving after a confirmed out', () => {
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T18:05:00'), // tentative out (35m past 17:30 grace -> 0.5h)
+          punch('3', '2026-12-22T19:00:00'), // 55 min later (> 25m) -> 18:05 was already confirmed out
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 25,
+        now: new Date('2026-12-22T19:30:00+05:30'),
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.otStatus).toBe('CONFIRMED_OUT');
+      expect(result!.confirmedOutAt?.toISOString()).toBe(
+        new Date('2026-12-22T18:05:00+05:30').toISOString(),
+      );
+      expect(result!.otHours).toBe(0.5); // frozen at 18:05 (0.5h), NOT 19:00 (1.5h)
+    });
+
+    it('applies the 30-min post-shift grace period and 30-min OT cycles across shift types', () => {
+      // Shift end 17:00, leave at 17:35 -> 5 min past 17:30 grace -> 0h OT
+      const withinFirstCycle = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:35:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        now: new Date('2026-12-22T18:00:00+05:30'),
+      });
+      expect(withinFirstCycle!.otConfirmationMinutes).toBe(20);
+      expect(withinFirstCycle!.otStatus).toBe('CONFIRMED_OUT');
+      expect(withinFirstCycle!.otHours).toBe(0);
+
+      // Shift end 17:00, leave at 18:24 -> 54 min past 17:30 grace -> 0.5h OT (17:30–18:00)
+      const oneCycle = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T18:24:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        now: new Date('2026-12-22T19:00:00+05:30'),
+      });
+      expect(oneCycle!.otHours).toBe(0.5);
+
+      // Shift end 17:30, leave at 18:35 -> 35 min past 18:00 grace -> 0.5h OT (18:00–18:30)
+      const shift530 = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:30:00'),
+          punch('2', '2026-12-22T18:35:00'),
+        ],
+        schedules: [
+          {
+            dayOfWeek: 2,
+            isWorking: true,
+            startTime: '08:30',
+            endTime: '17:30',
+          },
+        ],
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        now: new Date('2026-12-22T19:00:00+05:30'),
+      });
+      expect(shift530!.otHours).toBe(0.5);
+    });
+
+    it('respects a custom HR-configured confirmation interval', () => {
+      // With 15-min interval, 20-min gap confirms out at 17:10.
+      const strict = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:10:00'),
+          punch('3', '2026-12-22T17:30:00'), // 20 min gap
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 15,
+        now: new Date('2026-12-22T18:05:00+05:30'),
+      });
+      expect(strict!.otStatus).toBe('CONFIRMED_OUT');
+      expect(strict!.confirmedOutAt?.toISOString()).toBe(
+        new Date('2026-12-22T17:10:00+05:30').toISOString(),
+      );
+      expect(strict!.otHours).toBe(0);
+
+      // With 30-min interval, same 20-min gap keeps employee STILL_WORKING.
+      const relaxed = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T17:10:00'),
+          punch('3', '2026-12-22T17:30:00'), // 20 min gap <= 30 min
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        otConfirmationMinutes: 30,
+        now: new Date('2026-12-22T18:05:00+05:30'),
+      });
+      expect(relaxed!.otStatus).toBe('STILL_WORKING');
+      expect(relaxed!.otHours).toBe(0.5);
+    });
   });
 });

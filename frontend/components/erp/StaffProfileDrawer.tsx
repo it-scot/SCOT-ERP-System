@@ -208,6 +208,46 @@ export function StaffProfileDrawer({
                 </FieldGrid>
               </Section>
 
+              <Section icon={CalendarDays} title="Work schedule">
+                <div className="overflow-hidden rounded-xl border border-slate-200/80 dark:border-border">
+                  <table className="w-full font-sans text-sm text-slate-700 dark:text-slate-300">
+                    <thead className="bg-muted/60 text-left text-[11px] tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Day</th>
+                        <th className="px-3 py-2 font-medium">Hours</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(detail?.workSchedules ?? []).map((row) => (
+                        <tr key={row.id} className="border-t border-slate-200/80 dark:border-border">
+                          <td className="px-3 py-2">{WEEKDAY_LABELS[row.dayOfWeek] ?? row.dayOfWeek}</td>
+                          <td className="px-3 py-2 tabular-nums">
+                            {row.isWorking ? `${row.startTime} – ${row.endTime}` : "—"}
+                          </td>
+                          <td className="px-3 py-2">
+                            {row.isWorking ? (
+                              <StatusPill status="Active" />
+                            ) : (
+                              <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300">
+                                Off
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {!detail?.workSchedules?.length && (
+                        <tr>
+                          <td colSpan={3} className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                            No schedule on file
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Section>
+
               {canViewFull && (
                 <>
                   <Section icon={HeartHandshake} title="Emergency contact">
@@ -227,46 +267,6 @@ export function StaffProfileDrawer({
                   </Section>
 
                   {detail && <ExtendedEmployeeDetails user={detail} variant="drawer" />}
-
-                  <Section icon={CalendarDays} title="Work schedule">
-                    <div className="overflow-hidden rounded-xl border border-slate-200/80 dark:border-border">
-                      <table className="w-full font-sans text-sm text-slate-700 dark:text-slate-300">
-                        <thead className="bg-muted/60 text-left text-[11px] tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                          <tr>
-                            <th className="px-3 py-2 font-medium">Day</th>
-                            <th className="px-3 py-2 font-medium">Hours</th>
-                            <th className="px-3 py-2 font-medium">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(detail?.workSchedules ?? []).map((row) => (
-                            <tr key={row.id} className="border-t border-slate-200/80 dark:border-border">
-                              <td className="px-3 py-2">{WEEKDAY_LABELS[row.dayOfWeek] ?? row.dayOfWeek}</td>
-                              <td className="px-3 py-2 tabular-nums">
-                                {row.isWorking ? `${row.startTime} – ${row.endTime}` : "—"}
-                              </td>
-                              <td className="px-3 py-2">
-                                {row.isWorking ? (
-                                  <StatusPill status="Active" />
-                                ) : (
-                                  <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300">
-                                    Off
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                          {!detail?.workSchedules?.length && (
-                            <tr>
-                              <td colSpan={3} className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                                No schedule on file
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </Section>
 
                   <Section icon={Building2} title="Leave summary">
                     <div className="grid grid-cols-2 gap-3">

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
 import { useApplyLeave, useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
+import { useManagedHolidays } from "@/hooks/use-managed-holidays";
 import { useSettings } from "@/hooks/use-settings";
 import { assertTicketAttachmentFile, TICKET_ATTACHMENT_ACCEPT } from "@/lib/files";
 import {
@@ -58,6 +59,14 @@ export function ApplyLeaveForm({
   const requestsQuery = useMyLeaveRequests(userId);
   const apply = useApplyLeave(userId);
   const settingsQuery = useSettings();
+  const managedHolidaysQuery = useManagedHolidays({
+    from: `${year}-01-01`,
+    to: `${year + 1}-12-31`,
+  });
+  const managedHolidayKeys = useMemo(
+    () => new Set((managedHolidaysQuery.data ?? []).map((h) => h.date.slice(0, 10))),
+    [managedHolidaysQuery.data],
+  );
 
   const casualRemaining = balancesQuery.data
     ? remainingOf(balancesQuery.data.balances, "CASUAL")
@@ -158,6 +167,7 @@ export function ApplyLeaveForm({
         shift,
         existing: requestsQuery.data ?? [],
         schedules,
+        managedHolidayKeys,
         balances: balancesQuery.data?.balances,
         compOffRemaining,
       }),
@@ -169,6 +179,7 @@ export function ApplyLeaveForm({
       halfDayPeriod,
       isHalfDay,
       isShort,
+      managedHolidayKeys,
       reason,
       requestsQuery.data,
       schedules,
@@ -192,8 +203,18 @@ export function ApplyLeaveForm({
         isHalfDay,
         shortLeaveDuration,
         schedules,
+        managedHolidayKeys,
       }),
-    [endDate, isHalfDay, schedules, shortLeaveDuration, singleDay, startDate, type],
+    [
+      endDate,
+      isHalfDay,
+      managedHolidayKeys,
+      schedules,
+      shortLeaveDuration,
+      singleDay,
+      startDate,
+      type,
+    ],
   );
 
   const submit = async () => {

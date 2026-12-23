@@ -6,10 +6,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { AnnualLeaveBanner } from "@/components/erp/leave/AnnualLeaveBanner";
+import { AnnualLeaveSubmissionDialog } from "@/components/erp/leave/AnnualLeaveSubmissionDialog";
 import { ApplyLeaveDialog } from "@/components/erp/leave/ApplyLeaveDialog";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
 import { LeaveDrawer } from "@/components/erp/leave/LeaveDrawer";
 import { LeaveTable } from "@/components/erp/leave/LeaveTable";
+import { useMyAnnualLeavePlan } from "@/hooks/use-annual-leave-submission";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   useMyLeaveBalances,
@@ -30,11 +33,14 @@ export function LeaveWorkspace() {
   const detail = actor.detail;
   const year = new Date().getFullYear();
   const [applyOpen, setApplyOpen] = useState(false);
+  const [annualOpen, setAnnualOpen] = useState(false);
   const selectedId = searchParams.get("id");
   const applyFromUrl = searchParams.get("apply") === "1";
+  const annualFromUrl = searchParams.get("annual") === "1";
 
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
+  const annualPlanQuery = useMyAnnualLeavePlan(userId);
   const policiesQuery = usePolicies(userId, actor.user?.role ?? null, {
     status: "APPROVED",
   });
@@ -60,6 +66,10 @@ export function LeaveWorkspace() {
   useEffect(() => {
     if (applyFromUrl) setApplyOpen(true);
   }, [applyFromUrl]);
+
+  useEffect(() => {
+    if (annualFromUrl) setAnnualOpen(true);
+  }, [annualFromUrl]);
 
   const open = (row: LeaveRequest) => {
     router.push(`/leaves?id=${row.id}`);
@@ -101,6 +111,13 @@ export function LeaveWorkspace() {
 
       <LeaveBalanceStrip data={balancesQuery.data} loading={balancesQuery.isLoading} />
 
+      {annualPlanQuery.data && (
+        <AnnualLeaveBanner
+          plan={annualPlanQuery.data}
+          onOpen={() => setAnnualOpen(true)}
+        />
+      )}
+
       {!userId ? (
         <p className="rounded-2xl border border-slate-200/80 bg-white/90 p-6 text-sm text-slate-500 dark:border-border dark:bg-card/90">
           Sign-in identity is still loading.
@@ -131,6 +148,18 @@ export function LeaveWorkspace() {
           schedules={detail?.workSchedules}
           shift={detail?.shift}
           onClose={closeApply}
+        />
+      )}
+
+      {userId && annualPlanQuery.data && (
+        <AnnualLeaveSubmissionDialog
+          open={annualOpen}
+          onOpenChange={(next) => {
+            setAnnualOpen(next);
+            if (!next && annualFromUrl) router.replace("/leaves");
+          }}
+          userId={userId}
+          plan={annualPlanQuery.data}
         />
       )}
     </div>

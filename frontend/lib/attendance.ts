@@ -5,6 +5,7 @@ import type { StaffType, WorkSchedule } from "@/lib/users";
 export type AttendanceStatus = "PRESENT" | "LATE" | "ABSENT" | "ON_LEAVE" | "HOLIDAY";
 export type AttendanceSource = "BIOMETRIC" | "ERP";
 export type PunchDirection = "IN" | "OUT";
+export type OtConfirmationStatus = "NONE" | "STILL_WORKING" | "TENTATIVE_OUT" | "CONFIRMED_OUT";
 
 export type AttendancePunch = {
   id: string;
@@ -35,6 +36,7 @@ export type AttendanceRecord = {
   isDoubleOt: boolean;
   status: AttendanceStatus;
   isOffDayPunch: boolean;
+  isLeavePunch?: boolean;
   punches?: AttendancePunch[];
   sessions?: AttendanceSession[];
   intermediateCount?: number;
@@ -43,21 +45,32 @@ export type AttendanceRecord = {
   intermediateMinutes?: number;
   isCurrentlyIn?: boolean;
   offDayWorkApproved?: boolean;
+  otStatus?: OtConfirmationStatus;
+  confirmedOutAt?: string | null;
+  tentativeOutAt?: string | null;
+  otConfirmationMinutes?: number;
   needsOffDayReason?: boolean;
   needsIntermediateReason?: boolean;
   needsLateReason?: boolean;
   concerns?: AttendanceConcern[];
 };
 
-export type AttendanceConcernKind = "OFF_DAY_PUNCH" | "INTERMEDIATE_TIME" | "LATE_ARRIVAL";
+export type AttendanceConcernKind =
+  | "OFF_DAY_PUNCH"
+  | "INTERMEDIATE_TIME"
+  | "LATE_ARRIVAL"
+  | "LEAVE_PUNCH"
+  | "ABSENT";
 
 export type AttendanceConcern = {
   id: string;
   kind: AttendanceConcernKind;
   hrNote: string | null;
   askedAt: string;
+  askedByName?: string | null;
   employeeNote: string | null;
   submittedAt: string | null;
+  employeeName?: string | null;
 };
 
 export type OffDayWorkStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
@@ -144,6 +157,7 @@ export type AttendanceMonthResponse = {
     present: number;
     otHours: number;
     isOffDayPunch: boolean;
+  isLeavePunch?: boolean;
   }>;
   yearTrend: AttendanceYearTrend[];
 };

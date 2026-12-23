@@ -30,8 +30,9 @@ type SeedUser = {
   workEnd: string;
 };
 
-/** Through today so Staff Attendance (Nov 2026) has chart-ready sample data. */
-const SEED_END = new Date(2026, 10, 7);
+/** Through today so Staff Attendance & My Attendance always have current-month sample data. */
+const TODAY = new Date();
+const SEED_END = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate());
 const SEED_START = new Date(2025, 0, 1);
 
 /** Curated Nov 2026 outcomes so the status donut / trend charts look realistic. */

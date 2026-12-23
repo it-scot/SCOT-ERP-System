@@ -10,7 +10,9 @@ import { WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
 import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
+import { OtConfirmationSettings } from "@/components/erp/settings/OtConfirmationSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
+import { SriLankaHolidaySyncSettings } from "@/components/erp/settings/SriLankaHolidaySyncSettings";
 import { WorkingShiftsSettings } from "@/components/erp/settings/WorkingShiftsSettings";
 import {
   AlertDialog,
@@ -27,6 +29,7 @@ import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
 import {
   canManageBookingLeadTimes,
   canManageCampusLogo,
+  canManageOtSettings,
   canManageRoleLimits,
   canManageUploadLimits,
   canManageWorkingShifts,
@@ -58,6 +61,7 @@ export function UploadSettings() {
   const showLogo = canManageCampusLogo(view);
   const showRoleLimits = canManageRoleLimits(view);
   const showWorkingShifts = canManageWorkingShifts(view);
+  const showOtSettings = canManageOtSettings(view);
   const showAnySection = hasSettingsSections(view);
 
   useEffect(() => {
@@ -185,6 +189,22 @@ export function UploadSettings() {
       )}
 
       {showWorkingShifts && <WorkingShiftsSettings />}
+
+      {showOtSettings && (
+        <OtConfirmationSettings
+          actorView={view}
+          otConfirmationMinutes={
+            settingsQuery.data?.otConfirmationMinutes ??
+            DEFAULT_SETTINGS.otConfirmationMinutes
+          }
+          loading={settingsQuery.isLoading}
+          loadError={settingsQuery.isError}
+        />
+      )}
+
+      {(view === "HR" || view === "DI") && (
+        <SriLankaHolidaySyncSettings actorView={view} />
+      )}
 
       {showLeadTimes && (
         <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/75">

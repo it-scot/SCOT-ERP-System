@@ -18,6 +18,7 @@ import {
 } from './dto/create-holiday.dto';
 import { DeleteHolidayQueryDto } from './dto/delete-holiday-query.dto';
 import { FindHolidaysQueryDto } from './dto/find-holidays-query.dto';
+import { SyncSriLankaHolidaysDto } from './dto/sync-sri-lanka-holidays.dto';
 import { UpdateHolidayDto } from './dto/update-holiday.dto';
 import { HolidaysService } from './holidays.service';
 
@@ -41,6 +42,12 @@ export class HolidaysController {
   @HttpCode(HttpStatus.CREATED)
   createBulk(@Body() dto: CreateHolidaysBulkDto) {
     return this.holidays.createBulk(dto);
+  }
+
+  @Post('sync-sri-lanka')
+  @HttpCode(HttpStatus.OK)
+  syncSriLanka(@Body() dto: SyncSriLankaHolidaysDto) {
+    return this.holidays.syncSriLankaHolidays(dto);
   }
 
   @Patch(':id')

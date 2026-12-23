@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AttendanceWorkspace } from "@/components/erp/attendance/AttendanceWorkspace";
 
 export const metadata: Metadata = {
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function AttendancePage() {
-  return <AttendanceWorkspace />;
+  return (
+    <Suspense fallback={null}>
+      <AttendanceWorkspace />
+    </Suspense>
+  );
 }
