@@ -5,7 +5,11 @@ import { motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 
 const DotLottieReact = dynamic(
-  () => import("@lottiefiles/dotlottie-react").then((mod) => mod.DotLottieReact),
+  () =>
+    import("@lottiefiles/dotlottie-react").then((mod) => {
+      mod.setWasmUrl("/lottie/dotlottie-player.wasm");
+      return mod.DotLottieReact;
+    }),
   {
     ssr: false,
     loading: () => <div className="size-full animate-pulse rounded-2xl bg-muted/70" />,

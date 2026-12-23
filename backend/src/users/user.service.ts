@@ -655,6 +655,18 @@ export class UserService {
       where.role = filters.role;
     }
 
+    if (filters?.status) {
+      where.status = filters.status;
+    } else if (filters?.includeInactive === 'false') {
+      where.status = {
+        notIn: [
+          EmploymentStatus.RESIGNED,
+          EmploymentStatus.TERMINATED,
+          EmploymentStatus.DISMISSED,
+        ],
+      };
+    }
+
     if (filters?.search) {
       const search = filters.search.trim();
       where.OR = [
@@ -664,6 +676,28 @@ export class UserService {
         { fullName: { contains: search, mode: 'insensitive' } },
         { employeeId: { contains: search, mode: 'insensitive' } },
       ];
+    }
+
+    if (filters?.page !== undefined || filters?.limit !== undefined) {
+      const page = Math.max(1, filters.page ?? 1);
+      const limit = Math.min(100, Math.max(1, filters.limit ?? 20));
+      const [total, items] = await Promise.all([
+        this.prisma.user.count({ where }),
+        this.prisma.user.findMany({
+          where,
+          select: listSelect,
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
+      return {
+        items,
+        total,
+        page,
+        limit,
+        pageCount: Math.max(1, Math.ceil(total / limit)),
+      };
     }
 
     return this.prisma.user.findMany({

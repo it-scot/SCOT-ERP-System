@@ -90,19 +90,52 @@ export type NotificationList = {
 };
 
 export function fetchNotifications(userId: string) {
-  return apiGet<NotificationList>("/notifications", { userId });
+  return apiGet<NotificationList>("/notifications", { userId }, { actorUserId: userId });
 }
 
 export function markNotificationRead(id: string, userId: string) {
-  return apiPatch<AppNotification>(`/notifications/${id}/read`, { userId });
+  return apiPatch<AppNotification>(
+    `/notifications/${id}/read`,
+    { userId },
+    { actorUserId: userId },
+  );
 }
 
 export function markAllNotificationsRead(userId: string) {
-  return apiPatch<NotificationList>("/notifications/read-all", { userId });
+  return apiPatch<NotificationList>(
+    "/notifications/read-all",
+    { userId },
+    { actorUserId: userId },
+  );
+}
+
+export type NotificationEntityTarget = {
+  ticketId?: string;
+  leaveRequestId?: string;
+  taskId?: string;
+  interDeptRequestId?: string;
+  procurementRequestId?: string;
+  assetDocumentId?: string;
+  assetId?: string;
+  policyDocumentId?: string;
+  onboardingCandidateId?: string;
+};
+
+export function markEntityNotificationsRead(
+  userId: string,
+  target: NotificationEntityTarget,
+) {
+  return apiPatch<NotificationList>("/notifications/read-by-entity", target, {
+    actorUserId: userId,
+  });
 }
 
 export function clearReadNotifications(userId: string) {
-  return apiPatch<NotificationList>("/notifications/clear-read", { userId });
+  return apiPatch<NotificationList>(
+    "/notifications/clear-read",
+    { userId },
+    { actorUserId: userId },
+  );
 }
 
 export function isFeedbackNotification(type: NotificationType) {

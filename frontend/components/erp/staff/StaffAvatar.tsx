@@ -29,6 +29,7 @@ export function StaffAvatar({
 }) {
   const px = SIZE_PX[size];
   const src = imageUrl?.trim() || "";
+  const isInlineSrc = src.startsWith("data:") || src.startsWith("blob:");
 
   return (
     <span
@@ -40,15 +41,28 @@ export function StaffAvatar({
       aria-hidden={alt ? undefined : true}
     >
       {src ? (
-        <Image
-          src={src}
-          alt={alt ?? name}
-          width={px}
-          height={px}
-          loading="lazy"
-          unoptimized
-          className="size-full object-cover"
-        />
+        isInlineSrc ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={src}
+            alt={alt ?? name}
+            width={px}
+            height={px}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+          />
+        ) : (
+          <Image
+            src={src}
+            alt={alt ?? name}
+            width={px}
+            height={px}
+            loading="lazy"
+            unoptimized
+            className="size-full object-cover"
+          />
+        )
       ) : (
         <span className="leading-none">{initials(name)}</span>
       )}

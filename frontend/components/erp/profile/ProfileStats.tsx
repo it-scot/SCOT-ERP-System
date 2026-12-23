@@ -16,16 +16,30 @@ export function ProfileStats({ user }: { user: UserDetail }) {
   const balances = leaveQuery.data?.balances ?? [];
   const annual = pickBalance(balances, "ANNUAL");
   const casual = pickBalance(balances, "CASUAL");
-  const maternity = pickBalance(balances, "MATERNITY");
+  const parentalType =
+    user.gender === "FEMALE"
+      ? "MATERNITY"
+      : user.gender === "MALE"
+        ? "PATERNITY"
+        : null;
+  const parentalLabel =
+    parentalType === "MATERNITY"
+      ? "Maternity"
+      : parentalType === "PATERNITY"
+        ? "Paternity"
+        : null;
+  const parental = parentalType ? pickBalance(balances, parentalType) : undefined;
   const annualLeft = Math.max(0, annual?.remaining ?? 0);
   const casualLeft = Math.max(0, casual?.remaining ?? 0);
-  const otherLeft = Math.max(0, maternity?.remaining ?? 0);
+  const parentalLeft = Math.max(0, parental?.remaining ?? 0);
   const tenurePct = Math.min(100, Math.round((years / 10) * 100));
 
   const chartData = [
     { name: "Annual", value: annualLeft || 0.01, color: "#f4b700" },
     { name: "Casual", value: casualLeft || 0.01, color: "#224c94" },
-    { name: "Maternity", value: otherLeft || 0.01, color: "#071b3c" },
+    ...(parentalLabel
+      ? [{ name: parentalLabel, value: parentalLeft || 0.01, color: "#071b3c" }]
+      : []),
   ];
 
   return (
@@ -48,7 +62,12 @@ export function ProfileStats({ user }: { user: UserDetail }) {
         {leaveQuery.isLoading ? (
           <div className="mt-4 h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-muted" />
         ) : (
-          <div className="mt-3 grid min-w-0 grid-cols-3 gap-2">
+          <div
+            className={cn(
+              "mt-3 grid min-w-0 gap-2",
+              parentalLabel ? "grid-cols-3" : "grid-cols-2",
+            )}
+          >
             <LeaveMini
               label="Annual"
               leftLabel={formatLeaveDays(annualLeft)}
@@ -69,16 +88,18 @@ export function ProfileStats({ user }: { user: UserDetail }) {
                   : 0
               }
             />
-            <LeaveMini
-              label="Other"
-              leftLabel={formatLeaveDays(otherLeft)}
-              totalLabel={formatLeaveDays(maternity?.entitled ?? 0)}
-              pct={
-                (maternity?.entitled ?? 0) > 0
-                  ? Math.round((otherLeft / (maternity?.entitled ?? 1)) * 100)
-                  : 0
-              }
-            />
+            {parentalLabel && (
+              <LeaveMini
+                label={parentalLabel}
+                leftLabel={formatLeaveDays(parentalLeft)}
+                totalLabel={formatLeaveDays(parental?.entitled ?? 0)}
+                pct={
+                  (parental?.entitled ?? 0) > 0
+                    ? Math.round((parentalLeft / (parental?.entitled ?? 1)) * 100)
+                    : 0
+                }
+              />
+            )}
           </div>
         )}
       </StatCard>

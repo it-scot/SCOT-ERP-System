@@ -19,7 +19,7 @@ import {
   useReactivateUser,
   useUpdateUser,
   useUser,
-  useUsers,
+  useUsersPage,
 } from "@/hooks/use-users";
 import { canManageStaff, isAdminDashboard } from "@/lib/dashboard-view";
 import {
@@ -86,11 +86,16 @@ export function StaffDirectory() {
     null,
   );
 
+  const pageSize = layout === "cards" ? CARDS_PAGE_SIZE : TABLE_PAGE_SIZE;
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const { data: departments = [] } = useDepartments();
-  const usersQuery = useUsers({
+  const usersQuery = useUsersPage({
     search: debouncedSearch || undefined,
     departmentId: departmentId === "all" ? undefined : departmentId,
+    status: statusFilter === "all" ? undefined : statusFilter,
+    includeInactive: Boolean(canViewDeleted && showDeleted),
+    page,
+    limit: pageSize,
   });
   const detailQuery = useUser(selectedId);
   const editQuery = useUser(editingId);
@@ -99,13 +104,18 @@ export function StaffDirectory() {
   const deleteUser = useDeleteUser();
   const reactivateUser = useReactivateUser();
 
+  const pageItems = usersQuery.data?.items ?? [];
+  const totalStaff = usersQuery.data?.total ?? pageItems.length;
+  const pageCount = Math.max(1, usersQuery.data?.pageCount ?? 1);
+  const currentPage = Math.min(page, pageCount);
+
   const statusOptions = useMemo(() => {
     const base =
       canViewDeleted && showDeleted
         ? STAFF_FORM_STATUS_OPTIONS
         : STAFF_FORM_STATUS_OPTIONS.filter((s) => !INACTIVE_EMPLOYMENT_STATUSES.includes(s));
     const extras = new Set<EmploymentStatus>();
-    for (const user of usersQuery.data ?? []) {
+    for (const user of pageItems) {
       if (
         !base.includes(user.status) &&
         ((canViewDeleted && showDeleted) || !isInactiveStaff(user))
@@ -114,18 +124,10 @@ export function StaffDirectory() {
       }
     }
     return [...base, ...extras];
-  }, [canViewDeleted, showDeleted, usersQuery.data]);
-
-  const visibleUsers = useMemo(() => {
-    const all = usersQuery.data ?? [];
-    const activeFiltered =
-      canViewDeleted && showDeleted ? all : all.filter((user) => !isInactiveStaff(user));
-    if (statusFilter === "all") return activeFiltered;
-    return activeFiltered.filter((user) => user.status === statusFilter);
-  }, [canViewDeleted, showDeleted, statusFilter, usersQuery.data]);
+  }, [canViewDeleted, showDeleted, pageItems]);
 
   const sorted = useMemo(() => {
-    const copy = [...visibleUsers];
+    const copy = [...pageItems];
     copy.sort((a, b) => {
       const inactiveDelta = Number(isInactiveStaff(a)) - Number(isInactiveStaff(b));
       if (inactiveDelta !== 0) return inactiveDelta;
@@ -136,15 +138,12 @@ export function StaffDirectory() {
       return sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
     });
     return copy;
-  }, [visibleUsers, sortDir, sortKey]);
+  }, [pageItems, sortDir, sortKey]);
 
-  const pageSize = layout === "cards" ? CARDS_PAGE_SIZE : TABLE_PAGE_SIZE;
-  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const pageRows = sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pageRows = sorted;
   const selected =
     pageRows.find((row) => row.id === selectedId) ??
-    visibleUsers.find((row) => row.id === selectedId);
+    (detailQuery.data?.id === selectedId ? detailQuery.data : undefined);
   const selectedIsDeleted = selected ? isInactiveStaff(selected) : false;
   const canManageSelected = canManage && !selectedIsDeleted;
   const canReactivateSelected = canManage && selectedIsDeleted;
@@ -194,19 +193,21 @@ export function StaffDirectory() {
       <PageHeader eyebrow="People" title={canManage ? "Staff Management" : "Staff Directory"}>
         <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
           <span className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
-            {usersQuery.isLoading ? "Loading…" : `${sorted.length} staff`}
+            {usersQuery.isLoading ? "Loading…" : `${totalStaff} staff`}
           </span>
           {canManage && (
             <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => void handleExport()}
-                className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:w-auto cursor-pointer"
-              >
-                <Download className="size-3.5 shrink-0" />
-                {exporting ? "Exporting…" : "Export"}
-              </button>
+              {view === "HR" && (
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => void handleExport()}
+                  className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:w-auto cursor-pointer"
+                >
+                  <Download className="size-3.5 shrink-0" />
+                  {exporting ? "Exporting…" : "Export"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}

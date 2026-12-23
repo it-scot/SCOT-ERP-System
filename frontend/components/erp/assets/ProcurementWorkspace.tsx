@@ -19,6 +19,7 @@ import {
   useVerifyProcurement,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import type { ProcurementRequest, Quotation } from "@/lib/assets";
 
 export function ProcurementWorkspace({
@@ -38,6 +39,10 @@ export function ProcurementWorkspace({
   const removeQuotation = useDeleteQuotation();
 
   const focusRequestId = searchParams.get("request");
+  useAutoReadNotifications(
+    actorUserId,
+    focusRequestId ? { procurementRequestId: focusRequestId } : null,
+  );
   const procOpen = searchParams.get("new") === "1";
   const quoteId = searchParams.get("quote");
   const [editingQuote, setEditingQuote] = useState<{

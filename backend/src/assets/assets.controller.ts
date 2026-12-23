@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AssetDocumentsService } from './asset-documents.service';
 import { AssetsService } from './assets.service';
 import { AssignAssetDto } from './dto/assign-asset.dto';
@@ -33,6 +35,7 @@ import { UpdateAssetTypeDto } from './dto/update-asset-type.dto';
 import { UpdateRepairDto } from './dto/update-repair.dto';
 
 @Controller()
+@UseGuards(InternalWriteGuard)
 export class AssetsController {
   constructor(
     private readonly assets: AssetsService,

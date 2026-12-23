@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { ApplyLeaveForm } from "@/components/erp/leave/ApplyLeaveForm";
@@ -40,10 +41,11 @@ export function ApplyLeaveDialog({
   }, [open, onClose]);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -61,7 +63,7 @@ export function ApplyLeaveDialog({
             className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
             <MobileSheetHandle />
-            <div className="flex items-center justify-between border-b bg-card/95 px-5 py-4 backdrop-blur-md sm:px-6">
+            <div className="flex shrink-0 items-center justify-between border-b bg-card/95 px-5 py-4 backdrop-blur-md sm:px-6">
               <div>
                 <h2
                   id="apply-leave-title"
@@ -93,6 +95,7 @@ export function ApplyLeaveDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 }

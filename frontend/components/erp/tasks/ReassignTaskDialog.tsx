@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { EmployeeMultiSelect } from "@/components/erp/tasks/EmployeeMultiSelect";
@@ -63,11 +64,13 @@ export function ReassignTaskDialog({
     }
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[90] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+          className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -75,12 +78,13 @@ export function ReassignTaskDialog({
         >
           <motion.div
             role="dialog"
+            aria-modal="true"
             aria-labelledby="reassign-task-title"
             onClick={(event) => event.stopPropagation()}
             initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.98, y: 16, opacity: 0 }}
-            className="flex w-full max-w-md flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl"
+            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl dark:border-border"
           >
             <MobileSheetHandle />
             <div className="flex items-center justify-between border-b px-5 py-4">
@@ -104,13 +108,17 @@ export function ReassignTaskDialog({
                 <X className="size-4" />
               </button>
             </div>
-            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium">New employees</span>
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  New employees
+                </span>
                 <EmployeeMultiSelect
                   options={team.map((user) => ({
                     id: user.id,
                     fullName: user.fullName,
+                    firstName: user.firstName,
+                    lastName: user.lastName,
                     employeeId: user.employeeId,
                   }))}
                   value={assignedToIds}
@@ -119,19 +127,19 @@ export function ReassignTaskDialog({
                   placeholder="Select one or more employees"
                 />
                 {assignedToIds.length > 1 ? (
-                  <p className="font-sans text-[11px] text-slate-500">
+                  <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
                     Creates a separate assignment for each selected employee in this task
                     group.
                   </p>
                 ) : null}
-              </label>
+              </div>
             </div>
-            <div className="flex flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:gap-2 sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200/80 bg-muted/40 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-border sm:flex-row sm:justify-end sm:gap-2 sm:pb-3">
               <button
                 type="button"
                 onClick={close}
                 disabled={reassign.isPending}
-                className="h-9 rounded-lg border px-4 text-sm hover:bg-muted disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center rounded-xl border border-input bg-card px-4 text-sm font-medium hover:bg-muted disabled:opacity-60 sm:h-9 sm:w-auto sm:rounded-lg cursor-pointer"
               >
                 Cancel
               </button>
@@ -139,7 +147,7 @@ export function ReassignTaskDialog({
                 type="button"
                 pending={reassign.isPending}
                 onClick={() => submit()}
-                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium disabled:opacity-60"
+                className="btn-primary inline-flex h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-medium disabled:opacity-60 sm:h-9 sm:w-auto sm:rounded-lg cursor-pointer"
               >
                 {reassign.isPending
                   ? "Reassigning…"
@@ -151,6 +159,7 @@ export function ReassignTaskDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

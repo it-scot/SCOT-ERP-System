@@ -1,4 +1,52 @@
+import {
+  DASHBOARD_VIEW_KEY,
+  isDashboardView,
+  readStoredActorIds,
+} from "@/lib/dashboard-view";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
+const INTERNAL_API_SECRET = process.env.NEXT_PUBLIC_INTERNAL_API_SECRET?.trim() || "";
+
+let activeActor: { id: string; role: string } | null = null;
+
+/** Sync the active dashboard switcher actor so API requests carry verified actor headers. */
+export function setApiActor(actor: { id: string; role: string } | null) {
+  activeActor = actor;
+}
+
+function resolveActorHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (INTERNAL_API_SECRET) {
+    headers["x-api-secret"] = INTERNAL_API_SECRET;
+  }
+
+  let actorId = activeActor?.id;
+  let actorRole = activeActor?.role;
+
+  if (!actorId && typeof window !== "undefined") {
+    try {
+      const storedView = window.localStorage.getItem(DASHBOARD_VIEW_KEY);
+      const view = isDashboardView(storedView) ? storedView : "EMPLOYEE";
+      const ids = readStoredActorIds();
+      actorId = ids[view];
+      actorRole = view;
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  if (actorId) headers["x-actor-user-id"] = actorId;
+  if (actorRole) headers["x-actor-role"] = actorRole;
+  return headers;
+}
+
+export type PaginatedResponse<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  pageCount: number;
+};
 
 export class ApiError extends Error {
   status: number;
@@ -49,12 +97,18 @@ async function request<T>(
   options?: {
     params?: Record<string, string | undefined>;
     body?: unknown;
+    actorUserId?: string;
   },
 ): Promise<T> {
+  const actorHeaders = resolveActorHeaders();
+  if (options?.actorUserId) {
+    actorHeaders["x-actor-user-id"] = options.actorUserId;
+  }
   const response = await fetch(buildUrl(path, options?.params), {
     method,
     headers: {
       Accept: "application/json",
+      ...actorHeaders,
       ...(options?.body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -71,8 +125,12 @@ async function request<T>(
   return response.json() as Promise<T>;
 }
 
-export function apiGet<T>(path: string, params?: Record<string, string | undefined>) {
-  return request<T>("GET", path, { params });
+export function apiGet<T>(
+  path: string,
+  params?: Record<string, string | undefined>,
+  options?: { actorUserId?: string },
+) {
+  return request<T>("GET", path, { params, actorUserId: options?.actorUserId });
 }
 
 export function apiPost<T>(path: string, body: unknown) {
@@ -83,7 +141,10 @@ export function apiPost<T>(path: string, body: unknown) {
 export async function apiPostFormData<T>(path: string, formData: FormData): Promise<T> {
   const response = await fetch(buildUrl(path), {
     method: "POST",
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      ...resolveActorHeaders(),
+    },
     body: formData,
   });
 
@@ -98,8 +159,12 @@ export async function apiPostFormData<T>(path: string, formData: FormData): Prom
   return response.json() as Promise<T>;
 }
 
-export function apiPatch<T>(path: string, body: unknown) {
-  return request<T>("PATCH", path, { body });
+export function apiPatch<T>(
+  path: string,
+  body: unknown,
+  options?: { actorUserId?: string },
+) {
+  return request<T>("PATCH", path, { body, actorUserId: options?.actorUserId });
 }
 
 export function apiPut<T>(path: string, body: unknown) {

@@ -224,11 +224,6 @@ export function canManageCampusLogo(view: DashboardView) {
   return view === "DI";
 }
 
-/** Leave policy PDF — DI and HR Settings only. */
-export function canManageLeavePolicy(view: DashboardView) {
-  return view === "DI" || view === "HR";
-}
-
 /** Role headcount limits — DI and HR Settings. */
 export function canManageRoleLimits(view: DashboardView) {
   return view === "DI" || view === "HR";
@@ -264,7 +259,6 @@ export function hasSettingsSections(view: DashboardView) {
   return (
     canManageUploadLimits(view) ||
     canManageCampusLogo(view) ||
-    canManageLeavePolicy(view) ||
     canManageRoleLimits(view) ||
     canManageWorkingShifts(view) ||
     canManageBookingLeadTimes(view)

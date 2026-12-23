@@ -6,6 +6,7 @@ import { Search, Shield, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   fetchAssetBySeal,
@@ -54,10 +55,11 @@ export function SealSearchDialog({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[85] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -177,6 +179,7 @@ export function SealSearchDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 }

@@ -331,7 +331,7 @@ export async function downloadStaffImportTemplate(options: {
 }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "SCOT Campus ERP";
+  workbook.creator = "SCOT Campus UMS";
 
   const sheet = workbook.addWorksheet("Staff", {
     views: [{ state: "frozen", ySplit: 1 }],
@@ -959,7 +959,7 @@ function formatExportDate(value?: string | null) {
 export async function exportStaffToExcel(users: UserDetail[]) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "SCOT Campus ERP";
+  workbook.creator = "SCOT Campus UMS";
 
   const sheet = workbook.addWorksheet("Staff", {
     views: [{ state: "frozen", ySplit: 1 }],

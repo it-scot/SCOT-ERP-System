@@ -22,6 +22,11 @@ export type EmployeeOption = {
   employeeId: string | null;
 };
 
+function formatEmployeeLabel(option: EmployeeOption) {
+  const name = formatStaffCardName(option);
+  return option.employeeId ? `${name} · ${option.employeeId}` : name;
+}
+
 export function EmployeeMultiSelect({
   options,
   value,
@@ -66,18 +71,22 @@ export function EmployeeMultiSelect({
             <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
           </button>
         </PopoverTrigger>
-        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+        <PopoverContent
+          className="z-[120] w-[var(--radix-popover-trigger-width)] p-0"
+          align="start"
+        >
           <Command>
             <CommandInput placeholder="Search employee…" />
-            <CommandList>
+            <CommandList className="custom-scrollbar max-h-60">
               <CommandEmpty>No employees found.</CommandEmpty>
               <CommandGroup>
                 {options.map((option) => {
                   const checked = value.includes(option.id);
+                  const label = formatEmployeeLabel(option);
                   return (
                     <CommandItem
                       key={option.id}
-                      value={`${formatStaffCardName(option)} ${option.employeeId ?? ""}`}
+                      value={`${label} ${option.fullName}`}
                       onSelect={() => toggle(option.id)}
                     >
                       <Check
@@ -86,10 +95,11 @@ export function EmployeeMultiSelect({
                           checked ? "opacity-100" : "opacity-0",
                         )}
                       />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{formatStaffCardName(option)}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {formatStaffCardName(option)}
                         {option.employeeId ? (
-                          <span className="block truncate text-[11px] text-muted-foreground">
+                          <span className="font-normal text-muted-foreground">
+                            {" · "}
                             {option.employeeId}
                           </span>
                         ) : null}
@@ -105,22 +115,25 @@ export function EmployeeMultiSelect({
 
       {selected.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {selected.map((option) => (
-            <span
-              key={option.id}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-muted/60 px-2.5 py-1 text-[11px] dark:border-border"
-            >
-              {formatStaffCardName(option)}
-              <button
-                type="button"
-                onClick={() => toggle(option.id)}
-                className="hover:text-rose-600"
-                aria-label={`Remove ${formatStaffCardName(option)}`}
+          {selected.map((option) => {
+            const label = formatEmployeeLabel(option);
+            return (
+              <span
+                key={option.id}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-muted/60 px-2.5 py-1 text-xs text-slate-700 dark:border-border dark:text-slate-200"
               >
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
+                <span className="min-w-0 truncate">{label}</span>
+                <button
+                  type="button"
+                  onClick={() => toggle(option.id)}
+                  className="shrink-0 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
+                  aria-label={`Remove ${label}`}
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            );
+          })}
         </div>
       )}
     </div>

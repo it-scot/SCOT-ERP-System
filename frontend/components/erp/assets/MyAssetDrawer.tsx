@@ -31,6 +31,8 @@ import {
   DrawerSection,
 } from "@/components/erp/tasks/DrawerMeta";
 import { useAsset } from "@/hooks/use-assets";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import {
   ASSET_CONDITION_LABELS,
   ASSET_STATUS_LABELS,
@@ -51,7 +53,12 @@ export function MyAssetDrawer({
   const cached = useRef<Asset | null>(asset);
   if (asset) cached.current = asset;
   const display = asset ?? cached.current;
+  const actor = useDashboardActor();
   const open = Boolean(asset);
+  useAutoReadNotifications(
+    actor.user?.id ?? null,
+    open && display ? { assetId: display.id } : null,
+  );
   const detailQuery = useAsset(display?.id ?? null);
   const detail = detailQuery.data ?? display;
   if (!display || !detail) return null;

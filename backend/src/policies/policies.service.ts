@@ -3,7 +3,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import {
   EmploymentStatus,
@@ -100,13 +102,44 @@ const policyListSelect = {
   reviewedBy: policySelect.reviewedBy,
 } satisfies Prisma.PolicyDocumentSelect;
 
+const DEFAULT_POLICY_TYPES = ['HR Policy', 'Leave Policy'] as const;
+
 @Injectable()
-export class PoliciesService {
+export class PoliciesService implements OnModuleInit {
+  private readonly logger = new Logger(PoliciesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
   ) {}
+
+  async onModuleInit() {
+    try {
+      await this.ensureDefaultTypes();
+    } catch (error) {
+      this.logger.warn(
+        `Failed to ensure default policy types on startup: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async ensureDefaultTypes() {
+    for (const name of DEFAULT_POLICY_TYPES) {
+      await this.prisma.policyType.upsert({
+        where: { name },
+        update: { isActive: true },
+        create: { name, isActive: true },
+      });
+    }
+    const legacyAttendance = await this.prisma.policyType.findUnique({
+      where: { name: 'Attendance' },
+      select: { id: true, _count: { select: { policies: true } } },
+    });
+    if (legacyAttendance && legacyAttendance._count.policies === 0) {
+      await this.prisma.policyType.delete({ where: { id: legacyAttendance.id } });
+    }
+  }
 
   async listTypes() {
     return this.prisma.policyType.findMany({
@@ -156,6 +189,28 @@ export class PoliciesService {
       where.status = query.status;
     }
     if (query.typeId) where.typeId = query.typeId;
+
+    if (query.page !== undefined || query.limit !== undefined) {
+      const page = Math.max(1, query.page ?? 1);
+      const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+      const [total, items] = await Promise.all([
+        this.prisma.policyDocument.count({ where }),
+        this.prisma.policyDocument.findMany({
+          where,
+          select: policySelect,
+          orderBy: [{ type: { name: 'asc' } }, { version: 'desc' }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
+      return {
+        items,
+        total,
+        page,
+        limit,
+        pageCount: Math.max(1, Math.ceil(total / limit)),
+      };
+    }
 
     return this.prisma.policyDocument.findMany({
       where,
@@ -309,6 +364,26 @@ export class PoliciesService {
       message: `"${policy.title}" (v${policy.version}) was approved by ${formatPersonName(coo)}.`,
       policyDocumentId: policy.id,
     });
+
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        status: { in: ACTIVE_STATUSES },
+        id: { notIn: [coo.id, policy.uploadedById] },
+      },
+      select: { id: true },
+    });
+
+    if (recipients.length > 0) {
+      await this.notifications.createMany(
+        recipients.map((recipient) => ({
+          userId: recipient.id,
+          type: NotificationType.POLICY_APPROVED,
+          title: 'New policy released',
+          message: `A new policy "${policy.title}" (v${policy.version}) has been released. Please review it in Policies.`,
+          policyDocumentId: policy.id,
+        })),
+      );
+    }
 
     return updated;
   }

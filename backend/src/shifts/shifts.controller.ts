@@ -8,13 +8,16 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { CreateShiftDto } from './dto/create-shift.dto';
 import { FindShiftsQueryDto } from './dto/find-shifts-query.dto';
 import { UpdateShiftDto } from './dto/update-shift.dto';
 import { ShiftsService } from './shifts.service';
 
 @Controller('shifts')
+@UseGuards(InternalWriteGuard)
 export class ShiftsController {
   constructor(private readonly shifts: ShiftsService) {}
 

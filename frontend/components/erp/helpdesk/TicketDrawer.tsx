@@ -11,6 +11,7 @@ import { QueueBadge } from "@/components/erp/helpdesk/QueueBadge";
 import { TicketAssignPanel } from "@/components/erp/helpdesk/TicketAssignPanel";
 import { TicketChat } from "@/components/erp/helpdesk/TicketChat";
 import { TicketProgress } from "@/components/erp/helpdesk/TicketProgress";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import {
   useMarkTicketRead,
   useTicket,
@@ -59,6 +60,7 @@ export function TicketDrawer({
   if (ticket) cached.current = ticket;
   const row = ticket ?? cached.current;
   const open = Boolean(ticket);
+  useAutoReadNotifications(actorUserId, open && row ? { ticketId: row.id } : null);
   const detailQuery = useTicket(row?.id ?? null, actorUserId, actorRole);
   const updateStatus = useUpdateTicketStatus(actorUserId);
   const updateSolving = useUpdateSolvingType(actorUserId);

@@ -6,6 +6,7 @@ import {
   createPolicyType,
   fetchPendingPolicies,
   fetchPolicies,
+  fetchPoliciesPage,
   fetchPolicy,
   fetchPolicyTypes,
   fetchPolicyVersions,
@@ -21,6 +22,14 @@ export const policyKeys = {
   types: ["policies", "types"] as const,
   list: (actorUserId: string, status?: string, typeId?: string) =>
     ["policies", "list", actorUserId, status ?? "all", typeId ?? "all"] as const,
+  page: (
+    actorUserId: string,
+    page: number,
+    limit: number,
+    status?: string,
+    typeId?: string,
+  ) =>
+    ["policies", "page", actorUserId, page, limit, status ?? "all", typeId ?? "all"] as const,
   pending: (actorUserId: string) => ["policies", "pending", actorUserId] as const,
   detail: (id: string) => ["policies", "detail", id] as const,
   versions: (typeId: string, actorUserId: string) =>
@@ -53,7 +62,35 @@ export function usePolicies(
         typeId: filters?.typeId,
       }),
     enabled: Boolean(actorUserId && actorRole),
-    refetchInterval: 12_000,
+    refetchInterval: 30_000,
+  });
+}
+
+export function usePoliciesPage(
+  actorUserId: string | null | undefined,
+  actorRole: Role | null | undefined,
+  filters: { page: number; limit: number; status?: PolicyStatus; typeId?: string },
+) {
+  return useQuery({
+    queryKey: policyKeys.page(
+      actorUserId ?? "",
+      filters.page,
+      filters.limit,
+      filters.status,
+      filters.typeId,
+    ),
+    queryFn: () =>
+      fetchPoliciesPage({
+        actorUserId: actorUserId!,
+        actorRole: actorRole!,
+        status: filters.status,
+        typeId: filters.typeId,
+        page: filters.page,
+        limit: filters.limit,
+      }),
+    enabled: Boolean(actorUserId && actorRole),
+    refetchInterval: 30_000,
+    placeholderData: (previous) => previous,
   });
 }
 
@@ -65,7 +102,7 @@ export function usePendingPolicies(
     queryKey: policyKeys.pending(actorUserId ?? ""),
     queryFn: () => fetchPendingPolicies(actorUserId!, actorRole!),
     enabled: Boolean(actorUserId && actorRole === "COO"),
-    refetchInterval: 12_000,
+    refetchInterval: 30_000,
   });
 }
 

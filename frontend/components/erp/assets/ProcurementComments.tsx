@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import {
   assetKeys,
   useAddProcurementComment,
@@ -32,6 +33,10 @@ export function ProcurementComments({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(Boolean(defaultOpen));
   const [message, setMessage] = useState("");
+  useAutoReadNotifications(
+    actorUserId,
+    open ? { procurementRequestId: requestId } : null,
+  );
   // Always fetch so DI and Admin share the same thread (badge + polling even when collapsed).
   const commentsQuery = useProcurementComments(requestId);
   const addComment = useAddProcurementComment();

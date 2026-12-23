@@ -10,6 +10,7 @@ import {
   fetchSystemAdmins,
   fetchUser,
   fetchUsers,
+  fetchUsersPage,
   importStaffCsv,
   patchUserProfile,
   reactivateUser,
@@ -24,11 +25,13 @@ import {
   type UpdateProfilePayload,
   type UserDetail,
   type UsersFilters,
+  type UsersPageFilters,
 } from "@/lib/users";
 
 export const userKeys = {
   all: ["users"] as const,
   list: (filters?: UsersFilters) => ["users", "list", filters ?? {}] as const,
+  page: (filters: UsersPageFilters) => ["users", "page", filters] as const,
   systemAdmins: ["users", "system-admins"] as const,
   detail: (id: string) => ["users", "detail", id] as const,
   me: (email: string) => ["users", "me", email] as const,
@@ -46,6 +49,14 @@ export function useUsers(
     enabled: options?.enabled ?? true,
     // Staff picker / directory: reuse one list; filter client-side (no per-keystroke API).
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useUsersPage(filters: UsersPageFilters) {
+  return useQuery({
+    queryKey: userKeys.page(filters),
+    queryFn: () => fetchUsersPage(filters),
+    placeholderData: (previous) => previous,
   });
 }
 

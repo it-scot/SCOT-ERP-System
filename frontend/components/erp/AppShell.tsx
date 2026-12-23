@@ -250,20 +250,34 @@ function IdentityAvatar({
   imageUrl?: string | null;
 }) {
   const src = imageUrl?.trim() || "";
+  const isInlineSrc = src.startsWith("data:") || src.startsWith("blob:");
 
   return (
     <>
       <div className="relative shrink-0">
         <div className="relative grid size-9 place-items-center overflow-hidden rounded-full bg-gradient-navy text-xs font-semibold text-navy-foreground ring-1 ring-border/60 dark:ring-border">
           {src ? (
-            <Image
-              src={src}
-              alt={name}
-              width={36}
-              height={36}
-              className="size-9 object-cover"
-              unoptimized
-            />
+            isInlineSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={src}
+                alt={name}
+                width={36}
+                height={36}
+                loading="lazy"
+                decoding="async"
+                className="size-9 object-cover"
+              />
+            ) : (
+              <Image
+                src={src}
+                alt={name}
+                width={36}
+                height={36}
+                className="size-9 object-cover"
+                unoptimized
+              />
+            )
           ) : (
             initials
           )}

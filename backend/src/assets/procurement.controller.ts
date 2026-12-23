@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AddQuotationDto } from './dto/add-quotation.dto';
 import { AddQuotationsBatchDto } from './dto/add-quotations-batch.dto';
 import { CreateProcurementCommentDto } from './dto/create-procurement-comment.dto';
@@ -22,6 +24,7 @@ import { UpdateQuotationDto } from './dto/update-quotation.dto';
 import { ProcurementService } from './procurement.service';
 
 @Controller('procurement')
+@UseGuards(InternalWriteGuard)
 export class ProcurementController {
   constructor(private readonly procurement: ProcurementService) {}
 

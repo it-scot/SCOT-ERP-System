@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { useAssets } from "@/hooks/use-assets";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
@@ -88,6 +89,10 @@ export function RecruitmentWorkspace() {
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState("ALL");
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("id"));
+  useAutoReadNotifications(
+    actorUserId,
+    selectedId ? { onboardingCandidateId: selectedId } : null,
+  );
   const [inviteOpen, setInviteOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);

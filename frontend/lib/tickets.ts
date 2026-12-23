@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiGet, apiPatch, apiPost, type PaginatedResponse } from "@/lib/api";
 import { formatStaffCardName, type Role } from "@/lib/users";
 
 export type TicketCategory = "NETWORK" | "HARDWARE" | "SOFTWARE" | "ACCOUNT" | "OTHER";
@@ -301,6 +301,22 @@ export function fetchTickets(filters: TicketsFilters) {
     category: filters.category,
     sort: filters.sort,
     order: filters.order,
+  });
+}
+
+export function fetchTicketsPage(
+  filters: TicketsFilters & { page: number; limit: number },
+) {
+  return apiGet<PaginatedResponse<TicketListItem>>("/tickets", {
+    actorUserId: filters.actorUserId,
+    actorRole: filters.actorRole,
+    status: filters.status,
+    priority: filters.priority,
+    category: filters.category,
+    sort: filters.sort,
+    order: filters.order,
+    page: String(filters.page),
+    limit: String(filters.limit),
   });
 }
 

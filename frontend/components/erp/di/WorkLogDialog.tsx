@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -94,10 +95,11 @@ export function WorkLogDialog({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[80] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -115,7 +117,7 @@ export function WorkLogDialog({
             className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
             <MobileSheetHandle />
-            <div className="flex items-start justify-between border-b px-5 py-4">
+            <div className="flex shrink-0 items-start justify-between border-b px-5 py-4">
               <div>
                 <p className="font-sans text-xs font-medium tracking-wider text-steel uppercase dark:text-primary">
                   Digital Infrastructure
@@ -229,6 +231,7 @@ export function WorkLogDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 }

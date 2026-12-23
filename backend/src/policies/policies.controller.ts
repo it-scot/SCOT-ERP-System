@@ -6,7 +6,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { ActorQueryDto } from './dto/actor-query.dto';
 import { ApprovePolicyDto } from './dto/approve-policy.dto';
 import { CreatePolicyDto } from './dto/create-policy.dto';
@@ -16,6 +18,7 @@ import { RejectPolicyDto } from './dto/reject-policy.dto';
 import { PoliciesService } from './policies.service';
 
 @Controller('policies')
+@UseGuards(InternalWriteGuard)
 export class PoliciesController {
   constructor(private readonly policies: PoliciesService) {}
 

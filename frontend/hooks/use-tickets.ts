@@ -9,6 +9,7 @@ import {
   fetchTicketBoard,
   fetchTicketSummary,
   fetchTickets,
+  fetchTicketsPage,
   markTicketRead,
   sendTicketMessage,
   submitTicketFeedback,
@@ -30,6 +31,8 @@ import type { Role } from "@/lib/users";
 export const ticketKeys = {
   all: ["tickets"] as const,
   list: (filters: TicketsFilters) => ["tickets", "list", filters] as const,
+  page: (filters: TicketsFilters & { page: number; limit: number }) =>
+    ["tickets", "page", filters] as const,
   detail: (id: string, actorUserId: string) => ["tickets", "detail", id, actorUserId] as const,
   summary: (actorUserId: string) => ["tickets", "summary", actorUserId] as const,
   board: (actorUserId: string) => ["tickets", "board", actorUserId] as const,
@@ -74,7 +77,21 @@ export function useTickets(filters: TicketsFilters | null) {
     queryKey: ticketKeys.list(filters ?? { actorUserId: "", actorRole: "EMPLOYEE" }),
     queryFn: () => fetchTickets(filters!),
     enabled: Boolean(filters?.actorUserId && filters.actorRole),
-    refetchInterval: 8_000,
+    refetchInterval: 25_000,
+  });
+}
+
+export function useTicketsPage(
+  filters: (TicketsFilters & { page: number; limit: number }) | null,
+) {
+  return useQuery({
+    queryKey: ticketKeys.page(
+      filters ?? { actorUserId: "", actorRole: "EMPLOYEE", page: 1, limit: 20 },
+    ),
+    queryFn: () => fetchTicketsPage(filters!),
+    enabled: Boolean(filters?.actorUserId && filters.actorRole),
+    refetchInterval: 25_000,
+    placeholderData: (previous) => previous,
   });
 }
 
@@ -87,7 +104,7 @@ export function useTicket(
     queryKey: ticketKeys.detail(id ?? "", actorUserId ?? ""),
     queryFn: () => fetchTicket(id!, actorUserId!, actorRole!),
     enabled: Boolean(id && actorUserId && actorRole),
-    refetchInterval: 3_000,
+    refetchInterval: 15_000,
   });
 }
 
@@ -96,7 +113,7 @@ export function useTicketBoard(actorUserId: string | null, actorRole: Role | nul
     queryKey: ticketKeys.board(actorUserId ?? ""),
     queryFn: () => fetchTicketBoard(actorUserId!, actorRole!),
     enabled: Boolean(actorUserId && actorRole),
-    refetchInterval: 10_000,
+    refetchInterval: 25_000,
   });
 }
 
@@ -117,7 +134,7 @@ export function useTicketSummary(actorUserId: string | null, actorRole: Role | n
     queryKey: ticketKeys.summary(actorUserId ?? ""),
     queryFn: () => fetchTicketSummary(actorUserId!, actorRole!),
     enabled: Boolean(actorUserId && actorRole === "DI"),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 }
 

@@ -1,4 +1,11 @@
-import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData } from "@/lib/api";
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPostFormData,
+  type PaginatedResponse,
+} from "@/lib/api";
 
 export type Role =
   | "EMPLOYEE"
@@ -376,7 +383,14 @@ export function formatStaffHeaderName(user: {
 export type UsersFilters = {
   departmentId?: string;
   role?: Role;
+  status?: EmploymentStatus;
+  includeInactive?: boolean;
   search?: string;
+};
+
+export type UsersPageFilters = UsersFilters & {
+  page: number;
+  limit: number;
 };
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -577,7 +591,27 @@ export function fetchUsers(filters?: UsersFilters) {
   return apiGet<UserListItem[]>("/users", {
     departmentId: filters?.departmentId,
     role: filters?.role,
+    status: filters?.status,
+    includeInactive:
+      filters?.includeInactive === undefined
+        ? undefined
+        : String(filters.includeInactive),
     search: filters?.search,
+  });
+}
+
+export function fetchUsersPage(filters: UsersPageFilters) {
+  return apiGet<PaginatedResponse<UserListItem>>("/users", {
+    departmentId: filters.departmentId,
+    role: filters.role,
+    status: filters.status,
+    includeInactive:
+      filters.includeInactive === undefined
+        ? undefined
+        : String(filters.includeInactive),
+    search: filters.search,
+    page: String(filters.page),
+    limit: String(filters.limit),
   });
 }
 

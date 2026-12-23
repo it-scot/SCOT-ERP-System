@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardList, Pencil, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/erp/AppShell";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { WorkLogDialog } from "@/components/erp/di/WorkLogDialog";
@@ -175,7 +176,8 @@ export function WorkLogWorkspace() {
       )}
 
       {pendingDelete && actorUserId && (
-        <div className="fixed inset-0 z-[85] grid place-items-end bg-navy/40 p-0 sm:place-items-center sm:p-4 dark:bg-black/60">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70">
           <div className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl">
             <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden>
               <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
@@ -212,6 +214,7 @@ export function WorkLogWorkspace() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

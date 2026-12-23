@@ -3,7 +3,7 @@ import { UploadSettings } from "@/components/erp/settings/UploadSettings";
 
 export const metadata: Metadata = {
   title: "Settings",
-  description: "Configure upload limits, booking lead times, and the campus leave policy for SCOT Campus ERP.",
+  description: "Configure upload limits, booking lead times, role limits, and working shifts for SCOT Campus UMS.",
 };
 
 export default function SettingsPage() {

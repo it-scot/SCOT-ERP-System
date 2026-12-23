@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import {
   CreateHolidayDto,
   CreateHolidaysBulkDto,
@@ -20,6 +22,7 @@ import { UpdateHolidayDto } from './dto/update-holiday.dto';
 import { HolidaysService } from './holidays.service';
 
 @Controller('holidays')
+@UseGuards(InternalWriteGuard)
 export class HolidaysController {
   constructor(private readonly holidays: HolidaysService) {}
 

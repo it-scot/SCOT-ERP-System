@@ -5,6 +5,7 @@ import { ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { DatePicker } from "@/components/ui/date-picker";
 import type { RepairRecord } from "@/lib/assets";
@@ -72,10 +73,11 @@ export function ApplyScotSealDialog({
   };
 
   return (
-    <AnimatePresence>
-      {open && repair && (
-        <motion.div
-          className="fixed inset-0 z-[85] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+    <ModalPortal>
+      <AnimatePresence>
+        {open && repair && (
+          <motion.div
+            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -86,11 +88,11 @@ export function ApplyScotSealDialog({
             initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.98, y: 16, opacity: 0 }}
-            className="flex w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:rounded-2xl dark:border-border"
+            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl dark:border-border"
             onClick={(event) => event.stopPropagation()}
           >
             <MobileSheetHandle />
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-4 py-3 sm:px-5 sm:py-4 dark:border-border">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200/80 px-4 py-3 sm:px-5 sm:py-4 dark:border-border">
               <div>
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="size-4 text-steel dark:text-gold" />
@@ -170,6 +172,7 @@ export function ApplyScotSealDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 }

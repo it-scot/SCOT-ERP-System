@@ -13,10 +13,23 @@ const inter = Inter({
   display: "swap",
 });
 
+function resolveMetadataBase(): URL {
+  const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (raw) {
+    try {
+      return new URL(raw);
+    } catch {
+      // Fall back to local development origin if env var is malformed
+    }
+  }
+  return new URL("http://localhost:3000");
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: {
-    default: "SCOT Campus ERP",
-    template: "%s — SCOT Campus ERP",
+    default: "SCOT Campus UMS",
+    template: "%s — SCOT Campus UMS",
   },
   description: "UMS for SCOT Campus staff, HR, assets and IT support.",
   // favicon.ico + apple-icon.png in /app are picked up by the App Router file convention.
@@ -26,20 +39,20 @@ export const metadata: Metadata = {
     apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
-    title: "SCOT Campus ERP",
+    title: "SCOT Campus UMS",
     description: "UMS for SCOT Campus staff, HR, assets and IT support.",
     images: [
       {
         url: "/opengraph-image.jpg",
         width: 1200,
         height: 630,
-        alt: "SCOT Campus ERP",
+        alt: "SCOT Campus UMS",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "SCOT Campus ERP",
+    title: "SCOT Campus UMS",
     description: "UMS for SCOT Campus staff, HR, assets and IT support.",
     images: ["/opengraph-image.jpg"],
   },
