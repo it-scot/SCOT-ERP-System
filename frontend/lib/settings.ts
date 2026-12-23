@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: Pick<
 > = {
   maxPhotoSizeMB: 2,
   maxDocumentSizeMB: 5,
-  otConfirmationMinutes: 25,
+  otConfirmationMinutes: 20,
 };
 
 export function fetchSettings() {

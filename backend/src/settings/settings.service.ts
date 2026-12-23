@@ -48,7 +48,7 @@ export class SettingsService {
         generatorLeadTimeHours: DEFAULT_GENERATOR_LEAD_TIME_HOURS,
         otherFacilityLeadTimeHours: DEFAULT_OTHER_FACILITY_LEAD_TIME_HOURS,
         classroomLeadTimeHours: DEFAULT_CLASSROOM_LEAD_TIME_HOURS,
-        otConfirmationMinutes: 25,
+        otConfirmationMinutes: 20,
       },
     });
   }

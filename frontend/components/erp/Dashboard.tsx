@@ -278,7 +278,7 @@ export function Dashboard() {
   const offDayWorkApproved = Boolean(todayAttendanceQuery.data?.offDayWorkApproved);
   const closedOffDay = Boolean(isOffDay) && !offDayWorkApproved;
 
-  const otConfirmationMinutes = todayRecord?.otConfirmationMinutes ?? 25;
+  const otConfirmationMinutes = todayRecord?.otConfirmationMinutes ?? 20;
   const tentativeOutDate = todayRecord?.tentativeOutAt
     ? new Date(todayRecord.tentativeOutAt)
     : null;

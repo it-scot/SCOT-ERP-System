@@ -195,6 +195,25 @@ export class AnnualLeaveSubmissionService {
         );
         notifiedCount = employees.length;
       }
+    } else if (!isOpen && existing?.isOpen) {
+      const employees = await this.prisma.user.findMany({
+        where: {
+          isSystemAdmin: false,
+          status: { in: ACTIVE_EMPLOYMENT_STATUSES },
+        },
+        select: { id: true },
+      });
+      if (employees.length > 0) {
+        await this.notifications.createMany(
+          employees.map((emp) => ({
+            userId: emp.id,
+            type: NotificationType.ANNUAL_LEAVE_SUBMISSION_OPENED,
+            title: `${dto.targetYear} Annual Leave Submission Closed`,
+            message: `Annual leave submission for ${dto.targetYear} is now closed.`,
+          })),
+        );
+        notifiedCount = employees.length;
+      }
     }
 
     return {

@@ -97,9 +97,25 @@ export function newsCardClass(item: CampusNewsItem, today: string) {
   return newsFadeClass(newsAgeDays(item.publishedAt, today));
 }
 
+export function isMarketingHod(
+  user:
+    | {
+        role: Role;
+        department?: { name?: string | null; code?: string | null } | null;
+      }
+    | null
+    | undefined,
+) {
+  if (!user || user.role !== "HOD") return false;
+  const name = user.department?.name?.trim().toLowerCase() ?? "";
+  const code = user.department?.code?.trim().toUpperCase() ?? "";
+  return name.includes("marketing") || code === "MKT";
+}
+
 export function newsPublisherDepartment(role: Role | undefined, fallback?: string | null) {
   if (role === "HR") return "HR Department";
   if (role === "DI") return "Digital Infrastructure";
   if (role === "ADMIN_LOGISTICS") return "Admin Department";
+  if (role === "HOD") return "Marketing Department";
   return fallback?.trim() || "SCOT Campus";
 }

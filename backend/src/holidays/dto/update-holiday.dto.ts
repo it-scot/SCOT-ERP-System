@@ -1,4 +1,4 @@
-import { ManagedHolidayType, Role } from '@prisma/client';
+import { HolidayAudience, ManagedHolidayType, Role } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -38,6 +38,10 @@ export class UpdateHolidayDto {
   @IsOptional()
   @IsEnum(ManagedHolidayType)
   type?: ManagedHolidayType;
+
+  @IsOptional()
+  @IsEnum(HolidayAudience)
+  audience?: HolidayAudience;
 
   @IsOptional()
   @IsBoolean()

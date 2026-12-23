@@ -9,7 +9,7 @@ export type OtConfirmationStatus =
   | 'TENTATIVE_OUT'
   | 'CONFIRMED_OUT';
 
-export const DEFAULT_OT_CONFIRMATION_MINUTES = 25;
+export const DEFAULT_OT_CONFIRMATION_MINUTES = 20;
 
 export type AttendancePunchDto = {
   id: string;
@@ -64,6 +64,7 @@ export type ScheduleEntry = {
 
 const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000; // Asia/Colombo UTC+05:30
 const DOUBLE_TAP_WINDOW_MS = 60_000; // ignore accidental duplicate punch within 60s
+const OT_GRACE_MINUTES = 30;
 const OT_CYCLE_MINUTES = 30;
 
 /** Convert a Date into `YYYY-MM-DD` in Asia/Colombo time. */
@@ -426,16 +427,18 @@ export function computeDailyAttendance(input: {
     intervalMinutes: otConfirmationMinutes,
   });
 
-  // OT credited in 30-min (0.5h) cycles after shift end (or full worked hours on off-day).
+  // OT credited in 30-min (0.5h) cycles after a 30-min post-shift grace period
+  // (or full worked hours on an off-day).
   // After a confirmed out, OT stops at `confirmedOutAt` and further punches do not add OT.
   let otHours = 0;
   if (isOffDayPunch) {
     otHours = Math.floor(workedMinutes / OT_CYCLE_MINUTES) * 0.5;
   } else if (otEval.effectiveOtEndTime !== null) {
     const otEndMins = toColomboMinutes(otEval.effectiveOtEndTime);
-    if (otEndMins > shiftEndMins) {
+    const otStartMins = shiftEndMins + OT_GRACE_MINUTES;
+    if (otEndMins > otStartMins) {
       otHours =
-        Math.floor((otEndMins - shiftEndMins) / OT_CYCLE_MINUTES) * 0.5;
+        Math.floor((otEndMins - otStartMins) / OT_CYCLE_MINUTES) * 0.5;
     }
   }
 

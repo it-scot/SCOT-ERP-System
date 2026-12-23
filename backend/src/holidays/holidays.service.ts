@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ManagedHolidayType, Prisma, Role } from '@prisma/client';
+import { HolidayAudience, ManagedHolidayType, Prisma, Role } from '@prisma/client';
 import { colomboDayBounds } from '../bookings/booking-rules';
 import { formatPersonName } from '../common/person-name';
 import { statutoryHolidaysForYear } from '../hr/holidays';
@@ -20,6 +20,7 @@ const holidaySelect = {
   date: true,
   name: true,
   type: true,
+  audience: true,
   disableBooking: true,
   note: true,
   createdById: true,
@@ -108,6 +109,7 @@ export class HolidaysService {
           date: this.dateOnly(entry.date),
           name: entry.name,
           type: ManagedHolidayType.PUBLIC_HOLIDAY,
+          audience: HolidayAudience.ALL_STAFF,
           disableBooking: false,
           note: 'Synced from Sri Lanka public holiday calendar',
           createdById: dto.actorUserId,
@@ -145,6 +147,7 @@ export class HolidaysService {
         date: this.dateOnly(dto.date),
         name: dto.name,
         type: dto.type,
+        audience: dto.audience ?? HolidayAudience.ALL_STAFF,
         disableBooking: dto.disableBooking,
         note: dto.note ?? null,
         createdById: dto.actorUserId,
@@ -169,6 +172,7 @@ export class HolidaysService {
             date: this.dateOnly(item.date),
             name: item.name,
             type: item.type,
+            audience: item.audience ?? HolidayAudience.ALL_STAFF,
             disableBooking: item.disableBooking,
             note: item.note ?? null,
             createdById: dto.actorUserId,
@@ -196,6 +200,7 @@ export class HolidaysService {
         ...(dto.date ? { date: this.dateOnly(dto.date) } : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.audience !== undefined ? { audience: dto.audience } : {}),
         ...(dto.disableBooking !== undefined
           ? { disableBooking: dto.disableBooking }
           : {}),
@@ -278,6 +283,7 @@ export class HolidaysService {
       date: this.dateKey(row.date),
       name: row.name,
       type: row.type,
+      audience: row.audience,
       disableBooking: row.disableBooking,
       note: row.note,
       createdById: row.createdById,

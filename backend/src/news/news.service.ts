@@ -23,6 +23,7 @@ const DEPARTMENT_LABEL: Partial<Record<Role, string>> = {
   [Role.HR]: 'HR Department',
   [Role.DI]: 'Digital Infrastructure',
   [Role.ADMIN_LOGISTICS]: 'Admin Department',
+  [Role.HOD]: 'Marketing Department',
 };
 
 const newsSelect = {
@@ -148,10 +149,38 @@ export class NewsService {
   }
 
   private async assertPublisher(actorUserId: string, actorRole: Role) {
+    if (actorRole === Role.HOD) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: {
+          id: true,
+          role: true,
+          email: true,
+          status: true,
+          isSystemAdmin: true,
+          department: { select: { name: true, code: true } },
+        },
+      });
+      const isMarketingDept =
+        Boolean(user?.department?.name?.trim().toLowerCase().includes('marketing')) ||
+        user?.department?.code?.trim().toUpperCase() === 'MKT';
+      const isInactive =
+        !user ||
+        user.status === 'RESIGNED' ||
+        user.status === 'TERMINATED' ||
+        user.status === 'DISMISSED';
+      if (!user || user.role !== Role.HOD || isInactive || !isMarketingDept) {
+        throw new ForbiddenException(
+          'Only HR, Digital Infrastructure, Admin, and Marketing HOD can publish news',
+        );
+      }
+      return user;
+    }
+
     const allowed = PUBLISHER_EMAILS[actorRole];
     if (!allowed) {
       throw new ForbiddenException(
-        'Only HR, Digital Infrastructure, and Admin can publish news',
+        'Only HR, Digital Infrastructure, Admin, and Marketing HOD can publish news',
       );
     }
     const user = await this.prisma.user.findUnique({
@@ -165,7 +194,7 @@ export class NewsService {
       !allowed.includes(user.email.toLowerCase())
     ) {
       throw new ForbiddenException(
-        'Only HR, Digital Infrastructure, and Admin can publish news',
+        'Only HR, Digital Infrastructure, Admin, and Marketing HOD can publish news',
       );
     }
     return user;

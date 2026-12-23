@@ -431,10 +431,29 @@ function SidebarNav({
   );
 }
 
+function AppFooter() {
+  return (
+    <footer className="sticky bottom-0 z-20 border-t border-slate-200/80 bg-white/90 px-4 py-2 text-center text-xs font-normal text-slate-600 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/90 dark:text-slate-300">
+      Design and Developed By The{" "}
+      <span className="font-bold text-[#60A5FA]">
+        Digital Infrastructure
+      </span>{" "}
+      Department
+    </footer>
+  );
+}
+
 /** Public pages (for example /bookings/public) skip the staff shell, its data hooks, and its role redirects. */
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  if (isPublicRoute(path)) return <>{children}</>;
+  if (isPublicRoute(path)) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <div className="flex-1">{children}</div>
+        <AppFooter />
+      </div>
+    );
+  }
   return <StaffShell>{children}</StaffShell>;
 }
 
@@ -681,6 +700,7 @@ function StaffShell({ children }: { children: ReactNode }) {
         >
           {children}
         </motion.main>
+        <AppFooter />
       </div>
     </div>
   );

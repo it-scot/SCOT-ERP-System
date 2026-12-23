@@ -756,8 +756,8 @@ model SystemSettings {
   otherFacilityLeadTimeHours  Int @default(2)
   /// Hours ahead a classroom must be booked. Default 0 (no lead time).
   classroomLeadTimeHours      Int @default(0)
-  /// Minutes to wait after a post-shift punch before confirming out and stopping OT. Default 25.
-  otConfirmationMinutes       Int @default(25)
+  /// Minutes to wait after a post-shift punch before confirming out and stopping OT. Default 20.
+  otConfirmationMinutes       Int @default(20)
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
@@ -1467,12 +1467,19 @@ enum ManagedHolidayType {
   EVENT
 }
 
+enum HolidayAudience {
+  ALL_STAFF
+  ACADEMIC
+  NON_ACADEMIC
+}
+
 model ManagedHoliday {
   id             String             @id @default(cuid())
   /// Calendar day stored as UTC midnight for YYYY-MM-DD.
   date           DateTime           @db.Date
   name           String
   type           ManagedHolidayType
+  audience       HolidayAudience    @default(ALL_STAFF)
   disableBooking Boolean            @default(false)
   note           String?
   createdBy      User               @relation("ManagedHolidayCreator", fields: [createdById], references: [id])

@@ -9,6 +9,7 @@ import { BookingMonthCalendar } from "@/components/erp/bookings/BookingMonthCale
 import { useMyBookings } from "@/hooks/use-bookings";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useManagedHolidays } from "@/hooks/use-managed-holidays";
+import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
 import {
   addDateKey,
   addMonthsKey,
@@ -87,9 +88,10 @@ export function OverviewBookingCalendar() {
     () =>
       (managedHolidaysQuery.data ?? []).filter(
         (holiday) =>
-          holiday.type === "COMPANY_DECLARED" || holiday.type === "EVENT",
+          (holiday.type === "COMPANY_DECLARED" || holiday.type === "EVENT") &&
+          isHolidayVisibleForStaff(holiday, user),
       ),
-    [managedHolidaysQuery.data],
+    [managedHolidaysQuery.data, user],
   );
 
   const loading = Boolean(userId) && mineQuery.isLoading;
