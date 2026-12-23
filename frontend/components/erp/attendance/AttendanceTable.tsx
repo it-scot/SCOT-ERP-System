@@ -64,7 +64,7 @@ export function AttendanceTable({
   const [page, setPage] = useState(1);
   const [detailView, setDetailView] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("date");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<NoteDialog | null>(null);
   const [noteText, setNoteText] = useState("");
@@ -74,7 +74,14 @@ export function AttendanceTable({
   const submitNote = useSubmitAttendanceNote();
 
   const sorted = useMemo(() => {
-    const copy = [...records];
+    const copy = records.filter((row) => {
+      if (row.status !== "HOLIDAY") return true;
+      return (
+        Boolean(row.checkIn) ||
+        Boolean(row.checkOut) ||
+        (row.punches?.length ?? 0) > 0
+      );
+    });
     copy.sort((a, b) => {
       if (sortKey === "name") {
         const left = staffName(a);
@@ -124,7 +131,7 @@ export function AttendanceTable({
     if (sortKey === key) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
     else {
       setSortKey(key);
-      setSortDir(key === "date" ? "asc" : "desc");
+      setSortDir(key === "name" ? "asc" : "desc");
     }
     setPage(1);
   };
@@ -287,6 +294,8 @@ export function AttendanceTable({
                 const offDayConcern = concerns.find((item) => item.kind === "OFF_DAY_PUNCH");
                 const intermediateConcern = concerns.find((item) => item.kind === "INTERMEDIATE_TIME");
                 const lateConcern = concerns.find((item) => item.kind === "LATE_ARRIVAL");
+                const leavePunchConcern = concerns.find((item) => item.kind === "LEAVE_PUNCH");
+                const absentConcern = concerns.find((item) => item.kind === "ABSENT");
                 const pendingNote = concerns.find((item) => !item.submittedAt);
                 const intermediateMins = row.intermediateMinutes ?? row.breakMinutes ?? 0;
                 const needsLateReason = row.needsLateReason ?? row.lateMinutes > 0;
@@ -302,8 +311,12 @@ export function AttendanceTable({
                         "border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30",
                         row.isOffDayPunch &&
                           "bg-amber-50/90 hover:bg-amber-50 dark:bg-amber-950/35 dark:hover:bg-amber-950/45 border-l-4 border-l-[#f4b700]",
-                        row.needsIntermediateReason &&
+                        row.isLeavePunch &&
                           !row.isOffDayPunch &&
+                          "bg-violet-50/85 hover:bg-violet-50 dark:bg-violet-950/35 dark:hover:bg-violet-950/45 border-l-4 border-l-violet-500",
+                        (row.needsIntermediateReason || row.status === "ABSENT") &&
+                          !row.isOffDayPunch &&
+                          !row.isLeavePunch &&
                           "bg-rose-50/80 hover:bg-rose-50 dark:bg-rose-950/30 dark:hover:bg-rose-950/40 border-l-4 border-l-rose-400",
                         isHighlighted &&
                           "bg-amber-50/95 ring-2 ring-inset ring-[#f4b700] dark:bg-amber-950/50",
@@ -325,6 +338,16 @@ export function AttendanceTable({
                         {row.isOffDayPunch && (
                           <p className="font-sans text-[11px] font-medium text-amber-700 dark:text-amber-300">
                             Punch on non-working day
+                          </p>
+                        )}
+                        {row.isLeavePunch && (
+                          <p className="font-sans text-[11px] font-medium text-violet-700 dark:text-violet-300">
+                            Punched on approved leave
+                          </p>
+                        )}
+                        {row.status === "ABSENT" && (
+                          <p className="font-sans text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                            Absent without leave
                           </p>
                         )}
                         {row.needsIntermediateReason && (
@@ -431,6 +454,24 @@ export function AttendanceTable({
                               className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-2.5 font-sans text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80"
                             >
                               Ask late reason
+                            </button>
+                          ) : null}
+                          {canAskReason && row.isLeavePunch && !leavePunchConcern ? (
+                            <button
+                              type="button"
+                              onClick={() => openAsk(row, "LEAVE_PUNCH")}
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-violet-200 bg-violet-50 px-2.5 font-sans text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200 dark:hover:bg-violet-950/80"
+                            >
+                              Ask leave punch reason
+                            </button>
+                          ) : null}
+                          {canAskReason && row.status === "ABSENT" && !absentConcern ? (
+                            <button
+                              type="button"
+                              onClick={() => openAsk(row, "ABSENT")}
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-2.5 font-sans text-xs font-medium text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200 dark:hover:bg-rose-950/80"
+                            >
+                              Ask absent reason
                             </button>
                           ) : null}
                           {canSubmitNote && pendingNote ? (
@@ -706,6 +747,8 @@ export function AttendanceTable({
 function concernKindLabel(kind: AttendanceConcernKind) {
   if (kind === "OFF_DAY_PUNCH") return "Off-day punch";
   if (kind === "LATE_ARRIVAL") return "Late arrival";
+  if (kind === "LEAVE_PUNCH") return "Punched on approved leave";
+  if (kind === "ABSENT") return "Absent without leave";
   return "Intermediate out time";
 }
 

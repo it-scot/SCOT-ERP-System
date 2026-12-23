@@ -12,6 +12,7 @@ import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadT
 import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
 import { OtConfirmationSettings } from "@/components/erp/settings/OtConfirmationSettings";
 import { RoleLimitsSettings } from "@/components/erp/settings/RoleLimitsSettings";
+import { SriLankaHolidaySyncSettings } from "@/components/erp/settings/SriLankaHolidaySyncSettings";
 import { WorkingShiftsSettings } from "@/components/erp/settings/WorkingShiftsSettings";
 import {
   AlertDialog,
@@ -199,6 +200,10 @@ export function UploadSettings() {
           loading={settingsQuery.isLoading}
           loadError={settingsQuery.isError}
         />
+      )}
+
+      {(view === "HR" || view === "DI") && (
+        <SriLankaHolidaySyncSettings actorView={view} />
       )}
 
       {showLeadTimes && (

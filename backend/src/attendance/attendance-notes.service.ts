@@ -441,6 +441,12 @@ export class AttendanceNotesService {
     if (kind === AttendanceConcernKind.LATE_ARRIVAL) {
       return 'late arrival';
     }
+    if (kind === AttendanceConcernKind.LEAVE_PUNCH) {
+      return 'punching in on an approved leave day';
+    }
+    if (kind === AttendanceConcernKind.ABSENT) {
+      return 'absence without approved leave';
+    }
     return 'intermediate out time over 20 minutes';
   }
 

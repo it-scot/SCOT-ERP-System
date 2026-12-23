@@ -81,6 +81,21 @@ export function updateManagedHoliday(id: string, payload: ManagedHolidayUpdatePa
   return apiPatch<ManagedHoliday>(`/holidays/${id}`, payload);
 }
 
+export type SyncSriLankaHolidaysResult = {
+  year: number;
+  total: number;
+  added: number;
+  skipped: number;
+};
+
+export function syncSriLankaHolidays(body: {
+  actorRole: "HR" | "DI";
+  actorUserId: string;
+  year: number;
+}) {
+  return apiPost<SyncSriLankaHolidaysResult>("/holidays/sync-sri-lanka", body);
+}
+
 export function deleteManagedHoliday(
   id: string,
   params: { actorRole: "HR"; actorUserId: string },

@@ -5,6 +5,7 @@ import {
   createManagedHolidaysBulk,
   deleteManagedHoliday,
   fetchManagedHolidays,
+  syncSriLankaHolidays,
   updateManagedHoliday,
   type ManagedHolidayBulkPayload,
   type ManagedHolidayUpdatePayload,
@@ -90,6 +91,16 @@ export function useDeleteManagedHoliday() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not delete holiday");
+    },
+  });
+}
+
+export function useSyncSriLankaHolidays() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: syncSriLankaHolidays,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: managedHolidayKeys.all });
     },
   });
 }

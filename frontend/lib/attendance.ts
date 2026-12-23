@@ -36,6 +36,7 @@ export type AttendanceRecord = {
   isDoubleOt: boolean;
   status: AttendanceStatus;
   isOffDayPunch: boolean;
+  isLeavePunch?: boolean;
   punches?: AttendancePunch[];
   sessions?: AttendanceSession[];
   intermediateCount?: number;
@@ -54,7 +55,12 @@ export type AttendanceRecord = {
   concerns?: AttendanceConcern[];
 };
 
-export type AttendanceConcernKind = "OFF_DAY_PUNCH" | "INTERMEDIATE_TIME" | "LATE_ARRIVAL";
+export type AttendanceConcernKind =
+  | "OFF_DAY_PUNCH"
+  | "INTERMEDIATE_TIME"
+  | "LATE_ARRIVAL"
+  | "LEAVE_PUNCH"
+  | "ABSENT";
 
 export type AttendanceConcern = {
   id: string;
@@ -151,6 +157,7 @@ export type AttendanceMonthResponse = {
     present: number;
     otHours: number;
     isOffDayPunch: boolean;
+  isLeavePunch?: boolean;
   }>;
   yearTrend: AttendanceYearTrend[];
 };

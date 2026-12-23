@@ -7,10 +7,12 @@ import {
 import { ManagedHolidayType, Prisma, Role } from '@prisma/client';
 import { colomboDayBounds } from '../bookings/booking-rules';
 import { formatPersonName } from '../common/person-name';
+import { statutoryHolidaysForYear } from '../hr/holidays';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateHolidayDto, CreateHolidaysBulkDto } from './dto/create-holiday.dto';
 import type { FindHolidaysQueryDto } from './dto/find-holidays-query.dto';
 import type { HolidayItemDto } from './dto/holiday-item.dto';
+import type { SyncSriLankaHolidaysDto } from './dto/sync-sri-lanka-holidays.dto';
 import type { UpdateHolidayDto } from './dto/update-holiday.dto';
 
 const holidaySelect = {
@@ -77,6 +79,48 @@ export class HolidaysService {
       orderBy: { date: 'asc' },
     });
     return rows.map((row) => this.dateKey(row.date));
+  }
+
+  /** Sync Sri Lanka public & Poya holidays for `year` into managed_holidays, skipping existing dates. */
+  async syncSriLankaHolidays(dto: SyncSriLankaHolidaysDto) {
+    if (dto.actorRole !== Role.HR && dto.actorRole !== Role.DI) {
+      throw new ForbiddenException('Only HR or DI can sync Sri Lanka holidays');
+    }
+    const entries = statutoryHolidaysForYear(dto.year);
+    if (entries.length === 0) {
+      throw new BadRequestException(
+        `No Sri Lanka public holiday calendar data available for ${dto.year}`,
+      );
+    }
+
+    const start = this.dateOnly(`${dto.year}-01-01`);
+    const end = this.dateOnly(`${dto.year}-12-31`);
+    const existing = await this.prisma.managedHoliday.findMany({
+      where: { date: { gte: start, lte: end } },
+      select: { date: true },
+    });
+    const existingKeys = new Set(existing.map((row) => this.dateKey(row.date)));
+
+    const toInsert = entries.filter((entry) => !existingKeys.has(entry.date));
+    if (toInsert.length > 0) {
+      await this.prisma.managedHoliday.createMany({
+        data: toInsert.map((entry) => ({
+          date: this.dateOnly(entry.date),
+          name: entry.name,
+          type: ManagedHolidayType.PUBLIC_HOLIDAY,
+          disableBooking: false,
+          note: 'Synced from Sri Lanka public holiday calendar',
+          createdById: dto.actorUserId,
+        })),
+      });
+    }
+
+    return {
+      year: dto.year,
+      total: entries.length,
+      added: toInsert.length,
+      skipped: entries.length - toInsert.length,
+    };
   }
 
   async assertSlotsBookable(starts: Date[]) {

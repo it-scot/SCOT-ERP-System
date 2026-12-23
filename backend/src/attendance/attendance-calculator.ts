@@ -40,6 +40,7 @@ export type ComputedAttendanceRecord = {
   isDoubleOt: boolean;
   status: AttendanceStatus;
   isOffDayPunch: boolean;
+  isLeavePunch: boolean;
   punches: AttendancePunchDto[];
   sessions: AttendanceSessionDto[];
   intermediateCount: number;
@@ -459,6 +460,7 @@ export function computeDailyAttendance(input: {
     isDoubleOt: input.isHoliday && otHours > 0,
     status,
     isOffDayPunch,
+    isLeavePunch: Boolean(input.isOnApprovedLeave),
     punches,
     sessions,
     intermediateCount,
@@ -515,6 +517,7 @@ function emptyRecord(
     isDoubleOt: false,
     status,
     isOffDayPunch: false,
+    isLeavePunch: false,
     punches: [],
     sessions: [],
     intermediateCount: 0,

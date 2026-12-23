@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AttendanceStatus, LeaveStatus, Prisma, Role } from '@prisma/client';
+import { isStatutoryHoliday } from '../hr/holidays';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceNotesService } from './attendance-notes.service';
 import {
@@ -144,7 +145,9 @@ export class AttendanceService {
             rawPunches: punchesByDay.get(dateKey) ?? [],
             schedules: user.workSchedules,
             isOnApprovedLeave: leaveSet.has(dateKey),
-            isHoliday: holidaySet.has(dateKey),
+            isHoliday:
+              holidaySet.has(dateKey) ||
+              isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
             isOffDayWorkApproved: approvedOffDays.has(`${userId}|${dateKey}`),
             otConfirmationMinutes,
             now,
@@ -422,7 +425,9 @@ export class AttendanceService {
               rawPunches,
               schedules: person.workSchedules,
               isOnApprovedLeave: leavesByUser.get(person.id)?.has(dateKey) ?? false,
-              isHoliday: holidaySet.has(dateKey),
+              isHoliday:
+              holidaySet.has(dateKey) ||
+              isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
               isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${dateKey}`),
               otConfirmationMinutes,
               now,
@@ -632,7 +637,9 @@ export class AttendanceService {
           rawPunches: bio.rows,
           schedules: user.workSchedules,
           isOnApprovedLeave: Boolean(leave),
-          isHoliday: Boolean(holiday),
+          isHoliday:
+            Boolean(holiday) ||
+            isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
           isOffDayWorkApproved: flags.offDayWorkApproved,
           otConfirmationMinutes,
           now,
@@ -767,7 +774,9 @@ export class AttendanceService {
             rawPunches,
             schedules: person.workSchedules,
             isOnApprovedLeave: onLeaveSet.has(person.id),
-            isHoliday: Boolean(holiday),
+            isHoliday:
+            Boolean(holiday) ||
+            isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
             isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${todayKey}`),
             otConfirmationMinutes,
             now,
@@ -994,6 +1003,7 @@ function enrichPrismaRecord(row: {
 
   return {
     ...row,
+    isLeavePunch: false,
     punches,
     sessions,
     intermediateCount: 0,
@@ -1074,7 +1084,9 @@ function computeYearTrendFromBiometric(input: {
         rawPunches: input.punchesByDay.get(dateKey) ?? [],
         schedules: input.schedules,
         isOnApprovedLeave: input.leaveSet.has(dateKey),
-        isHoliday: input.holidaySet.has(dateKey),
+        isHoliday:
+          input.holidaySet.has(dateKey) ||
+          isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
         isOffDayWorkApproved: input.approvedOffDays.has(
           `${input.userId}|${dateKey}`,
         ),
