@@ -234,6 +234,11 @@ export function canManageWorkingShifts(view: DashboardView) {
   return view === "HR";
 }
 
+/** OT punch confirmation interval — HR Settings only. */
+export function canManageOtSettings(view: DashboardView) {
+  return view === "HR";
+}
+
 /** Campus holiday calendar (HR-managed, shown on Bookings Month view) — HR only. */
 export function canManageCampusHolidays(view: DashboardView) {
   return view === "HR";
@@ -261,6 +266,7 @@ export function hasSettingsSections(view: DashboardView) {
     canManageCampusLogo(view) ||
     canManageRoleLimits(view) ||
     canManageWorkingShifts(view) ||
+    canManageOtSettings(view) ||
     canManageBookingLeadTimes(view)
   );
 }

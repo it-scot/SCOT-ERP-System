@@ -305,6 +305,19 @@ export function isAttendanceNotification(type: NotificationType) {
   );
 }
 
+/** Extract YYYY-MM-DD from an attendance notification message and build a deep link. */
+export function attendanceNotificationHref(
+  message: string | null | undefined,
+  focus?: number,
+) {
+  const params = new URLSearchParams();
+  const match = message?.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (match?.[1]) params.set("date", match[1]);
+  if (focus) params.set("focus", String(focus));
+  const qs = params.toString();
+  return qs ? `/attendance?${qs}` : "/attendance";
+}
+
 /** Warranty expiry alerts go to DI; open the IT asset drawer. */
 export function assetWarrantyNotificationHref(assetId: string | null | undefined) {
   if (!assetId) return "/assets";

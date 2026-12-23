@@ -17,6 +17,7 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   assetWarrantyNotificationHref,
+  attendanceNotificationHref,
   helpdeskTicketHref,
   interDeptNotificationHref,
   isAssetWarrantyNotification,
@@ -188,7 +189,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       return;
                     }
                     if (isAttendanceNotification(item.type)) {
-                      router.push("/attendance");
+                      router.push(attendanceNotificationHref(item.message, Date.now()));
                       return;
                     }
                     if (item.onboardingCandidateId || isOnboardingNotification(item.type)) {

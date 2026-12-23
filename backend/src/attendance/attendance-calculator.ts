@@ -3,6 +3,14 @@ import { RawBiometricPunch } from './biometric-db.service';
 
 export type PunchDirection = 'IN' | 'OUT';
 
+export type OtConfirmationStatus =
+  | 'NONE'
+  | 'STILL_WORKING'
+  | 'TENTATIVE_OUT'
+  | 'CONFIRMED_OUT';
+
+export const DEFAULT_OT_CONFIRMATION_MINUTES = 25;
+
 export type AttendancePunchDto = {
   id: string;
   time: string;
@@ -40,6 +48,10 @@ export type ComputedAttendanceRecord = {
   intermediateMinutes: number;
   isCurrentlyIn: boolean;
   offDayWorkApproved: boolean;
+  otStatus: OtConfirmationStatus;
+  confirmedOutAt: Date | null;
+  tentativeOutAt: Date | null;
+  otConfirmationMinutes: number;
 };
 
 export type ScheduleEntry = {
@@ -177,6 +189,133 @@ function buildSessions(
   return { sessions, workedMinutes, breakMinutes: 0, isCurrentlyIn };
 }
 
+export type OtConfirmationResult = {
+  status: OtConfirmationStatus;
+  confirmedOutAt: Date | null;
+  tentativeOutAt: Date | null;
+  effectiveOtEndTime: Date | null;
+  hasPostShiftPunch: boolean;
+};
+
+/**
+ * Evaluate post-shift punches using the confirmation interval rule:
+ * 1. First punch after shift end is treated as a tentative out.
+ * 2. Wait `intervalMinutes` (default 25 min).
+ * 3. If another punch arrives within the interval, the employee is still working — continue OT.
+ * 4. If no punch arrives within the interval, confirm the out and stop OT at that tentative punch.
+ * 5. After a confirmed out, do not calculate further OT.
+ */
+export function evaluatePostShiftOt(input: {
+  punches: AttendancePunchDto[];
+  shiftEndMins: number;
+  isToday: boolean;
+  isOffDayPunch: boolean;
+  now: Date;
+  intervalMinutes?: number;
+}): OtConfirmationResult {
+  const intervalMinutes =
+    Number.isFinite(input.intervalMinutes) && (input.intervalMinutes ?? 0) >= 1
+      ? Math.round(input.intervalMinutes!)
+      : DEFAULT_OT_CONFIRMATION_MINUTES;
+  const intervalMs = intervalMinutes * 60_000;
+
+  if (input.punches.length === 0 || input.isOffDayPunch) {
+    return {
+      status: 'NONE',
+      confirmedOutAt: null,
+      tentativeOutAt: null,
+      effectiveOtEndTime: null,
+      hasPostShiftPunch: false,
+    };
+  }
+
+  // First punch of the day is always First IN; only subsequent punches at/after shift end can be tentative outs.
+  const postShift = input.punches
+    .slice(1)
+    .filter((p) => toColomboMinutes(new Date(p.time)) >= input.shiftEndMins);
+
+  if (postShift.length === 0) {
+    if (input.isToday && toColomboMinutes(input.now) >= input.shiftEndMins) {
+      return {
+        status: 'STILL_WORKING',
+        confirmedOutAt: null,
+        tentativeOutAt: null,
+        effectiveOtEndTime: null,
+        hasPostShiftPunch: false,
+      };
+    }
+    return {
+      status: 'NONE',
+      confirmedOutAt: null,
+      tentativeOutAt: null,
+      effectiveOtEndTime: null,
+      hasPostShiftPunch: false,
+    };
+  }
+
+  let tentative: Date | null = null;
+  for (let i = 0; i < postShift.length; i += 1) {
+    const punchTime = new Date(postShift[i].time);
+    if (!tentative) {
+      tentative = punchTime;
+    } else {
+      const gapMs = punchTime.getTime() - tentative.getTime();
+      if (gapMs <= intervalMs) {
+        // Another punch arrived within the interval -> still working, continue OT.
+        tentative = null;
+      } else {
+        // No punch arrived within the interval -> out confirmed at `tentative`, stop OT.
+        return {
+          status: 'CONFIRMED_OUT',
+          confirmedOutAt: tentative,
+          tentativeOutAt: null,
+          effectiveOtEndTime: tentative,
+          hasPostShiftPunch: true,
+        };
+      }
+    }
+  }
+
+  if (tentative) {
+    const elapsedMs = input.now.getTime() - tentative.getTime();
+    if (!input.isToday || elapsedMs >= intervalMs) {
+      return {
+        status: 'CONFIRMED_OUT',
+        confirmedOutAt: tentative,
+        tentativeOutAt: null,
+        effectiveOtEndTime: tentative,
+        hasPostShiftPunch: true,
+      };
+    }
+    return {
+      status: 'TENTATIVE_OUT',
+      confirmedOutAt: null,
+      tentativeOutAt: tentative,
+      effectiveOtEndTime: tentative,
+      hasPostShiftPunch: true,
+    };
+  }
+
+  const lastPostShift = new Date(postShift[postShift.length - 1].time);
+  if (input.isToday) {
+    return {
+      status: 'STILL_WORKING',
+      confirmedOutAt: null,
+      tentativeOutAt: null,
+      effectiveOtEndTime: input.now.getTime() > lastPostShift.getTime() ? input.now : lastPostShift,
+      hasPostShiftPunch: true,
+    };
+  }
+
+  return {
+    status: 'CONFIRMED_OUT',
+    confirmedOutAt: lastPostShift,
+    tentativeOutAt: null,
+    effectiveOtEndTime: lastPostShift,
+    hasPostShiftPunch: true,
+  };
+}
+
 /**
  * Compute a single employee's daily attendance record for a given `dateKey`
  * (`YYYY-MM-DD` in Asia/Colombo) from raw biometric punches, shift schedule,
@@ -190,9 +329,15 @@ export function computeDailyAttendance(input: {
   isOnApprovedLeave: boolean;
   isHoliday: boolean;
   isOffDayWorkApproved?: boolean;
+  otConfirmationMinutes?: number;
   now?: Date;
 }): ComputedAttendanceRecord | null {
   const now = input.now ?? new Date();
+  const otConfirmationMinutes =
+    Number.isFinite(input.otConfirmationMinutes) &&
+    (input.otConfirmationMinutes ?? 0) >= 1
+      ? Math.round(input.otConfirmationMinutes!)
+      : DEFAULT_OT_CONFIRMATION_MINUTES;
   const todayKey = toColomboDateKey(now);
   const isToday = input.dateKey === todayKey;
   const [y, m, d] = input.dateKey.split('-').map(Number);
@@ -211,13 +356,31 @@ export function computeDailyAttendance(input: {
   // No punches on this day
   if (punches.length === 0) {
     if (input.isHoliday) {
-      return emptyRecord(input.userId, input.dateKey, dateUtc, AttendanceStatus.HOLIDAY);
+      return emptyRecord(
+        input.userId,
+        input.dateKey,
+        dateUtc,
+        AttendanceStatus.HOLIDAY,
+        otConfirmationMinutes,
+      );
     }
     if (input.isOnApprovedLeave) {
-      return emptyRecord(input.userId, input.dateKey, dateUtc, AttendanceStatus.ON_LEAVE);
+      return emptyRecord(
+        input.userId,
+        input.dateKey,
+        dateUtc,
+        AttendanceStatus.ON_LEAVE,
+        otConfirmationMinutes,
+      );
     }
     if (schedule.isWorking && input.dateKey < todayKey) {
-      return emptyRecord(input.userId, input.dateKey, dateUtc, AttendanceStatus.ABSENT);
+      return emptyRecord(
+        input.userId,
+        input.dateKey,
+        dateUtc,
+        AttendanceStatus.ABSENT,
+        otConfirmationMinutes,
+      );
     }
     return null;
   }
@@ -229,11 +392,11 @@ export function computeDailyAttendance(input: {
       ? new Date(lastPunch.time)
       : null;
 
-  const { sessions, workedMinutes, breakMinutes, isCurrentlyIn } = buildSessions(
-    punches,
-    isToday,
-    now,
-  );
+  const {
+    sessions,
+    workedMinutes,
+    isCurrentlyIn: baseCurrentlyIn,
+  } = buildSessions(punches, isToday, now);
 
   const shiftStartMins = parseHm(schedule.startTime);
   const shiftEndMins = parseHm(schedule.endTime);
@@ -253,14 +416,30 @@ export function computeDailyAttendance(input: {
       ? shiftEndMins - checkOutMins
       : 0;
 
-  // OT credited in 30-min (0.5h) cycles after shift end (or full worked hours on off-day)
+  const otEval = evaluatePostShiftOt({
+    punches,
+    shiftEndMins,
+    isToday,
+    isOffDayPunch,
+    now,
+    intervalMinutes: otConfirmationMinutes,
+  });
+
+  // OT credited in 30-min (0.5h) cycles after shift end (or full worked hours on off-day).
+  // After a confirmed out, OT stops at `confirmedOutAt` and further punches do not add OT.
   let otHours = 0;
   if (isOffDayPunch) {
     otHours = Math.floor(workedMinutes / OT_CYCLE_MINUTES) * 0.5;
-  } else if (checkOutMins !== null && checkOutMins > shiftEndMins) {
-    otHours =
-      Math.floor((checkOutMins - shiftEndMins) / OT_CYCLE_MINUTES) * 0.5;
+  } else if (otEval.effectiveOtEndTime !== null) {
+    const otEndMins = toColomboMinutes(otEval.effectiveOtEndTime);
+    if (otEndMins > shiftEndMins) {
+      otHours =
+        Math.floor((otEndMins - shiftEndMins) / OT_CYCLE_MINUTES) * 0.5;
+    }
   }
+
+  const isCurrentlyIn =
+    baseCurrentlyIn || (isToday && otEval.status === 'STILL_WORKING');
 
   const status: AttendanceStatus =
     lateMinutes > 0 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
@@ -288,6 +467,10 @@ export function computeDailyAttendance(input: {
     intermediateMinutes,
     isCurrentlyIn,
     offDayWorkApproved,
+    otStatus: otEval.status,
+    confirmedOutAt: otEval.confirmedOutAt,
+    tentativeOutAt: otEval.tentativeOutAt,
+    otConfirmationMinutes,
   };
 }
 
@@ -317,6 +500,7 @@ function emptyRecord(
   dateKey: string,
   date: Date,
   status: AttendanceStatus,
+  otConfirmationMinutes = DEFAULT_OT_CONFIRMATION_MINUTES,
 ): ComputedAttendanceRecord {
   return {
     id: `bio-${userId}-${dateKey}`,
@@ -339,5 +523,9 @@ function emptyRecord(
     intermediateMinutes: 0,
     isCurrentlyIn: false,
     offDayWorkApproved: false,
+    otStatus: 'NONE',
+    confirmedOutAt: null,
+    tentativeOutAt: null,
+    otConfirmationMinutes,
   };
 }

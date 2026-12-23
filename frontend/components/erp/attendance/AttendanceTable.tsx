@@ -1,8 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { CalendarX2, ChevronDown, ChevronRight, Clock, LogIn, LogOut } from "lucide-react";
-import { Fragment, useMemo, useRef, useState } from "react";
+import { CalendarX2, ChevronDown, ChevronRight, Clock, Columns3, LogIn, LogOut } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
@@ -45,6 +45,8 @@ export function AttendanceTable({
   canSubmitNote = false,
   actorUserId,
   actorRole,
+  highlightDate = null,
+  highlightFocus = null,
   emptyTitle = "No attendance records for this month",
   emptyHint = "Try another month, or check that attendance has been recorded.",
 }: {
@@ -54,16 +56,20 @@ export function AttendanceTable({
   canSubmitNote?: boolean;
   actorUserId?: string;
   actorRole?: Role;
+  highlightDate?: string | null;
+  highlightFocus?: string | null;
   emptyTitle?: string;
   emptyHint?: string;
 }) {
   const [page, setPage] = useState(1);
+  const [detailView, setDetailView] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<NoteDialog | null>(null);
   const [noteText, setNoteText] = useState("");
   const lastSubmit = useRef(0);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const raiseConcern = useRaiseAttendanceConcern();
   const submitNote = useSubmitAttendanceNote();
 
@@ -90,7 +96,29 @@ export function AttendanceTable({
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const rows = sorted.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const colSpan = showStaff ? 12 : 9;
+  const colSpan = detailView ? (showStaff ? 12 : 9) : showStaff ? 8 : 6;
+
+  // Jump to the matching page and scroll the highlighted row into view when arriving from a notification.
+  const highlightedRowId = useMemo(() => {
+    if (!highlightDate) return null;
+    const match = sorted.find((row) => row.date.slice(0, 10) === highlightDate);
+    return match?.id ?? null;
+  }, [highlightDate, sorted]);
+
+  useEffect(() => {
+    if (!highlightedRowId) return;
+    const index = sorted.findIndex((row) => row.id === highlightedRowId);
+    if (index < 0) return;
+    const targetPage = Math.floor(index / PAGE_SIZE) + 1;
+    setPage(targetPage);
+    const timer = window.setTimeout(() => {
+      const el = rowRefs.current[highlightedRowId];
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [highlightedRowId, highlightFocus, sorted]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
@@ -183,20 +211,68 @@ export function AttendanceTable({
         animate={{ opacity: 1, y: 0 }}
         className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md dark:border-border dark:bg-card/90"
       >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/60 px-4 py-2.5 dark:border-border dark:bg-muted/30">
+          <span className="font-sans text-xs font-medium text-slate-600 dark:text-slate-300">
+            {detailView ? "Detail view" : "Simple view"} · {sorted.length} record
+            {sorted.length === 1 ? "" : "s"}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={detailView}
+            onClick={() => setDetailView((prev) => !prev)}
+            className={cn(
+              "inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border px-3 font-sans text-xs font-medium transition-all hover:scale-[1.02] active:scale-[0.98]",
+              detailView
+                ? "border-[#224c94]/40 bg-[#224c94]/10 text-[#071b3c] dark:border-[#f4b700]/50 dark:bg-[#f4b700]/15 dark:text-[#f4b700]"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-200 dark:hover:bg-muted/50",
+            )}
+          >
+            <Columns3 className="size-3.5" />
+            <span>Detail view</span>
+            <span
+              className={cn(
+                "inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors",
+                detailView
+                  ? "bg-[#224c94] dark:bg-[#f4b700]"
+                  : "bg-slate-300 dark:bg-slate-600",
+              )}
+            >
+              <span
+                className={cn(
+                  "size-3 rounded-full bg-white shadow-xs transition-transform dark:bg-slate-950",
+                  detailView ? "translate-x-3" : "translate-x-0",
+                )}
+              />
+            </span>
+          </button>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className={cn("w-full text-left", showStaff ? "min-w-[1280px]" : "min-w-[980px]")}>
+          <table
+            className={cn(
+              "w-full text-left",
+              detailView
+                ? showStaff
+                  ? "min-w-[1280px]"
+                  : "min-w-[980px]"
+                : showStaff
+                  ? "min-w-[960px]"
+                  : "min-w-[740px]",
+            )}
+          >
             <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs text-slate-500 dark:border-border dark:bg-muted/50 dark:text-slate-400">
               <tr>
                 {showStaff && <Th onClick={() => toggleSort("name")} active={sortKey === "name"} dir={sortDir}>Staff name</Th>}
                 {showStaff && <Th>Staff ID</Th>}
-                {showStaff && <Th>Department</Th>}
+                {showStaff && detailView && <Th>Department</Th>}
                 <Th onClick={() => toggleSort("date")} active={sortKey === "date"} dir={sortDir}>Date</Th>
                 <Th>Check-in</Th>
                 <Th>Check-out</Th>
                 <Th>In / Out Logs</Th>
-                <Th onClick={() => toggleSort("lateMinutes")} active={sortKey === "lateMinutes"} dir={sortDir}>Late arrival</Th>
-                <Th>Early leave</Th>
-                <Th onClick={() => toggleSort("otHours")} active={sortKey === "otHours"} dir={sortDir}>OT hours</Th>
+                {detailView && <Th onClick={() => toggleSort("lateMinutes")} active={sortKey === "lateMinutes"} dir={sortDir}>Late arrival</Th>}
+                {detailView && <Th>Early leave</Th>}
+                {detailView && <Th onClick={() => toggleSort("otHours")} active={sortKey === "otHours"} dir={sortDir}>OT hours</Th>}
                 <Th onClick={() => toggleSort("status")} active={sortKey === "status"} dir={sortDir}>Status</Th>
                 <Th>Notes</Th>
               </tr>
@@ -214,10 +290,14 @@ export function AttendanceTable({
                 const pendingNote = concerns.find((item) => !item.submittedAt);
                 const intermediateMins = row.intermediateMinutes ?? row.breakMinutes ?? 0;
                 const needsLateReason = row.needsLateReason ?? row.lateMinutes > 0;
+                const isHighlighted = highlightedRowId === row.id;
 
                 return (
                   <Fragment key={row.id}>
                     <tr
+                      ref={(el) => {
+                        rowRefs.current[row.id] = el;
+                      }}
                       className={cn(
                         "border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30",
                         row.isOffDayPunch &&
@@ -225,6 +305,8 @@ export function AttendanceTable({
                         row.needsIntermediateReason &&
                           !row.isOffDayPunch &&
                           "bg-rose-50/80 hover:bg-rose-50 dark:bg-rose-950/30 dark:hover:bg-rose-950/40 border-l-4 border-l-rose-400",
+                        isHighlighted &&
+                          "bg-amber-50/95 ring-2 ring-inset ring-[#f4b700] dark:bg-amber-950/50",
                       )}
                     >
                       {showStaff && (
@@ -235,7 +317,9 @@ export function AttendanceTable({
                       {showStaff && (
                         <td className="px-4 py-3 tabular-nums">{staffId(row)}</td>
                       )}
-                      {showStaff && <td className="px-4 py-3">{staffDepartment(row)}</td>}
+                      {showStaff && detailView && (
+                        <td className="px-4 py-3">{staffDepartment(row)}</td>
+                      )}
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div>{formatAttendanceDate(row.date)}</div>
                         {row.isOffDayPunch && (
@@ -250,7 +334,29 @@ export function AttendanceTable({
                         )}
                       </td>
                       <td className="px-4 py-3 tabular-nums">{formatClock(row.checkIn)}</td>
-                      <td className="px-4 py-3 tabular-nums">{formatClock(row.checkOut)}</td>
+                      <td className="px-4 py-3 tabular-nums">
+                        <div>{formatClock(row.checkOut)}</div>
+                        {row.otStatus === "CONFIRMED_OUT" && (
+                          <span className="mt-1 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-sans text-[10px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            Confirmed out
+                            {row.confirmedOutAt &&
+                            row.checkOut &&
+                            row.confirmedOutAt !== row.checkOut
+                              ? ` · ${formatClock(row.confirmedOutAt)}`
+                              : ""}
+                          </span>
+                        )}
+                        {row.otStatus === "STILL_WORKING" && (
+                          <span className="mt-1 inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 font-sans text-[10px] font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+                            Still working
+                          </span>
+                        )}
+                        {row.otStatus === "TENTATIVE_OUT" && (
+                          <span className="mt-1 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-sans text-[10px] font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                            Tentative out
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {hasPunches ? (
                           <button
@@ -279,26 +385,32 @@ export function AttendanceTable({
                           <span className="text-slate-400 dark:text-slate-500">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 tabular-nums">{formatMinutes(row.lateMinutes)}</td>
-                      <td className="px-4 py-3 tabular-nums">{formatMinutes(row.earlyLeaveMinutes)}</td>
-                      <td className="px-4 py-3 tabular-nums">
-                        {formatHours(row.otHours)}
-                        {row.isDoubleOt && row.otHours > 0 && (
-                          <span className="ml-1 font-sans text-[10px] text-amber-700 dark:text-amber-300">
-                            2×
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
+                      {detailView && (
+                        <td className="px-4 py-3 tabular-nums">{formatMinutes(row.lateMinutes)}</td>
+                      )}
+                      {detailView && (
+                        <td className="px-4 py-3 tabular-nums">{formatMinutes(row.earlyLeaveMinutes)}</td>
+                      )}
+                      {detailView && (
+                        <td className="px-4 py-3 tabular-nums">
+                          {formatHours(row.otHours)}
+                          {row.isDoubleOt && row.otHours > 0 && (
+                            <span className="ml-1 font-sans text-[10px] text-amber-700 dark:text-amber-300">
+                              2×
+                            </span>
+                          )}
+                        </td>
+                      )}
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <StatusPill status={ATTENDANCE_STATUS_LABELS[row.status]} />
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex min-w-[9rem] flex-col gap-1.5">
+                      <td className="px-4 py-3 align-middle">
+                        <div className="flex min-w-[11rem] flex-col items-start gap-1.5">
                           {canAskReason && row.needsOffDayReason && !offDayConcern ? (
                             <button
                               type="button"
                               onClick={() => openAsk(row, "OFF_DAY_PUNCH")}
-                              className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-2.5 font-sans text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80"
                             >
                               Ask off-day reason
                             </button>
@@ -307,7 +419,7 @@ export function AttendanceTable({
                             <button
                               type="button"
                               onClick={() => openAsk(row, "INTERMEDIATE_TIME")}
-                              className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-2.5 font-sans text-xs font-medium text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200 dark:hover:bg-rose-950/80"
                             >
                               Ask intermediate reason
                             </button>
@@ -316,7 +428,7 @@ export function AttendanceTable({
                             <button
                               type="button"
                               onClick={() => openAsk(row, "LATE_ARRIVAL")}
-                              className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-2.5 font-sans text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80"
                             >
                               Ask late reason
                             </button>
@@ -328,7 +440,7 @@ export function AttendanceTable({
                                 setNoteText("");
                                 setDialog({ mode: "submit", concern: pendingNote });
                               }}
-                              className="rounded-lg bg-navy px-2 py-1 text-[11px] font-medium text-white dark:bg-gold dark:text-navy"
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-[#071b3c] px-2.5 font-sans text-xs font-medium text-white transition-colors hover:bg-[#0c2754] dark:bg-[#f4b700] dark:text-[#071b3c] dark:hover:bg-[#f4b700]/90"
                             >
                               Submit note
                             </button>
@@ -337,11 +449,22 @@ export function AttendanceTable({
                             <button
                               type="button"
                               onClick={() => setDialog({ mode: "view", concerns })}
-                              className="text-left font-sans text-[11px] font-medium text-steel hover:underline dark:text-primary"
+                              className={cn(
+                                "inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border px-2.5 font-sans text-xs font-medium transition-colors",
+                                pendingNote
+                                  ? "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/80"
+                                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
+                              )}
                             >
                               {pendingNote ? "Reason requested" : "View note"}
                             </button>
-                          ) : !canAskReason && !pendingNote ? (
+                          ) : !(
+                              (canAskReason &&
+                                ((row.needsOffDayReason && !offDayConcern) ||
+                                  (row.needsIntermediateReason && !intermediateConcern) ||
+                                  (needsLateReason && !lateConcern))) ||
+                              (canSubmitNote && pendingNote)
+                            ) ? (
                             <span className="text-slate-400 dark:text-slate-500">—</span>
                           ) : null}
                         </div>
@@ -486,21 +609,35 @@ export function AttendanceTable({
               ))}
             </div>
           ) : (
-            <label className="grid gap-1 font-sans text-xs text-slate-500">
-              {dialog?.mode === "ask" ? "Optional HR note" : "Your note"}
-              <textarea
-                value={noteText}
-                onChange={(event) => setNoteText(event.target.value)}
-                rows={4}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
-            </label>
+            <div className="grid gap-3">
+              {dialog?.mode === "submit" ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+                  <p className="font-sans text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {concernKindLabel(dialog.concern.kind)}
+                  </p>
+                  {dialog.concern.hrNote ? (
+                    <p className="mt-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+                      HR note: {dialog.concern.hrNote}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              <label className="grid gap-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+                {dialog?.mode === "ask" ? "Optional HR note" : "Your note"}
+                <textarea
+                  value={noteText}
+                  onChange={(event) => setNoteText(event.target.value)}
+                  rows={4}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </label>
+            </div>
           )}
           <DialogFooter>
             <button
               type="button"
               onClick={() => setDialog(null)}
-              className="rounded-xl border px-4 py-2 text-sm dark:border-slate-700"
+              className="btn-outline h-9 cursor-pointer rounded-xl px-4 text-sm font-medium"
             >
               {dialog?.mode === "view" ? "Close" : "Cancel"}
             </button>
@@ -509,7 +646,7 @@ export function AttendanceTable({
                 type="button"
                 disabled={raiseConcern.isPending}
                 onClick={() => void confirmAsk()}
-                className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-60 dark:bg-gold dark:text-navy"
+                className="h-9 cursor-pointer rounded-xl bg-[#071b3c] px-4 text-sm font-medium text-white transition-colors hover:bg-[#0c2754] disabled:opacity-60 dark:bg-[#f4b700] dark:text-[#071b3c] dark:hover:bg-[#f4b700]/90"
               >
                 {raiseConcern.isPending ? "Sending…" : "Ask reason"}
               </button>
@@ -519,7 +656,7 @@ export function AttendanceTable({
                 type="button"
                 disabled={submitNote.isPending}
                 onClick={() => void confirmNote()}
-                className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-60 dark:bg-gold dark:text-navy"
+                className="h-9 cursor-pointer rounded-xl bg-[#071b3c] px-4 text-sm font-medium text-white transition-colors hover:bg-[#0c2754] disabled:opacity-60 dark:bg-[#f4b700] dark:text-[#071b3c] dark:hover:bg-[#f4b700]/90"
               >
                 {submitNote.isPending ? "Saving…" : "Submit note"}
               </button>

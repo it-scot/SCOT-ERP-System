@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Clock, Users } from "lucide-react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { AdminAttendancePanel } from "@/components/erp/attendance/AdminAttendancePanel";
@@ -33,11 +34,26 @@ const now = new Date();
 export function AttendanceWorkspace() {
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
+  const searchParams = useSearchParams();
+  const rawDateParam = searchParams.get("date");
+  const highlightDate =
+    rawDateParam && /^\d{4}-\d{2}-\d{2}$/.test(rawDateParam) ? rawDateParam : null;
+  const highlightFocus = searchParams.get("focus");
   const isAdmin = isAdminDashboard(view);
   const isPersonal = canAccessEmployeeSelfService(view) && !isAdmin;
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [tab, setTab] = useState<"attendance" | "leave">("attendance");
+
+  useEffect(() => {
+    if (!highlightDate) return;
+    const [y, m] = highlightDate.split("-").map(Number);
+    if (Number.isFinite(y) && Number.isFinite(m) && m >= 1 && m <= 12) {
+      setYear(y);
+      setMonth(m);
+      setTab("attendance");
+    }
+  }, [highlightDate, highlightFocus]);
 
   const userId = isPersonal ? (actor.user?.id ?? null) : null;
   const joinedYear = actor.detail?.joinedAt
@@ -131,6 +147,8 @@ export function AttendanceWorkspace() {
           month={month}
           onYearChange={setYear}
           onMonthChange={setMonth}
+          highlightDate={highlightDate}
+          highlightFocus={highlightFocus}
         />
       ) : (
         <>
@@ -191,6 +209,8 @@ export function AttendanceWorkspace() {
                 canSubmitNote
                 actorUserId={actor.user?.id}
                 actorRole={actor.user?.role}
+                highlightDate={highlightDate}
+                highlightFocus={highlightFocus}
               />
             </>
           ) : null}

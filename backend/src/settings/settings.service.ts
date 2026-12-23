@@ -48,6 +48,7 @@ export class SettingsService {
         generatorLeadTimeHours: DEFAULT_GENERATOR_LEAD_TIME_HOURS,
         otherFacilityLeadTimeHours: DEFAULT_OTHER_FACILITY_LEAD_TIME_HOURS,
         classroomLeadTimeHours: DEFAULT_CLASSROOM_LEAD_TIME_HOURS,
+        otConfirmationMinutes: 25,
       },
     });
   }
@@ -293,6 +294,14 @@ export class SettingsService {
       });
     }
 
+    if (dto.otConfirmationMinutes !== undefined) {
+      if (dto.actorRole !== Role.HR) {
+        throw new ForbiddenException(
+          'Only HR can change the OT confirmation interval',
+        );
+      }
+    }
+
     const clearingPolicy =
       dto.leavePolicyPdfUrl !== undefined &&
       (!dto.leavePolicyPdfUrl || !dto.leavePolicyPdfUrl.trim());
@@ -305,6 +314,9 @@ export class SettingsService {
           : {}),
         ...(dto.maxDocumentSizeMB !== undefined
           ? { maxDocumentSizeMB: dto.maxDocumentSizeMB }
+          : {}),
+        ...(dto.otConfirmationMinutes !== undefined
+          ? { otConfirmationMinutes: dto.otConfirmationMinutes }
           : {}),
         ...(dto.leavePolicyPdfUrl !== undefined
           ? {

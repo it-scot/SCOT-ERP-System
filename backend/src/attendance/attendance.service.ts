@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceNotesService } from './attendance-notes.service';
 import {
   ComputedAttendanceRecord,
+  DEFAULT_OT_CONFIRMATION_MINUTES,
   ScheduleEntry,
   computeDailyAttendance,
   toColomboDateKey,
@@ -125,11 +126,14 @@ export class AttendanceService {
         const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
         const leaveSet = expandLeaveDates(leaves, year);
         const punchesByDay = groupPunchesByDay(bio.rows);
-        const approvedOffDays = await this.notes.approvedOffDayKeys(
-          [userId],
-          new Date(Date.UTC(year, 0, 1)),
-          new Date(Date.UTC(year, 11, 31)),
-        );
+        const [approvedOffDays, otConfirmationMinutes] = await Promise.all([
+          this.notes.approvedOffDayKeys(
+            [userId],
+            new Date(Date.UTC(year, 0, 1)),
+            new Date(Date.UTC(year, 11, 31)),
+          ),
+          this.getOtConfirmationMinutes(),
+        ]);
 
         const monthKeys = enumerateDateKeys(year, month, todayKey);
         const records: ComputedAttendanceRecord[] = [];
@@ -142,6 +146,7 @@ export class AttendanceService {
             isOnApprovedLeave: leaveSet.has(dateKey),
             isHoliday: holidaySet.has(dateKey),
             isOffDayWorkApproved: approvedOffDays.has(`${userId}|${dateKey}`),
+            otConfirmationMinutes,
             now,
           });
           if (computed) records.push(computed);
@@ -156,6 +161,7 @@ export class AttendanceService {
           leaveSet,
           holidaySet,
           approvedOffDays,
+          otConfirmationMinutes,
           now,
         });
 
@@ -402,6 +408,8 @@ export class AttendanceService {
           }
         > = [];
 
+        const otConfirmationMinutes = await this.getOtConfirmationMinutes();
+
         for (const dateKey of monthKeys) {
           for (const person of staff) {
             const pin = normalizePin(person.employeeId);
@@ -416,6 +424,7 @@ export class AttendanceService {
               isOnApprovedLeave: leavesByUser.get(person.id)?.has(dateKey) ?? false,
               isHoliday: holidaySet.has(dateKey),
               isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${dateKey}`),
+              otConfirmationMinutes,
               now,
             });
             if (computed) {
@@ -613,7 +622,10 @@ export class AttendanceService {
           }),
         ]);
 
-        const flags = await this.notes.todayFlags(userId, todayKey);
+        const [flags, otConfirmationMinutes] = await Promise.all([
+          this.notes.todayFlags(userId, todayKey),
+          this.getOtConfirmationMinutes(),
+        ]);
         const record = computeDailyAttendance({
           userId,
           dateKey: todayKey,
@@ -622,6 +634,7 @@ export class AttendanceService {
           isOnApprovedLeave: Boolean(leave),
           isHoliday: Boolean(holiday),
           isOffDayWorkApproved: flags.offDayWorkApproved,
+          otConfirmationMinutes,
           now,
         });
         const [withMeta] = record ? await this.notes.attachMeta([record]) : [null];
@@ -736,11 +749,14 @@ export class AttendanceService {
         let currentlyIn = 0;
         let onLeave = 0;
         let notPunchedYet = 0;
-        const approvedOffDays = await this.notes.approvedOffDayKeys(
-          activeStaff.map((person) => person.id),
-          todayUtc,
-          todayUtc,
-        );
+        const [approvedOffDays, otConfirmationMinutes] = await Promise.all([
+          this.notes.approvedOffDayKeys(
+            activeStaff.map((person) => person.id),
+            todayUtc,
+            todayUtc,
+          ),
+          this.getOtConfirmationMinutes(),
+        ]);
 
         for (const person of activeStaff) {
           const pin = normalizePin(person.employeeId);
@@ -753,6 +769,7 @@ export class AttendanceService {
             isOnApprovedLeave: onLeaveSet.has(person.id),
             isHoliday: Boolean(holiday),
             isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${todayKey}`),
+            otConfirmationMinutes,
             now,
           });
           if (!computed) {
@@ -893,6 +910,22 @@ export class AttendanceService {
     };
   }
 
+  /** Read configured OT confirmation interval (minutes) from SystemSettings. */
+  private async getOtConfirmationMinutes(): Promise<number> {
+    try {
+      const settings = await this.prisma.systemSettings.findUnique({
+        where: { id: 'default' },
+        select: { otConfirmationMinutes: true },
+      });
+      const mins = settings?.otConfirmationMinutes;
+      return Number.isFinite(mins) && (mins ?? 0) >= 1
+        ? Math.round(mins!)
+        : DEFAULT_OT_CONFIRMATION_MINUTES;
+    } catch {
+      return DEFAULT_OT_CONFIRMATION_MINUTES;
+    }
+  }
+
   /** Year-to-date punch window so current-year polls skip unused future days. */
   private yearPunchBounds(year: number, todayKey: string) {
     const [todayYear, todayMonth, todayDay] = todayKey.split('-').map(Number);
@@ -969,6 +1002,10 @@ function enrichPrismaRecord(row: {
     intermediateMinutes: 0,
     isCurrentlyIn: Boolean(row.checkIn && !row.checkOut),
     offDayWorkApproved: false,
+    otStatus: row.checkOut ? 'CONFIRMED_OUT' : 'NONE',
+    confirmedOutAt: row.checkOut ?? null,
+    tentativeOutAt: null,
+    otConfirmationMinutes: DEFAULT_OT_CONFIRMATION_MINUTES,
   };
 }
 
@@ -1013,6 +1050,7 @@ function computeYearTrendFromBiometric(input: {
   leaveSet: Set<string>;
   holidaySet: Set<string>;
   approvedOffDays: Set<string>;
+  otConfirmationMinutes: number;
   now: Date;
 }) {
   const months = Array.from({ length: 12 }, (_, index) => ({
@@ -1040,6 +1078,7 @@ function computeYearTrendFromBiometric(input: {
         isOffDayWorkApproved: input.approvedOffDays.has(
           `${input.userId}|${dateKey}`,
         ),
+        otConfirmationMinutes: input.otConfirmationMinutes,
         now: input.now,
       });
       if (!computed) continue;

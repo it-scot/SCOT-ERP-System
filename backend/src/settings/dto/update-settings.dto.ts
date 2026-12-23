@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   Allow,
   IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -61,6 +62,14 @@ export class UpdateSettingsDto {
   @MaxLength(8_000_000)
   @IsAllowedDataUrl(PHOTO_DATA_MIMES)
   campusLogoUrl?: string | null;
+
+  /** Minutes to wait after a post-shift punch before confirming out and stopping OT (HR only). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(180)
+  otConfirmationMinutes?: number;
 
   @IsEnum(Role)
   actorRole!: Role;

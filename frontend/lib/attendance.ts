@@ -5,6 +5,7 @@ import type { StaffType, WorkSchedule } from "@/lib/users";
 export type AttendanceStatus = "PRESENT" | "LATE" | "ABSENT" | "ON_LEAVE" | "HOLIDAY";
 export type AttendanceSource = "BIOMETRIC" | "ERP";
 export type PunchDirection = "IN" | "OUT";
+export type OtConfirmationStatus = "NONE" | "STILL_WORKING" | "TENTATIVE_OUT" | "CONFIRMED_OUT";
 
 export type AttendancePunch = {
   id: string;
@@ -43,6 +44,10 @@ export type AttendanceRecord = {
   intermediateMinutes?: number;
   isCurrentlyIn?: boolean;
   offDayWorkApproved?: boolean;
+  otStatus?: OtConfirmationStatus;
+  confirmedOutAt?: string | null;
+  tentativeOutAt?: string | null;
+  otConfirmationMinutes?: number;
   needsOffDayReason?: boolean;
   needsIntermediateReason?: boolean;
   needsLateReason?: boolean;

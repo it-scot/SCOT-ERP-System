@@ -747,6 +747,8 @@ model SystemSettings {
   otherFacilityLeadTimeHours  Int @default(2)
   /// Hours ahead a classroom must be booked. Default 0 (no lead time).
   classroomLeadTimeHours      Int @default(0)
+  /// Minutes to wait after a post-shift punch before confirming out and stopping OT. Default 25.
+  otConfirmationMinutes       Int @default(25)
   updatedAt           DateTime @updatedAt
 
   @@map("system_settings")
