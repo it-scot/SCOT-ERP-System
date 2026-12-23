@@ -4,10 +4,7 @@ import { RawBiometricPunch } from './biometric-db.service';
 export type PunchDirection = 'IN' | 'OUT';
 
 export type OtConfirmationStatus =
-  | 'NONE'
-  | 'STILL_WORKING'
-  | 'TENTATIVE_OUT'
-  | 'CONFIRMED_OUT';
+  'NONE' | 'STILL_WORKING' | 'TENTATIVE_OUT' | 'CONFIRMED_OUT';
 
 export const DEFAULT_OT_CONFIRMATION_MINUTES = 20;
 
@@ -121,7 +118,8 @@ function normalizeDayPunches(raw: RawBiometricPunch[]): AttendancePunchDto[] {
     const prev = deduped[deduped.length - 1];
     if (
       prev &&
-      punch.eventTime.getTime() - prev.eventTime.getTime() < DOUBLE_TAP_WINDOW_MS
+      punch.eventTime.getTime() - prev.eventTime.getTime() <
+        DOUBLE_TAP_WINDOW_MS
     ) {
       continue;
     }
@@ -165,7 +163,12 @@ function buildSessions(
   isCurrentlyIn: boolean;
 } {
   if (punches.length === 0) {
-    return { sessions: [], workedMinutes: 0, breakMinutes: 0, isCurrentlyIn: false };
+    return {
+      sessions: [],
+      workedMinutes: 0,
+      breakMinutes: 0,
+      isCurrentlyIn: false,
+    };
   }
 
   const firstIn = new Date(punches[0].time);
@@ -304,7 +307,10 @@ export function evaluatePostShiftOt(input: {
       status: 'STILL_WORKING',
       confirmedOutAt: null,
       tentativeOutAt: null,
-      effectiveOtEndTime: input.now.getTime() > lastPostShift.getTime() ? input.now : lastPostShift,
+      effectiveOtEndTime:
+        input.now.getTime() > lastPostShift.getTime()
+          ? input.now
+          : lastPostShift,
       hasPostShiftPunch: true,
     };
   }
@@ -437,8 +443,7 @@ export function computeDailyAttendance(input: {
     const otEndMins = toColomboMinutes(otEval.effectiveOtEndTime);
     const otStartMins = shiftEndMins + OT_GRACE_MINUTES;
     if (otEndMins > otStartMins) {
-      otHours =
-        Math.floor((otEndMins - otStartMins) / OT_CYCLE_MINUTES) * 0.5;
+      otHours = Math.floor((otEndMins - otStartMins) / OT_CYCLE_MINUTES) * 0.5;
     }
   }
 

@@ -22,9 +22,7 @@ import {
 
 @Controller('leaves/annual-submissions')
 export class AnnualLeaveSubmissionController {
-  constructor(
-    private readonly submissions: AnnualLeaveSubmissionService,
-  ) {}
+  constructor(private readonly submissions: AnnualLeaveSubmissionService) {}
 
   @Get('window')
   getWindow(@Query() query: FindAnnualWindowQueryDto) {
@@ -65,10 +63,7 @@ export class AnnualLeaveSubmissionController {
   }
 
   @Patch(':id/reject')
-  reject(
-    @Param('id') id: string,
-    @Body() dto: RejectAnnualLeaveSubmissionDto,
-  ) {
+  reject(@Param('id') id: string, @Body() dto: RejectAnnualLeaveSubmissionDto) {
     return this.submissions.reject(id, dto);
   }
 }

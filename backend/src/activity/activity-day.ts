@@ -16,12 +16,7 @@ export function dateKey(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-export type ActivityKind =
-  | 'leave'
-  | 'ticket'
-  | 'booking'
-  | 'task'
-  | 'other';
+export type ActivityKind = 'leave' | 'ticket' | 'booking' | 'task' | 'other';
 
 export function classifyActivityPath(url: string | undefined): ActivityKind {
   const path = (url ?? '').split('?')[0] ?? '';

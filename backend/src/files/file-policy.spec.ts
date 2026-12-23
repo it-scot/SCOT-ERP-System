@@ -55,7 +55,10 @@ describe('upload checks', () => {
       assertUpload({
         kind: 'document',
         fileName: 'note.pdf',
-        dataUrl: dataUrl('application/pdf', Buffer.from('<html><script>1</script>')),
+        dataUrl: dataUrl(
+          'application/pdf',
+          Buffer.from('<html><script>1</script>'),
+        ),
         maxSizeMB: 1,
       }),
     ).rejects.toBeInstanceOf(BadRequestException);

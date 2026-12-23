@@ -96,7 +96,9 @@ export function datesOverlap(
   bStart: Date,
   bEnd: Date,
 ): boolean {
-  return aStart.getTime() <= bEnd.getTime() && aEnd.getTime() >= bStart.getTime();
+  return (
+    aStart.getTime() <= bEnd.getTime() && aEnd.getTime() >= bStart.getTime()
+  );
 }
 
 export function isSameUtcDate(a: Date, b: Date): boolean {
@@ -138,7 +140,9 @@ export function isWorkingDate(
 ): boolean {
   const dayOfWeek = jsDayToScheduleDay(date.getUTCDay());
   const scheduled = schedules.find((row) => row.dayOfWeek === dayOfWeek);
-  const working = scheduled ? scheduled.isWorking : !isWeeklyHoliday(staffType, dayOfWeek);
+  const working = scheduled
+    ? scheduled.isWorking
+    : !isWeeklyHoliday(staffType, dayOfWeek);
   if (!working) {
     return false;
   }
@@ -168,7 +172,8 @@ export function parseHhMm(value: string): number | null {
 }
 
 export function formatHhMm(totalMinutes: number): string {
-  const normalized = ((Math.round(totalMinutes) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const normalized =
+    ((Math.round(totalMinutes) % (24 * 60)) + 24 * 60) % (24 * 60);
   const hours = Math.floor(normalized / 60);
   const minutes = normalized % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
@@ -184,10 +189,12 @@ export function addHoursToHhMm(start: string, hours: number): string | null {
  * Resolve shift window + lunch break.
  * 08:00–17:00 → break 12:30; 08:30–17:30 → break 13:00.
  */
-export function resolveShiftWindow(shift?: {
-  startTime?: string | null;
-  endTime?: string | null;
-} | null): ShiftWindow {
+export function resolveShiftWindow(
+  shift?: {
+    startTime?: string | null;
+    endTime?: string | null;
+  } | null,
+): ShiftWindow {
   const startTime = shift?.startTime?.trim() || '08:00';
   const endTime = shift?.endTime?.trim() || '17:00';
   const startMins = parseHhMm(startTime) ?? 8 * 60;
@@ -236,7 +243,9 @@ export function billedHoursForRequest(input: {
   schedules: WorkDayFlag[];
   managedHolidayKeys?: ReadonlySet<string>;
 }): number {
-  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
+  if (
+    isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)
+  ) {
     if (!input.shortLeaveDuration) return 0;
     if (
       !isWorkingDate(
@@ -293,7 +302,9 @@ export function billedHoursByYear(input: {
 }): Map<number, number> {
   const byYear = new Map<number, number>();
 
-  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
+  if (
+    isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)
+  ) {
     const hours = billedHoursForRequest(input);
     if (hours > 0) {
       byYear.set(input.startDate.getUTCFullYear(), hours);
@@ -352,7 +363,13 @@ export function assertShortLeaveTimes(input: {
   const shiftStart = parseHhMm(window.startTime);
   const shiftEnd = parseHhMm(window.endTime);
   const breakMins = parseHhMm(window.breakTime);
-  if (start == null || end == null || shiftStart == null || shiftEnd == null || breakMins == null) {
+  if (
+    start == null ||
+    end == null ||
+    shiftStart == null ||
+    shiftEnd == null ||
+    breakMins == null
+  ) {
     return 'Start and end times must be valid HH:mm values';
   }
   const expectedEnd = start + input.durationHours * 60;
@@ -375,7 +392,10 @@ export function assertHalfDayTimes(input: {
   shift?: { startTime?: string | null; endTime?: string | null } | null;
 }): string | null {
   const expected = halfDayTimeWindow(input.period, input.shift);
-  if (input.startTime !== expected.startTime || input.endTime !== expected.endTime) {
+  if (
+    input.startTime !== expected.startTime ||
+    input.endTime !== expected.endTime
+  ) {
     return `Half day (${input.period === HalfDayPeriod.MORNING ? 'Morning' : 'Afternoon'}) must be ${expected.startTime}–${expected.endTime}`;
   }
   return null;

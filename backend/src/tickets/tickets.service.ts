@@ -99,7 +99,13 @@ const ticketListSelect = {
   feedback: {
     orderBy: { createdAt: 'desc' },
     take: 1,
-    select: { id: true, issueFixed: true, rating: true, comment: true, createdAt: true },
+    select: {
+      id: true,
+      issueFixed: true,
+      rating: true,
+      comment: true,
+      createdAt: true,
+    },
   },
   _count: { select: { messages: true } },
   messages: {
@@ -304,7 +310,8 @@ export class TicketsService {
     });
 
     const sort =
-      query.sort ?? (query.actorRole === Role.DI ? 'queueNumber' : 'queueNumber');
+      query.sort ??
+      (query.actorRole === Role.DI ? 'queueNumber' : 'queueNumber');
     const order = query.order ?? (sort === 'createdAt' ? 'desc' : 'asc');
 
     const sorted = [...tickets].sort((a, b) => {
@@ -370,7 +377,8 @@ export class TicketsService {
 
     return [...tickets]
       .sort((a, b) => {
-        const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+        const byPriority =
+          PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
         if (byPriority !== 0) return byPriority;
         return b.createdAt.getTime() - a.createdAt.getTime();
       })
@@ -465,7 +473,13 @@ export class TicketsService {
     const actor = await this.requireActor(dto.actorUserId);
     const ticket = await this.prisma.ticket.findUnique({
       where: { id },
-      select: { id: true, status: true, createdById: true, ticketNo: true, title: true },
+      select: {
+        id: true,
+        status: true,
+        createdById: true,
+        ticketNo: true,
+        title: true,
+      },
     });
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
@@ -551,7 +565,9 @@ export class TicketsService {
       throw new NotFoundException('Ticket not found');
     }
     if (!isQueuedStatus(ticket.status)) {
-      throw new BadRequestException('Only open, in-progress, or reopened tickets are in the queue');
+      throw new BadRequestException(
+        'Only open, in-progress, or reopened tickets are in the queue',
+      );
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -588,7 +604,9 @@ export class TicketsService {
     const uniqueIds = [...new Set(dto.assigneeIds)];
     const departmentId = await this.diDepartmentId();
     if (!departmentId) {
-      throw new BadRequestException('Digital Infrastructure department is not configured');
+      throw new BadRequestException(
+        'Digital Infrastructure department is not configured',
+      );
     }
 
     if (uniqueIds.length > 0) {
@@ -604,7 +622,9 @@ export class TicketsService {
         },
       });
       if (staff.length !== uniqueIds.length) {
-        throw new BadRequestException('One or more staff members were not found');
+        throw new BadRequestException(
+          'One or more staff members were not found',
+        );
       }
       for (const person of staff) {
         if (person.departmentId !== departmentId) {
@@ -653,9 +673,13 @@ export class TicketsService {
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
-    return this.publish(this.withChatMeta(updated, actor.id), 'ticket.updated', {
-      assignedIds: addedIds,
-    });
+    return this.publish(
+      this.withChatMeta(updated, actor.id),
+      'ticket.updated',
+      {
+        assignedIds: addedIds,
+      },
+    );
   }
 
   async updateSolvingType(id: string, dto: UpdateSolvingTypeDto) {
@@ -671,7 +695,9 @@ export class TicketsService {
       throw new NotFoundException('Ticket not found');
     }
     if (ticket.status === TicketStatus.CLOSED) {
-      throw new BadRequestException('Closed tickets cannot change solving type');
+      throw new BadRequestException(
+        'Closed tickets cannot change solving type',
+      );
     }
 
     const updated = await this.prisma.ticket.update({
@@ -685,7 +711,9 @@ export class TicketsService {
   async addMessage(id: string, dto: CreateTicketMessageDto) {
     const actor = await this.requireActor(dto.senderId);
     if (actor.id !== dto.senderId) {
-      throw new ForbiddenException('Sender does not match the signed-in staff member');
+      throw new ForbiddenException(
+        'Sender does not match the signed-in staff member',
+      );
     }
 
     const ticket = await this.prisma.ticket.findUnique({
@@ -704,7 +732,9 @@ export class TicketsService {
     this.assertCanChat(ticket, actor.id, dto.actorRole);
 
     if (ticket.status === TicketStatus.CLOSED) {
-      throw new BadRequestException('Closed tickets cannot receive new messages');
+      throw new BadRequestException(
+        'Closed tickets cannot receive new messages',
+      );
     }
 
     await this.prisma.ticketMessage.create({
@@ -751,10 +781,14 @@ export class TicketsService {
       throw new NotFoundException('Ticket not found');
     }
     if (ticket.createdById !== actor.id) {
-      throw new ForbiddenException('Only the ticket opener can submit feedback');
+      throw new ForbiddenException(
+        'Only the ticket opener can submit feedback',
+      );
     }
     if (ticket.status !== TicketStatus.RESOLVED) {
-      throw new BadRequestException('Feedback is only collected after a ticket is resolved');
+      throw new BadRequestException(
+        'Feedback is only collected after a ticket is resolved',
+      );
     }
 
     const closing = dto.issueFixed;
@@ -974,7 +1008,8 @@ export class TicketsService {
     return tickets.map((ticket) => {
       const { messages, ...rest } = this.flattenAssignees(ticket);
       const queueNumber = ticket.queueNumber ?? null;
-      const ticketsAhead = queueNumber == null ? null : Math.max(0, queueNumber - 1);
+      const ticketsAhead =
+        queueNumber == null ? null : Math.max(0, queueNumber - 1);
       return {
         ...rest,
         unreadCount: unreadByTicket.get(ticket.id) ?? 0,
@@ -1022,9 +1057,10 @@ export class TicketsService {
             (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
           )
         : ticket.messages;
-    const { readStates: _readStates, ...safe } = decorated as typeof decorated & {
-      readStates?: unknown;
-    };
+    const { readStates: _readStates, ...safe } =
+      decorated as typeof decorated & {
+        readStates?: unknown;
+      };
     return {
       ...safe,
       messages: chronological,
@@ -1076,14 +1112,21 @@ export class TicketsService {
     return rows.map((row) => row.id);
   }
 
-  private livePayload(ticket: LiveTicket, event: 'ticket.created' | 'ticket.updated' | 'ticket.message') {
+  private livePayload(
+    ticket: LiveTicket,
+    event: 'ticket.created' | 'ticket.updated' | 'ticket.message',
+  ) {
     const updatedAt =
-      ticket.updatedAt instanceof Date ? ticket.updatedAt.toISOString() : ticket.updatedAt;
-    const latest = [...(ticket.messages ?? [])].sort((a, b) => {
-      const aTime = new Date(a.createdAt).getTime();
-      const bTime = new Date(b.createdAt).getTime();
-      return aTime - bTime;
-    }).at(-1);
+      ticket.updatedAt instanceof Date
+        ? ticket.updatedAt.toISOString()
+        : ticket.updatedAt;
+    const latest = [...(ticket.messages ?? [])]
+      .sort((a, b) => {
+        const aTime = new Date(a.createdAt).getTime();
+        const bTime = new Date(b.createdAt).getTime();
+        return aTime - bTime;
+      })
+      .at(-1);
     return {
       ticketId: ticket.id,
       ticketNo: ticket.ticketNo,
@@ -1154,7 +1197,8 @@ export class TicketsService {
   ) {
     if (actorRole === Role.DI || ticket.createdById === actorId) return;
     if (ticket.assignees.some((row) => row.user.id === actorId)) return;
-    if (actorRole === Role.HOD && ticket.createdBy?.supervisorId === actorId) return;
+    if (actorRole === Role.HOD && ticket.createdBy?.supervisorId === actorId)
+      return;
     throw new ForbiddenException('You can only view your own tickets');
   }
 

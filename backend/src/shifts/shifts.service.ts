@@ -205,9 +205,7 @@ export class ShiftsService {
   /** Resolve a default active shift for CSV import / backfill. */
   async defaultShiftIdFor(staffType: StaffType): Promise<string | null> {
     const preferredName =
-      staffType === StaffType.ACADEMIC
-        ? 'Academic 2'
-        : 'Non-Academic 1';
+      staffType === StaffType.ACADEMIC ? 'Academic 2' : 'Non-Academic 1';
     const preferred = await this.prisma.shift.findFirst({
       where: {
         isActive: true,
@@ -280,7 +278,9 @@ export class ShiftsService {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
     ) {
-      throw new ConflictException(`A shift named "${name.trim()}" already exists`);
+      throw new ConflictException(
+        `A shift named "${name.trim()}" already exists`,
+      );
     }
   }
 }

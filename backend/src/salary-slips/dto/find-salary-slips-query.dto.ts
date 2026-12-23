@@ -1,4 +1,10 @@
-import { IsEnum, IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { Role } from '@prisma/client';
 
 export class FindSalarySlipsQueryDto {

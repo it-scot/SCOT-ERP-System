@@ -43,7 +43,7 @@ export type UploadKind = 'photo' | 'document';
 
 export function fileExtension(fileName: string) {
   const parts = fileName.trim().toLowerCase().split('.');
-  return parts.length > 1 ? parts.pop() ?? '' : '';
+  return parts.length > 1 ? (parts.pop() ?? '') : '';
 }
 
 export function parseDataUrl(value: string) {
@@ -57,7 +57,11 @@ export function decodeDataUrl(value: string) {
   if (!value.startsWith('data:') || comma < 6) return null;
   const header = value.slice(5, comma);
   const mime = header.split(';')[0]?.trim().toLowerCase() ?? '';
-  const encoding = header.slice(mime.length).replace(/^;/, '').trim().toLowerCase();
+  const encoding = header
+    .slice(mime.length)
+    .replace(/^;/, '')
+    .trim()
+    .toLowerCase();
   if (encoding !== 'base64') return null;
   const payload = value.slice(comma + 1).replace(/\s/g, '');
   if (!payload || !/^[A-Za-z0-9+/]+=*$/.test(payload)) {
@@ -68,7 +72,12 @@ export function decodeDataUrl(value: string) {
 
 const PHOTO_SIGNATURES: readonly FileSignature[] = ['jpeg', 'png', 'webp'];
 const DOCUMENT_SIGNATURES: readonly FileSignature[] = ['pdf', 'doc', 'docx'];
-const SCAN_SIGNATURES: readonly FileSignature[] = ['jpeg', 'png', 'webp', 'pdf'];
+const SCAN_SIGNATURES: readonly FileSignature[] = [
+  'jpeg',
+  'png',
+  'webp',
+  'pdf',
+];
 
 async function assertDataFile(options: {
   fileName?: string | null;
@@ -89,7 +98,9 @@ async function assertDataFile(options: {
 
   const parsed = decodeDataUrl(options.dataUrl);
   if (!parsed) {
-    throw new BadRequestException('File must be a base64 data URL of an allowed type');
+    throw new BadRequestException(
+      'File must be a base64 data URL of an allowed type',
+    );
   }
   if (parsed.mime && !options.mimes.has(parsed.mime)) {
     throw new BadRequestException(options.typeLabel);

@@ -62,7 +62,6 @@ import {
   DOCUMENT_KIND_LABELS,
   ONBOARDING_STATUS_LABELS,
   onboardingLink,
-  type OnboardingCandidate,
   type OnboardingStatus,
 } from "@/lib/onboarding";
 import { formatStaffCardName } from "@/lib/users";

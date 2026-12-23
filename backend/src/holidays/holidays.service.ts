@@ -4,12 +4,20 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { HolidayAudience, ManagedHolidayType, Prisma, Role } from '@prisma/client';
+import {
+  HolidayAudience,
+  ManagedHolidayType,
+  Prisma,
+  Role,
+} from '@prisma/client';
 import { colomboDayBounds } from '../bookings/booking-rules';
 import { formatPersonName } from '../common/person-name';
 import { statutoryHolidaysForYear } from '../hr/holidays';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateHolidayDto, CreateHolidaysBulkDto } from './dto/create-holiday.dto';
+import type {
+  CreateHolidayDto,
+  CreateHolidaysBulkDto,
+} from './dto/create-holiday.dto';
 import type { FindHolidaysQueryDto } from './dto/find-holidays-query.dto';
 import type { HolidayItemDto } from './dto/holiday-item.dto';
 import type { SyncSriLankaHolidaysDto } from './dto/sync-sri-lanka-holidays.dto';
@@ -127,9 +135,11 @@ export class HolidaysService {
 
   async assertSlotsBookable(starts: Date[]) {
     if (starts.length === 0) return;
-    const keys = [...new Set(starts.map((start) => this.instantDateKey(start)))].sort();
-    const from = keys[0]!;
-    const to = keys[keys.length - 1]!;
+    const keys = [
+      ...new Set(starts.map((start) => this.instantDateKey(start))),
+    ].sort();
+    const from = keys[0];
+    const to = keys[keys.length - 1];
     const blocked = new Set(await this.bookingBlockedDates(from, to));
     const hit = keys.find((key) => blocked.has(key));
     if (!hit) return;
@@ -252,7 +262,9 @@ export class HolidaysService {
     });
     if (!row) throw new NotFoundException('Holiday not found');
     if (row.createdById !== actorUserId) {
-      throw new ForbiddenException('You can only edit or delete holidays you added');
+      throw new ForbiddenException(
+        'You can only edit or delete holidays you added',
+      );
     }
     return row;
   }

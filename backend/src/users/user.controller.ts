@@ -65,10 +65,7 @@ export class UserController {
 
   @Get('export')
   @UseGuards(InternalAccessGuard)
-  exportUsers(
-    @Query() query: FindUsersQueryDto,
-    @Req() req: RequestWithActor,
-  ) {
+  exportUsers(@Query() query: FindUsersQueryDto, @Req() req: RequestWithActor) {
     if (req.actor?.role !== Role.HR) {
       throw new ForbiddenException('Only HR can export staff records');
     }
@@ -95,7 +92,7 @@ export class UserController {
           mime === 'application/vnd.ms-excel';
         if (!looksCsv && !looksXlsx) {
           callback(
-            new BadRequestException('File must be .xlsx or .csv') as Error,
+            new BadRequestException('File must be .xlsx or .csv'),
             false,
           );
           return;
@@ -114,9 +111,7 @@ export class UserController {
     const name = (file.originalname ?? '').toLowerCase();
     const mime = (file.mimetype ?? '').toLowerCase();
     const looksCsv =
-      name.endsWith('.csv') ||
-      mime.includes('csv') ||
-      mime === 'text/plain';
+      name.endsWith('.csv') || mime.includes('csv') || mime === 'text/plain';
     const looksXlsx =
       name.endsWith('.xlsx') ||
       name.endsWith('.xls') ||

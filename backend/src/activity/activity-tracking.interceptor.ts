@@ -8,7 +8,13 @@ import { Observable, tap } from 'rxjs';
 import { ActivityService } from './activity.service';
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const ACTOR_FIELDS = ['actorUserId', 'userId', 'senderId', 'createdById', 'uploadedById'] as const;
+const ACTOR_FIELDS = [
+  'actorUserId',
+  'userId',
+  'senderId',
+  'createdById',
+  'uploadedById',
+] as const;
 
 @Injectable()
 export class ActivityTrackingInterceptor implements NestInterceptor {
@@ -28,7 +34,8 @@ export class ActivityTrackingInterceptor implements NestInterceptor {
     if (!WRITE_METHODS.has(method) || this.shouldSkip(url)) {
       return next.handle();
     }
-    const actorUserId = this.readActorId(request.body) ?? this.readActorId(request.query);
+    const actorUserId =
+      this.readActorId(request.body) ?? this.readActorId(request.query);
     if (!actorUserId) return next.handle();
     return next.handle().pipe(
       tap({
@@ -53,7 +60,10 @@ export class ActivityTrackingInterceptor implements NestInterceptor {
     const record = source as Record<string, unknown>;
     for (const field of ACTOR_FIELDS) {
       const value = record[field];
-      if (typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value.trim())) {
+      if (
+        typeof value === 'string' &&
+        /^[A-Za-z0-9_-]{1,64}$/.test(value.trim())
+      ) {
         return value.trim();
       }
     }

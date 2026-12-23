@@ -226,14 +226,18 @@ export class LeaveRequestsService {
       throw new NotFoundException(`Leave request ${id} not found`);
     }
     if (row.userId !== userId) {
-      throw new ForbiddenException('You can only cancel your own leave requests');
+      throw new ForbiddenException(
+        'You can only cancel your own leave requests',
+      );
     }
     if (
       row.status !== LeaveStatus.PENDING_SUPERVISOR &&
       row.status !== LeaveStatus.PENDING_HOD &&
       row.status !== LeaveStatus.PENDING_HR
     ) {
-      throw new BadRequestException('Only pending leave requests can be cancelled');
+      throw new BadRequestException(
+        'Only pending leave requests can be cancelled',
+      );
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -256,7 +260,10 @@ export class LeaveRequestsService {
     return this.toResponse(updated);
   }
 
-  async getMyBalances(userId: string, year = todayInColombo().getUTCFullYear()) {
+  async getMyBalances(
+    userId: string,
+    year = todayInColombo().getUTCFullYear(),
+  ) {
     const snapshot = await this.leaveBalances.getBalances(userId, year);
     const pendingByType = await this.pendingDaysByType(userId, year);
 
@@ -283,7 +290,9 @@ export class LeaveRequestsService {
         earnedDays: compOff.earnedDays,
         usedDays: compOff.usedDays,
         pendingDays: pendingCompOff,
-        remaining: round4(compOff.earnedDays - compOff.usedDays - pendingCompOff),
+        remaining: round4(
+          compOff.earnedDays - compOff.usedDays - pendingCompOff,
+        ),
         notes: compOff.notes,
       },
     };
@@ -300,8 +309,15 @@ export class LeaveRequestsService {
     const year = dto.year ?? todayInColombo().getUTCFullYear();
     const days = round4(dto.days);
 
-    await this.leaveBalances.ensureBalances(dto.userId, applicant.joinedAt, year);
-    const current = await this.leaveBalances.ensureCompOffBalance(dto.userId, year);
+    await this.leaveBalances.ensureBalances(
+      dto.userId,
+      applicant.joinedAt,
+      year,
+    );
+    const current = await this.leaveBalances.ensureCompOffBalance(
+      dto.userId,
+      year,
+    );
     const earnedDays = round4(current.earnedDays + days);
 
     const [compOff] = await this.prisma.$transaction([
@@ -428,7 +444,12 @@ export class LeaveRequestsService {
   async rejectByHod(id: string, actorUserId: string, reason: string) {
     const row = await this.requirePendingForSupervisor(id, actorUserId);
     const rejectionReason = reason.trim();
-    const updated = await this.rejectPending(row.id, row, rejectionReason, actorUserId);
+    const updated = await this.rejectPending(
+      row.id,
+      row,
+      rejectionReason,
+      actorUserId,
+    );
     const actor = await this.loadActor(actorUserId);
     const leaveLabel = LEAVE_TYPE_LABELS[updated.type];
     const span = formatLeaveSpan(updated.startDate, updated.endDate);
@@ -503,7 +524,9 @@ export class LeaveRequestsService {
       startDate = parseDateOnly(dto.startDate, 'startDate');
       endDate = parseDateOnly(dto.endDate ?? dto.startDate, 'endDate');
     } catch {
-      throw new BadRequestException('startDate and endDate must be valid ISO dates');
+      throw new BadRequestException(
+        'startDate and endDate must be valid ISO dates',
+      );
     }
 
     if (endDate.getTime() < startDate.getTime()) {
@@ -529,7 +552,8 @@ export class LeaveRequestsService {
         'Short leave is only allowed for casual leave',
       );
     }
-    const isHalfDay = type === LeaveType.HALF_DAY ? true : Boolean(dto.isHalfDay);
+    const isHalfDay =
+      type === LeaveType.HALF_DAY ? true : Boolean(dto.isHalfDay);
     const shortLeaveDuration =
       type === LeaveType.SHORT_LEAVE ||
       (type === LeaveType.CASUAL && dto.shortLeaveDuration)
@@ -545,7 +569,12 @@ export class LeaveRequestsService {
     }
 
     if (shortLeaveDuration) {
-      if (!Object.prototype.hasOwnProperty.call(SHORT_LEAVE_HOURS, shortLeaveDuration)) {
+      if (
+        !Object.prototype.hasOwnProperty.call(
+          SHORT_LEAVE_HOURS,
+          shortLeaveDuration,
+        )
+      ) {
         throw new BadRequestException(
           'Short leave must be 30 minutes, 1 hour, or 1.5 hours',
         );
@@ -655,7 +684,10 @@ export class LeaveRequestsService {
       );
     }
 
-    if (parsed.type === LeaveType.ANNUAL || parsed.type === LeaveType.PATERNITY) {
+    if (
+      parsed.type === LeaveType.ANNUAL ||
+      parsed.type === LeaveType.PATERNITY
+    ) {
       const minStart = addUtcDays(today, ADVANCE_NOTICE_DAYS);
       if (parsed.startDate.getTime() < minStart.getTime()) {
         throw new BadRequestException(
@@ -684,7 +716,10 @@ export class LeaveRequestsService {
     }
 
     if (parsed.type === LeaveType.MATERNITY) {
-      if (applicant.gender !== Gender.FEMALE || applicant.maritalStatus !== MaritalStatus.MARRIED) {
+      if (
+        applicant.gender !== Gender.FEMALE ||
+        applicant.maritalStatus !== MaritalStatus.MARRIED
+      ) {
         throw new BadRequestException(
           'Maternity leave is only available to married female staff',
         );
@@ -692,7 +727,10 @@ export class LeaveRequestsService {
     }
 
     if (parsed.type === LeaveType.PATERNITY) {
-      if (applicant.gender !== Gender.MALE || applicant.maritalStatus !== MaritalStatus.MARRIED) {
+      if (
+        applicant.gender !== Gender.MALE ||
+        applicant.maritalStatus !== MaritalStatus.MARRIED
+      ) {
         throw new BadRequestException(
           'Paternity leave is only available to married male staff',
         );
@@ -702,7 +740,11 @@ export class LeaveRequestsService {
     await this.assertNoOverlap(applicant.id, parsed);
 
     for (const [year, hours] of parsed.hoursByYear) {
-      await this.leaveBalances.ensureBalances(applicant.id, applicant.joinedAt, year);
+      await this.leaveBalances.ensureBalances(
+        applicant.id,
+        applicant.joinedAt,
+        year,
+      );
       const pending = await this.pendingDaysByType(applicant.id, year);
 
       const bucket = balanceBucket(parsed.type);
@@ -775,7 +817,12 @@ export class LeaveRequestsService {
     });
 
     const conflicts = overlapping.filter((row) =>
-      datesOverlap(parsed.startDate, parsed.endDate, row.startDate, row.endDate),
+      datesOverlap(
+        parsed.startDate,
+        parsed.endDate,
+        row.startDate,
+        row.endDate,
+      ),
     );
     if (conflicts.length === 0) {
       return;
@@ -801,7 +848,10 @@ export class LeaveRequestsService {
           isShortDurationLeave(row.type, row.shortLeaveDuration, row.isHalfDay),
         )
         .reduce((sum, row) => sum + row.durationHours, 0);
-      if (shortHours + parsed.durationHours > MAX_SHORT_LEAVE_HOURS_PER_DAY + 1e-6) {
+      if (
+        shortHours + parsed.durationHours >
+        MAX_SHORT_LEAVE_HOURS_PER_DAY + 1e-6
+      ) {
         throw new BadRequestException(
           'Short leave on the same day cannot exceed 1.5 hours in total',
         );
@@ -831,7 +881,11 @@ export class LeaveRequestsService {
     return round4(row.entitled - row.used - pendingDays);
   }
 
-  private async remainingCompOff(userId: string, year: number, pendingDays: number) {
+  private async remainingCompOff(
+    userId: string,
+    year: number,
+    pendingDays: number,
+  ) {
     const row = await this.leaveBalances.ensureCompOffBalance(userId, year);
     return round4(row.earnedDays - row.usedDays - pendingDays);
   }
@@ -881,7 +935,10 @@ export class LeaveRequestsService {
       const hours = hoursByYear.get(year) ?? 0;
       if (hours <= 0) continue;
       const bucket = balanceBucket(row.type);
-      pending.set(bucket, round4((pending.get(bucket) ?? 0) + hoursToDays(hours)));
+      pending.set(
+        bucket,
+        round4((pending.get(bucket) ?? 0) + hoursToDays(hours)),
+      );
     }
     return pending;
   }
@@ -918,7 +975,11 @@ export class LeaveRequestsService {
     for (const [year, hours] of hoursByYear) {
       const days = hoursToDays(hours);
       if (days <= 0) continue;
-      await this.leaveBalances.ensureBalances(row.userId, applicant.joinedAt, year);
+      await this.leaveBalances.ensureBalances(
+        row.userId,
+        applicant.joinedAt,
+        year,
+      );
 
       await tx.leaveBalance.update({
         where: {
@@ -932,7 +993,10 @@ export class LeaveRequestsService {
       });
 
       if (bucket === LeaveType.COMP_OFF) {
-        const current = await this.leaveBalances.ensureCompOffBalance(row.userId, year);
+        const current = await this.leaveBalances.ensureCompOffBalance(
+          row.userId,
+          year,
+        );
         await tx.compOffBalance.update({
           where: { id: current.id },
           data: { usedDays: { increment: days } },
@@ -986,7 +1050,10 @@ export class LeaveRequestsService {
       });
 
       if (bucket === LeaveType.COMP_OFF) {
-        const current = await this.leaveBalances.ensureCompOffBalance(row.userId, year);
+        const current = await this.leaveBalances.ensureCompOffBalance(
+          row.userId,
+          year,
+        );
         await tx.compOffBalance.update({
           where: { id: current.id },
           data: { usedDays: { decrement: days } },
@@ -1115,14 +1182,16 @@ export class LeaveRequestsService {
   }
 
   private publishLeave(
-    event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
+    event:
+      'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
     row: LeaveRequestWithUser,
   ) {
     void this.publishLeaveAsync(event, row);
   }
 
   private async publishLeaveAsync(
-    event: 'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
+    event:
+      'leave.created' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled',
     row: LeaveRequestWithUser,
   ) {
     try {
@@ -1138,7 +1207,8 @@ export class LeaveRequestsService {
         );
       }
       const audience = [row.userId];
-      if (supervisorId && supervisorId !== row.userId) audience.push(supervisorId);
+      if (supervisorId && supervisorId !== row.userId)
+        audience.push(supervisorId);
       this.realtime.emitToUsers(audience, event, {
         leaveRequestId: row.id,
         userId: row.userId,
@@ -1230,7 +1300,10 @@ export class LeaveRequestsService {
     );
   }
 
-  private async loadApplicant(userId: string, tx?: TxClient): Promise<Applicant> {
+  private async loadApplicant(
+    userId: string,
+    tx?: TxClient,
+  ): Promise<Applicant> {
     const client = tx ?? this.prisma;
     const user = await client.user.findUnique({
       where: { id: userId },
@@ -1366,4 +1439,3 @@ function formatLeaveSpan(start: Date, end: Date) {
   const to = end.toISOString().slice(0, 10);
   return from === to ? from : `${from} → ${to}`;
 }
-

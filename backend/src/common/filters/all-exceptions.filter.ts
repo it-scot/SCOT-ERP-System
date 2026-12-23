@@ -31,7 +31,9 @@ function sanitizeForLog(value: unknown, depth = 0): unknown {
     return value.slice(0, 20).map((item) => sanitizeForLog(item, depth + 1));
   }
   const out: Record<string, unknown> = {};
-  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, nested] of Object.entries(
+    value as Record<string, unknown>,
+  )) {
     if (SENSITIVE_KEY.test(key)) {
       out[key] = '[redacted]';
       continue;
@@ -60,8 +62,7 @@ function httpExceptionBody(exception: HttpException): SafeErrorBody {
       typeof record.message === 'string' || Array.isArray(record.message)
         ? (record.message as string | string[])
         : exception.message;
-    const error =
-      typeof record.error === 'string' ? record.error : fallback;
+    const error = typeof record.error === 'string' ? record.error : fallback;
     return {
       statusCode:
         typeof record.statusCode === 'number' ? record.statusCode : status,

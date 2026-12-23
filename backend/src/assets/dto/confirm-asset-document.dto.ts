@@ -1,10 +1,5 @@
 import { Role } from '@prisma/client';
-import {
-  IsEnum,
-  IsString,
-  Matches,
-  MaxLength,
-} from 'class-validator';
+import { IsEnum, IsString, Matches, MaxLength } from 'class-validator';
 
 export class ConfirmAssetDocumentDto {
   @IsString()

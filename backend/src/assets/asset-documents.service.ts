@@ -77,7 +77,9 @@ export class AssetDocumentsService {
     await this.requireUser(dto.actorUserId);
     const employee = await this.requireEmployee(dto.employeeUserId);
 
-    const assetIds = [...new Set(dto.assetIds.map((id) => id.trim()).filter(Boolean))];
+    const assetIds = [
+      ...new Set(dto.assetIds.map((id) => id.trim()).filter(Boolean)),
+    ];
     if (!assetIds.length) {
       throw new BadRequestException('Select at least one asset');
     }
@@ -96,7 +98,9 @@ export class AssetDocumentsService {
       },
     });
     if (assets.length !== assetIds.length) {
-      throw new BadRequestException('One or more selected assets were not found');
+      throw new BadRequestException(
+        'One or more selected assets were not found',
+      );
     }
     for (const asset of assets) {
       if (asset.category !== dto.category) {
@@ -599,9 +603,7 @@ function asConditionsMap(value: unknown): Record<string, AssetCondition> {
 }
 
 function buildConditionsMap(
-  input:
-    | Array<{ assetId: string; condition: AssetCondition }>
-    | undefined,
+  input: Array<{ assetId: string; condition: AssetCondition }> | undefined,
   assets: Array<{
     id: string;
     condition: AssetCondition;
@@ -630,4 +632,3 @@ function buildConditionsMap(
   }
   return map;
 }
-

@@ -1,5 +1,11 @@
 import { Role } from '@prisma/client';
-import { IsEnum, IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 export class DeleteNewsQueryDto {
   @IsEnum(Role)

@@ -7,7 +7,10 @@ export function formatPersonName(user: {
   lastName?: string | null;
   fullName?: string | null;
 }) {
-  const short = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
+  const short = [user.firstName, user.lastName]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   return short || user.fullName?.trim() || 'Staff';
 }
 

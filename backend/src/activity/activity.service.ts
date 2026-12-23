@@ -151,7 +151,8 @@ export class ActivityService {
     ]);
 
     const longestStreak = this.longestStreak(graph.days.map((day) => day.date));
-    const busiest = [...graph.days].sort((a, b) => b.score - a.score)[0] ?? null;
+    const busiest =
+      [...graph.days].sort((a, b) => b.score - a.score)[0] ?? null;
     const monthScores = new Array(12).fill(0) as number[];
     const typeTotals = {
       visit: 0,
@@ -173,17 +174,22 @@ export class ActivityService {
     }
     let busiestMonthIndex = 0;
     for (let i = 1; i < 12; i += 1) {
-      if (monthScores[i] > monthScores[busiestMonthIndex]) busiestMonthIndex = i;
+      if (monthScores[i] > monthScores[busiestMonthIndex])
+        busiestMonthIndex = i;
     }
     const favorite = (
       Object.entries(typeTotals) as Array<[keyof typeof typeTotals, number]>
     ).sort((a, b) => b[1] - a[1])[0];
 
     const milestones: string[] = [];
-    if (graph.totals.activeDays >= 30) milestones.push('30 active days on campus systems');
-    if (graph.totals.activeDays >= 100) milestones.push('100 active days — a full campus season');
-    if (longestStreak >= 7) milestones.push(`${longestStreak}-day activity streak`);
-    if (graph.totals.actions >= 50) milestones.push('50 actions completed in the ERP');
+    if (graph.totals.activeDays >= 30)
+      milestones.push('30 active days on campus systems');
+    if (graph.totals.activeDays >= 100)
+      milestones.push('100 active days — a full campus season');
+    if (longestStreak >= 7)
+      milestones.push(`${longestStreak}-day activity streak`);
+    if (graph.totals.actions >= 50)
+      milestones.push('50 actions completed in the ERP');
     if (tasks >= 10) milestones.push('10 tasks finished');
     if (bookings >= 5) milestones.push('5 room or facility bookings');
 
@@ -192,11 +198,19 @@ export class ActivityService {
       totals: graph.totals,
       longestStreak,
       busiestDay: busiest
-        ? { date: busiest.date, score: busiest.score, visits: busiest.visits, actions: busiest.actions }
+        ? {
+            date: busiest.date,
+            score: busiest.score,
+            visits: busiest.visits,
+            actions: busiest.actions,
+          }
         : null,
       busiestMonth:
         monthScores[busiestMonthIndex] > 0
-          ? { name: MONTH_NAMES[busiestMonthIndex], score: monthScores[busiestMonthIndex] }
+          ? {
+              name: MONTH_NAMES[busiestMonthIndex],
+              score: monthScores[busiestMonthIndex],
+            }
           : null,
       favoriteKind: favorite && favorite[1] > 0 ? favorite[0] : 'visit',
       campus: { leaves, tickets, bookings, tasks },

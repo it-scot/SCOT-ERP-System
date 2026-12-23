@@ -107,16 +107,19 @@ export function OffDayWorkPanel({
   if (!canApply && !canDecide) return null;
 
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90 sm:p-5">
+    <section
+      id="off-day-holiday-work"
+      className="scroll-mt-24 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90 sm:p-5"
+    >
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Off-day work
+            Off-day/Holiday work
           </h2>
           <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
             {canApply
               ? "Apply before coming in on a weekly off day or holiday. Approval opens that day as a normal working day."
-              : "Approve staff requests so an off day opens as a working day."}
+              : "Approve staff requests so an off day or holiday opens as a working day."}
           </p>
         </div>
         {canApply ? (
@@ -125,7 +128,7 @@ export function OffDayWorkPanel({
             onClick={() => setOpen(true)}
             className="inline-flex items-center justify-center rounded-full bg-navy px-3 py-1.5 font-sans text-xs font-medium text-white transition hover:scale-[1.02] active:scale-[0.98] dark:bg-gold dark:text-navy"
           >
-            Apply for off-day work
+            Apply for Off-day/Holiday work
           </button>
         ) : null}
       </div>
@@ -134,13 +137,13 @@ export function OffDayWorkPanel({
         <div className="h-16 animate-pulse rounded-xl bg-muted" />
       ) : query.isError ? (
         <p className="font-sans text-sm text-rose-700 dark:text-rose-300">
-          Could not load off-day work requests.{" "}
+          Could not load off-day/holiday work requests.{" "}
           <button type="button" className="underline" onClick={() => void query.refetch()}>
             Retry
           </button>
         </p>
       ) : visible.length === 0 ? (
-        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">No off-day work requests yet.</p>
+        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">No off-day/holiday work requests yet.</p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-border">
           {visible.map((row) => {
@@ -193,9 +196,9 @@ export function OffDayWorkPanel({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Apply for off-day work</DialogTitle>
+            <DialogTitle>Apply for Off-day/Holiday work</DialogTitle>
             <DialogDescription>
-              Choose the off day and say why you need to work. Supervisor, HR, or DI can approve it.
+              Choose the off day or holiday and say why you need to work. Supervisor, HR, or DI can approve it.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">

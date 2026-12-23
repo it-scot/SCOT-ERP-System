@@ -102,7 +102,9 @@ export class WorkLogsService {
           ? { description: dto.description.trim() }
           : {}),
         minutesSpent,
-        ...(dto.ticketId !== undefined ? { ticketId: dto.ticketId || null } : {}),
+        ...(dto.ticketId !== undefined
+          ? { ticketId: dto.ticketId || null }
+          : {}),
       },
       select: workLogSelect,
     });

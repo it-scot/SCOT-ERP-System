@@ -3,7 +3,13 @@ import './config/load-env';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { IoAdapter } from '@nestjs/platform-socket.io';
-import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import {
+  json,
+  urlencoded,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { nestLogLevels, validateEnvOnStartup } from './config/env';
@@ -60,13 +66,14 @@ async function bootstrap() {
     }),
   );
 
+  app.enableShutdownHooks();
   await app.listen(env.port, '0.0.0.0');
   logger.log(`API listening on port ${env.port}`);
 }
 
 bootstrap().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  // eslint-disable-next-line no-console -- startup failure before Nest logger
+
   console.error(`Fatal startup error: ${message}`);
   process.exit(1);
 });

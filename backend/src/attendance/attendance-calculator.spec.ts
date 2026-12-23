@@ -55,7 +55,11 @@ describe('computeDailyAttendance', () => {
     expect(result!.workedMinutes).toBe(590); // 08:15 -> 18:05 = 9h 50m = 590m
     expect(result!.breakMinutes).toBe(45);
     expect(result!.intermediateMinutes).toBe(45);
-    expect(result!.punches.every((p) => p.readerName === null && p.deviceName === null)).toBe(true);
+    expect(
+      result!.punches.every(
+        (p) => p.readerName === null && p.deviceName === null,
+      ),
+    ).toBe(true);
   });
 
   it('marks past working days with no punches as ABSENT unless on approved leave or holiday', () => {

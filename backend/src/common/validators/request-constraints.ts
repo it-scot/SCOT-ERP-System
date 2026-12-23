@@ -7,7 +7,11 @@ import {
 /** Prisma cuid and similar keys. Empty string is allowed so optional ids can be cleared. */
 export const ENTITY_ID_PATTERN = /^$|^[A-Za-z0-9_-]{1,64}$/;
 
-export const PHOTO_DATA_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const PHOTO_DATA_MIMES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
 
 export const PDF_DATA_MIMES = ['application/pdf'] as const;
 
@@ -44,9 +48,13 @@ export function IsAllowedDataUrl(
           if (typeof value !== 'string') return false;
           const semi = value.indexOf(';');
           const comma = value.indexOf(',');
-          if (!value.startsWith('data:') || semi < 5 || comma < semi) return false;
+          if (!value.startsWith('data:') || semi < 5 || comma < semi)
+            return false;
           const mime = value.slice(5, semi).trim().toLowerCase();
-          const encoding = value.slice(semi + 1, comma).trim().toLowerCase();
+          const encoding = value
+            .slice(semi + 1, comma)
+            .trim()
+            .toLowerCase();
           return encoding === 'base64' && allowed.has(mime);
         },
         defaultMessage() {
@@ -87,7 +95,8 @@ export function IsBoundedRecord(
               return false;
             }
             if (typeof nested === 'string' && nested.length > 500) return false;
-            if (typeof nested === 'number' && !Number.isFinite(nested)) return false;
+            if (typeof nested === 'number' && !Number.isFinite(nested))
+              return false;
           }
           const limit = Number(args.constraints[0] ?? maxBytes);
           return JSON.stringify(value).length <= limit;

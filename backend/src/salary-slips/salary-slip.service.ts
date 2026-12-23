@@ -117,9 +117,7 @@ export class SalarySlipService {
   private assertYearMonth(year: number, month: number) {
     const maxYear = new Date().getFullYear();
     if (year < 2000 || year > maxYear) {
-      throw new BadRequestException(
-        `Year must be between 2000 and ${maxYear}`,
-      );
+      throw new BadRequestException(`Year must be between 2000 and ${maxYear}`);
     }
     if (month < 1 || month > 12) {
       throw new BadRequestException('Month must be from January to December');
@@ -149,7 +147,11 @@ export class SalarySlipService {
     }
   }
 
-  private async assertCanView(userId: string, actorId: string, actorRole: Role) {
+  private async assertCanView(
+    userId: string,
+    actorId: string,
+    actorRole: Role,
+  ) {
     const actor = await this.prisma.user.findUnique({
       where: { id: actorId },
       select: { id: true, role: true },

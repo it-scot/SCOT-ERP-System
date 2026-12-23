@@ -51,14 +51,7 @@ const EXECUTABLE_EXTENSIONS = new Set([
 ]);
 
 export type FileSignature =
-  | 'jpeg'
-  | 'png'
-  | 'webp'
-  | 'pdf'
-  | 'doc'
-  | 'docx'
-  | 'xlsx'
-  | 'csv';
+  'jpeg' | 'png' | 'webp' | 'pdf' | 'doc' | 'docx' | 'xlsx' | 'csv';
 
 const MIME_SIGNATURES: Record<string, FileSignature> = {
   'image/jpeg': 'jpeg',
@@ -188,7 +181,10 @@ export function detectSignature(bytes: Buffer): FileSignature | null {
 function looksLikePlainText(bytes: Buffer) {
   const head = bytes.subarray(0, Math.min(bytes.length, 4096));
   if (head.includes(0)) return false;
-  const text = head.toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  const text = head
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .trimStart();
   if (!text) return false;
   return !text.startsWith('<') && !text.startsWith('<?');
 }
@@ -215,19 +211,27 @@ export function assertSignature(options: {
 
   if (expectedFromMime === 'csv' || expectedFromName === 'csv') {
     if (!allowed.has('csv') || !looksLikePlainText(options.bytes)) {
-      throw new BadRequestException('File contents do not match the declared type');
+      throw new BadRequestException(
+        'File contents do not match the declared type',
+      );
     }
     return;
   }
 
   const detected = detectSignature(options.bytes);
   if (!detected || !allowed.has(detected)) {
-    throw new BadRequestException('File contents do not match the declared type');
+    throw new BadRequestException(
+      'File contents do not match the declared type',
+    );
   }
   if (expectedFromMime && expectedFromMime !== detected) {
-    throw new BadRequestException('File contents do not match the declared type');
+    throw new BadRequestException(
+      'File contents do not match the declared type',
+    );
   }
   if (expectedFromName && expectedFromName !== detected) {
-    throw new BadRequestException('File contents do not match the declared type');
+    throw new BadRequestException(
+      'File contents do not match the declared type',
+    );
   }
 }

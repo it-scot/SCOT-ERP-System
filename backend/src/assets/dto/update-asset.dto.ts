@@ -8,7 +8,12 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
-import { AssetCategory, AssetCondition, AssetStatus, Role } from '@prisma/client';
+import {
+  AssetCategory,
+  AssetCondition,
+  AssetStatus,
+  Role,
+} from '@prisma/client';
 import { IsBoundedRecord } from '../../common/validators/request-constraints';
 
 export class UpdateAssetDto {

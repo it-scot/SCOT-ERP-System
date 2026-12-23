@@ -116,7 +116,9 @@ export class InternalAccessGuard implements CanActivate {
       PRIVILEGED_ROLES.has(claimedRole) &&
       claimedRole !== actor.role
     ) {
-      throw new ForbiddenException('Actor role does not match verified account');
+      throw new ForbiddenException(
+        'Actor role does not match verified account',
+      );
     }
 
     req.actor = actor;

@@ -93,9 +93,7 @@ function parseLogLevel(
   if ((LOG_LEVELS as readonly string[]).includes(value)) {
     return value as AppEnv['logLevel'];
   }
-  throw new Error(
-    `Invalid LOG_LEVEL: ${raw} (use ${LOG_LEVELS.join(', ')})`,
-  );
+  throw new Error(`Invalid LOG_LEVEL: ${raw} (use ${LOG_LEVELS.join(', ')})`);
 }
 
 /** Nest Logger levels at or above the configured threshold. */
@@ -104,9 +102,7 @@ export function nestLogLevels(
 ): Array<'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose'> {
   const order = ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'] as const;
   const minIndex = order.indexOf(level);
-  return order.slice(minIndex) as Array<
-    'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose'
-  >;
+  return order.slice(minIndex);
 }
 
 let cached: AppEnv | null = null;

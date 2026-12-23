@@ -230,14 +230,18 @@ export class InterDeptRequestsService {
     const hod = await this.requireHod(dto.actorUserId);
     const request = await this.requireRequest(id);
     if (request.toHodId !== hod.id) {
-      throw new ForbiddenException('Only the receiving HOD can assign this request');
+      throw new ForbiddenException(
+        'Only the receiving HOD can assign this request',
+      );
     }
     if (!ASSIGNABLE_REQUEST_STATUSES.includes(request.status)) {
       throw new BadRequestException('This request can no longer be assigned');
     }
 
     const assigneeIds = [
-      ...new Set(dto.assignedToIds.map((value) => value.trim()).filter(Boolean)),
+      ...new Set(
+        dto.assignedToIds.map((value) => value.trim()).filter(Boolean),
+      ),
     ];
     if (assigneeIds.length === 0) {
       throw new BadRequestException('Select at least one employee');
@@ -255,22 +259,32 @@ export class InterDeptRequestsService {
       },
     });
     if (assignees.length !== assigneeIds.length) {
-      throw new NotFoundException('One or more assigned staff members were not found');
+      throw new NotFoundException(
+        'One or more assigned staff members were not found',
+      );
     }
 
     for (const assignee of assignees) {
       if (assignee.id === hod.id) {
-        throw new BadRequestException('Assign to department employees, not yourself');
+        throw new BadRequestException(
+          'Assign to department employees, not yourself',
+        );
       }
       if (assignee.departmentId !== hod.departmentId) {
-        throw new ForbiddenException('You can only assign staff in your department');
+        throw new ForbiddenException(
+          'You can only assign staff in your department',
+        );
       }
       if (INACTIVE_STATUSES.includes(assignee.status)) {
-        throw new BadRequestException(`${formatPersonName(assignee)} is no longer active`);
+        throw new BadRequestException(
+          `${formatPersonName(assignee)} is no longer active`,
+        );
       }
     }
 
-    const existing = new Set(request.assignments.map((row) => row.assignedToId));
+    const existing = new Set(
+      request.assignments.map((row) => row.assignedToId),
+    );
     const fresh = assignees.filter((row) => !existing.has(row.id));
     if (fresh.length === 0) {
       throw new BadRequestException('Those employees are already assigned');
@@ -318,12 +332,16 @@ export class InterDeptRequestsService {
   ) {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
-    const assignment = request.assignments.find((row) => row.id === assignmentId);
+    const assignment = request.assignments.find(
+      (row) => row.id === assignmentId,
+    );
     if (!assignment) {
       throw new NotFoundException('Assignment not found');
     }
     if (assignment.assignedToId !== actor.id) {
-      throw new ForbiddenException('Only the assigned staff member can update this');
+      throw new ForbiddenException(
+        'Only the assigned staff member can update this',
+      );
     }
     if (
       request.status === InterDeptRequestStatus.CANCELLED ||
@@ -351,10 +369,12 @@ export class InterDeptRequestsService {
       },
     });
 
-    const refreshedAssignments = await this.prisma.interDeptAssignment.findMany({
-      where: { requestId },
-      select: { status: true },
-    });
+    const refreshedAssignments = await this.prisma.interDeptAssignment.findMany(
+      {
+        where: { requestId },
+        select: { status: true },
+      },
+    );
     const allCompleted = refreshedAssignments.every(
       (row) => row.status === InterDeptAssignmentStatus.COMPLETED,
     );
@@ -381,7 +401,9 @@ export class InterDeptRequestsService {
       await this.notifications.create({
         userId: updated.toHodId,
         type: NotificationType.INTER_DEPT_COMPLETED,
-        title: allCompleted ? 'Request ready to deliver' : 'Assignment completed',
+        title: allCompleted
+          ? 'Request ready to deliver'
+          : 'Assignment completed',
         message: allCompleted
           ? `All assignees completed “${updated.title}”. You can send the result.`
           : `${formatPersonName(actor)} completed their part of “${updated.title}”.`,
@@ -396,7 +418,9 @@ export class InterDeptRequestsService {
     const hod = await this.requireHod(dto.actorUserId);
     const request = await this.requireRequest(id);
     if (request.toHodId !== hod.id) {
-      throw new ForbiddenException('Only the receiving HOD can deliver results');
+      throw new ForbiddenException(
+        'Only the receiving HOD can deliver results',
+      );
     }
     if (!DELIVERABLE_STATUSES.includes(request.status)) {
       throw new BadRequestException('This request cannot be delivered yet');
@@ -405,7 +429,9 @@ export class InterDeptRequestsService {
       throw new BadRequestException('Assign team members before delivering');
     }
 
-    const resultAttachments = await this.normalizeAttachments(dto.resultAttachments);
+    const resultAttachments = await this.normalizeAttachments(
+      dto.resultAttachments,
+    );
     const updated = await this.prisma.interDeptRequest.update({
       where: { id },
       data: {
@@ -433,7 +459,9 @@ export class InterDeptRequestsService {
     const hod = await this.requireHod(dto.actorUserId);
     const request = await this.requireRequest(id);
     if (request.fromHodId !== hod.id) {
-      throw new ForbiddenException('Only the requesting HOD can cancel this request');
+      throw new ForbiddenException(
+        'Only the requesting HOD can cancel this request',
+      );
     }
     if (
       request.status === InterDeptRequestStatus.DELIVERED ||
@@ -484,7 +512,9 @@ export class InterDeptRequestsService {
   private async requireHod(userId: string) {
     const user = await this.requireUser(userId);
     if (user.role !== Role.HOD) {
-      throw new ForbiddenException('Only an HOD can manage inter-department requests');
+      throw new ForbiddenException(
+        'Only an HOD can manage inter-department requests',
+      );
     }
     if (!user.departmentId) {
       throw new BadRequestException('HOD must belong to a department');
@@ -511,14 +541,19 @@ export class InterDeptRequestsService {
     },
     actor: { id: string; role: Role },
   ) {
-    const isParty = request.fromHodId === actor.id || request.toHodId === actor.id;
-    const isAssignee = request.assignments.some((row) => row.assignedToId === actor.id);
+    const isParty =
+      request.fromHodId === actor.id || request.toHodId === actor.id;
+    const isAssignee = request.assignments.some(
+      (row) => row.assignedToId === actor.id,
+    );
     if (!isParty && !isAssignee) {
       throw new ForbiddenException('You cannot view this request');
     }
   }
 
-  private async normalizeAttachments(items?: Array<{ url: string; fileName: string }>) {
+  private async normalizeAttachments(
+    items?: Array<{ url: string; fileName: string }>,
+  ) {
     if (!items?.length) return Prisma.JsonNull;
 
     const limits = await this.settings.get();
@@ -529,7 +564,9 @@ export class InterDeptRequestsService {
       const fileName = item.fileName.trim();
       const url = item.url.trim();
       if (!fileName || !url) {
-        throw new BadRequestException('Each attachment needs a file name and file data');
+        throw new BadRequestException(
+          'Each attachment needs a file name and file data',
+        );
       }
       await assertTicketAttachment({ fileName, dataUrl: url, maxSizeMB });
       attachments.push({ url, fileName });
@@ -538,10 +575,7 @@ export class InterDeptRequestsService {
     return attachments;
   }
 
-  private serialize(
-    request: RequestSerializeInput,
-    includeAttachments = true,
-  ) {
+  private serialize(request: RequestSerializeInput, includeAttachments = true) {
     return {
       ...request,
       attachments: includeAttachments
@@ -550,12 +584,16 @@ export class InterDeptRequestsService {
       resultAttachments: includeAttachments
         ? this.readAttachments(request.resultAttachments ?? null)
         : [],
-      assignments: request.assignments.map((row) => this.serializeAssignment(row)),
+      assignments: request.assignments.map((row) =>
+        this.serializeAssignment(row),
+      ),
     };
   }
 
   private serializeAssignment(
-    assignment: Prisma.InterDeptAssignmentGetPayload<{ include: typeof assignmentInclude }>,
+    assignment: Prisma.InterDeptAssignmentGetPayload<{
+      include: typeof assignmentInclude;
+    }>,
   ) {
     return assignment;
   }
@@ -565,7 +603,8 @@ export class InterDeptRequestsService {
     return value.flatMap((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const row = item as { url?: unknown; fileName?: unknown };
-      if (typeof row.url !== 'string' || typeof row.fileName !== 'string') return [];
+      if (typeof row.url !== 'string' || typeof row.fileName !== 'string')
+        return [];
       return [{ url: row.url, fileName: row.fileName }];
     });
   }

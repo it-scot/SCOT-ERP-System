@@ -36,7 +36,7 @@ import { UserService } from './users/user.service';
 function makeHttpContext(req: Partial<RequestWithActor>): ExecutionContext {
   return {
     getType: () => 'http',
-    getHandler: () => (() => undefined),
+    getHandler: () => () => undefined,
     getClass: () => class Dummy {},
     switchToHttp: () => ({
       getRequest: () => req,
@@ -45,10 +45,26 @@ function makeHttpContext(req: Partial<RequestWithActor>): ExecutionContext {
 }
 
 describe('Security & Performance Hardening', () => {
-  const hrUser = { id: 'hr-1', role: Role.HR, status: EmploymentStatus.PERMANENT };
-  const empUser = { id: 'emp-1', role: Role.EMPLOYEE, status: EmploymentStatus.PERMANENT };
-  const emp2User = { id: 'emp-2', role: Role.EMPLOYEE, status: EmploymentStatus.PERMANENT };
-  const diUser = { id: 'di-1', role: Role.DI, status: EmploymentStatus.PERMANENT };
+  const hrUser = {
+    id: 'hr-1',
+    role: Role.HR,
+    status: EmploymentStatus.PERMANENT,
+  };
+  const empUser = {
+    id: 'emp-1',
+    role: Role.EMPLOYEE,
+    status: EmploymentStatus.PERMANENT,
+  };
+  const emp2User = {
+    id: 'emp-2',
+    role: Role.EMPLOYEE,
+    status: EmploymentStatus.PERMANENT,
+  };
+  const diUser = {
+    id: 'di-1',
+    role: Role.DI,
+    status: EmploymentStatus.PERMANENT,
+  };
 
   const userLookup = new Map([
     [hrUser.id, hrUser],
@@ -68,7 +84,12 @@ describe('Security & Performance Hardening', () => {
     salarySlip: {
       findMany: jest.fn(() =>
         Promise.resolve([
-          { id: 'slip-1', year: 2026, month: 1, fileUrl: 'data:application/pdf;base64,AAA' },
+          {
+            id: 'slip-1',
+            year: 2026,
+            month: 1,
+            fileUrl: 'data:application/pdf;base64,AAA',
+          },
         ]),
       ),
     },
@@ -100,8 +121,15 @@ describe('Security & Performance Hardening', () => {
   describe('1. InternalAccessGuard & InternalWriteGuard', () => {
     it('rejects requests without x-actor-user-id header', async () => {
       const guard = new InternalAccessGuard(mockPrisma as never, reflector);
-      const ctx = makeHttpContext({ method: 'GET', headers: {}, query: {}, body: {} });
-      await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+      const ctx = makeHttpContext({
+        method: 'GET',
+        headers: {},
+        query: {},
+        body: {},
+      });
+      await expect(guard.canActivate(ctx)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('rejects privileged actorRole spoofing from an employee', async () => {
@@ -117,7 +145,12 @@ describe('Security & Performance Hardening', () => {
 
     it('allows GET requests through InternalWriteGuard (dashboard switcher stays working)', async () => {
       const guard = new InternalWriteGuard(mockPrisma as never, reflector);
-      const ctx = makeHttpContext({ method: 'GET', headers: {}, query: {}, body: {} });
+      const ctx = makeHttpContext({
+        method: 'GET',
+        headers: {},
+        query: {},
+        body: {},
+      });
       await expect(guard.canActivate(ctx)).resolves.toBe(true);
     });
 
@@ -174,7 +207,9 @@ describe('Security & Performance Hardening', () => {
     const controller = new UserController(userServiceMock);
 
     it('allows HR to export staff', async () => {
-      const result = await controller.exportUsers({}, { actor: hrUser } as RequestWithActor);
+      const result = await controller.exportUsers({}, {
+        actor: hrUser,
+      } as RequestWithActor);
       expect(result).toHaveLength(1);
     });
 
@@ -190,18 +225,28 @@ describe('Security & Performance Hardening', () => {
 
   describe('4. Notifications self-only access', () => {
     const notifServiceMock = {
-      findForUser: jest.fn(() => Promise.resolve({ items: [], unreadCount: 0, readCount: 0 })),
-      markAllRead: jest.fn(() => Promise.resolve({ items: [], unreadCount: 0, readCount: 0 })),
-      clearRead: jest.fn(() => Promise.resolve({ items: [], unreadCount: 0, readCount: 0 })),
+      findForUser: jest.fn(() =>
+        Promise.resolve({ items: [], unreadCount: 0, readCount: 0 }),
+      ),
+      markAllRead: jest.fn(() =>
+        Promise.resolve({ items: [], unreadCount: 0, readCount: 0 }),
+      ),
+      clearRead: jest.fn(() =>
+        Promise.resolve({ items: [], unreadCount: 0, readCount: 0 }),
+      ),
       markRead: jest.fn(() => Promise.resolve({ id: 'n1', isRead: true })),
-      markReadByEntity: jest.fn(() => Promise.resolve({ items: [], unreadCount: 0, readCount: 1 })),
+      markReadByEntity: jest.fn(() =>
+        Promise.resolve({ items: [], unreadCount: 0, readCount: 1 }),
+      ),
     };
     const controller = new NotificationsController(notifServiceMock as never);
 
     it('loads notifications for Employee, HR, and DI actors without 403', async () => {
       for (const actor of [empUser, hrUser, diUser]) {
         const req = { actor } as RequestWithActor;
-        await expect(controller.findAll({ userId: actor.id }, req)).resolves.toBeDefined();
+        await expect(
+          controller.findAll({ userId: actor.id }, req),
+        ).resolves.toBeDefined();
         expect(notifServiceMock.findForUser).toHaveBeenLastCalledWith(actor.id);
       }
     });
@@ -215,25 +260,37 @@ describe('Security & Performance Hardening', () => {
       expect(notifServiceMock.markAllRead).toHaveBeenLastCalledWith(empUser.id);
 
       await controller.markRead('n1', { userId: emp2User.id }, req);
-      expect(notifServiceMock.markRead).toHaveBeenLastCalledWith('n1', empUser.id);
+      expect(notifServiceMock.markRead).toHaveBeenLastCalledWith(
+        'n1',
+        empUser.id,
+      );
     });
 
     it('marks unread notifications read by entity (task, leave, ticket) scoped to verified actor', async () => {
       const req = { actor: empUser } as RequestWithActor;
       await controller.markReadByEntity({ taskId: 'task-1' }, req);
-      expect(notifServiceMock.markReadByEntity).toHaveBeenLastCalledWith(empUser.id, {
-        taskId: 'task-1',
-      });
+      expect(notifServiceMock.markReadByEntity).toHaveBeenLastCalledWith(
+        empUser.id,
+        {
+          taskId: 'task-1',
+        },
+      );
 
       await controller.markReadByEntity({ leaveRequestId: 'leave-1' }, req);
-      expect(notifServiceMock.markReadByEntity).toHaveBeenLastCalledWith(empUser.id, {
-        leaveRequestId: 'leave-1',
-      });
+      expect(notifServiceMock.markReadByEntity).toHaveBeenLastCalledWith(
+        empUser.id,
+        {
+          leaveRequestId: 'leave-1',
+        },
+      );
 
       await controller.markReadByEntity({ ticketId: 'ticket-1' }, req);
-      expect(notifServiceMock.markReadByEntity).toHaveBeenLastCalledWith(empUser.id, {
-        ticketId: 'ticket-1',
-      });
+      expect(notifServiceMock.markReadByEntity).toHaveBeenLastCalledWith(
+        empUser.id,
+        {
+          ticketId: 'ticket-1',
+        },
+      );
     });
   });
 
@@ -286,9 +343,33 @@ describe('Security & Performance Hardening', () => {
         ticket: {
           findMany: jest.fn(() =>
             Promise.resolve([
-              { id: 't1', queueNumber: 1, priority: 'HIGH', createdAt: new Date(), assignees: [], feedbacks: [], messages: [] },
-              { id: 't2', queueNumber: 2, priority: 'LOW', createdAt: new Date(), assignees: [], feedbacks: [], messages: [] },
-              { id: 't3', queueNumber: 3, priority: 'LOW', createdAt: new Date(), assignees: [], feedbacks: [], messages: [] },
+              {
+                id: 't1',
+                queueNumber: 1,
+                priority: 'HIGH',
+                createdAt: new Date(),
+                assignees: [],
+                feedbacks: [],
+                messages: [],
+              },
+              {
+                id: 't2',
+                queueNumber: 2,
+                priority: 'LOW',
+                createdAt: new Date(),
+                assignees: [],
+                feedbacks: [],
+                messages: [],
+              },
+              {
+                id: 't3',
+                queueNumber: 3,
+                priority: 'LOW',
+                createdAt: new Date(),
+                assignees: [],
+                feedbacks: [],
+                messages: [],
+              },
             ]),
           ),
         },
@@ -363,12 +444,14 @@ describe('Security & Performance Hardening', () => {
           linkedFacilities: [],
         },
       ]);
-      mockPrisma.classroom.findMany.mockResolvedValueOnce([{ location: 'Building A' }]);
+      mockPrisma.classroom.findMany.mockResolvedValueOnce([
+        { location: 'Building A' },
+      ]);
 
       const bookingsService = new BookingsService(
         mockPrisma as never,
         {} as never,
-        {} as never,
+        {},
       );
       const res = await bookingsService.listPublic({ date: '2026-12-20' });
       expect(res.items[0].reason).toBe('Other');

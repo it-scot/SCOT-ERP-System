@@ -49,7 +49,8 @@ describe('Cloud SQL connection', () => {
   });
 
   it('requires the Cloud SQL certificate when verification is on', () => {
-    process.env.DATABASE_SSL_CA = '-----BEGIN CERTIFICATE-----\\nMII\\n-----END CERTIFICATE-----';
+    process.env.DATABASE_SSL_CA =
+      '-----BEGIN CERTIFICATE-----\\nMII\\n-----END CERTIFICATE-----';
     const verified =
       'postgresql://scot_erp:replace-with-a-long-password@203.0.113.10:5432/scot_erp?sslmode=verify-ca';
     expect(pgPoolConfig(verified).ssl).toMatchObject({

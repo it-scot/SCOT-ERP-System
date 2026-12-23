@@ -1,4 +1,9 @@
-import { EmploymentStatus, Gender, LeaveType, MaritalStatus } from '@prisma/client';
+import {
+  EmploymentStatus,
+  Gender,
+  LeaveType,
+  MaritalStatus,
+} from '@prisma/client';
 
 export function calendarServiceYear(joinedAt: Date, year: number): number {
   return year - joinedAt.getFullYear() + 1;
@@ -20,7 +25,8 @@ export function annualEntitlement(joinedAt: Date, year: number): number {
 export function completedTwoMonthBlocks(from: Date, to: Date): number {
   if (to < from) return 0;
   const months =
-    (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+    (to.getFullYear() - from.getFullYear()) * 12 +
+    (to.getMonth() - from.getMonth());
   const dayAdjust = to.getDate() < from.getDate() ? -1 : 0;
   return Math.max(0, Math.floor((months + dayAdjust) / 2));
 }
@@ -80,11 +86,17 @@ export type LeaveBalanceEligibility = {
 };
 
 export function isMaternityEligible(input: LeaveBalanceEligibility) {
-  return input.gender === Gender.FEMALE && input.maritalStatus === MaritalStatus.MARRIED;
+  return (
+    input.gender === Gender.FEMALE &&
+    input.maritalStatus === MaritalStatus.MARRIED
+  );
 }
 
 export function isPaternityEligible(input: LeaveBalanceEligibility) {
-  return input.gender === Gender.MALE && input.maritalStatus === MaritalStatus.MARRIED;
+  return (
+    input.gender === Gender.MALE &&
+    input.maritalStatus === MaritalStatus.MARRIED
+  );
 }
 
 export function buildLeaveBalanceCreates(
