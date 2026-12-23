@@ -10,7 +10,7 @@ import { TicketDrawer } from "@/components/erp/helpdesk/TicketDrawer";
 import { TicketTable } from "@/components/erp/helpdesk/TicketTable";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { useTicket, useTickets } from "@/hooks/use-tickets";
+import { useTicket, useTicketsPage } from "@/hooks/use-tickets";
 import { canRaiseTicket, type TicketListItem } from "@/lib/tickets";
 import type { Role } from "@/lib/users";
 
@@ -25,6 +25,8 @@ export function HelpdeskWorkspace() {
   const canRaise = canRaiseTicket(actorRole) && !isDi;
   const [raiseOpen, setRaiseOpen] = useState(false);
   const [selected, setSelected] = useState<TicketListItem | null>(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const linkedId = searchParams.get("ticket");
   const wantFeedback = searchParams.get("feedback") === "1";
@@ -37,13 +39,18 @@ export function HelpdeskWorkspace() {
             actorUserId,
             actorRole,
             sort: "queueNumber" as const,
+            page,
+            limit: PAGE_SIZE,
           }
         : null,
-    [actorRole, actorUserId],
+    [actorRole, actorUserId, page],
   );
 
-  const ticketsQuery = useTickets(filters);
-  const tickets = ticketsQuery.data ?? [];
+  const ticketsQuery = useTicketsPage(filters);
+  const tickets = ticketsQuery.data?.items ?? [];
+  const totalTickets = ticketsQuery.data?.total ?? tickets.length;
+  const pageCount = Math.max(1, ticketsQuery.data?.pageCount ?? 1);
+  const currentPage = Math.min(page, pageCount);
   const listed = linkedId ? tickets.find((ticket) => ticket.id === linkedId) : undefined;
   const linkedQuery = useTicket(
     linkedId && !listed && !ticketsQuery.isLoading ? linkedId : null,
@@ -127,6 +134,31 @@ export function HelpdeskWorkspace() {
               if (linkedId) router.replace("/helpdesk");
             }}
           />
+          {pageCount > 1 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 text-xs text-slate-600 dark:border-border dark:bg-card/90 dark:text-slate-300">
+              <span>
+                Page {currentPage} of {pageCount} ({totalTickets} tickets)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= pageCount}
+                  onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                  className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 

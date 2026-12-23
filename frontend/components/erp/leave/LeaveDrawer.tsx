@@ -22,6 +22,7 @@ import {
   DrawerSection,
 } from "@/components/erp/tasks/DrawerMeta";
 import { useCancelLeave, useLeaveRequest } from "@/hooks/use-leave";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import {
   formatLeaveDateRange,
   formatLeaveDateTime,
@@ -58,6 +59,7 @@ export function LeaveDrawer({
   if (request) cached.current = request;
   const display = request ?? cached.current;
   const open = Boolean(request);
+  useAutoReadNotifications(userId, open && display ? { leaveRequestId: display.id } : null);
   const detailQuery = useLeaveRequest(display?.id ?? null, userId);
   const cancel = useCancelLeave(userId);
   const [confirm, setConfirm] = useState(false);

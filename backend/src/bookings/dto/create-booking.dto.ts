@@ -166,4 +166,19 @@ export class CreateBookingDto {
   @Min(2)
   @Max(MAX_BOOKING_OCCURRENCES)
   occurrenceCount?: number;
+
+  /**
+   * Classroom multi-room batch only. IDs of sibling classroom bookings just created by the same
+   * booker for this same slot so the person-overlap check does not block booking multiple rooms.
+   */
+  @ValidateIf((dto: CreateBookingDto) => dto.type === BookingType.CLASSROOM)
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(64, { each: true })
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/, { each: true })
+  siblingBookingIds?: string[];
 }

@@ -51,6 +51,7 @@ import {
   useTask,
   useUpdateTaskStatus,
 } from "@/hooks/use-tasks";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { useSettings } from "@/hooks/use-settings";
 import { downloadFromUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -91,6 +92,7 @@ export function TaskDrawer({
   if (task) cached.current = task;
   const row = task ?? cached.current;
   const open = Boolean(task);
+  useAutoReadNotifications(actorUserId, open && row ? { taskId: row.id } : null);
   const detailQuery = useTask(row?.id ?? null, actorUserId);
   const updateStatus = useUpdateTaskStatus(actorUserId);
   const review = useReviewTask(actorUserId);

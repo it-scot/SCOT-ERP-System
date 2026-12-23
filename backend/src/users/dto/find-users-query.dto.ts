@@ -1,11 +1,16 @@
+import { Type } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
-import { Role } from '@prisma/client';
+import { EmploymentStatus, Role } from '@prisma/client';
 
 export class FindUsersQueryDto {
   @IsOptional()
@@ -19,7 +24,28 @@ export class FindUsersQueryDto {
   role?: Role;
 
   @IsOptional()
+  @IsEnum(EmploymentStatus)
+  status?: EmploymentStatus;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  includeInactive?: 'true' | 'false';
+
+  @IsOptional()
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }

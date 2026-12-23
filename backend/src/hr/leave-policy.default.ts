@@ -1,6 +1,6 @@
 export const DEFAULT_LEAVE_POLICY = `SCOT CAMPUS — STAFF LEAVE POLICY
 
-This policy applies to all academic and non-academic staff of SCOT Campus. Leave is tracked in the ERP. Balances shown on My Attendance are the stored entitlements for the current calendar year.
+This policy applies to all academic and non-academic staff of SCOT Campus. Leave is tracked in the UMS. Balances shown on My Attendance are the stored entitlements for the current calendar year.
 
 1. Weekly holidays
 • Academic staff: Tuesday and Wednesday

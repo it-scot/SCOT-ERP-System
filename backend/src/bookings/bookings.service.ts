@@ -173,14 +173,8 @@ const REASON_LABELS: Record<BookingReasonType, string> = {
 };
 
 /** The chosen reason, or the typed text for Other and for older bookings that only have text. */
-function publicReasonText(
-  type: BookingReasonType | null,
-  text: string | null,
-): string | null {
-  if (!type) return text?.trim() || null;
-  if (type === BookingReasonType.OTHER) {
-    return text?.trim() ? `Other: ${text.trim()}` : 'Other';
-  }
+function publicReasonText(type: BookingReasonType | null): string | null {
+  if (!type) return null;
   return REASON_LABELS[type];
 }
 
@@ -696,7 +690,6 @@ export class BookingsService {
           endDateTime: true,
           status: true,
           reasonType: true,
-          reason: true,
           seatCount: true,
           classroom: { select: { name: true, location: true } },
           department: { select: { name: true } },
@@ -743,7 +736,7 @@ export class BookingsService {
           building: row.classroom?.location ?? '',
           department: row.department?.name ?? null,
           bookFor: row.bookedFor.map((entry) => formatPersonName(entry.user)),
-          reason: publicReasonText(row.reasonType, row.reason),
+          reason: publicReasonText(row.reasonType),
           seats: row.seatCount,
           facilities: row.linkedFacilities
             .filter((link) => cancelled || link.status === BookingStatus.CONFIRMED)
@@ -1011,6 +1004,21 @@ export class BookingsService {
       );
     }
 
+    let validSiblingIds: string[] = [];
+    if (dto.siblingBookingIds && dto.siblingBookingIds.length > 0) {
+      const siblings = await tx.booking.findMany({
+        where: {
+          id: { in: dto.siblingBookingIds },
+          userId: dto.userId,
+          type: BookingType.CLASSROOM,
+          status: BookingStatus.CONFIRMED,
+          classroomId: { not: classroomId },
+        },
+        select: { id: true },
+      });
+      validSiblingIds = siblings.map((row) => row.id);
+    }
+
     for (let index = 0; index < slots.length; index += 1) {
       const slot = slots[index];
       if (siblingOverlapCount(slots, index) > 0) {
@@ -1035,6 +1043,7 @@ export class BookingsService {
       const personBusy = await tx.booking.findFirst({
         where: {
           status: BookingStatus.CONFIRMED,
+          ...(validSiblingIds.length > 0 ? { id: { notIn: validSiblingIds } } : {}),
           startDateTime: { lt: slot.end },
           endDateTime: { gt: slot.start },
           OR: [

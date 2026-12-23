@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiGet, apiPatch, apiPost, type PaginatedResponse } from "@/lib/api";
 import type { Role } from "@/lib/users";
 
 export type PolicyStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -95,6 +95,24 @@ export function fetchPolicies(params: {
   typeId?: string;
 }) {
   return apiGet<PolicyDocument[]>("/policies", params);
+}
+
+export function fetchPoliciesPage(params: {
+  actorUserId: string;
+  actorRole: Role;
+  status?: PolicyStatus;
+  typeId?: string;
+  page: number;
+  limit: number;
+}) {
+  return apiGet<PaginatedResponse<PolicyDocument>>("/policies", {
+    actorUserId: params.actorUserId,
+    actorRole: params.actorRole,
+    status: params.status,
+    typeId: params.typeId,
+    page: String(params.page),
+    limit: String(params.limit),
+  });
 }
 
 export function fetchPendingPolicies(actorUserId: string, actorRole: Role) {

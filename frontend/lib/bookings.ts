@@ -194,6 +194,8 @@ export type CreateBookingPayload = {
   isRecurring: boolean;
   recurrenceRule?: RecurrenceRule;
   occurrenceCount?: number;
+  /** Classroom multi-room batch only: IDs already created in the same confirmation pass. */
+  siblingBookingIds?: string[];
 };
 
 export type SaveClassroomPayload = {

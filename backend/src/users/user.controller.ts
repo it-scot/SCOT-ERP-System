@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -10,10 +11,18 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Role } from '@prisma/client';
+import {
+  InternalAccessGuard,
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { getEnv } from '../config/env';
 import { assertImportFile } from '../files/file-policy';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -44,6 +53,7 @@ function importFileSizeLimitBytes() {
 }
 
 @Controller('users')
+@UseGuards(InternalWriteGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
@@ -54,7 +64,14 @@ export class UserController {
   }
 
   @Get('export')
-  exportUsers(@Query() query: FindUsersQueryDto) {
+  @UseGuards(InternalAccessGuard)
+  exportUsers(
+    @Query() query: FindUsersQueryDto,
+    @Req() req: RequestWithActor,
+  ) {
+    if (req.actor?.role !== Role.HR) {
+      throw new ForbiddenException('Only HR can export staff records');
+    }
     return this.userService.findAllForExport(query);
   }
 

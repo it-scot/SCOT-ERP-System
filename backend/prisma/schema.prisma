@@ -905,7 +905,7 @@ model Notification {
   @@map("notifications")
 }
 
-/// HR-managed policy categories (Attendance default; Leave, IT, General, etc.).
+/// HR-managed policy categories (HR Policy & Leave Policy defaults; IT, General, etc.).
 model PolicyType {
   id        String           @id @default(cuid())
   name      String           @unique

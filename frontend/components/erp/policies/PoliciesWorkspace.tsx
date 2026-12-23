@@ -14,7 +14,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   useApprovePolicy,
   usePendingPolicies,
-  usePolicies,
+  usePoliciesPage,
   usePolicy,
   usePolicyTypes,
   useRejectPolicy,
@@ -75,13 +75,17 @@ export function PoliciesWorkspace({
     defaultStatusFilter,
   );
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 24;
   const [uploadOpen, setUploadOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<PolicyDocument | null>(null);
 
   const typesQuery = usePolicyTypes();
-  // Fetch all visible policies; status/search filter cards client-side so counts stay accurate.
-  // Never filter the API list by type — opening a card must not hide other types.
-  const listQuery = usePolicies(actorUserId, actorRole);
+  const listQuery = usePoliciesPage(actorUserId, actorRole, {
+    page,
+    limit: PAGE_SIZE,
+    status: statusFilter === "ALL" ? undefined : statusFilter,
+  });
   const pendingQuery = usePendingPolicies(actorUserId, actorRole);
   const detailQuery = usePolicy(selectedId, actorUserId, actorRole);
   const approve = useApprovePolicy();
@@ -112,12 +116,14 @@ export function PoliciesWorkspace({
 
   const documents = useMemo(() => {
     if (isCoo && statusFilter === "PENDING") {
-      // Still group from full list so approved version info remains on cards,
-      // but pending-only mode prefers the pending queue source for completeness.
-      return listQuery.data ?? pendingQuery.data ?? [];
+      return listQuery.data?.items ?? pendingQuery.data ?? [];
     }
-    return listQuery.data ?? [];
+    return listQuery.data?.items ?? [];
   }, [isCoo, listQuery.data, pendingQuery.data, statusFilter]);
+
+  const totalPolicies = listQuery.data?.total ?? documents.length;
+  const pageCount = Math.max(1, listQuery.data?.pageCount ?? 1);
+  const currentPage = Math.min(page, pageCount);
 
   const cards = useMemo(() => {
     const built = buildPolicyTypeCards(typesQuery.data ?? [], documents);
@@ -286,6 +292,32 @@ export function PoliciesWorkspace({
             />
           ))}
         </motion.div>
+      )}
+
+      {pageCount > 1 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 text-xs text-slate-600 dark:border-border dark:bg-card/90 dark:text-slate-300">
+          <span>
+            Page {currentPage} of {pageCount} ({totalPolicies} policies)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              className="btn-outline h-8 rounded-lg px-3 text-xs font-medium disabled:opacity-50 cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       )}
 
       <PolicyDrawer

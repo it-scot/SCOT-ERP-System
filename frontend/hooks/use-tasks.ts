@@ -22,7 +22,7 @@ import {
   type UpdateTaskPayload,
 } from "@/lib/tasks";
 
-export const TASK_POLL_MS = 12_000;
+export const TASK_POLL_MS = 25_000;
 
 export const taskKeys = {
   all: ["tasks"] as const,

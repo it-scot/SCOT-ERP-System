@@ -18,7 +18,7 @@ import {
 } from "@/lib/inter-dept-requests";
 import type { TaskAttachment } from "@/lib/tasks";
 
-export const INTER_DEPT_POLL_MS = 12_000;
+export const INTER_DEPT_POLL_MS = 25_000;
 
 export const interDeptKeys = {
   all: ["inter-dept-requests"] as const,

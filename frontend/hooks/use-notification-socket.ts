@@ -84,6 +84,12 @@ export function useNotificationSocket(userId: string | null) {
     try {
       socket = io(`${API_ORIGIN}/notifications`, {
         transports: ["websocket", "polling"],
+        auth: {
+          actorUserId: userId,
+          ...(process.env.NEXT_PUBLIC_INTERNAL_API_SECRET?.trim()
+            ? { apiSecret: process.env.NEXT_PUBLIC_INTERNAL_API_SECRET.trim() }
+            : {}),
+        },
         reconnection: true,
         reconnectionAttempts: Infinity,
         reconnectionDelay: 1000,

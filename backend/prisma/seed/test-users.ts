@@ -749,11 +749,20 @@ export async function seedTestUsers(
     },
   });
 
-  await prisma.policyType.upsert({
+  for (const name of ['HR Policy', 'Leave Policy']) {
+    await prisma.policyType.upsert({
+      where: { name },
+      update: { isActive: true },
+      create: { name, isActive: true },
+    });
+  }
+  const legacyAttendanceType = await prisma.policyType.findUnique({
     where: { name: 'Attendance' },
-    update: { isActive: true },
-    create: { name: 'Attendance', isActive: true },
+    select: { id: true, _count: { select: { policies: true } } },
   });
+  if (legacyAttendanceType && legacyAttendanceType._count.policies === 0) {
+    await prisma.policyType.delete({ where: { id: legacyAttendanceType.id } });
+  }
 
   // COO is the boss of all HODs (including any HOD created outside this seed list).
   // Only one active COO is allowed (Role Limits) — coo@scot.lk is the canonical one.

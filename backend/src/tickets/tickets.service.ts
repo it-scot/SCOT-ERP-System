@@ -329,6 +329,21 @@ export class TicketsService {
       return (a.queueNumber ?? 9999) - (b.queueNumber ?? 9999);
     });
 
+    if (query.page !== undefined || query.limit !== undefined) {
+      const page = Math.max(1, query.page ?? 1);
+      const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+      const total = sorted.length;
+      const slice = sorted.slice((page - 1) * limit, page * limit);
+      const items = await this.withChatMetaMany(slice, actor.id);
+      return {
+        items,
+        total,
+        page,
+        limit,
+        pageCount: Math.max(1, Math.ceil(total / limit)),
+      };
+    }
+
     return this.withChatMetaMany(sorted, actor.id);
   }
 

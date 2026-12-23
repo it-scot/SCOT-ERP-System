@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { setApiActor } from "@/lib/api";
 import {
   DASHBOARD_VIEW_KEY,
   DASHBOARD_VIEWS,
@@ -39,39 +40,59 @@ export function DashboardViewProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stored = window.localStorage.getItem(DASHBOARD_VIEW_KEY);
-    if (isDashboardView(stored)) setViewState(stored);
-    setActorIds(readStoredActorIds());
+    const initialView: DashboardView = isDashboardView(stored) ? stored : "EMPLOYEE";
+    const storedIds = readStoredActorIds();
+    const initialId = storedIds[initialView];
+    setApiActor(initialId ? { id: initialId, role: initialView } : null);
+    setViewState(initialView);
+    setActorIds(storedIds);
     setReady(true);
   }, []);
 
-  const setView = useCallback((next: DashboardView) => {
-    setViewState(next);
-    window.localStorage.setItem(DASHBOARD_VIEW_KEY, next);
-  }, []);
+  const setView = useCallback(
+    (next: DashboardView) => {
+      window.localStorage.setItem(DASHBOARD_VIEW_KEY, next);
+      const nextId = actorIds[next] ?? readStoredActorIds()[next];
+      setApiActor(nextId ? { id: nextId, role: next } : null);
+      setViewState(next);
+    },
+    [actorIds],
+  );
 
-  const setActorId = useCallback((nextView: DashboardView, userId: string) => {
-    setActorIds((current) => {
-      if (current[nextView] === userId) return current;
-      const next = { ...current, [nextView]: userId };
-      writeStoredActorIds(next);
-      return next;
-    });
-  }, []);
+  const setActorId = useCallback(
+    (nextView: DashboardView, userId: string) => {
+      if (nextView === view) {
+        setApiActor({ id: userId, role: nextView });
+      }
+      setActorIds((current) => {
+        if (current[nextView] === userId) return current;
+        const next = { ...current, [nextView]: userId };
+        writeStoredActorIds(next);
+        return next;
+      });
+    },
+    [view],
+  );
 
-  const replaceActorIds = useCallback((ids: Partial<Record<DashboardView, string>>) => {
-    setActorIds((current) => {
-      const same =
-        DASHBOARD_VIEWS.every((key) => current[key] === ids[key]) &&
-        Object.keys(ids).every((key) =>
-          DASHBOARD_VIEWS.includes(key as DashboardView)
-            ? current[key as DashboardView] === ids[key as DashboardView]
-            : true,
-        );
-      if (same) return current;
-      writeStoredActorIds(ids);
-      return ids;
-    });
-  }, []);
+  const replaceActorIds = useCallback(
+    (ids: Partial<Record<DashboardView, string>>) => {
+      const currentId = ids[view];
+      setApiActor(currentId ? { id: currentId, role: view } : null);
+      setActorIds((current) => {
+        const same =
+          DASHBOARD_VIEWS.every((key) => current[key] === ids[key]) &&
+          Object.keys(ids).every((key) =>
+            DASHBOARD_VIEWS.includes(key as DashboardView)
+              ? current[key as DashboardView] === ids[key as DashboardView]
+              : true,
+          );
+        if (same) return current;
+        writeStoredActorIds(ids);
+        return ids;
+      });
+    },
+    [view],
+  );
 
   const value = useMemo(
     () => ({

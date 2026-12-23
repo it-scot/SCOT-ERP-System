@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import type { PolicyDocument } from "@/lib/policies";
@@ -25,10 +26,11 @@ export function PolicyRejectDialog({
   const ready = trimmed.length >= 3;
 
   return (
-    <AnimatePresence>
-      {policy && (
-        <motion.div
-          className="fixed inset-0 z-[90] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+    <ModalPortal>
+      <AnimatePresence>
+        {policy && (
+          <motion.div
+            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -42,7 +44,7 @@ export function PolicyRejectDialog({
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="flex w-full max-w-md flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl"
+            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
           >
             <MobileSheetHandle />
             <div className="flex items-start justify-between gap-3 px-4 pt-1 pr-12 sm:px-5">
@@ -95,6 +97,7 @@ export function PolicyRejectDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 }

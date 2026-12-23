@@ -9,7 +9,12 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import {
+  InternalWriteGuard,
+  PublicRoute,
+} from '../common/guards/internal-access.guard';
 import { AssignOnboardingAssetDto } from './dto/assign-onboarding-asset.dto';
 import { CreateOnboardingInviteDto } from './dto/create-invite.dto';
 import { EnrollOnboardingDto } from './dto/enroll-onboarding.dto';
@@ -25,15 +30,18 @@ import {
 import { OnboardingService } from './onboarding.service';
 
 @Controller('onboarding')
+@UseGuards(InternalWriteGuard)
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
 
   @Get('public/:token')
+  @PublicRoute()
   publicInvite(@Param('token') token: string) {
     return this.onboarding.publicInvite(token);
   }
 
   @Post('public/:token/profile')
+  @PublicRoute()
   saveProfile(
     @Param('token') token: string,
     @Body() dto: PublicOnboardingProfileDto,
@@ -42,6 +50,7 @@ export class OnboardingController {
   }
 
   @Post('public/:token/documents')
+  @PublicRoute()
   @HttpCode(HttpStatus.CREATED)
   addDocument(
     @Param('token') token: string,
@@ -51,6 +60,7 @@ export class OnboardingController {
   }
 
   @Delete('public/:token/documents/:documentId')
+  @PublicRoute()
   removeDocument(
     @Param('token') token: string,
     @Param('documentId') documentId: string,
@@ -59,6 +69,7 @@ export class OnboardingController {
   }
 
   @Post('public/:token/complete')
+  @PublicRoute()
   complete(@Param('token') token: string) {
     return this.onboarding.completePublic(token);
   }

@@ -109,6 +109,9 @@ const holdSelect = {
   },
 } satisfies Prisma.OnboardingAssetHoldSelect;
 
+const INVITE_EXPIRY_DAYS = 7;
+const INVITE_EXPIRY_MS = INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class OnboardingService {
   constructor(
@@ -340,7 +343,7 @@ export class OnboardingService {
       Role.DI,
       NotificationType.ONBOARDING_ENROLLED,
       'Employee enrolled',
-      `${name} has joined the ERP. Held IT assets are now assigned.`,
+      `${name} has joined the UMS. Held IT assets are now assigned.`,
       id,
     );
 
@@ -803,6 +806,17 @@ export class OnboardingService {
     if (!candidate) throw new NotFoundException('This onboarding link is not valid');
     if (candidate.status === OnboardingStatus.CANCELLED) {
       throw new BadRequestException('This onboarding link has been cancelled');
+    }
+    const isUnconfirmedOpen =
+      candidate.status === OnboardingStatus.INVITED ||
+      (candidate.status === OnboardingStatus.SUBMITTED && !candidate.confirmedAt);
+    if (
+      isUnconfirmedOpen &&
+      Date.now() - candidate.createdAt.getTime() > INVITE_EXPIRY_MS
+    ) {
+      throw new BadRequestException(
+        'This onboarding link has expired. Please request a new link from HR.',
+      );
     }
     return candidate;
   }

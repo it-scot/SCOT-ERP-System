@@ -139,6 +139,7 @@ export function ClassroomBookingDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="flex max-h-[min(42rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg dark:border-slate-700 dark:bg-slate-900">
         <ClassroomBookingForm
+          key={selection.rowIds.join(",")}
           date={date}
           selection={selection}
           rooms={rooms}
@@ -218,6 +219,7 @@ function ClassroomBookingForm({
   const [recurring, setRecurring] = useState(false);
   const [rule, setRule] = useState<RecurrenceRule>("WEEKLY");
   const [countText, setCountText] = useState("4");
+  const [submitting, setSubmitting] = useState(false);
 
   const restrictToDepartment =
     !canBookAcrossDepartments || bookForScope === "department";
@@ -405,59 +407,82 @@ function ClassroomBookingForm({
   };
 
   const book = async () => {
-    if (!userId || blocked || chosenReason === null || seatCount === null) return;
+    if (!userId || blocked || chosenReason === null || seatCount === null || submitting) return;
     if (needsProjectorReason && (chosenProjectorReason === null || !projectorOtherOk)) return;
     const slot = intervalOnDate(date, selection.startMin, selection.endMin);
-    const failures: string[] = [];
+    const failures: Array<{ room: string; message: string }> = [];
+    const succeededRooms: string[] = [];
+    const createdBookingIds: string[] = [];
     let created = 0;
 
-    for (const id of activeRowIds) {
-      const label = rooms.find((room) => room.id === id)?.name ?? "Classroom";
-      const roomNeedsProjector = classroomHasProjector(rooms.find((room) => room.id === id));
-      try {
-        const result = await create.mutateAsync({
-          userId,
-          ...(canBookAcrossDepartments && actorRole ? { actorRole } : {}),
-          type: "CLASSROOM",
-          classroomId: id,
-          startDateTime: slot.start.toISOString(),
-          endDateTime: slot.end.toISOString(),
-          seatCount,
-          reasonType: chosenReason,
-          reason: chosenReason === "OTHER" ? otherText.trim() : undefined,
-          ...(roomNeedsProjector && chosenProjectorReason
-            ? {
-                projectorReasonType: chosenProjectorReason,
-                projectorReason:
-                  chosenProjectorReason === "OTHER" ? projectorOtherText.trim() : undefined,
-              }
-            : {}),
-          departmentId,
-          bookedForUserIds: bookedFor,
-          specialNote: note.trim() || undefined,
-          isRecurring: recurring,
-          ...(recurring ? { recurrenceRule: rule, occurrenceCount: count } : {}),
-        });
-        created += result.bookings.length;
-      } catch (error) {
-        const message = error instanceof ApiError || error instanceof Error ? error.message : "Could not book";
-        failures.push(`${label}: ${message}`);
+    setSubmitting(true);
+    try {
+      for (const id of activeRowIds) {
+        const room = rooms.find((item) => item.id === id);
+        const label = room?.name ?? "Classroom";
+        const roomNeedsProjector = classroomHasProjector(room);
+        try {
+          const result = await create.mutateAsync({
+            userId,
+            ...(canBookAcrossDepartments && actorRole ? { actorRole } : {}),
+            type: "CLASSROOM",
+            classroomId: id,
+            startDateTime: slot.start.toISOString(),
+            endDateTime: slot.end.toISOString(),
+            seatCount,
+            reasonType: chosenReason,
+            reason: chosenReason === "OTHER" ? otherText.trim() : undefined,
+            ...(roomNeedsProjector && chosenProjectorReason
+              ? {
+                  projectorReasonType: chosenProjectorReason,
+                  projectorReason:
+                    chosenProjectorReason === "OTHER" ? projectorOtherText.trim() : undefined,
+                }
+              : {}),
+            departmentId,
+            bookedForUserIds: bookedFor,
+            specialNote: note.trim() || undefined,
+            isRecurring: recurring,
+            ...(recurring ? { recurrenceRule: rule, occurrenceCount: count } : {}),
+            ...(createdBookingIds.length > 0 ? { siblingBookingIds: createdBookingIds } : {}),
+          });
+          created += result.bookings.length;
+          succeededRooms.push(label);
+          for (const createdBooking of result.bookings) {
+            createdBookingIds.push(createdBooking.id);
+          }
+        } catch (error) {
+          const message =
+            error instanceof ApiError || error instanceof Error ? error.message : "Could not book";
+          failures.push({ room: label, message });
+        }
       }
-    }
 
-    if (failures.length === 0) {
-      toast.success(created === 1 ? "Booking confirmed" : `${created} bookings confirmed`);
-      onClear();
-      onClose();
-      return;
+      if (failures.length === 0) {
+        toast.success(
+          succeededRooms.length > 1
+            ? `${succeededRooms.length} classrooms booked (${created} slot${created === 1 ? "" : "s"} confirmed)`
+            : created === 1
+              ? "Booking confirmed"
+              : `${created} bookings confirmed`,
+        );
+        onClear();
+        onClose();
+        return;
+      }
+
+      const failureSummary = failures.map((item) => `${item.room}: ${item.message}`).join(" · ");
+      if (succeededRooms.length > 0) {
+        toast.success(`Booked: ${succeededRooms.join(", ")}`);
+        toast.error(`Could not book ${failureSummary}`);
+        onClear();
+        onClose();
+        return;
+      }
+      toast.error(failureSummary || "Could not create the booking");
+    } finally {
+      setSubmitting(false);
     }
-    if (created > 0) {
-      toast.error(`Saved ${created}. ${failures.join(" ")}`);
-      onClear();
-      onClose();
-      return;
-    }
-    toast.error(failures[0] ?? "Could not create the booking");
   };
 
   const reasonLabel =
@@ -491,10 +516,16 @@ function ClassroomBookingForm({
       <div className="shrink-0 space-y-3 border-b border-slate-200/80 bg-background px-6 pb-3 pt-6 pr-12 dark:border-slate-700 dark:bg-slate-900">
         <DialogHeader>
           <DialogTitle className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            {step === "projector" ? "Projector check" : "Book classroom"}
+            {step === "projector"
+              ? "Projector check"
+              : selectedRooms.length > 1
+                ? "Book classrooms"
+                : "Book classroom"}
           </DialogTitle>
           <DialogDescription className="text-slate-500 dark:text-slate-400">
-            {selectedRooms.map((room) => room.name).join(", ") || "Classroom"} · {formatRange(selection)}
+            {selectedRooms.length > 1
+              ? `${selectedRooms.length} classrooms selected · ${formatRange(selection)}`
+              : `${selectedRooms[0]?.name ?? "Classroom"} · ${formatRange(selection)}`}
           </DialogDescription>
         </DialogHeader>
 
@@ -686,9 +717,18 @@ function ClassroomBookingForm({
       ) : step === "summary" ? (
         <BookingSummaryStep
           key="summary"
-          title="Confirm classroom booking"
+          title={
+            selectedRooms.length > 1
+              ? `Confirm ${selectedRooms.length} classroom bookings`
+              : "Confirm classroom booking"
+          }
           description="Check the details below, then confirm to create the booking."
-          pending={create.isPending}
+          pending={submitting || create.isPending}
+          confirmLabel={
+            selectedRooms.length > 1
+              ? `Confirm ${selectedRooms.length} bookings`
+              : "Confirm booking"
+          }
           onBack={() => setStep("details")}
           onConfirm={() => {
             void book().catch(() => {
@@ -697,8 +737,17 @@ function ClassroomBookingForm({
           }}
           rows={[
             {
-              label: "Booking",
-              value: <SelectedClassroomFacilities rooms={selectedRooms} />,
+              label:
+                selectedRooms.length > 1
+                  ? `Classrooms (${selectedRooms.length})`
+                  : "Classroom",
+              value: (
+                <SelectedClassroomFacilities
+                  rooms={selectedRooms}
+                  seatCount={seatCount}
+                  variant="summary"
+                />
+              ),
             },
             { label: "Date / time", value: timeLabel },
             { label: "Booked for", value: bookedForNames || "—" },
@@ -733,10 +782,19 @@ function ClassroomBookingForm({
         >
           <div className="space-y-3">
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-3 dark:border-slate-700 dark:bg-slate-950/40">
-              <p className="mb-2 font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                Classroom
-              </p>
-              <SelectedClassroomFacilities rooms={selectedRooms} />
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="font-sans text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  {selectedRooms.length > 1
+                    ? `Selected classrooms (${selectedRooms.length})`
+                    : "Classroom"}
+                </p>
+                {selectedRooms.length > 1 && (
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 font-sans text-[10px] font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+                    Separate bookings
+                  </span>
+                )}
+              </div>
+              <SelectedClassroomFacilities rooms={selectedRooms} variant="form" />
             </div>
 
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -986,25 +1044,67 @@ function formatRange(selection: TimeSelection) {
 /** Classroom name(s) with the same built-in facility badges as the Classrooms page. */
 function SelectedClassroomFacilities({
   rooms,
+  seatCount,
+  variant = "form",
   className,
 }: {
   rooms: ClassroomSummary[];
+  seatCount?: number | null;
+  variant?: "form" | "summary";
   className?: string;
 }) {
   if (rooms.length === 0) return null;
+  if (rooms.length === 1) {
+    const room = rooms[0]!;
+    return (
+      <div className={cn("min-w-0 space-y-1.5", className)}>
+        <p className="font-sans text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          {room.name}
+          <span className="ml-1.5 font-sans text-xs font-normal text-slate-500 dark:text-slate-400">
+            · {room.location}
+          </span>
+        </p>
+        <ClassroomFacilityBadges facilities={room.builtInFacilities} />
+      </div>
+    );
+  }
+
   return (
-    <div className={cn("space-y-3", className)}>
-      {rooms.map((room) => (
-        <div key={room.id} className="min-w-0 space-y-1.5">
-          <p className="font-sans text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            {room.name}
-            <span className="ml-1.5 font-sans text-xs font-normal text-slate-500 dark:text-slate-400">
-              · {room.location}
-            </span>
-          </p>
-          <ClassroomFacilityBadges facilities={room.builtInFacilities} />
-        </div>
-      ))}
-    </div>
+    <ul className={cn("space-y-2", className)}>
+      {rooms.map((room, index) => {
+        const extra =
+          variant === "summary" && seatCount != null
+            ? extraSeatsNote(seatCount, room.seats)
+            : null;
+        return (
+          <li
+            key={room.id}
+            className="rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 shadow-xs dark:border-slate-700/80 dark:bg-slate-900/80"
+          >
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-navy/10 font-sans text-[11px] font-semibold text-navy dark:bg-gold/15 dark:text-gold">
+                {index + 1}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <p className="font-sans text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                    {room.name}
+                  </p>
+                  <span className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                    {room.location} · {room.seats} seats (max {room.maxSeats})
+                  </span>
+                </div>
+                {extra && (
+                  <p className="font-sans text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    {extra}
+                  </p>
+                )}
+                <ClassroomFacilityBadges facilities={room.builtInFacilities} />
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

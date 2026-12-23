@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useSystemAdmins, useUser, useUsers } from "@/hooks/use-users";
+import { setApiActor } from "@/lib/api";
 import {
   DASHBOARD_VIEWS,
   DASHBOARD_WORKSPACES,
@@ -163,6 +164,9 @@ export function useDashboardActor() {
   const { actors, usersQuery } = useSwitcherActors();
   const workspace = DASHBOARD_WORKSPACES[view];
   const resolved = actors[view];
+  if (resolved) {
+    setApiActor({ id: resolved.id, role: resolved.role });
+  }
   const detailQuery = useUser(resolved?.id ?? null);
   const user = detailQuery.data ?? resolved;
   const shortName = user

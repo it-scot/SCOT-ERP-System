@@ -291,7 +291,7 @@ export function useMyLeaveRequests(userId: string | null, year?: number) {
     queryFn: () => fetchMyLeaveRequests(userId!, year),
     enabled: Boolean(userId),
     staleTime: 0,
-    refetchInterval: 8_000,
+    refetchInterval: 25_000,
   });
 }
 
@@ -306,7 +306,7 @@ export function useLeaveRequest(id: string | null, userId: string | null) {
       return status === "PENDING_SUPERVISOR" ||
         status === "PENDING_HOD" ||
         status === "PENDING_HR"
-        ? 4_000
+        ? 20_000
         : false;
     },
   });
@@ -335,7 +335,7 @@ export function useHodPendingLeaves(hodUserId: string | null) {
     queryFn: () => fetchHodPendingLeaves(hodUserId!),
     enabled: Boolean(hodUserId),
     staleTime: 0,
-    refetchInterval: 10_000,
+    refetchInterval: 25_000,
   });
 }
 
@@ -348,7 +348,7 @@ export function useHrPendingLeaves(
     queryFn: () => fetchHrPendingLeaves(actorUserId!, filters),
     enabled: Boolean(actorUserId),
     staleTime: 0,
-    refetchInterval: 10_000,
+    refetchInterval: 25_000,
   });
 }
 

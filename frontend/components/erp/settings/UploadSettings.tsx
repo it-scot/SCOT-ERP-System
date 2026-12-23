@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileText, Trash2, Upload } from "lucide-react";
+import { Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
-import { useSubmitGuard, WriteButton } from "@/components/erp/WriteButton";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { BookingLeadTimesSettings } from "@/components/erp/settings/BookingLeadTimesSettings";
 import { FacilityAssetLinksSettings } from "@/components/erp/settings/FacilityAssetLinksSettings";
@@ -27,7 +27,6 @@ import { useSettings, useUpdateSettings } from "@/hooks/use-settings";
 import {
   canManageBookingLeadTimes,
   canManageCampusLogo,
-  canManageLeavePolicy,
   canManageRoleLimits,
   canManageUploadLimits,
   canManageWorkingShifts,
@@ -35,11 +34,8 @@ import {
   isAdminDashboard,
 } from "@/lib/dashboard-view";
 import {
-  assertPdfFile,
   assertPhotoFile,
-  PDF_ACCEPT,
   PHOTO_ACCEPT,
-  readFileAsDataUrl,
 } from "@/lib/files";
 import { fileToCompressedDataUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -50,20 +46,16 @@ export function UploadSettings() {
   const settingsQuery = useSettings();
   const updateSettings = useUpdateSettings();
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const policyInputRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState(String(DEFAULT_SETTINGS.maxPhotoSizeMB));
   const [document, setDocument] = useState(String(DEFAULT_SETTINGS.maxDocumentSizeMB));
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [pendingLogo, setPendingLogo] = useState<string | null>(null);
   const [confirmLogoOpen, setConfirmLogoOpen] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
-  const [policyBusy, setPolicyBusy] = useState(false);
-  const policyGuard = useSubmitGuard(policyBusy || updateSettings.isPending);
 
   const showLimits = canManageUploadLimits(view);
   const showLeadTimes = canManageBookingLeadTimes(view);
   const showLogo = canManageCampusLogo(view);
-  const showPolicy = canManageLeavePolicy(view);
   const showRoleLimits = canManageRoleLimits(view);
   const showWorkingShifts = canManageWorkingShifts(view);
   const showAnySection = hasSettingsSections(view);
@@ -85,9 +77,6 @@ export function UploadSettings() {
   if (!ready || !isAdminDashboard(view)) {
     return null;
   }
-
-  const policyName = settingsQuery.data?.leavePolicyFileName;
-  const hasPolicy = Boolean(settingsQuery.data?.leavePolicyPdfUrl);
 
   const resetLogoPicker = () => {
     if (logoInputRef.current) logoInputRef.current.value = "";
@@ -156,41 +145,6 @@ export function UploadSettings() {
       });
     } finally {
       setLogoBusy(false);
-    }
-  };
-
-  const onPolicySelected = (file: File | null) => {
-    void policyGuard.run(async () => {
-      if (!file || !settingsQuery.data || !showPolicy) return;
-      setPolicyBusy(true);
-      try {
-        assertPdfFile(file, settingsQuery.data.maxDocumentSizeMB);
-        const dataUrl = await readFileAsDataUrl(file);
-        await updateSettings.mutateAsync({
-          leavePolicyPdfUrl: dataUrl,
-          leavePolicyFileName: file.name,
-          actorRole: view,
-        });
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not upload leave policy");
-      } finally {
-        setPolicyBusy(false);
-        if (policyInputRef.current) policyInputRef.current.value = "";
-      }
-    });
-  };
-
-  const clearPolicy = async () => {
-    if (!showPolicy) return;
-    setPolicyBusy(true);
-    try {
-      await updateSettings.mutateAsync({
-        leavePolicyPdfUrl: null,
-        leavePolicyFileName: null,
-        actorRole: view,
-      });
-    } finally {
-      setPolicyBusy(false);
     }
   };
 
@@ -374,70 +328,6 @@ export function UploadSettings() {
           ) : (
             <p className="mt-2 font-sans text-xs text-slate-500 dark:text-slate-400">
               No logo uploaded yet.
-            </p>
-          )}
-        </section>
-      )}
-
-      {showPolicy && (
-        <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90">
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Leave policy PDF
-              </h2>
-              <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-                Upload a PDF that staff can download from the Attendance page. Max size follows the document limit.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <input
-                ref={policyInputRef}
-                type="file"
-                accept={PDF_ACCEPT}
-                className="hidden"
-                onChange={(event) => void onPolicySelected(event.target.files?.[0] ?? null)}
-              />
-              <WriteButton
-                type="button"
-                pending={policyBusy || updateSettings.isPending}
-                disabled={settingsQuery.isLoading}
-                onClick={() => policyInputRef.current?.click()}
-                className="btn-primary h-9 rounded-lg px-4 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-              >
-                <Upload className="size-3.5" />
-                {policyBusy ? "Uploading…" : hasPolicy ? "Replace PDF" : "Upload PDF"}
-              </WriteButton>
-              {hasPolicy && (
-                <WriteButton
-                  type="button"
-                  pending={policyBusy || updateSettings.isPending}
-                  onClick={() => clearPolicy()}
-                  className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash2 className="size-3.5" />
-                  Remove
-                </WriteButton>
-              )}
-            </div>
-          </div>
-          {hasPolicy ? (
-            <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-border dark:bg-muted/30">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
-                <FileText className="size-4.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {policyName || "leave-policy.pdf"}
-                </p>
-                <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Available as “Download Leave Policy” on Attendance.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <p className="mt-2 font-sans text-xs text-slate-500 dark:text-slate-400">
-              No leave policy PDF uploaded yet. The download button stays hidden on Attendance until one is uploaded.
             </p>
           )}
         </section>

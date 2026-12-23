@@ -60,6 +60,7 @@ import {
   useIssueScotSeal,
 } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import {
   ASSET_CONDITION_LABELS,
   ASSET_STATUS_LABELS,
@@ -146,6 +147,10 @@ export function AssetDrawer({
   const display = asset ?? cached.current;
   const open = Boolean(asset);
   const actor = useDashboardActor();
+  useAutoReadNotifications(
+    actor.user?.id ?? null,
+    open && display ? { assetId: display.id } : null,
+  );
   const deleteAsset = useDeleteAsset();
   const issueSeal = useIssueScotSeal();
   const [deleteOpen, setDeleteOpen] = useState(false);

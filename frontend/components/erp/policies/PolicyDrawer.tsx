@@ -25,6 +25,7 @@ import {
 } from "@/lib/policies";
 import { formatStaffCardName } from "@/lib/users";
 import { toast } from "sonner";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { usePolicyVersions } from "@/hooks/use-policies";
 import type { Role } from "@/lib/users";
 import { PolicyVersionTimeline } from "@/components/erp/policies/PolicyVersionTimeline";
@@ -90,6 +91,10 @@ export function PolicyDrawer({
   if (policy) cached.current = policy;
   const display = policy ?? cached.current;
   const open = Boolean(policy);
+  useAutoReadNotifications(
+    actorUserId,
+    open && display ? { policyDocumentId: display.id } : null,
+  );
   const versionsQuery = usePolicyVersions(
     display?.typeId,
     actorUserId,

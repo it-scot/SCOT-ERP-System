@@ -56,8 +56,8 @@ import {
 } from "@/lib/assets";
 import type { Role } from "@/lib/users";
 
-export const PROCUREMENT_POLL_MS = 12_000;
-export const PROCUREMENT_COMMENT_POLL_MS = 10_000;
+export const PROCUREMENT_POLL_MS = 25_000;
+export const PROCUREMENT_COMMENT_POLL_MS = 20_000;
 
 export const assetKeys = {
   all: ["assets"] as const,

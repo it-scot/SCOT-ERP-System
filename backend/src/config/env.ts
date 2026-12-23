@@ -11,6 +11,7 @@ export type AppEnv = {
   logLevel: 'fatal' | 'error' | 'warn' | 'log' | 'debug' | 'verbose';
   clamavHost: string | null;
   clamavPort: number;
+  internalApiSecret: string | null;
 };
 
 const LOG_LEVELS = [
@@ -136,6 +137,7 @@ export function getEnv(): AppEnv {
     logLevel: parseLogLevel(process.env.LOG_LEVEL, nodeEnv),
     clamavHost,
     clamavPort,
+    internalApiSecret: process.env.INTERNAL_API_SECRET?.trim() || null,
   };
 
   cached = env;

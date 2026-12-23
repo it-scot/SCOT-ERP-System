@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import {
   useCancelInterDeptRequest,
   useInterDeptRequest,
@@ -88,6 +89,10 @@ export function InterDeptRequestDrawer({
   if (request) cached.current = request;
   const row = request ?? cached.current;
   const open = Boolean(request);
+  useAutoReadNotifications(
+    actorUserId,
+    open && row ? { interDeptRequestId: row.id } : null,
+  );
   const detailQuery = useInterDeptRequest(row?.id ?? null, actorUserId);
   const cancel = useCancelInterDeptRequest(actorUserId);
   const updateAssignment = useUpdateInterDeptAssignmentStatus(actorUserId);

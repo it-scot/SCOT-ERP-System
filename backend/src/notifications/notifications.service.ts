@@ -408,6 +408,53 @@ export class NotificationsService {
     return this.findForUser(userId);
   }
 
+  async markReadByEntity(
+    userId: string,
+    target: {
+      ticketId?: string;
+      leaveRequestId?: string;
+      taskId?: string;
+      interDeptRequestId?: string;
+      procurementRequestId?: string;
+      assetDocumentId?: string;
+      assetId?: string;
+      policyDocumentId?: string;
+      onboardingCandidateId?: string;
+    },
+  ) {
+    const entityFilters: Prisma.NotificationWhereInput[] = [];
+    if (target.ticketId) entityFilters.push({ ticketId: target.ticketId });
+    if (target.leaveRequestId)
+      entityFilters.push({ leaveRequestId: target.leaveRequestId });
+    if (target.taskId) entityFilters.push({ taskId: target.taskId });
+    if (target.interDeptRequestId)
+      entityFilters.push({ interDeptRequestId: target.interDeptRequestId });
+    if (target.procurementRequestId)
+      entityFilters.push({ procurementRequestId: target.procurementRequestId });
+    if (target.assetDocumentId)
+      entityFilters.push({ assetDocumentId: target.assetDocumentId });
+    if (target.assetId) entityFilters.push({ assetId: target.assetId });
+    if (target.policyDocumentId)
+      entityFilters.push({ policyDocumentId: target.policyDocumentId });
+    if (target.onboardingCandidateId)
+      entityFilters.push({
+        onboardingCandidateId: target.onboardingCandidateId,
+      });
+
+    if (entityFilters.length > 0) {
+      await this.prisma.notification.updateMany({
+        where: {
+          userId,
+          isRead: false,
+          OR: entityFilters,
+        },
+        data: { isRead: true },
+      });
+    }
+
+    return this.findForUser(userId);
+  }
+
   async clearRead(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

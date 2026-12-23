@@ -8,7 +8,9 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { verifySharedSecretHeader } from '../common/guards/internal-access.guard';
 import { getEnv } from '../config/env';
+import { PrismaService } from '../prisma/prisma.service';
 import { JoinNotificationsDto } from './dto/join-notifications.dto';
 import { userRoom } from './notifications.realtime';
 
@@ -36,15 +38,44 @@ function notificationCorsOrigins(): string[] {
 export class NotificationsGateway implements OnGatewayConnection {
   private readonly logger = new Logger(NotificationsGateway.name);
 
+  constructor(private readonly prisma: PrismaService) {}
+
   @WebSocketServer()
   server!: Server;
 
   @SubscribeMessage('join')
-  join(
+  async join(
     @ConnectedSocket() client: Socket,
     @MessageBody() body: JoinNotificationsDto,
   ) {
+    const auth = (client.handshake.auth ?? {}) as Record<string, unknown>;
+    const providedSecret =
+      typeof auth.apiSecret === 'string'
+        ? auth.apiSecret
+        : typeof client.handshake.headers['x-api-secret'] === 'string'
+          ? client.handshake.headers['x-api-secret']
+          : undefined;
+    try {
+      verifySharedSecretHeader(providedSecret);
+    } catch {
+      return { ok: false, error: 'Unauthorized' };
+    }
+
+    const handshakeActorId =
+      typeof auth.actorUserId === 'string' ? auth.actorUserId.trim() : '';
     const userId = body.userId.trim();
+    if (!handshakeActorId || handshakeActorId !== userId) {
+      return { ok: false, error: 'Forbidden' };
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) {
+      return { ok: false, error: 'Unauthorized' };
+    }
+
     for (const room of client.rooms) {
       if (room.startsWith('user:')) {
         void client.leave(room);

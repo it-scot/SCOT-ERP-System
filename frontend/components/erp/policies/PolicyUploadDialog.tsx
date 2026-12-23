@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
+import { ModalPortal } from "@/components/erp/ModalPortal";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import { cn } from "@/lib/utils";
@@ -117,10 +118,11 @@ export function PolicyUploadDialog({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[90] grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60"
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -190,7 +192,7 @@ export function PolicyUploadDialog({
                   <input
                     value={newTypeName}
                     onChange={(event) => setNewTypeName(event.target.value)}
-                    placeholder="e.g. Leave, IT, General"
+                    placeholder="e.g. IT Policy, General Policy"
                     className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
                   <WriteButton
@@ -262,6 +264,7 @@ export function PolicyUploadDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </ModalPortal>
   );
 }
