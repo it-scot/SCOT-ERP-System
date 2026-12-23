@@ -36,8 +36,10 @@ export type AttendanceConcernDto = {
   kind: AttendanceConcernKind;
   hrNote: string | null;
   askedAt: string;
+  askedByName?: string | null;
   employeeNote: string | null;
   submittedAt: string | null;
+  employeeName?: string | null;
 };
 
 export type AttendanceRowMeta = {
@@ -88,6 +90,14 @@ export class AttendanceNotesService {
         userId: { in: userIds },
         date: { gte: from, lte: to },
       },
+      include: {
+        askedBy: {
+          select: { firstName: true, lastName: true, fullName: true },
+        },
+        user: {
+          select: { firstName: true, lastName: true, fullName: true },
+        },
+      },
       orderBy: { askedAt: 'asc' },
     });
     const byKey = new Map<string, AttendanceConcernDto[]>();
@@ -99,8 +109,10 @@ export class AttendanceNotesService {
         kind: row.kind,
         hrNote: row.hrNote,
         askedAt: row.askedAt.toISOString(),
+        askedByName: row.askedBy ? formatPersonName(row.askedBy) : null,
         employeeNote: row.employeeNote,
         submittedAt: row.submittedAt?.toISOString() ?? null,
+        employeeName: row.user ? formatPersonName(row.user) : null,
       });
       byKey.set(key, list);
     }

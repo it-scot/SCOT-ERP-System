@@ -1,4 +1,4 @@
-import { Gender, LeaveType, MaritalStatus } from '@prisma/client';
+import { EmploymentStatus, Gender, LeaveType, MaritalStatus } from '@prisma/client';
 
 export function calendarServiceYear(joinedAt: Date, year: number): number {
   return year - joinedAt.getFullYear() + 1;
@@ -25,18 +25,43 @@ export function completedTwoMonthBlocks(from: Date, to: Date): number {
   return Math.max(0, Math.floor((months + dayAdjust) / 2));
 }
 
+export type CasualProbationContext = {
+  probationEndDate?: Date | null;
+  status?: EmploymentStatus | null;
+};
+
+export function isEmployeeOnProbation(
+  context?: CasualProbationContext | null,
+  asOf: Date = new Date(),
+): boolean {
+  if (!context) return false;
+  if (context.status === EmploymentStatus.PERMANENT) return false;
+  if (context.probationEndDate) {
+    return asOf.getTime() < context.probationEndDate.getTime();
+  }
+  return context.status === EmploymentStatus.PROBATION;
+}
+
 export function casualEntitlement(
   joinedAt: Date,
   year: number,
   asOf: Date = new Date(),
+  probation?: CasualProbationContext | null,
 ): number {
   const serviceYear = calendarServiceYear(joinedAt, year);
   if (serviceYear < 1) return 0;
-  if (serviceYear === 1) {
+
+  if (isEmployeeOnProbation(probation, asOf)) {
     const yearEnd = new Date(year, 11, 31, 23, 59, 59);
     const cap = asOf < yearEnd ? asOf : yearEnd;
-    return completedTwoMonthBlocks(joinedAt, cap);
+    if (cap.getFullYear() < year) return 0;
+    const startMonth =
+      joinedAt.getFullYear() === year ? joinedAt.getMonth() : 0;
+    const endMonth = cap.getFullYear() === year ? cap.getMonth() : 11;
+    if (endMonth < startMonth) return 0;
+    return (endMonth - startMonth + 1) * 0.5;
   }
+
   return 7;
 }
 
@@ -50,6 +75,8 @@ export type LeaveBalanceCreate = {
 export type LeaveBalanceEligibility = {
   gender?: Gender | null;
   maritalStatus?: MaritalStatus | null;
+  probationEndDate?: Date | null;
+  status?: EmploymentStatus | null;
 };
 
 export function isMaternityEligible(input: LeaveBalanceEligibility) {
@@ -77,7 +104,10 @@ export function buildLeaveBalanceCreates(
     {
       year,
       leaveType: LeaveType.CASUAL,
-      entitled: casualEntitlement(join, year, asOf),
+      entitled: casualEntitlement(join, year, asOf, {
+        probationEndDate: eligibility.probationEndDate,
+        status: eligibility.status,
+      }),
       used: 0,
     },
   ];

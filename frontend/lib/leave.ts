@@ -587,21 +587,36 @@ export function estimateBilledDays(input: {
   isHalfDay: boolean;
   shortLeaveDuration?: ShortLeaveDuration | null;
   schedules?: WorkSchedule[];
+  managedHolidayKeys?: ReadonlySet<string>;
 }) {
   if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
     if (!input.shortLeaveDuration) return 0;
+    if (!isWorkingDate(input.startDate, input.schedules, input.managedHolidayKeys)) return 0;
     return SHORT_LEAVE_HOURS[input.shortLeaveDuration] / HOURS_PER_DAY;
   }
-  if (input.type === "HALF_DAY" || input.isHalfDay) return HALF_DAY_HOURS / HOURS_PER_DAY;
-  return countWorkingDays(input.startDate, input.endDate, input.schedules);
+  if (input.type === "HALF_DAY" || input.isHalfDay) {
+    if (!isWorkingDate(input.startDate, input.schedules, input.managedHolidayKeys)) return 0;
+    return HALF_DAY_HOURS / HOURS_PER_DAY;
+  }
+  return countWorkingDays(
+    input.startDate,
+    input.endDate,
+    input.schedules,
+    input.managedHolidayKeys,
+  );
 }
 
-export function countWorkingDays(start: string, end: string, schedules?: WorkSchedule[]) {
+export function countWorkingDays(
+  start: string,
+  end: string,
+  schedules?: WorkSchedule[],
+  managedHolidayKeys?: ReadonlySet<string>,
+) {
   if (!start || !end || end < start) return 0;
   let count = 0;
   let cursor = start;
   while (cursor <= end) {
-    if (isWorkingDate(cursor, schedules)) count += 1;
+    if (isWorkingDate(cursor, schedules, managedHolidayKeys)) count += 1;
     cursor = addDaysIso(cursor, 1);
   }
   return count;
@@ -623,22 +638,31 @@ export function summarizeLeaveDateRange(input: {
   isHalfDay: boolean;
   shortLeaveDuration?: ShortLeaveDuration | null;
   schedules?: WorkSchedule[];
+  managedHolidayKeys?: ReadonlySet<string>;
 }): LeaveDateRangeSummary | null {
   if (!input.startDate || !input.endDate || input.endDate < input.startDate) return null;
 
   const calendarDays = calendarDaysInclusive(input.startDate, input.endDate);
-  const workingDays = countWorkingDays(input.startDate, input.endDate, input.schedules);
+  const workingDays = countWorkingDays(
+    input.startDate,
+    input.endDate,
+    input.schedules,
+    input.managedHolidayKeys,
+  );
   const nonWorkingDays = Math.max(0, calendarDays - workingDays);
   const billedDays = estimateBilledDays(input);
 
   let deductionLabel: string;
-  if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay) && input.shortLeaveDuration) {
+  if (billedDays <= 0) {
+    deductionLabel = "0 working days will be deducted";
+  } else if (
+    isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay) &&
+    input.shortLeaveDuration
+  ) {
     const hours = SHORT_LEAVE_HOURS[input.shortLeaveDuration];
     deductionLabel = `${SHORT_LEAVE_LABELS[input.shortLeaveDuration]} (${hours}h) will be deducted from Casual`;
   } else if (input.type === "HALF_DAY" || input.isHalfDay) {
     deductionLabel = `Half day (${HALF_DAY_HOURS}h) will be deducted from Casual`;
-  } else if (billedDays <= 0) {
-    deductionLabel = "0 working days will be deducted";
   } else if (billedDays === 1) {
     deductionLabel = `1 working day (${HOURS_PER_DAY}h) will be deducted`;
   } else {
@@ -716,6 +740,7 @@ export function validateLeaveDraft(input: {
   shift?: LeaveShiftHours | null;
   existing: LeaveRequest[];
   schedules?: WorkSchedule[];
+  managedHolidayKeys?: ReadonlySet<string>;
   balances?: LeaveBalance[];
   compOffRemaining?: number;
   excludeId?: string;
@@ -877,7 +902,12 @@ function findOverlapError(input: {
   return "Overlaps with existing leave";
 }
 
-function isWorkingDate(dateKey: string, schedules?: WorkSchedule[]) {
+function isWorkingDate(
+  dateKey: string,
+  schedules?: WorkSchedule[],
+  managedHolidayKeys?: ReadonlySet<string>,
+) {
+  if (managedHolidayKeys?.has(dateKey)) return false;
   const date = parseLocalDate(dateKey);
   const dayOfWeek = date.getDay() === 0 ? 7 : date.getDay();
   const scheduled = schedules?.find((row) => row.dayOfWeek === dayOfWeek);

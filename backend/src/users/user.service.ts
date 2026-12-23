@@ -946,11 +946,15 @@ export class UserService {
       if (
         updateDto.joinedAt !== undefined ||
         updateDto.gender !== undefined ||
-        updateDto.maritalStatus !== undefined
+        updateDto.maritalStatus !== undefined ||
+        updateDto.status !== undefined ||
+        updateDto.probationEndDate !== undefined
       ) {
         await this.leave.syncEntitlements(id, updated.joinedAt, undefined, undefined, {
           gender: updated.gender,
           maritalStatus: updated.maritalStatus,
+          status: updated.status,
+          probationEndDate: updated.probationEndDate,
         });
       }
 
@@ -1126,6 +1130,10 @@ export class UserService {
         create: buildLeaveBalanceCreates(joinedAt, year, new Date(), {
           gender: dto.gender,
           maritalStatus: dto.maritalStatus,
+          status: dto.status ?? EmploymentStatus.PERMANENT,
+          probationEndDate: dto.probationEndDate
+            ? new Date(dto.probationEndDate)
+            : null,
         }),
       },
       compOffBalances: { create: { year, earnedDays: 0, usedDays: 0 } },

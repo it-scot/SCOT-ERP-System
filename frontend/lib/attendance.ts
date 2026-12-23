@@ -61,8 +61,10 @@ export type AttendanceConcern = {
   kind: AttendanceConcernKind;
   hrNote: string | null;
   askedAt: string;
+  askedByName?: string | null;
   employeeNote: string | null;
   submittedAt: string | null;
+  employeeName?: string | null;
 };
 
 export type OffDayWorkStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";

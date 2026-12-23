@@ -126,15 +126,23 @@ export function eachUtcDate(start: Date, end: Date): Date[] {
   return days;
 }
 
+export function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 export function isWorkingDate(
   date: Date,
   staffType: StaffType,
   schedules: WorkDayFlag[],
+  managedHolidayKeys?: ReadonlySet<string>,
 ): boolean {
   const dayOfWeek = jsDayToScheduleDay(date.getUTCDay());
   const scheduled = schedules.find((row) => row.dayOfWeek === dayOfWeek);
   const working = scheduled ? scheduled.isWorking : !isWeeklyHoliday(staffType, dayOfWeek);
   if (!working) {
+    return false;
+  }
+  if (managedHolidayKeys?.has(utcDateKey(date))) {
     return false;
   }
   return !isStatutoryHoliday(date);
@@ -226,19 +234,47 @@ export function billedHoursForRequest(input: {
   shortLeaveDuration?: ShortLeaveDuration | null;
   staffType: StaffType;
   schedules: WorkDayFlag[];
+  managedHolidayKeys?: ReadonlySet<string>;
 }): number {
   if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
     if (!input.shortLeaveDuration) return 0;
+    if (
+      !isWorkingDate(
+        input.startDate,
+        input.staffType,
+        input.schedules,
+        input.managedHolidayKeys,
+      )
+    ) {
+      return 0;
+    }
     return SHORT_LEAVE_HOURS[input.shortLeaveDuration];
   }
 
   if (input.type === LeaveType.HALF_DAY || input.isHalfDay) {
+    if (
+      !isWorkingDate(
+        input.startDate,
+        input.staffType,
+        input.schedules,
+        input.managedHolidayKeys,
+      )
+    ) {
+      return 0;
+    }
     return HALF_DAY_HOURS;
   }
 
   let hours = 0;
   for (const day of eachUtcDate(input.startDate, input.endDate)) {
-    if (isWorkingDate(day, input.staffType, input.schedules)) {
+    if (
+      isWorkingDate(
+        day,
+        input.staffType,
+        input.schedules,
+        input.managedHolidayKeys,
+      )
+    ) {
       hours += HOURS_PER_DAY;
     }
   }
@@ -253,22 +289,41 @@ export function billedHoursByYear(input: {
   shortLeaveDuration?: ShortLeaveDuration | null;
   staffType: StaffType;
   schedules: WorkDayFlag[];
+  managedHolidayKeys?: ReadonlySet<string>;
 }): Map<number, number> {
   const byYear = new Map<number, number>();
 
   if (isShortDurationLeave(input.type, input.shortLeaveDuration, input.isHalfDay)) {
     const hours = billedHoursForRequest(input);
-    byYear.set(input.startDate.getUTCFullYear(), hours);
+    if (hours > 0) {
+      byYear.set(input.startDate.getUTCFullYear(), hours);
+    }
     return byYear;
   }
 
   if (input.type === LeaveType.HALF_DAY || input.isHalfDay) {
-    byYear.set(input.startDate.getUTCFullYear(), HALF_DAY_HOURS);
+    if (
+      isWorkingDate(
+        input.startDate,
+        input.staffType,
+        input.schedules,
+        input.managedHolidayKeys,
+      )
+    ) {
+      byYear.set(input.startDate.getUTCFullYear(), HALF_DAY_HOURS);
+    }
     return byYear;
   }
 
   for (const day of eachUtcDate(input.startDate, input.endDate)) {
-    if (!isWorkingDate(day, input.staffType, input.schedules)) {
+    if (
+      !isWorkingDate(
+        day,
+        input.staffType,
+        input.schedules,
+        input.managedHolidayKeys,
+      )
+    ) {
       continue;
     }
     const year = day.getUTCFullYear();

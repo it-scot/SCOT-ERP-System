@@ -1450,9 +1450,10 @@ model BookingBookedFor {
   @@map("booking_booked_for")
 }
 
-/// HR-managed campus holidays (company/event/extra statutory). Distinct from static Sri Lanka gazette list.
+/// HR-managed campus holidays (public/company/event/extra statutory). Distinct from static Sri Lanka gazette list.
 enum ManagedHolidayType {
   STATUTORY
+  PUBLIC_HOLIDAY
   COMPANY_DECLARED
   EVENT
 }

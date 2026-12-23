@@ -588,23 +588,58 @@ export function AttendanceTable({
             </DialogDescription>
           </DialogHeader>
           {dialog?.mode === "view" ? (
-            <div className="grid max-h-[50dvh] gap-3 overflow-y-auto">
+            <div className="max-h-[55dvh] space-y-5 overflow-y-auto pr-1">
               {dialog.concerns.map((concern) => (
-                <div
-                  key={concern.id}
-                  className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"
-                >
-                  <p className="font-sans text-xs font-medium text-slate-500">
-                    {concernKindLabel(concern.kind)}
-                  </p>
-                  {concern.hrNote ? (
-                    <p className="mt-1 font-sans text-sm text-slate-700 dark:text-slate-300">
-                      HR: {concern.hrNote}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 font-sans text-sm text-slate-800 dark:text-slate-100">
-                    {concern.employeeNote ?? "Waiting for the staff note."}
-                  </p>
+                <div key={concern.id} className="space-y-3">
+                  <div className="flex items-center justify-center">
+                    <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-0.5 font-sans text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                      {concernKindLabel(concern.kind)}
+                    </span>
+                  </div>
+
+                  {/* HR / Requester bubble (left) */}
+                  <div className="flex flex-col items-start">
+                    <div className="mb-1 flex items-center gap-2 px-1 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {concern.askedByName || "HR"}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatConcernTimestamp(concern.askedAt)}
+                      </span>
+                    </div>
+                    <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200/90 bg-slate-100/90 px-3.5 py-2.5 font-sans text-sm leading-relaxed text-slate-800 shadow-xs dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100">
+                      {concern.hrNote ? (
+                        <p className="whitespace-pre-wrap">{concern.hrNote}</p>
+                      ) : (
+                        <p className="italic text-slate-500 dark:text-slate-400">
+                          Requested a reason for {concernKindLabel(concern.kind).toLowerCase()}.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Employee bubble (right) */}
+                  <div className="flex flex-col items-end">
+                    {concern.employeeNote ? (
+                      <>
+                        <div className="mb-1 flex items-center gap-2 px-1 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="tabular-nums">
+                            {formatConcernTimestamp(concern.submittedAt)}
+                          </span>
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            {concern.employeeName || "Employee"}
+                          </span>
+                        </div>
+                        <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#071b3c] px-3.5 py-2.5 font-sans text-sm leading-relaxed text-white shadow-xs dark:bg-[#224c94] dark:text-white">
+                          <p className="whitespace-pre-wrap">{concern.employeeNote}</p>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-amber-300 bg-amber-50/70 px-3.5 py-2 font-sans text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                        Waiting for employee response…
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -672,6 +707,19 @@ function concernKindLabel(kind: AttendanceConcernKind) {
   if (kind === "OFF_DAY_PUNCH") return "Off-day punch";
   if (kind === "LATE_ARRIVAL") return "Late arrival";
   return "Intermediate out time";
+}
+
+function formatConcernTimestamp(value: string | null | undefined) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 function staffOf(row: AttendanceRecord | AttendanceRegisterRecord) {

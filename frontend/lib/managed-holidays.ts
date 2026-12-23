@@ -1,6 +1,10 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 
-export type ManagedHolidayType = "STATUTORY" | "COMPANY_DECLARED" | "EVENT";
+export type ManagedHolidayType =
+  | "STATUTORY"
+  | "PUBLIC_HOLIDAY"
+  | "COMPANY_DECLARED"
+  | "EVENT";
 
 export type ManagedHoliday = {
   id: string;
@@ -46,12 +50,14 @@ export type ManagedHolidayUpdatePayload = {
 
 export const MANAGED_HOLIDAY_TYPE_LABELS: Record<ManagedHolidayType, string> = {
   STATUTORY: "Statutory",
+  PUBLIC_HOLIDAY: "Public Holiday",
   COMPANY_DECLARED: "Company Declared",
   EVENT: "Event",
 };
 
 /** Types offered when adding/editing holidays in HR (Statutory kept for display of legacy rows). */
 export const MANAGED_HOLIDAY_FORM_TYPES: ManagedHolidayType[] = [
+  "PUBLIC_HOLIDAY",
   "COMPANY_DECLARED",
   "EVENT",
 ];
