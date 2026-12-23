@@ -7,7 +7,11 @@ import { Role } from '@prisma/client';
 export const SYSTEM_ADMIN_ACCOUNTS = [
   { email: 'hr@scot.lk', role: Role.HR, label: 'HR Administrator' },
   { email: 'it@scot.lk', role: Role.DI, label: 'DI Administrator' },
-  { email: 'admin@scot.lk', role: Role.ADMIN_LOGISTICS, label: 'Admin & Logistics' },
+  {
+    email: 'admin@scot.lk',
+    role: Role.ADMIN_LOGISTICS,
+    label: 'Admin & Logistics',
+  },
 ] as const;
 
 /** All emails that must never be created/imported as staff. */

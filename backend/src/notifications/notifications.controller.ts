@@ -33,18 +33,12 @@ export class NotificationsController {
   }
 
   @Patch('read-all')
-  markAllRead(
-    @Body() _dto: MarkNotificationDto,
-    @Req() req: RequestWithActor,
-  ) {
+  markAllRead(@Body() _dto: MarkNotificationDto, @Req() req: RequestWithActor) {
     return this.notificationsService.markAllRead(req.actor!.id);
   }
 
   @Patch('clear-read')
-  clearRead(
-    @Body() _dto: MarkNotificationDto,
-    @Req() req: RequestWithActor,
-  ) {
+  clearRead(@Body() _dto: MarkNotificationDto, @Req() req: RequestWithActor) {
     return this.notificationsService.clearRead(req.actor!.id);
   }
 

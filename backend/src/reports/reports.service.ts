@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { Role, TicketStatus, WorkLogType } from '@prisma/client';
 import { formatPersonName } from '../common/person-name';
 import { PrismaService } from '../prisma/prisma.service';
@@ -46,7 +50,9 @@ export class ReportsService {
     const logToExclusive = dayEndExclusiveUtc(query.to);
 
     if (ticketToExclusive <= ticketFrom) {
-      throw new BadRequestException('End date must be on or after the start date');
+      throw new BadRequestException(
+        'End date must be on or after the start date',
+      );
     }
 
     const includeTickets =
@@ -316,9 +322,13 @@ export class ReportsService {
         avgResolutionHours:
           hours.length === 0
             ? 0
-            : round1(hours.reduce((sum, value) => sum + value, 0) / hours.length),
+            : round1(
+                hours.reduce((sum, value) => sum + value, 0) / hours.length,
+              ),
         reopenRate:
-          feedback.length === 0 ? 0 : round1((reopened / feedback.length) * 100),
+          feedback.length === 0
+            ? 0
+            : round1((reopened / feedback.length) * 100),
         avgRating:
           ratings.length === 0
             ? null
@@ -446,9 +456,7 @@ export class ReportsService {
       })),
     ];
 
-    return items
-      .sort((a, b) => b.at.getTime() - a.at.getTime())
-      .slice(0, 60);
+    return items.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 60);
   }
 }
 
@@ -474,7 +482,9 @@ function startOfWeekColombo(value: Date) {
   const shifted = new Date(colomboMidnightUtc.getTime() + COLOMBO_OFFSET_MS);
   const weekday = shifted.getUTCDay();
   const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
-  return new Date(colomboMidnightUtc.getTime() + mondayOffset * 24 * 60 * 60 * 1000);
+  return new Date(
+    colomboMidnightUtc.getTime() + mondayOffset * 24 * 60 * 60 * 1000,
+  );
 }
 
 const COLOMBO_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;

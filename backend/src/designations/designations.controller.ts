@@ -55,7 +55,9 @@ export class DesignationsController {
           select: { id: true, name: true, isCustom: true, isActive: true },
         });
       }
-      throw new ConflictException(`Designation already exists: ${existing.name}`);
+      throw new ConflictException(
+        `Designation already exists: ${existing.name}`,
+      );
     }
 
     return this.prisma.designation.create({

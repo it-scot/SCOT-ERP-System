@@ -14,15 +14,7 @@ import { LeaveService } from './leave.service';
     AnnualLeaveSubmissionController,
     LeaveRequestsController,
   ],
-  providers: [
-    LeaveService,
-    LeaveRequestsService,
-    AnnualLeaveSubmissionService,
-  ],
-  exports: [
-    LeaveService,
-    LeaveRequestsService,
-    AnnualLeaveSubmissionService,
-  ],
+  providers: [LeaveService, LeaveRequestsService, AnnualLeaveSubmissionService],
+  exports: [LeaveService, LeaveRequestsService, AnnualLeaveSubmissionService],
 })
 export class LeaveModule {}

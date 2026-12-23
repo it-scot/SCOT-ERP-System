@@ -128,7 +128,11 @@ export class OnboardingService {
     ]);
     const where: Prisma.OnboardingCandidateWhereInput = {};
     if (query.status && query.status !== 'ALL') {
-      if (!Object.values(OnboardingStatus).includes(query.status as OnboardingStatus)) {
+      if (
+        !Object.values(OnboardingStatus).includes(
+          query.status as OnboardingStatus,
+        )
+      ) {
         throw new BadRequestException('Unknown onboarding status');
       }
       where.status = query.status as OnboardingStatus;
@@ -145,9 +149,10 @@ export class OnboardingService {
     }
     if (query.actorRole === Role.DI) {
       where.status = {
-        in: query.status && query.status !== 'ALL'
-          ? [query.status as OnboardingStatus]
-          : OPEN_ASSET_STATUSES,
+        in:
+          query.status && query.status !== 'ALL'
+            ? [query.status as OnboardingStatus]
+            : OPEN_ASSET_STATUSES,
       };
     }
 
@@ -155,7 +160,10 @@ export class OnboardingService {
       where,
       select: {
         ...listSelect,
-        documents: { select: documentMetaSelect, orderBy: { createdAt: 'asc' } },
+        documents: {
+          select: documentMetaSelect,
+          orderBy: { createdAt: 'asc' },
+        },
         assetHolds: {
           where: { releasedAt: null },
           select: holdSelect,
@@ -220,7 +228,9 @@ export class OnboardingService {
     await this.requireActor(actorUserId, actorRole, [Role.HR]);
     const candidate = await this.requireCandidate(id);
     if (candidate.status !== OnboardingStatus.SUBMITTED) {
-      throw new BadRequestException('Only submitted applications can be confirmed');
+      throw new BadRequestException(
+        'Only submitted applications can be confirmed',
+      );
     }
     await this.assertComplete(candidate.id);
     const updated = await this.prisma.onboardingCandidate.update({
@@ -264,7 +274,9 @@ export class OnboardingService {
   }
 
   async enroll(id: string, dto: EnrollOnboardingDto) {
-    await this.requireActor(dto.actorUserId, dto.actorRole ?? Role.HR, [Role.HR]);
+    await this.requireActor(dto.actorUserId, dto.actorRole ?? Role.HR, [
+      Role.HR,
+    ]);
     const candidate = await this.requireCandidate(id);
     if (candidate.status !== OnboardingStatus.CONFIRMED) {
       throw new BadRequestException(
@@ -292,8 +304,7 @@ export class OnboardingService {
           : undefined),
       joinedAt:
         dto.joinedAt || candidate.joiningDate.toISOString().slice(0, 10),
-      personalEmail:
-        dto.personalEmail || candidate.expectedEmail || undefined,
+      personalEmail: dto.personalEmail || candidate.expectedEmail || undefined,
     };
 
     const documents = await this.prisma.onboardingDocument.findMany({
@@ -373,7 +384,9 @@ export class OnboardingService {
     });
     if (!asset) throw new NotFoundException('Asset not found');
     if (asset.category !== AssetCategory.IT) {
-      throw new BadRequestException('Only IT assets can be prepared for new joiners');
+      throw new BadRequestException(
+        'Only IT assets can be prepared for new joiners',
+      );
     }
     if (asset.status !== AssetStatus.AVAILABLE) {
       throw new BadRequestException('Only available IT assets can be held');
@@ -390,7 +403,9 @@ export class OnboardingService {
       select: { id: true },
     });
     if (existingHold) {
-      throw new ConflictException('This asset is already held for another joiner');
+      throw new ConflictException(
+        'This asset is already held for another joiner',
+      );
     }
 
     await this.prisma.$transaction([
@@ -437,7 +452,9 @@ export class OnboardingService {
     await this.requireActor(actorUserId, actorRole, [Role.DI, Role.HR]);
     const hold = await this.prisma.onboardingAssetHold.findFirst({
       where: { id: holdId, candidateId: id },
-      include: { asset: { select: { id: true, assetCode: true, status: true } } },
+      include: {
+        asset: { select: { id: true, assetCode: true, status: true } },
+      },
     });
     if (!hold) throw new NotFoundException('Asset hold not found');
     if (hold.releasedAt || hold.convertedAt) {
@@ -470,7 +487,8 @@ export class OnboardingService {
       documents,
       open:
         candidate.status === OnboardingStatus.INVITED ||
-        (candidate.status === OnboardingStatus.SUBMITTED && !candidate.confirmedAt),
+        (candidate.status === OnboardingStatus.SUBMITTED &&
+          !candidate.confirmedAt),
     };
   }
 
@@ -544,7 +562,12 @@ export class OnboardingService {
     ) {
       throw new BadRequestException('This onboarding form is closed');
     }
-    if (!candidate.firstName || !candidate.lastName || !candidate.fullName || !candidate.dateOfBirth) {
+    if (
+      !candidate.firstName ||
+      !candidate.lastName ||
+      !candidate.fullName ||
+      !candidate.dateOfBirth
+    ) {
       throw new BadRequestException('Save your name and date of birth first');
     }
     await this.assertComplete(candidate.id);
@@ -611,7 +634,9 @@ export class OnboardingService {
   ) {
     const holds = await db.onboardingAssetHold.findMany({
       where: { candidateId, releasedAt: null, convertedAt: null },
-      include: { asset: { select: { id: true, assetCode: true, status: true } } },
+      include: {
+        asset: { select: { id: true, assetCode: true, status: true } },
+      },
     });
     for (const hold of holds) {
       const assignment = await db.assetAssignment.create({
@@ -652,7 +677,9 @@ export class OnboardingService {
   private async releaseAllHolds(candidateId: string, actorUserId: string) {
     const holds = await this.prisma.onboardingAssetHold.findMany({
       where: { candidateId, releasedAt: null, convertedAt: null },
-      include: { asset: { select: { id: true, assetCode: true, status: true } } },
+      include: {
+        asset: { select: { id: true, assetCode: true, status: true } },
+      },
     });
     if (holds.length === 0) return;
 
@@ -775,7 +802,11 @@ export class OnboardingService {
     );
   }
 
-  private async requireActor(actorUserId: string, actorRole: Role, allowed: Role[]) {
+  private async requireActor(
+    actorUserId: string,
+    actorRole: Role,
+    allowed: Role[],
+  ) {
     if (!allowed.includes(actorRole)) {
       throw new ForbiddenException('You cannot access onboarding');
     }
@@ -803,13 +834,15 @@ export class OnboardingService {
     const candidate = await this.prisma.onboardingCandidate.findUnique({
       where: { token },
     });
-    if (!candidate) throw new NotFoundException('This onboarding link is not valid');
+    if (!candidate)
+      throw new NotFoundException('This onboarding link is not valid');
     if (candidate.status === OnboardingStatus.CANCELLED) {
       throw new BadRequestException('This onboarding link has been cancelled');
     }
     const isUnconfirmedOpen =
       candidate.status === OnboardingStatus.INVITED ||
-      (candidate.status === OnboardingStatus.SUBMITTED && !candidate.confirmedAt);
+      (candidate.status === OnboardingStatus.SUBMITTED &&
+        !candidate.confirmedAt);
     if (
       isUnconfirmedOpen &&
       Date.now() - candidate.createdAt.getTime() > INVITE_EXPIRY_MS
@@ -829,8 +862,13 @@ export class OnboardingService {
     ) {
       throw new BadRequestException('This onboarding form is closed');
     }
-    if (candidate.status === OnboardingStatus.SUBMITTED && candidate.confirmedAt) {
-      throw new BadRequestException('HR has already confirmed this application');
+    if (
+      candidate.status === OnboardingStatus.SUBMITTED &&
+      candidate.confirmedAt
+    ) {
+      throw new BadRequestException(
+        'HR has already confirmed this application',
+      );
     }
     return candidate;
   }
@@ -897,8 +935,16 @@ export class OnboardingService {
     fullName?: string | null;
     expectedName?: string | null;
   }) {
-    const short = [row.firstName, row.lastName].filter(Boolean).join(' ').trim();
-    return short || row.fullName?.trim() || row.expectedName?.trim() || 'Upcoming employee';
+    const short = [row.firstName, row.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    return (
+      short ||
+      row.fullName?.trim() ||
+      row.expectedName?.trim() ||
+      'Upcoming employee'
+    );
   }
 
   private kindLabel(kind: OnboardingDocumentKind) {
@@ -937,10 +983,19 @@ export class OnboardingService {
   private assertBirthDate(value: string) {
     const date = this.toDateOnly(value);
     const today = new Date();
-    if (date.getTime() >= Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) {
+    if (
+      date.getTime() >=
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())
+    ) {
       throw new BadRequestException('Date of birth must be in the past');
     }
-    const min = new Date(Date.UTC(today.getUTCFullYear() - 16, today.getUTCMonth(), today.getUTCDate()));
+    const min = new Date(
+      Date.UTC(
+        today.getUTCFullYear() - 16,
+        today.getUTCMonth(),
+        today.getUTCDate(),
+      ),
+    );
     if (date.getTime() > min.getTime()) {
       throw new BadRequestException('Candidate must be at least 16 years old');
     }

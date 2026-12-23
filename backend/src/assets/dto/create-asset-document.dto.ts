@@ -1,4 +1,9 @@
-import { AssetCategory, AssetCondition, AssetDocumentType, Role } from '@prisma/client';
+import {
+  AssetCategory,
+  AssetCondition,
+  AssetDocumentType,
+  Role,
+} from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,

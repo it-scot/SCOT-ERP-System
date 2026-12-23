@@ -23,8 +23,11 @@ import { ScotNewsSection } from "@/components/erp/overview/ScotNewsSection";
 import { useAttendance, useAttendanceToday } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHasMounted } from "@/hooks/use-has-mounted";
+import { useManagedHolidays } from "@/hooks/use-managed-holidays";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
+import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
+import { isSriLankaHoliday } from "@/lib/sri-lanka-holidays";
 import { formatTaskDate, TASK_STATUS_LABELS, taskHref } from "@/lib/tasks";
 import {
   ATTENDANCE_STATUS_LABELS,
@@ -272,11 +275,22 @@ export function Dashboard() {
   const jsDay = clock.getDay();
   const isoDay = jsDay === 0 ? 7 : jsDay;
   const weeklyOff = (assignedShift?.offDays ?? [6, 7]).includes(isoDay);
+  const todayManagedHolidaysQuery = useManagedHolidays({
+    from: todayKey,
+    to: todayKey,
+  });
+  const isTodayHoliday = useMemo(() => {
+    if (todayRecord?.status === "HOLIDAY") return true;
+    if (isSriLankaHoliday(todayKey)) return true;
+    return (todayManagedHolidaysQuery.data ?? []).some((holiday) =>
+      isHolidayVisibleForStaff(holiday, user),
+    );
+  }, [todayKey, todayManagedHolidaysQuery.data, todayRecord?.status, user]);
   const isOffDay =
-    todayAttendanceQuery.data?.isOffDay ??
-    (weeklyOff || todayRecord?.status === "HOLIDAY");
+    todayAttendanceQuery.data?.isOffDay ?? (weeklyOff || isTodayHoliday);
   const offDayWorkApproved = Boolean(todayAttendanceQuery.data?.offDayWorkApproved);
   const closedOffDay = Boolean(isOffDay) && !offDayWorkApproved;
+  const closedHoliday = closedOffDay && isTodayHoliday;
 
   const otConfirmationMinutes = todayRecord?.otConfirmationMinutes ?? 20;
   const tentativeOutDate = todayRecord?.tentativeOutAt
@@ -402,16 +416,36 @@ export function Dashboard() {
               <Clock className="size-3.5" /> Working Shift
             </span>
             <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-semibold text-gold-foreground">
-              {closedOffDay ? "Off day" : user ? STAFF_TYPE_LABELS[user.staffType] : "Staff"}
+              {closedHoliday
+                ? "Holiday"
+                : closedOffDay
+                  ? "Off day"
+                  : user
+                    ? STAFF_TYPE_LABELS[user.staffType]
+                    : "Staff"}
             </span>
           </div>
           <div className="mt-6 text-3xl font-semibold tracking-tight">
-            {closedOffDay ? "Off day" : `${shiftStartLabel} – ${shiftEndLabel}`}
+            {closedHoliday
+              ? "Holiday"
+              : closedOffDay
+                ? "Off day"
+                : `${shiftStartLabel} – ${shiftEndLabel}`}
           </div>
           <p className="mt-1 text-sm opacity-70">
-            {closedOffDay
-              ? "This is a non-working day. Apply for off-day work if you need to come in."
-              : (
+            {closedHoliday ? (
+              <>
+                If you want to work,{" "}
+                <Link
+                  href="/attendance#off-day-holiday-work"
+                  className="font-medium underline underline-offset-2 hover:opacity-90"
+                >
+                  apply for holiday work request
+                </Link>
+              </>
+            ) : closedOffDay ? (
+              "This is a non-working day. Apply for off-day work if you need to come in."
+            ) : (
                 <>
                   {assignedShift?.name ? `${assignedShift.name} · ` : null}
                   {workingDaysLabel}
@@ -442,11 +476,13 @@ export function Dashboard() {
         <Card delay={0.05} className={closedOffDay ? "opacity-55 grayscale" : undefined}>
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">
-              {closedOffDay
-                ? "Off day"
-                : ot.inOt
-                  ? "Overtime cycle"
-                  : "Time-to-Leave Predictor"}
+              {closedHoliday
+                ? "Holiday"
+                : closedOffDay
+                  ? "Off day"
+                  : ot.inOt
+                    ? "Overtime cycle"
+                    : "Time-to-Leave Predictor"}
             </span>
             {!closedOffDay ? (
               isConfirmedOut && ot.inOt ? (
@@ -626,10 +662,14 @@ export function Dashboard() {
             >
               {todayAttendanceQuery.isLoading && attendanceQuery.isLoading
                 ? "Loading"
-                : closedOffDay
+                : closedHoliday
                   ? todayRecord?.checkIn
-                    ? "Off-day punch"
-                    : "Off day"
+                    ? "Holiday punch"
+                    : "Holiday"
+                  : closedOffDay
+                    ? todayRecord?.checkIn
+                      ? "Off-day punch"
+                      : "Off day"
                   : todayRecord
                     ? isConfirmedOut
                       ? `${ATTENDANCE_STATUS_LABELS[todayRecord.status]} · Confirmed out`

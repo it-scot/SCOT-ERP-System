@@ -73,7 +73,11 @@ describe('Annual Leave Submission — Rules & Service', () => {
       const nonAcademicWeek = validateAnnualLeaveDates({
         targetYear: 2027,
         dates: [
-          '2027-07-05', '2027-07-06', '2027-07-07', '2027-07-08', '2027-07-09',
+          '2027-07-05',
+          '2027-07-06',
+          '2027-07-07',
+          '2027-07-08',
+          '2027-07-09',
         ],
         entitledDays: 14,
         staffType: StaffType.NON_ACADEMIC,
@@ -94,7 +98,11 @@ describe('Annual Leave Submission — Rules & Service', () => {
       const academicWeek = validateAnnualLeaveDates({
         targetYear: 2027,
         dates: [
-          '2027-07-08', '2027-07-09', '2027-07-10', '2027-07-11', '2027-07-12',
+          '2027-07-08',
+          '2027-07-09',
+          '2027-07-10',
+          '2027-07-11',
+          '2027-07-12',
         ],
         entitledDays: 14,
         staffType: StaffType.ACADEMIC,
@@ -111,8 +119,13 @@ describe('Annual Leave Submission — Rules & Service', () => {
       // Non-academic (Sat-Sun off): Mon-Fri (Jul 5-9) + Mon-Tue (Jul 12-13)
       // Before: Sat-Sun (2) + Mon-Fri (5) + Sat-Sun (2) + Mon-Tue (2) = 11-day streak -> blocked
       const overTen = [
-        '2027-07-05', '2027-07-06', '2027-07-07', '2027-07-08', '2027-07-09',
-        '2027-07-12', '2027-07-13',
+        '2027-07-05',
+        '2027-07-06',
+        '2027-07-07',
+        '2027-07-08',
+        '2027-07-09',
+        '2027-07-12',
+        '2027-07-13',
       ];
       const result = validateAnnualLeaveDates({
         targetYear: 2027,
@@ -123,7 +136,9 @@ describe('Annual Leave Submission — Rules & Service', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.error).toMatch(/10 consecutive days \(longest selection: 11 days\)/i);
+        expect(result.error).toMatch(
+          /10 consecutive days \(longest selection: 11 days\)/i,
+        );
       }
     });
 
@@ -132,7 +147,11 @@ describe('Annual Leave Submission — Rules & Service', () => {
       // Fri (1) + Sat-Sun (2) + Mon-Fri (5) + Sat-Sun after (2) = 10-day streak -> allowed, 6 leave days
       const sixWorkingDays = [
         '2027-07-09',
-        '2027-07-12', '2027-07-13', '2027-07-14', '2027-07-15', '2027-07-16',
+        '2027-07-12',
+        '2027-07-13',
+        '2027-07-14',
+        '2027-07-15',
+        '2027-07-16',
       ];
       const result = validateAnnualLeaveDates({
         targetYear: 2027,
@@ -164,7 +183,9 @@ describe('Annual Leave Submission — Rules & Service', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.error).toMatch(/exceed your 2027 annual leave entitlement/i);
+        expect(result.error).toMatch(
+          /exceed your 2027 annual leave entitlement/i,
+        );
       }
     });
 
@@ -279,7 +300,10 @@ describe('Annual Leave Submission — Rules & Service', () => {
         openedBy: { id: 'hr-1', fullName: 'HR Admin' },
         _count: { submissions: 0 },
       });
-      prisma.user.findMany.mockResolvedValue([{ id: 'emp-1' }, { id: 'emp-2' }]);
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'emp-1' },
+        { id: 'emp-2' },
+      ]);
 
       const result = await service.openOrUpdateWindow({
         actorUserId: 'hr-1',
@@ -354,9 +378,21 @@ describe('Annual Leave Submission — Rules & Service', () => {
 
       // > 14 entitlement (15 non-consecutive working days)
       const fifteenDays = [
-        '2027-02-01', '2027-02-02', '2027-02-03', '2027-02-04', '2027-02-05',
-        '2027-03-01', '2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05',
-        '2027-06-01', '2027-06-02', '2027-06-03', '2027-06-04', '2027-06-07',
+        '2027-02-01',
+        '2027-02-02',
+        '2027-02-03',
+        '2027-02-04',
+        '2027-02-05',
+        '2027-03-01',
+        '2027-03-02',
+        '2027-03-03',
+        '2027-03-04',
+        '2027-03-05',
+        '2027-06-01',
+        '2027-06-02',
+        '2027-06-03',
+        '2027-06-04',
+        '2027-06-07',
       ];
       await expect(
         service.submit({
@@ -397,7 +433,13 @@ describe('Annual Leave Submission — Rules & Service', () => {
         reviewedBy: { id: 'hr-1', fullName: 'HR Admin' },
         submittedAt: new Date(),
         updatedAt: new Date(),
-        user: { id: 'emp-1', fullName: 'Alice Perera', employeeId: 'EMP001', email: 'a@scot.lk', department: null },
+        user: {
+          id: 'emp-1',
+          fullName: 'Alice Perera',
+          employeeId: 'EMP001',
+          email: 'a@scot.lk',
+          department: null,
+        },
       });
 
       const rejected = await service.reject('sub-1', {
@@ -430,7 +472,13 @@ describe('Annual Leave Submission — Rules & Service', () => {
         reviewedBy: { id: 'hr-1', fullName: 'HR Admin' },
         submittedAt: new Date(),
         updatedAt: new Date(),
-        user: { id: 'emp-1', fullName: 'Alice Perera', employeeId: 'EMP001', email: 'a@scot.lk', department: null },
+        user: {
+          id: 'emp-1',
+          fullName: 'Alice Perera',
+          employeeId: 'EMP001',
+          email: 'a@scot.lk',
+          department: null,
+        },
       });
 
       const approved = await service.approve('sub-1', {
@@ -481,7 +529,13 @@ describe('Annual Leave Submission — Rules & Service', () => {
         reviewedBy: null,
         submittedAt: new Date(),
         updatedAt: new Date(),
-        user: { id: 'emp-1', fullName: 'Alice Perera', employeeId: 'EMP001', email: 'a@scot.lk', department: null },
+        user: {
+          id: 'emp-1',
+          fullName: 'Alice Perera',
+          employeeId: 'EMP001',
+          email: 'a@scot.lk',
+          department: null,
+        },
       });
       prisma.user.findMany.mockResolvedValue([{ id: 'hr-1' }]);
 

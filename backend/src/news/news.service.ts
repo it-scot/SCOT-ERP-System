@@ -72,7 +72,10 @@ export class NewsService {
   }
 
   async create(dto: CreateNewsDto) {
-    const publisher = await this.assertPublisher(dto.actorUserId, dto.actorRole);
+    const publisher = await this.assertPublisher(
+      dto.actorUserId,
+      dto.actorRole,
+    );
     this.assertDateRange(dto.publishedAt, dto.endsAt);
     await this.assertImage(dto.imageFileName, dto.imageUrl);
     const row = await this.prisma.campusNews.create({
@@ -162,8 +165,9 @@ export class NewsService {
         },
       });
       const isMarketingDept =
-        Boolean(user?.department?.name?.trim().toLowerCase().includes('marketing')) ||
-        user?.department?.code?.trim().toUpperCase() === 'MKT';
+        Boolean(
+          user?.department?.name?.trim().toLowerCase().includes('marketing'),
+        ) || user?.department?.code?.trim().toUpperCase() === 'MKT';
       const isInactive =
         !user ||
         user.status === 'RESIGNED' ||

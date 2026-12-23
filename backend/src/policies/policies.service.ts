@@ -137,7 +137,9 @@ export class PoliciesService implements OnModuleInit {
       select: { id: true, _count: { select: { policies: true } } },
     });
     if (legacyAttendance && legacyAttendance._count.policies === 0) {
-      await this.prisma.policyType.delete({ where: { id: legacyAttendance.id } });
+      await this.prisma.policyType.delete({
+        where: { id: legacyAttendance.id },
+      });
     }
   }
 
@@ -514,9 +516,7 @@ export class PoliciesService implements OnModuleInit {
       throw new ForbiddenException('Actor account is not active');
     }
     if (user.role !== expectedRole) {
-      throw new ForbiddenException(
-        `Actor must have role ${expectedRole}`,
-      );
+      throw new ForbiddenException(`Actor must have role ${expectedRole}`);
     }
     return user;
   }

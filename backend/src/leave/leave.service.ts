@@ -325,7 +325,9 @@ export class LeaveService {
     });
   }
 
-  private async loadEligibility(userId: string): Promise<LeaveBalanceEligibility> {
+  private async loadEligibility(
+    userId: string,
+  ): Promise<LeaveBalanceEligibility> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -342,7 +344,6 @@ export class LeaveService {
       probationEndDate: user?.probationEndDate ?? null,
     };
   }
-
 }
 
 function round1(value: number): number {

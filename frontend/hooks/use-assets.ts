@@ -157,7 +157,7 @@ export function useDeleteAssetType() {
   return useMutation({
     mutationFn: ({
       id,
-      category,
+      category: _category,
       ...payload
     }: {
       id: string;

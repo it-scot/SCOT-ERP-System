@@ -426,9 +426,7 @@ export class AnnualLeaveSubmissionService {
       select: { id: true, role: true },
     });
     if (!actor || actor.role !== Role.HR) {
-      throw new ForbiddenException(
-        'Only HR can view annual leave submissions',
-      );
+      throw new ForbiddenException('Only HR can view annual leave submissions');
     }
 
     const year = targetYear ?? this.defaultTargetYear();
@@ -480,9 +478,7 @@ export class AnnualLeaveSubmissionService {
       throw new NotFoundException('Annual leave submission not found');
     }
     if (row.status !== AnnualLeaveSubmissionStatus.PENDING) {
-      throw new BadRequestException(
-        'Only pending submissions can be approved',
-      );
+      throw new BadRequestException('Only pending submissions can be approved');
     }
 
     const updated = await this.prisma.annualLeaveSubmission.update({
@@ -515,9 +511,7 @@ export class AnnualLeaveSubmissionService {
       throw new NotFoundException('Annual leave submission not found');
     }
     if (row.status !== AnnualLeaveSubmissionStatus.PENDING) {
-      throw new BadRequestException(
-        'Only pending submissions can be rejected',
-      );
+      throw new BadRequestException('Only pending submissions can be rejected');
     }
 
     const reason = dto.rejectionReason.trim();

@@ -255,7 +255,10 @@ const DESIGNATION_ALIASES: Record<string, string> = {
  * Accepts enum codes and labels (Probation / Probationary → PROBATION).
  */
 export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
-  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const key = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
   const aliases: Record<string, EmploymentStatus> = {
     PERMANENT: EmploymentStatus.PERMANENT,
     PROBATION: EmploymentStatus.PROBATION,
@@ -274,7 +277,10 @@ export function parseEmploymentStatus(raw: string): EmploymentStatus | null {
 }
 
 function normalizeRoleToken(raw: string) {
-  return raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
 }
 
 export const TITLE_VALUES = Object.values(Title);
@@ -345,7 +351,7 @@ export function splitCsvLine(line: string): string[] {
   let inQuotes = false;
 
   for (let i = 0; i < line.length; i += 1) {
-    const char = line[i]!;
+    const char = line[i];
     if (inQuotes) {
       if (char === '"') {
         if (line[i + 1] === '"') {
@@ -375,7 +381,10 @@ export function splitCsvLine(line: string): string[] {
 }
 
 export function parseCsvRows(text: string): string[][] {
-  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const normalized = text
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
   return normalized
     .split('\n')
     .filter((line) => line.trim().length > 0)
@@ -393,7 +402,9 @@ export async function parseXlsxRows(buffer: Buffer): Promise<string[][]> {
 
   const table: string[][] = [];
   sheet.eachRow({ includeEmpty: false }, (row) => {
-    const values = row.values as Array<string | number | Date | null | undefined>;
+    const values = row.values as Array<
+      string | number | Date | null | undefined
+    >;
     const cells: string[] = [];
     for (let i = 1; i < values.length; i += 1) {
       cells.push(cellToString(values[i]));
@@ -415,12 +426,16 @@ function cellToString(value: unknown): string {
     return String((value as { text: string }).text ?? '').trim();
   }
   if (typeof value === 'object' && value !== null && 'result' in value) {
-    return cellToString((value as { result: unknown }).result);
+    return cellToString(value.result);
   }
   return String(value).trim();
 }
 
-function invalidEnumMessage(field: string, value: string, allowed: string[]): string {
+function invalidEnumMessage(
+  field: string,
+  value: string,
+  allowed: string[],
+): string {
   return `Invalid ${field} "${value}". Allowed values: ${allowed.join(', ')}`;
 }
 
@@ -491,7 +506,7 @@ export function parseAndValidateStaffTable(
     return { rows: [], errors: [{ row: 0, message: 'Import file is empty' }] };
   }
 
-  const headerCells = table[0]!.map((h) => resolveHeaderName(h));
+  const headerCells = table[0].map((h) => resolveHeaderName(h));
   const headerIndex = new Map<string, number>();
   headerCells.forEach((name, index) => {
     if (!name || isIgnoredImportHeader(name)) return;
@@ -531,7 +546,7 @@ export function parseAndValidateStaffTable(
   };
 
   for (let i = 1; i < table.length; i += 1) {
-    const line = table[i]!;
+    const line = table[i];
     const rowNum = i + 1;
     if (line.every((value) => !String(value ?? '').trim())) continue;
 
@@ -549,7 +564,11 @@ export function parseAndValidateStaffTable(
     const titleRaw = getCell(line, 'title').toUpperCase();
     let title: Title | undefined;
     if (!titleRaw) {
-      errors.push({ row: rowNum, field: 'title', message: 'title is required' });
+      errors.push({
+        row: rowNum,
+        field: 'title',
+        message: 'title is required',
+      });
     } else if (!TITLE_SET.has(titleRaw)) {
       errors.push({
         row: rowNum,
@@ -561,10 +580,18 @@ export function parseAndValidateStaffTable(
     }
 
     if (!fullName) {
-      errors.push({ row: rowNum, field: 'fullName', message: 'fullName is required' });
+      errors.push({
+        row: rowNum,
+        field: 'fullName',
+        message: 'fullName is required',
+      });
     }
     if (!emailRaw) {
-      errors.push({ row: rowNum, field: 'email', message: 'email is required' });
+      errors.push({
+        row: rowNum,
+        field: 'email',
+        message: 'email is required',
+      });
     } else if (!EMAIL_RE.test(emailRaw)) {
       errors.push({ row: rowNum, field: 'email', message: 'email is invalid' });
     } else if (reservedEmails.has(emailRaw)) {
@@ -593,7 +620,11 @@ export function parseAndValidateStaffTable(
       deptLookup.get(deptKey) ??
       (aliasedDept ? deptLookup.get(aliasedDept.toLowerCase()) : undefined);
     if (!departmentRaw) {
-      errors.push({ row: rowNum, field: 'department', message: 'department is required' });
+      errors.push({
+        row: rowNum,
+        field: 'department',
+        message: 'department is required',
+      });
     } else if (!matchedDept) {
       errors.push({
         row: rowNum,
@@ -618,10 +649,16 @@ export function parseAndValidateStaffTable(
       });
     }
 
-    const designationRaw = getCell(line, 'designation').replace(/\s+/g, ' ').trim();
+    const designationRaw = getCell(line, 'designation')
+      .replace(/\s+/g, ' ')
+      .trim();
     let designation: string | undefined;
     if (!designationRaw) {
-      errors.push({ row: rowNum, field: 'designation', message: 'designation is required' });
+      errors.push({
+        row: rowNum,
+        field: 'designation',
+        message: 'designation is required',
+      });
     } else {
       const designationKey = designationRaw.toLowerCase();
       const aliased = DESIGNATION_ALIASES[designationKey];
@@ -640,12 +677,20 @@ export function parseAndValidateStaffTable(
     }
 
     if (!staffTypeRaw) {
-      errors.push({ row: rowNum, field: 'staffType', message: 'staffType is required' });
+      errors.push({
+        row: rowNum,
+        field: 'staffType',
+        message: 'staffType is required',
+      });
     } else if (!STAFF_TYPE_SET.has(staffTypeRaw)) {
       errors.push({
         row: rowNum,
         field: 'staffType',
-        message: invalidEnumMessage('staffType', staffTypeRaw, STAFF_TYPE_VALUES),
+        message: invalidEnumMessage(
+          'staffType',
+          staffTypeRaw,
+          STAFF_TYPE_VALUES,
+        ),
       });
     }
 
@@ -657,14 +702,19 @@ export function parseAndValidateStaffTable(
         field: 'employmentStatus',
         message: 'employmentStatus is required',
       });
-    } else if (!parsedStatus || !EMPLOYMENT_STATUS_VALUES.includes(parsedStatus)) {
+    } else if (
+      !parsedStatus ||
+      !EMPLOYMENT_STATUS_VALUES.includes(parsedStatus)
+    ) {
       errors.push({
         row: rowNum,
         field: 'employmentStatus',
         message: invalidEnumMessage(
           'employmentStatus',
           employmentRaw,
-          EMPLOYMENT_STATUS_VALUES.map((value) => EMPLOYMENT_STATUS_LABELS[value]),
+          EMPLOYMENT_STATUS_VALUES.map(
+            (value) => EMPLOYMENT_STATUS_LABELS[value],
+          ),
         ),
       });
     } else {
@@ -673,7 +723,11 @@ export function parseAndValidateStaffTable(
 
     let gender: Gender | undefined;
     if (!genderRaw) {
-      errors.push({ row: rowNum, field: 'gender', message: 'gender is required' });
+      errors.push({
+        row: rowNum,
+        field: 'gender',
+        message: 'gender is required',
+      });
     } else if (!GENDER_SET.has(genderRaw)) {
       errors.push({
         row: rowNum,
@@ -787,7 +841,9 @@ export function parseAndValidateStaffTable(
         errors.push({
           row: rowNum,
           field: 'bankName',
-          message: invalidEnumMessage('bankName', bankNameRaw, [...BANK_VALUES]),
+          message: invalidEnumMessage('bankName', bankNameRaw, [
+            ...BANK_VALUES,
+          ]),
         });
       } else {
         bankName = matchedBank;
@@ -808,14 +864,24 @@ export function parseAndValidateStaffTable(
         });
         continue;
       }
-      const childDob = requireDate(dob, `child${n}DateOfBirth`, rowNum, errors, false);
+      const childDob = requireDate(
+        dob,
+        `child${n}DateOfBirth`,
+        rowNum,
+        errors,
+        false,
+      );
       let childGender: Gender | undefined;
       if (genderCell) {
         if (!GENDER_SET.has(genderCell)) {
           errors.push({
             row: rowNum,
             field: `child${n}Gender`,
-            message: invalidEnumMessage(`child${n}Gender`, genderCell, GENDER_VALUES),
+            message: invalidEnumMessage(
+              `child${n}Gender`,
+              genderCell,
+              GENDER_VALUES,
+            ),
           });
         } else {
           childGender = genderCell as Gender;
@@ -925,7 +991,8 @@ export function parseAndValidateStaffTable(
       address: getCell(line, 'address') || undefined,
       maritalStatus,
       emergencyContact: getCell(line, 'emergencyContact') || undefined,
-      emergencyRelationship: getCell(line, 'emergencyRelationship') || undefined,
+      emergencyRelationship:
+        getCell(line, 'emergencyRelationship') || undefined,
       emergencyPhone: getCell(line, 'emergencyPhone') || undefined,
       passportNumber: getCell(line, 'passportNumber') || undefined,
       landline: getCell(line, 'landline') || undefined,
@@ -950,7 +1017,8 @@ export function parseAndValidateStaffTable(
       spouseDesignation: getCell(line, 'spouseDesignation') || undefined,
       spouseRelationship: getCell(line, 'spouseRelationship') || undefined,
       spouseAddress: getCell(line, 'spouseAddress') || undefined,
-      spouseWorkplaceAddress: getCell(line, 'spouseWorkplaceAddress') || undefined,
+      spouseWorkplaceAddress:
+        getCell(line, 'spouseWorkplaceAddress') || undefined,
       children,
       secondaryRoles,
     });

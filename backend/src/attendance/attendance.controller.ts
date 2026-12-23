@@ -86,6 +86,10 @@ export class AttendanceController {
 
   @Get()
   getMonth(@Query() query: FindAttendanceQueryDto) {
-    return this.attendanceService.getMonth(query.userId, query.year, query.month);
+    return this.attendanceService.getMonth(
+      query.userId,
+      query.year,
+      query.month,
+    );
   }
 }

@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { AttendanceStatus, LeaveStatus, Prisma, Role } from '@prisma/client';
 import { isStatutoryHoliday } from '../hr/holidays';
 import { PrismaService } from '../prisma/prisma.service';
@@ -59,7 +63,11 @@ function colomboRangeToUtc(
   return { start, end };
 }
 
-function enumerateDateKeys(year: number, month: number, maxKey: string): string[] {
+function enumerateDateKeys(
+  year: number,
+  month: number,
+  maxKey: string,
+): string[] {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const keys: string[] = [];
   for (let day = 1; day <= daysInMonth; day += 1) {
@@ -224,7 +232,9 @@ export class AttendanceService {
       `,
     ]);
 
-    const enriched = await this.notes.attachMeta(records.map(enrichPrismaRecord));
+    const enriched = await this.notes.attachMeta(
+      records.map(enrichPrismaRecord),
+    );
 
     return {
       source: 'ERP' as AttendanceSource,
@@ -275,7 +285,9 @@ export class AttendanceService {
 
     const coworkerIds = await this.coworkerIds(actor);
     if (input.userId && !coworkerIds.includes(input.userId)) {
-      throw new ForbiddenException('You can only view attendance for your coworkers');
+      throw new ForbiddenException(
+        'You can only view attendance for your coworkers',
+      );
     }
 
     const scopedIds = input.userId ? [input.userId] : coworkerIds;
@@ -324,9 +336,7 @@ export class AttendanceService {
         },
       });
 
-      const pins = staff
-        .map((u) => normalizePin(u.employeeId))
-        .filter(Boolean);
+      const pins = staff.map((u) => normalizePin(u.employeeId)).filter(Boolean);
 
       const nextMonthYear = month === 12 ? year + 1 : year;
       const nextMonth = month === 12 ? 1 : month + 1;
@@ -378,7 +388,10 @@ export class AttendanceService {
           leavesByUser.set(leave.userId, set);
         }
 
-        const punchesByPinDay = new Map<string, Map<string, RawBiometricPunch[]>>();
+        const punchesByPinDay = new Map<
+          string,
+          Map<string, RawBiometricPunch[]>
+        >();
         for (const punch of bio.rows) {
           const dayKey = toColomboDateKey(punch.eventTime);
           let dayMap = punchesByPinDay.get(punch.pin);
@@ -424,11 +437,14 @@ export class AttendanceService {
               dateKey,
               rawPunches,
               schedules: person.workSchedules,
-              isOnApprovedLeave: leavesByUser.get(person.id)?.has(dateKey) ?? false,
+              isOnApprovedLeave:
+                leavesByUser.get(person.id)?.has(dateKey) ?? false,
               isHoliday:
-              holidaySet.has(dateKey) ||
-              isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
-              isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${dateKey}`),
+                holidaySet.has(dateKey) ||
+                isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
+              isOffDayWorkApproved: approvedOffDays.has(
+                `${person.id}|${dateKey}`,
+              ),
               otConfirmationMinutes,
               now,
             });
@@ -562,7 +578,8 @@ export class AttendanceService {
     role: Role;
     departmentId: string | null;
   }) {
-    const leadsDepartment = actor.role === Role.HOD || actor.role === Role.DEPUTY_HOD;
+    const leadsDepartment =
+      actor.role === Role.HOD || actor.role === Role.DEPUTY_HOD;
     const rows = await this.prisma.user.findMany({
       where: {
         id: { not: actor.id },
@@ -644,7 +661,9 @@ export class AttendanceService {
           otConfirmationMinutes,
           now,
         });
-        const [withMeta] = record ? await this.notes.attachMeta([record]) : [null];
+        const [withMeta] = record
+          ? await this.notes.attachMeta([record])
+          : [null];
 
         return {
           source: 'BIOMETRIC' as AttendanceSource,
@@ -775,9 +794,11 @@ export class AttendanceService {
             schedules: person.workSchedules,
             isOnApprovedLeave: onLeaveSet.has(person.id),
             isHoliday:
-            Boolean(holiday) ||
-            isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
-            isOffDayWorkApproved: approvedOffDays.has(`${person.id}|${todayKey}`),
+              Boolean(holiday) ||
+              isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
+            isOffDayWorkApproved: approvedOffDays.has(
+              `${person.id}|${todayKey}`,
+            ),
             otConfirmationMinutes,
             now,
           });
@@ -877,7 +898,9 @@ export class AttendanceService {
       }),
     ]);
 
-    const onTime = rows.filter((r) => r.status === AttendanceStatus.PRESENT).length;
+    const onTime = rows.filter(
+      (r) => r.status === AttendanceStatus.PRESENT,
+    ).length;
     const late = rows.filter((r) => r.status === AttendanceStatus.LATE).length;
     const currentlyIn = rows.filter((r) => r.checkIn && !r.checkOut).length;
     const present = onTime + late;
@@ -1097,8 +1120,10 @@ function computeYearTrendFromBiometric(input: {
       if (computed.status === AttendanceStatus.PRESENT) bucket.present += 1;
       else if (computed.status === AttendanceStatus.LATE) bucket.late += 1;
       else if (computed.status === AttendanceStatus.ABSENT) bucket.absent += 1;
-      else if (computed.status === AttendanceStatus.ON_LEAVE) bucket.onLeave += 1;
-      else if (computed.status === AttendanceStatus.HOLIDAY) bucket.holiday += 1;
+      else if (computed.status === AttendanceStatus.ON_LEAVE)
+        bucket.onLeave += 1;
+      else if (computed.status === AttendanceStatus.HOLIDAY)
+        bucket.holiday += 1;
       bucket.otHours = round2(bucket.otHours + computed.otHours);
       if (computed.isOffDayPunch) bucket.offDayPunches += 1;
     }

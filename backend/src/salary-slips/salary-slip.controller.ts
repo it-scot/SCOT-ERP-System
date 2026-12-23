@@ -40,7 +40,9 @@ export class SalarySlipController {
   create(@Body() dto: CreateSalarySlipDto, @Req() req: RequestWithActor) {
     const actor = req.actor!;
     if (dto.uploadedById !== actor.id) {
-      throw new ForbiddenException('Uploader must match the authenticated actor');
+      throw new ForbiddenException(
+        'Uploader must match the authenticated actor',
+      );
     }
     return this.salarySlips.create({
       ...dto,

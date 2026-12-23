@@ -70,10 +70,7 @@ export class AssetsController {
   }
 
   @Delete('assets/types/:id')
-  deleteType(
-    @Param('id') id: string,
-    @Query() query: DeleteAssetTypeQueryDto,
-  ) {
+  deleteType(@Param('id') id: string, @Query() query: DeleteAssetTypeQueryDto) {
     return this.assets.deleteType(id, query);
   }
 
@@ -160,10 +157,7 @@ export class AssetsController {
   }
 
   @Patch('asset-assignments/:id/return')
-  returnAssignment(
-    @Param('id') id: string,
-    @Body() dto: ReturnAssignmentDto,
-  ) {
+  returnAssignment(@Param('id') id: string, @Body() dto: ReturnAssignmentDto) {
     return this.assets.returnAssignment(id, dto);
   }
 

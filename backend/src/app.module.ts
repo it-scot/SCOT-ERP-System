@@ -51,7 +51,10 @@ import {
               originalUrl?: string;
               url?: string;
             }>();
-            return isOnboardingPublicWrite(req.method, req.originalUrl ?? req.url);
+            return isOnboardingPublicWrite(
+              req.method,
+              req.originalUrl ?? req.url,
+            );
           },
         },
         {
@@ -65,7 +68,10 @@ import {
               originalUrl?: string;
               url?: string;
             }>();
-            return !isChatMessageRequest(req.method, req.originalUrl ?? req.url);
+            return !isChatMessageRequest(
+              req.method,
+              req.originalUrl ?? req.url,
+            );
           },
         },
         {
@@ -96,7 +102,10 @@ import {
               originalUrl?: string;
               url?: string;
             }>();
-            return !isOnboardingPublicWrite(req.method, req.originalUrl ?? req.url);
+            return !isOnboardingPublicWrite(
+              req.method,
+              req.originalUrl ?? req.url,
+            );
           },
         },
       ],

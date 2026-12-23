@@ -47,7 +47,7 @@ function percentDecode(value: string): string {
   try {
     return decodeURIComponent(escaped);
   } catch {
-    return escaped.replace(/%([0-9A-Fa-f]{2})/g, (match, hex: string) => {
+    return escaped.replace(/%([0-9A-Fa-f]{2})/g, (match) => {
       try {
         return decodeURIComponent(match);
       } catch {
@@ -200,7 +200,11 @@ export function pgPoolConfig(connectionString: string): PgPoolConfig {
     };
   }
 
-  if (sslmode === 'require' || sslmode === 'prefer' || sslmode === 'no-verify') {
+  if (
+    sslmode === 'require' ||
+    sslmode === 'prefer' ||
+    sslmode === 'no-verify'
+  ) {
     return {
       ...config,
       ssl: { rejectUnauthorized: false },

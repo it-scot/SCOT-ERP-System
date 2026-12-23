@@ -42,7 +42,10 @@ const CLOSED_STATUSES: TaskStatus[] = [
   TaskStatus.CANCELLED,
 ];
 
-const EDITABLE_STATUSES: TaskStatus[] = [TaskStatus.PENDING, TaskStatus.IN_PROGRESS];
+const EDITABLE_STATUSES: TaskStatus[] = [
+  TaskStatus.PENDING,
+  TaskStatus.IN_PROGRESS,
+];
 
 const EMPLOYEE_NEXT_STATUS: Partial<Record<TaskStatus, TaskStatus>> = {
   [TaskStatus.PENDING]: TaskStatus.IN_PROGRESS,
@@ -146,7 +149,10 @@ function parseDueDate(value: string) {
   return date;
 }
 
-function dueDateFilter(year?: number, month?: number): Prisma.DateTimeFilter | undefined {
+function dueDateFilter(
+  year?: number,
+  month?: number,
+): Prisma.DateTimeFilter | undefined {
   if (!year && !month) return undefined;
   if (year && month) {
     const { start, end } = monthRange(year, month);
@@ -176,7 +182,9 @@ export class TasksService {
 
   async create(dto: CreateTaskDto) {
     const hod = await this.requireHod(dto.assignedById);
-    const assigneeIds = [...new Set(dto.assignedToIds.map((id) => id.trim()).filter(Boolean))];
+    const assigneeIds = [
+      ...new Set(dto.assignedToIds.map((id) => id.trim()).filter(Boolean)),
+    ];
     if (assigneeIds.length === 0) {
       throw new BadRequestException('Select at least one employee');
     }
@@ -193,15 +201,21 @@ export class TasksService {
       },
     });
     if (assignees.length !== assigneeIds.length) {
-      throw new NotFoundException('One or more assigned staff members were not found');
+      throw new NotFoundException(
+        'One or more assigned staff members were not found',
+      );
     }
 
     for (const assignee of assignees) {
       if (assignee.id === hod.id) {
-        throw new BadRequestException('Assign the task to department employees, not yourself');
+        throw new BadRequestException(
+          'Assign the task to department employees, not yourself',
+        );
       }
       if (assignee.departmentId !== hod.departmentId) {
-        throw new ForbiddenException('You can only assign tasks to staff in your department');
+        throw new ForbiddenException(
+          'You can only assign tasks to staff in your department',
+        );
       }
       if (INACTIVE_STATUSES.includes(assignee.status)) {
         throw new BadRequestException(
@@ -360,9 +374,15 @@ export class TasksService {
         cancelled: 0,
       };
       current.total += 1;
-      if (row.status === TaskStatus.COMPLETED || row.status === TaskStatus.REVIEWED) {
+      if (
+        row.status === TaskStatus.COMPLETED ||
+        row.status === TaskStatus.REVIEWED
+      ) {
         current.completed += 1;
-      } else if (row.status === TaskStatus.PENDING || row.status === TaskStatus.IN_PROGRESS) {
+      } else if (
+        row.status === TaskStatus.PENDING ||
+        row.status === TaskStatus.IN_PROGRESS
+      ) {
         current.pending += 1;
       } else if (row.status === TaskStatus.CANCELLED) {
         current.cancelled += 1;
@@ -401,7 +421,9 @@ export class TasksService {
     const task = await this.requireTask(id);
     this.assertSameDepartment(task, hod);
     if (!EDITABLE_STATUSES.includes(task.status)) {
-      throw new BadRequestException('Only pending or in-progress tasks can be edited');
+      throw new BadRequestException(
+        'Only pending or in-progress tasks can be edited',
+      );
     }
 
     const data: Prisma.TaskUpdateInput = {};
@@ -439,10 +461,17 @@ export class TasksService {
     const actor = await this.requireUser(dto.actorUserId);
     const task = await this.requireTask(id);
     if (task.assignedToId !== actor.id) {
-      throw new ForbiddenException('Only the assigned staff member can update this task');
+      throw new ForbiddenException(
+        'Only the assigned staff member can update this task',
+      );
     }
-    if (dto.status === TaskStatus.REVIEWED || dto.status === TaskStatus.CANCELLED) {
-      throw new ForbiddenException('Only the HOD can cancel or review this task');
+    if (
+      dto.status === TaskStatus.REVIEWED ||
+      dto.status === TaskStatus.CANCELLED
+    ) {
+      throw new ForbiddenException(
+        'Only the HOD can cancel or review this task',
+      );
     }
 
     const allowed = EMPLOYEE_NEXT_STATUS[task.status];
@@ -460,12 +489,16 @@ export class TasksService {
       where: { id },
       data: {
         status: dto.status,
-        completedAt: dto.status === TaskStatus.COMPLETED ? new Date() : task.completedAt,
+        completedAt:
+          dto.status === TaskStatus.COMPLETED ? new Date() : task.completedAt,
       },
       include: taskInclude,
     });
 
-    if (dto.status === TaskStatus.COMPLETED && updated.assignedById !== actor.id) {
+    if (
+      dto.status === TaskStatus.COMPLETED &&
+      updated.assignedById !== actor.id
+    ) {
       await this.notifications.create({
         userId: updated.assignedById,
         type: NotificationType.TASK_COMPLETED,
@@ -543,10 +576,16 @@ export class TasksService {
     const task = await this.requireTask(id);
     this.assertSameDepartment(task, hod);
     if (!EDITABLE_STATUSES.includes(task.status)) {
-      throw new BadRequestException('Only pending or in-progress tasks can be reassigned');
+      throw new BadRequestException(
+        'Only pending or in-progress tasks can be reassigned',
+      );
     }
 
-    const assigneeIds = [...new Set(dto.assignedToIds.map((value) => value.trim()).filter(Boolean))];
+    const assigneeIds = [
+      ...new Set(
+        dto.assignedToIds.map((value) => value.trim()).filter(Boolean),
+      ),
+    ];
     if (assigneeIds.length === 0) {
       throw new BadRequestException('Select at least one employee');
     }
@@ -566,17 +605,23 @@ export class TasksService {
       },
     });
     if (assignees.length !== assigneeIds.length) {
-      throw new NotFoundException('One or more assigned staff members were not found');
+      throw new NotFoundException(
+        'One or more assigned staff members were not found',
+      );
     }
 
     const assigneeById = new Map(assignees.map((row) => [row.id, row]));
     for (const assigneeId of assigneeIds) {
       const assignee = assigneeById.get(assigneeId)!;
       if (assignee.id === hod.id) {
-        throw new BadRequestException('Reassign the task to department employees, not yourself');
+        throw new BadRequestException(
+          'Reassign the task to department employees, not yourself',
+        );
       }
       if (assignee.departmentId !== hod.departmentId) {
-        throw new ForbiddenException('You can only reassign tasks within your department');
+        throw new ForbiddenException(
+          'You can only reassign tasks within your department',
+        );
       }
       if (INACTIVE_STATUSES.includes(assignee.status)) {
         throw new BadRequestException(
@@ -595,7 +640,9 @@ export class TasksService {
       where: { groupId },
       select: { id: true, assignedToId: true },
     });
-    const existingAssigneeIds = new Set(existingGroup.map((row) => row.assignedToId));
+    const existingAssigneeIds = new Set(
+      existingGroup.map((row) => row.assignedToId),
+    );
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const primaryTask = await tx.task.update({
@@ -610,7 +657,8 @@ export class TasksService {
       const created = [];
       for (const extraId of extraIds) {
         if (extraId === previousAssigneeId) continue;
-        if (existingAssigneeIds.has(extraId) && extraId !== previousAssigneeId) continue;
+        if (existingAssigneeIds.has(extraId) && extraId !== previousAssigneeId)
+          continue;
         if (extraId === primary.id) continue;
 
         const createdTask = await tx.task.create({
@@ -714,9 +762,14 @@ export class TasksService {
     const actor = await this.requireUser(dto.actorUserId);
     const task = await this.requireTask(id);
     if (task.assignedToId !== actor.id) {
-      throw new ForbiddenException('Only the assigned staff member can add attachments');
+      throw new ForbiddenException(
+        'Only the assigned staff member can add attachments',
+      );
     }
-    if (task.status === TaskStatus.REVIEWED || task.status === TaskStatus.CANCELLED) {
+    if (
+      task.status === TaskStatus.REVIEWED ||
+      task.status === TaskStatus.CANCELLED
+    ) {
       throw new BadRequestException('Cannot add attachments to this task');
     }
 
@@ -795,7 +848,9 @@ export class TasksService {
     hod: { departmentId: string | null },
   ) {
     if (task.departmentId !== hod.departmentId) {
-      throw new ForbiddenException('You can only manage tasks in your department');
+      throw new ForbiddenException(
+        'You can only manage tasks in your department',
+      );
     }
   }
 
@@ -804,13 +859,18 @@ export class TasksService {
     actor: { id: string; role: Role; departmentId: string | null },
   ) {
     const isAssignee = task.assignedToId === actor.id;
-    const isHod = actor.role === Role.HOD && actor.departmentId === task.departmentId;
+    const isHod =
+      actor.role === Role.HOD && actor.departmentId === task.departmentId;
     if (!isAssignee && !isHod) {
-      throw new ForbiddenException('You can only view your own or your department tasks');
+      throw new ForbiddenException(
+        'You can only view your own or your department tasks',
+      );
     }
   }
 
-  private async normalizeAttachments(items?: Array<{ url: string; fileName: string }>) {
+  private async normalizeAttachments(
+    items?: Array<{ url: string; fileName: string }>,
+  ) {
     if (!items?.length) return Prisma.JsonNull;
 
     const limits = await this.settings.get();
@@ -821,7 +881,9 @@ export class TasksService {
       const fileName = item.fileName.trim();
       const url = item.url.trim();
       if (!fileName || !url) {
-        throw new BadRequestException('Each attachment needs a file name and file data');
+        throw new BadRequestException(
+          'Each attachment needs a file name and file data',
+        );
       }
       await assertTicketAttachment({ fileName, dataUrl: url, maxSizeMB });
       attachments.push({ url, fileName });
@@ -850,7 +912,7 @@ export class TasksService {
 
   private async serializeWithGroup(task: TaskSerializeInput) {
     const [serialized] = await this.serializeManyWithGroup([task]);
-    return serialized!;
+    return serialized;
   }
 
   private async serializeManyWithGroup(tasks: TaskSerializeInput[]) {
@@ -891,7 +953,8 @@ export class TasksService {
     return value.flatMap((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const row = item as { url?: unknown; fileName?: unknown };
-      if (typeof row.url !== 'string' || typeof row.fileName !== 'string') return [];
+      if (typeof row.url !== 'string' || typeof row.fileName !== 'string')
+        return [];
       return [{ url: row.url, fileName: row.fileName }];
     });
   }

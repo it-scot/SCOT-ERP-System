@@ -23,7 +23,8 @@ import { Role } from '@prisma/client';
 class MaxSeatsCoversSeats implements ValidatorConstraintInterface {
   validate(_value: unknown, args: ValidationArguments) {
     const dto = args.object as SaveClassroomDto;
-    if (!Number.isInteger(dto.seats) || !Number.isInteger(dto.maxSeats)) return true;
+    if (!Number.isInteger(dto.seats) || !Number.isInteger(dto.maxSeats))
+      return true;
     return dto.maxSeats >= dto.seats;
   }
 

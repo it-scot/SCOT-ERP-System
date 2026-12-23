@@ -176,7 +176,11 @@ const assetSelect = {
     select: assignmentSelect,
   },
   scotSeals: {
-    orderBy: [{ isActive: 'desc' }, { appliedDate: 'desc' }, { createdAt: 'desc' }],
+    orderBy: [
+      { isActive: 'desc' },
+      { appliedDate: 'desc' },
+      { createdAt: 'desc' },
+    ],
     take: 50,
     select: sealSelect,
   },
@@ -221,7 +225,7 @@ export class AssetsService {
     const builtin = builtinTypesFor(category).map((name) => ({
       id: null as string | null,
       name,
-      shortCode: builtinShortCode(category, name)!,
+      shortCode: builtinShortCode(category, name),
       source: 'builtin' as const,
       isActive: true,
       assetCount: countByType.get(name.toLowerCase()) ?? 0,
@@ -268,7 +272,9 @@ export class AssetsService {
       throw new BadRequestException('Enter a valid type name');
     }
     if (isBuiltinType(dto.category, name)) {
-      throw new BadRequestException('That type already exists as a built-in type');
+      throw new BadRequestException(
+        'That type already exists as a built-in type',
+      );
     }
 
     const existing = await this.prisma.assetCustomType.findFirst({
@@ -278,7 +284,9 @@ export class AssetsService {
       },
     });
     if (existing) {
-      throw new ConflictException('A custom type with that name already exists');
+      throw new ConflictException(
+        'A custom type with that name already exists',
+      );
     }
 
     const shortCode = dto.shortCode?.trim()
@@ -311,7 +319,9 @@ export class AssetsService {
         throw new BadRequestException('Enter a valid type name');
       }
       if (isBuiltinType(existing.category, nextName)) {
-        throw new BadRequestException('That name conflicts with a built-in type');
+        throw new BadRequestException(
+          'That name conflicts with a built-in type',
+        );
       }
       const clash = await this.prisma.assetCustomType.findFirst({
         where: {
@@ -321,7 +331,9 @@ export class AssetsService {
         },
       });
       if (clash) {
-        throw new ConflictException('A custom type with that name already exists');
+        throw new ConflictException(
+          'A custom type with that name already exists',
+        );
       }
     }
 
@@ -335,14 +347,19 @@ export class AssetsService {
         },
       });
       if (clash) {
-        throw new ConflictException('Short code already in use for this category');
+        throw new ConflictException(
+          'Short code already in use for this category',
+        );
       }
       const builtinClash = builtinTypesFor(existing.category).some(
         (name) =>
-          builtinShortCode(existing.category, name)?.toUpperCase() === nextShort,
+          builtinShortCode(existing.category, name)?.toUpperCase() ===
+          nextShort,
       );
       if (builtinClash) {
-        throw new ConflictException('Short code conflicts with a built-in type');
+        throw new ConflictException(
+          'Short code conflicts with a built-in type',
+        );
       }
     }
 
@@ -435,7 +452,10 @@ export class AssetsService {
     this.assertManager(dto.actorRole, dto.category);
 
     const status = dto.status ?? AssetStatus.AVAILABLE;
-    if (status === AssetStatus.ASSIGNED || status === AssetStatus.UNDER_REPAIR) {
+    if (
+      status === AssetStatus.ASSIGNED ||
+      status === AssetStatus.UNDER_REPAIR
+    ) {
       throw new BadRequestException(
         'New assets must start as AVAILABLE or RETIRED',
       );
@@ -506,9 +526,13 @@ export class AssetsService {
         ...(query.category ? { category: query.category } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.managedBy ? { managedBy: query.managedBy } : {}),
-        ...(query.type ? { type: { equals: query.type, mode: 'insensitive' } } : {}),
+        ...(query.type
+          ? { type: { equals: query.type, mode: 'insensitive' } }
+          : {}),
         ...(query.userId
-          ? { assignments: { some: { userId: query.userId, returnedAt: null } } }
+          ? {
+              assignments: { some: { userId: query.userId, returnedAt: null } },
+            }
           : {}),
         ...(search
           ? {
@@ -588,7 +612,9 @@ export class AssetsService {
           ...(dto.purchaseDate
             ? { purchaseDate: dayStart(dto.purchaseDate) }
             : {}),
-          ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+          ...(dto.notes !== undefined
+            ? { notes: dto.notes?.trim() || null }
+            : {}),
           managedBy: managedByFor(nextCategory),
           ...warrantyInvoiceUpdateData(dto, existing),
         },
@@ -649,9 +675,7 @@ export class AssetsService {
       if (asset.status === AssetStatus.RETIRED) {
         throw new BadRequestException('This asset is already retired');
       }
-      throw new BadRequestException(
-        'Only AVAILABLE assets can be deleted',
-      );
+      throw new BadRequestException('Only AVAILABLE assets can be deleted');
     }
 
     const deletionReason = reason?.trim() || null;
@@ -811,13 +835,19 @@ export class AssetsService {
   async returnAssignment(assignmentId: string, dto: ReturnAssignmentDto) {
     const assignment = await this.prisma.assetAssignment.findUnique({
       where: { id: assignmentId },
-      include: { asset: { select: { id: true, assetCode: true, category: true, status: true } } },
+      include: {
+        asset: {
+          select: { id: true, assetCode: true, category: true, status: true },
+        },
+      },
     });
     if (!assignment) {
       throw new NotFoundException('Assignment not found');
     }
     if (assignment.returnedAt) {
-      throw new BadRequestException('This assignment has already been returned');
+      throw new BadRequestException(
+        'This assignment has already been returned',
+      );
     }
 
     await this.requireActor(dto.actorUserId);
@@ -916,12 +946,11 @@ export class AssetsService {
     await this.assertTicket(dto.linkedTicketId);
 
     const status = dto.status ?? RepairStatus.PENDING;
-    const startedAt =
-      dto.startedAt
-        ? new Date(dto.startedAt)
-        : status === RepairStatus.IN_PROGRESS
-          ? new Date()
-          : null;
+    const startedAt = dto.startedAt
+      ? new Date(dto.startedAt)
+      : status === RepairStatus.IN_PROGRESS
+        ? new Date()
+        : null;
 
     const repair = await this.prisma.$transaction(async (tx) => {
       const created = await tx.repairRecord.create({
@@ -961,7 +990,9 @@ export class AssetsService {
   async updateRepair(repairId: string, dto: UpdateRepairDto) {
     const repair = await this.prisma.repairRecord.findUnique({
       where: { id: repairId },
-      include: { asset: { select: { id: true, assetCode: true, category: true } } },
+      include: {
+        asset: { select: { id: true, assetCode: true, category: true } },
+      },
     });
     if (!repair) {
       throw new NotFoundException('Repair record not found');
@@ -1017,7 +1048,9 @@ export class AssetsService {
             : {}),
           ...(startedAt !== undefined ? { startedAt } : {}),
           ...(completedAt !== undefined ? { completedAt } : {}),
-          ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+          ...(dto.notes !== undefined
+            ? { notes: dto.notes?.trim() || null }
+            : {}),
         },
       });
 
@@ -1095,7 +1128,9 @@ export class AssetsService {
     this.assertManager(dto.actorRole, asset.category);
 
     if (asset.status === AssetStatus.RETIRED) {
-      throw new BadRequestException('Cannot issue a SCOT seal on a retired asset');
+      throw new BadRequestException(
+        'Cannot issue a SCOT seal on a retired asset',
+      );
     }
 
     const sealNumber = dto.sealNumber.trim();
@@ -1244,9 +1279,9 @@ export class AssetsService {
       data: {
         status: nextStatus,
         currentDepartmentId: active
-          ? active.departmentId ??
+          ? (active.departmentId ??
             active.user?.departmentId ??
-            stockDepartmentId
+            stockDepartmentId)
           : stockDepartmentId,
       },
     });
@@ -1339,7 +1374,10 @@ export class AssetsService {
         assetTypes
           .map((row) => row.type.trim())
           .filter(
-            (name) => name && !isBuiltinType(category, name) && !known.has(name.toLowerCase()),
+            (name) =>
+              name &&
+              !isBuiltinType(category, name) &&
+              !known.has(name.toLowerCase()),
           ),
       ),
     ];
@@ -1362,7 +1400,7 @@ export class AssetsService {
       (name) => name.toLowerCase() === typeName.trim().toLowerCase(),
     );
     if (exactBuiltin) {
-      return builtinShortCode(category, exactBuiltin)!;
+      return builtinShortCode(category, exactBuiltin);
     }
 
     const existing = await this.prisma.assetCustomType.findFirst({
@@ -1471,7 +1509,9 @@ export class AssetsService {
       throw new ConflictException('SCOT seal number already exists');
     }
     if (input.validUntil && input.validUntil < input.appliedDate) {
-      throw new BadRequestException('Seal valid-until must be on or after applied date');
+      throw new BadRequestException(
+        'Seal valid-until must be on or after applied date',
+      );
     }
 
     await tx.scotWarrantySeal.updateMany({
@@ -1494,7 +1534,9 @@ export class AssetsService {
   }
 
   /** First-ever assign → Excellent; previously assigned → Good. */
-  private async defaultAssignCondition(assetId: string): Promise<AssetCondition> {
+  private async defaultAssignCondition(
+    assetId: string,
+  ): Promise<AssetCondition> {
     const prior = await this.prisma.assetAssignment.count({
       where: { assetId },
     });
@@ -1731,11 +1773,13 @@ function dayStart(value: string) {
   return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
 }
 
-function toJson(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+function toJson(
+  value: unknown,
+): Prisma.InputJsonValue | typeof Prisma.JsonNull {
   if (value === undefined || value === null) {
     return Prisma.JsonNull;
   }
-  return value as Prisma.InputJsonValue;
+  return value;
 }
 
 function uniqueOrThrow(error: unknown, message: string): never {

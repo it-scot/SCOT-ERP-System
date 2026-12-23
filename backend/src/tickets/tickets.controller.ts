@@ -69,17 +69,26 @@ export class TicketsController {
   }
 
   @Patch(':id/solving-type')
-  updateSolvingType(@Param('id') id: string, @Body() dto: UpdateSolvingTypeDto) {
+  updateSolvingType(
+    @Param('id') id: string,
+    @Body() dto: UpdateSolvingTypeDto,
+  ) {
     return this.ticketsService.updateSolvingType(id, dto);
   }
 
   @Patch(':id/priority')
-  updatePriority(@Param('id') id: string, @Body() dto: UpdateTicketPriorityDto) {
+  updatePriority(
+    @Param('id') id: string,
+    @Body() dto: UpdateTicketPriorityDto,
+  ) {
     return this.ticketsService.updatePriority(id, dto);
   }
 
   @Patch(':id/queue')
-  updateQueueNumber(@Param('id') id: string, @Body() dto: UpdateTicketQueueDto) {
+  updateQueueNumber(
+    @Param('id') id: string,
+    @Body() dto: UpdateTicketQueueDto,
+  ) {
     return this.ticketsService.updateQueueNumber(id, dto);
   }
 

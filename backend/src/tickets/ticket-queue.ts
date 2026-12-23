@@ -4,7 +4,11 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentQueueDate, QUEUE_STATUSES } from './ticket-queue.util';
 
-export { currentQueueDate, isQueuedStatus, QUEUE_STATUSES } from './ticket-queue.util';
+export {
+  currentQueueDate,
+  isQueuedStatus,
+  QUEUE_STATUSES,
+} from './ticket-queue.util';
 
 type DbClient = Prisma.TransactionClient | PrismaService;
 
@@ -29,7 +33,10 @@ export class TicketQueueService {
   async ensureFresh() {
     const date = currentQueueDate();
     const now = Date.now();
-    if (now - this.queueCheckedAt < 5_000 && this.queueCheckedDate === date.getTime()) {
+    if (
+      now - this.queueCheckedAt < 5_000 &&
+      this.queueCheckedDate === date.getTime()
+    ) {
       return;
     }
 
@@ -167,12 +174,16 @@ export class TicketQueueService {
     });
     const fromIndex = ordered.findIndex((row) => row.id === ticketId);
     if (fromIndex < 0) {
-      throw new BadRequestException('Only queued tickets can change queue number');
+      throw new BadRequestException(
+        'Only queued tickets can change queue number',
+      );
     }
     const toIndex = Math.max(0, Math.min(queueNumber - 1, ordered.length - 1));
     const [item] = ordered.splice(fromIndex, 1);
     if (!item) {
-      throw new BadRequestException('Only queued tickets can change queue number');
+      throw new BadRequestException(
+        'Only queued tickets can change queue number',
+      );
     }
     ordered.splice(toIndex, 0, item);
     await this.writeOrder(tx, ordered, date);
@@ -180,8 +191,7 @@ export class TicketQueueService {
   }
 
   private async writeOrder(tx: DbClient, rows: QueueRow[], date: Date) {
-    const previousFirst =
-      rows.find((row) => row.queueNumber === 1)?.id ?? null;
+    const previousFirst = rows.find((row) => row.queueNumber === 1)?.id ?? null;
     const changes: Array<{
       id: string;
       createdById: string;
@@ -193,7 +203,8 @@ export class TicketQueueService {
       const row = rows[index];
       if (!row) continue;
       const next = index + 1;
-      const dateChanged = !row.queueDate || row.queueDate.getTime() !== date.getTime();
+      const dateChanged =
+        !row.queueDate || row.queueDate.getTime() !== date.getTime();
       if (row.queueNumber !== next || dateChanged) {
         await tx.ticket.update({
           where: { id: row.id },

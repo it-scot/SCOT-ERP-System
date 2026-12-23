@@ -44,7 +44,11 @@ export class PoliciesController {
 
   @Get('by-type/:typeId')
   findVersions(@Param('typeId') typeId: string, @Query() query: ActorQueryDto) {
-    return this.policies.findVersions(typeId, query.actorUserId, query.actorRole);
+    return this.policies.findVersions(
+      typeId,
+      query.actorUserId,
+      query.actorRole,
+    );
   }
 
   @Get(':id')

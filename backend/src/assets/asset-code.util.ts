@@ -49,7 +49,9 @@ export function categoryPrefix(category: AssetCategory) {
 }
 
 export function builtinTypesFor(category: AssetCategory): readonly string[] {
-  return category === AssetCategory.IT ? IT_BUILTIN_TYPES : NON_IT_BUILTIN_TYPES;
+  return category === AssetCategory.IT
+    ? IT_BUILTIN_TYPES
+    : NON_IT_BUILTIN_TYPES;
 }
 
 export function builtinShortCode(category: AssetCategory, typeName: string) {
@@ -75,13 +77,13 @@ export function deriveShortCode(typeName: string) {
 
   if (words.length >= 2) {
     const initials = words
-      .map((word) => word[0]!.toUpperCase())
+      .map((word) => word[0].toUpperCase())
       .join('')
       .slice(0, 4);
     return initials || 'CUS';
   }
 
-  const single = words[0]!.toUpperCase();
+  const single = words[0].toUpperCase();
   if (single.length <= 4) return single;
   return single.slice(0, 3);
 }
@@ -132,6 +134,6 @@ export function parseSequence(assetCode: string, prefix: string) {
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = assetCode.match(new RegExp(`^${escaped}(\\d+)$`, 'i'));
   if (!match) return null;
-  const value = Number.parseInt(match[1]!, 10);
+  const value = Number.parseInt(match[1], 10);
   return Number.isFinite(value) ? value : null;
 }

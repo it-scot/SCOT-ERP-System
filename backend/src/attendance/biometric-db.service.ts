@@ -1,9 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool } from 'pg';
-import {
-  pgPoolConfig,
-  pgPoolConfigForDatabase,
-} from '../config/database-url';
+import { pgPoolConfig, pgPoolConfigForDatabase } from '../config/database-url';
 
 export type RawBiometricPunch = {
   id: string;
@@ -94,11 +91,15 @@ export class BiometricDbService implements OnModuleDestroy {
           connectionTimeoutMillis: 4000,
           idleTimeoutMillis: 30_000,
         });
-        this.logger.log('Biometric attendance DB configured via ATTENDANCE_DATABASE_URL');
+        this.logger.log(
+          'Biometric attendance DB configured via ATTENDANCE_DATABASE_URL',
+        );
         return;
       } catch (err) {
         this.disabledReason = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`Invalid ATTENDANCE_DATABASE_URL: ${this.disabledReason}`);
+        this.logger.warn(
+          `Invalid ATTENDANCE_DATABASE_URL: ${this.disabledReason}`,
+        );
         return;
       }
     }
@@ -155,12 +156,19 @@ export class BiometricDbService implements OnModuleDestroy {
       );
       const cols = new Set(colTypes.keys());
       if (cols.size === 0) {
-        this.logger.warn('Table acc_transaction not found in biometric database');
+        this.logger.warn(
+          'Table acc_transaction not found in biometric database',
+        );
         this.unavailableUntil = Date.now() + RETRY_COOLDOWN_MS;
         return null;
       }
 
-      const pinCol = pickColumn(cols, ['pin', 'emp_code', 'employee_id', 'user_pin']);
+      const pinCol = pickColumn(cols, [
+        'pin',
+        'emp_code',
+        'employee_id',
+        'user_pin',
+      ]);
       const timeCol = pickColumn(cols, [
         'event_time',
         'punch_time',
@@ -341,7 +349,11 @@ export class BiometricDbService implements OnModuleDestroy {
   }
 
   private punchCacheKey(input: { start: Date; end: Date; pins?: string[] }) {
-    const pins = [...new Set((input.pins ?? []).map((pin) => normalizePin(pin)).filter(Boolean))]
+    const pins = [
+      ...new Set(
+        (input.pins ?? []).map((pin) => normalizePin(pin)).filter(Boolean),
+      ),
+    ]
       .sort()
       .join(',');
     return `${input.start.toISOString()}|${input.end.toISOString()}|${pins || '*'}`;

@@ -93,9 +93,7 @@ export class SettingsService {
 
   async updateRoleLimits(dto: UpdateRoleLimitsDto): Promise<RoleLimitView[]> {
     if (!SETTINGS_ROLES.has(dto.actorRole)) {
-      throw new ForbiddenException(
-        'Only HR and DI can change role limits',
-      );
+      throw new ForbiddenException('Only HR and DI can change role limits');
     }
 
     await this.ensureRoleLimitDefaults();
@@ -106,30 +104,35 @@ export class SettingsService {
           `${item.role} is not a staff role limit (HR, DI, and Admin & Logistics are system admins)`,
         );
       }
-      if (item.maxCount !== undefined && item.maxCount !== null && item.maxCount < 1) {
-        throw new BadRequestException('Role limit must be at least 1, or Unlimited');
+      if (
+        item.maxCount !== undefined &&
+        item.maxCount !== null &&
+        item.maxCount < 1
+      ) {
+        throw new BadRequestException(
+          'Role limit must be at least 1, or Unlimited',
+        );
       }
-
     }
     if (dto.limits.length > 0) {
       await this.prisma.$transaction(
-      dto.limits.map((item) =>
-        this.prisma.roleLimit.upsert({
-          where: { role: item.role },
-          update: {
-            maxCount: item.maxCount === undefined ? undefined : item.maxCount,
-          },
-          create: {
-            role: item.role,
-            maxCount:
-              item.maxCount === undefined
-                ? (DEFAULT_ROLE_LIMITS.find((d) => d.role === item.role)?.maxCount ??
-                  null)
-                : item.maxCount,
-          },
-        }),
-      ),
-    );
+        dto.limits.map((item) =>
+          this.prisma.roleLimit.upsert({
+            where: { role: item.role },
+            update: {
+              maxCount: item.maxCount === undefined ? undefined : item.maxCount,
+            },
+            create: {
+              role: item.role,
+              maxCount:
+                item.maxCount === undefined
+                  ? (DEFAULT_ROLE_LIMITS.find((d) => d.role === item.role)
+                      ?.maxCount ?? null)
+                  : item.maxCount,
+            },
+          }),
+        ),
+      );
     }
 
     return this.getRoleLimits();
@@ -242,9 +245,7 @@ export class SettingsService {
 
   async update(dto: UpdateSettingsDto) {
     if (!SETTINGS_ROLES.has(dto.actorRole)) {
-      throw new ForbiddenException(
-        'Only HR and DI can change system settings',
-      );
+      throw new ForbiddenException('Only HR and DI can change system settings');
     }
 
     const current = await this.get();
@@ -254,9 +255,7 @@ export class SettingsService {
       dto.maxDocumentSizeMB !== undefined
     ) {
       if (dto.actorRole !== Role.DI) {
-        throw new ForbiddenException(
-          'Only DI can change upload size limits',
-        );
+        throw new ForbiddenException('Only DI can change upload size limits');
       }
     }
 
@@ -325,7 +324,7 @@ export class SettingsService {
                 : dto.leavePolicyPdfUrl!.trim(),
               leavePolicyFileName: clearingPolicy
                 ? null
-                : (dto.leavePolicyFileName?.trim() || 'leave-policy.pdf'),
+                : dto.leavePolicyFileName?.trim() || 'leave-policy.pdf',
             }
           : {}),
         ...(dto.leavePolicyFileName !== undefined &&

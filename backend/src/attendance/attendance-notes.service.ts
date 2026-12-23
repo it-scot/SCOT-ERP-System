@@ -28,7 +28,9 @@ import type {
 
 const INTERMEDIATE_LIMIT = 20;
 function isAttendanceAdmin(actor: { role: Role; isSystemAdmin: boolean }) {
-  return actor.isSystemAdmin && (actor.role === Role.HR || actor.role === Role.DI);
+  return (
+    actor.isSystemAdmin && (actor.role === Role.HR || actor.role === Role.DI)
+  );
 }
 
 export type AttendanceConcernDto = {
@@ -74,7 +76,9 @@ export class AttendanceNotesService {
       },
       select: { userId: true, date: true },
     });
-    return new Set(rows.map((row) => `${row.userId}|${this.dateKey(row.date)}`));
+    return new Set(
+      rows.map((row) => `${row.userId}|${this.dateKey(row.date)}`),
+    );
   }
 
   async attachMeta<T extends ComputedAttendanceRecord>(
@@ -83,8 +87,12 @@ export class AttendanceNotesService {
     if (records.length === 0) return [];
     const userIds = [...new Set(records.map((row) => row.userId))];
     const dates = records.map((row) => this.dateKey(row.date));
-    const from = this.dateOnly(dates.reduce((min, key) => (key < min ? key : min)));
-    const to = this.dateOnly(dates.reduce((max, key) => (key > max ? key : max)));
+    const from = this.dateOnly(
+      dates.reduce((min, key) => (key < min ? key : min)),
+    );
+    const to = this.dateOnly(
+      dates.reduce((max, key) => (key > max ? key : max)),
+    );
     const concerns = await this.prisma.attendanceConcern.findMany({
       where: {
         userId: { in: userIds },
@@ -166,7 +174,9 @@ export class AttendanceNotesService {
   async createOffDayWork(dto: CreateOffDayWorkDto) {
     const actor = await this.requireActor(dto.actorUserId, dto.actorRole);
     if (actor.isSystemAdmin) {
-      throw new ForbiddenException('System accounts cannot apply for off-day work');
+      throw new ForbiddenException(
+        'System accounts cannot apply for off-day work',
+      );
     }
     const date = this.dateOnly(dto.date);
     const flags = await this.todayFlags(actor.id, dto.date);
@@ -177,10 +187,14 @@ export class AttendanceNotesService {
       where: { userId_date: { userId: actor.id, date } },
     });
     if (existing?.status === OffDayWorkStatus.PENDING) {
-      throw new BadRequestException('An off-day work request is already pending');
+      throw new BadRequestException(
+        'An off-day work request is already pending',
+      );
     }
     if (existing?.status === OffDayWorkStatus.APPROVED) {
-      throw new BadRequestException('Off-day work is already approved for that date');
+      throw new BadRequestException(
+        'Off-day work is already approved for that date',
+      );
     }
     const row = existing
       ? await this.prisma.offDayWorkRequest.update({
@@ -244,7 +258,9 @@ export class AttendanceNotesService {
     const actor = await this.requireActor(dto.actorUserId, dto.actorRole);
     const row = await this.prisma.offDayWorkRequest.findUnique({
       where: { id },
-      include: { user: { select: { id: true, supervisorId: true, fullName: true } } },
+      include: {
+        user: { select: { id: true, supervisorId: true, fullName: true } },
+      },
     });
     if (!row) throw new NotFoundException('Off-day work request not found');
     if (row.status !== OffDayWorkStatus.PENDING) {
@@ -253,7 +269,9 @@ export class AttendanceNotesService {
     const canDecide =
       isAttendanceAdmin(actor) || row.user.supervisorId === actor.id;
     if (!canDecide) {
-      throw new ForbiddenException('Only the supervisor, HR, or DI can decide this request');
+      throw new ForbiddenException(
+        'Only the supervisor, HR, or DI can decide this request',
+      );
     }
     const updated = await this.prisma.offDayWorkRequest.update({
       where: { id },
@@ -274,7 +292,9 @@ export class AttendanceNotesService {
           ? NotificationType.OFF_DAY_WORK_APPROVED
           : NotificationType.OFF_DAY_WORK_REJECTED,
       title:
-        status === 'APPROVED' ? 'Off-day work approved' : 'Off-day work rejected',
+        status === 'APPROVED'
+          ? 'Off-day work approved'
+          : 'Off-day work rejected',
       message: `Your off-day work request for ${this.dateKey(row.date)} was ${status.toLowerCase()}.`,
     });
     return this.serializeOffDay(updated);
@@ -283,7 +303,9 @@ export class AttendanceNotesService {
   async raiseConcern(dto: RaiseAttendanceConcernDto) {
     const actor = await this.requireActor(dto.actorUserId, dto.actorRole);
     if (!isAttendanceAdmin(actor)) {
-      throw new ForbiddenException('Only HR or DI can ask for an attendance reason');
+      throw new ForbiddenException(
+        'Only HR or DI can ask for an attendance reason',
+      );
     }
     const subject = await this.prisma.user.findUnique({
       where: { id: dto.userId },
@@ -308,7 +330,9 @@ export class AttendanceNotesService {
       },
     });
     if (existing) {
-      throw new BadRequestException('A reason was already requested for this row');
+      throw new BadRequestException(
+        'A reason was already requested for this row',
+      );
     }
     const row = await this.prisma.attendanceConcern.create({
       data: {
@@ -344,13 +368,19 @@ export class AttendanceNotesService {
 
   async submitNote(id: string, dto: SubmitAttendanceNoteDto) {
     const actor = await this.requireActor(dto.actorUserId, dto.actorRole);
-    const row = await this.prisma.attendanceConcern.findUnique({ where: { id } });
+    const row = await this.prisma.attendanceConcern.findUnique({
+      where: { id },
+    });
     if (!row) throw new NotFoundException('Attendance concern not found');
     if (row.userId !== actor.id) {
-      throw new ForbiddenException('You can only add a note to your own attendance row');
+      throw new ForbiddenException(
+        'You can only add a note to your own attendance row',
+      );
     }
     if (row.submittedAt || row.employeeNote) {
-      throw new BadRequestException('This note is already submitted and cannot be edited');
+      throw new BadRequestException(
+        'This note is already submitted and cannot be edited',
+      );
     }
     const updated = await this.prisma.attendanceConcern.update({
       where: { id },
@@ -486,7 +516,12 @@ export class AttendanceNotesService {
   private async notifyOffDaySubmit(userId: string, date: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { supervisorId: true, fullName: true, firstName: true, lastName: true },
+      select: {
+        supervisorId: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     const name =
       [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||

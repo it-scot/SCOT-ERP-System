@@ -182,7 +182,9 @@ export class NotificationsService {
         this.realtime.emitCreated(created);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'emit failed';
-        this.logger.warn(`Saved notification ${created.id} was not pushed: ${message}`);
+        this.logger.warn(
+          `Saved notification ${created.id} was not pushed: ${message}`,
+        );
       }
     }
 
@@ -240,8 +242,11 @@ export class NotificationsService {
         try {
           this.realtime.emitCreated(row);
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'emit failed';
-          this.logger.warn(`Saved notification ${row.id} was not pushed: ${message}`);
+          const message =
+            error instanceof Error ? error.message : 'emit failed';
+          this.logger.warn(
+            `Saved notification ${row.id} was not pushed: ${message}`,
+          );
         }
       }
     }
@@ -249,19 +254,26 @@ export class NotificationsService {
     return rows;
   }
 
-  private async keepLinkedNotifications<T extends {
-    ticketId?: string | null;
-    leaveRequestId?: string | null;
-    taskId?: string | null;
-    interDeptRequestId?: string | null;
-    procurementRequestId?: string | null;
-    assetDocumentId?: string | null;
-    assetId?: string | null;
-    policyDocumentId?: string | null;
-    onboardingCandidateId?: string | null;
-  }>(items: T[], db: NotificationClient): Promise<T[]> {
-    const ids = (pick: (item: T) => string | null | undefined) =>
-      [...new Set(items.map((item) => pick(item)?.trim()).filter((id): id is string => Boolean(id)))];
+  private async keepLinkedNotifications<
+    T extends {
+      ticketId?: string | null;
+      leaveRequestId?: string | null;
+      taskId?: string | null;
+      interDeptRequestId?: string | null;
+      procurementRequestId?: string | null;
+      assetDocumentId?: string | null;
+      assetId?: string | null;
+      policyDocumentId?: string | null;
+      onboardingCandidateId?: string | null;
+    },
+  >(items: T[], db: NotificationClient): Promise<T[]> {
+    const ids = (pick: (item: T) => string | null | undefined) => [
+      ...new Set(
+        items
+          .map((item) => pick(item)?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
     const ticketIds = ids((item) => item.ticketId);
     const leaveIds = ids((item) => item.leaveRequestId);
@@ -285,13 +297,22 @@ export class NotificationsService {
       onboarding,
     ] = await Promise.all([
       ticketIds.length
-        ? db.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true } })
+        ? db.ticket.findMany({
+            where: { id: { in: ticketIds } },
+            select: { id: true },
+          })
         : [],
       leaveIds.length
-        ? db.leaveRequest.findMany({ where: { id: { in: leaveIds } }, select: { id: true } })
+        ? db.leaveRequest.findMany({
+            where: { id: { in: leaveIds } },
+            select: { id: true },
+          })
         : [],
       taskIds.length
-        ? db.task.findMany({ where: { id: { in: taskIds } }, select: { id: true } })
+        ? db.task.findMany({
+            where: { id: { in: taskIds } },
+            select: { id: true },
+          })
         : [],
       interDeptIds.length
         ? db.interDeptRequest.findMany({
@@ -312,7 +333,10 @@ export class NotificationsService {
           })
         : [],
       assetIds.length
-        ? db.asset.findMany({ where: { id: { in: assetIds } }, select: { id: true } })
+        ? db.asset.findMany({
+            where: { id: { in: assetIds } },
+            select: { id: true },
+          })
         : [],
       policyIds.length
         ? db.policyDocument.findMany({

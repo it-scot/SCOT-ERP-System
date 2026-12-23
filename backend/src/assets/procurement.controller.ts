@@ -46,7 +46,10 @@ export class ProcurementController {
 
   @Post(':id/comments')
   @HttpCode(HttpStatus.CREATED)
-  addComment(@Param('id') id: string, @Body() dto: CreateProcurementCommentDto) {
+  addComment(
+    @Param('id') id: string,
+    @Body() dto: CreateProcurementCommentDto,
+  ) {
     return this.procurement.addComment(id, dto);
   }
 
@@ -56,7 +59,10 @@ export class ProcurementController {
   }
 
   @Patch(':id/status')
-  updateStatus(@Param('id') id: string, @Body() dto: UpdateProcurementStatusDto) {
+  updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateProcurementStatusDto,
+  ) {
     return this.procurement.updateStatus(id, dto);
   }
 
@@ -68,7 +74,10 @@ export class ProcurementController {
 
   @Post(':id/quotations/batch')
   @HttpCode(HttpStatus.CREATED)
-  addQuotationsBatch(@Param('id') id: string, @Body() dto: AddQuotationsBatchDto) {
+  addQuotationsBatch(
+    @Param('id') id: string,
+    @Body() dto: AddQuotationsBatchDto,
+  ) {
     return this.procurement.addQuotationsBatch(id, dto);
   }
 

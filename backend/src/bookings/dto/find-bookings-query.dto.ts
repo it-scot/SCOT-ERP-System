@@ -12,7 +12,11 @@ import {
 } from 'class-validator';
 import { BookingType, Role } from '@prisma/client';
 
-export const BOOKING_LIST_STATUSES = ['CONFIRMED', 'COMPLETED', 'CANCELLED'] as const;
+export const BOOKING_LIST_STATUSES = [
+  'CONFIRMED',
+  'COMPLETED',
+  'CANCELLED',
+] as const;
 export type BookingListStatus = (typeof BOOKING_LIST_STATUSES)[number];
 
 export const MAX_BOOKING_LIST_LIMIT = 100;

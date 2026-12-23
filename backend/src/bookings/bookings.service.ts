@@ -157,10 +157,10 @@ const BLOCKED_BOOKER_STATUSES: EmploymentStatus[] = [
   EmploymentStatus.DISMISSED,
 ];
 
-function classroomHasProjector(
-  facilities: Array<{ name: string }>,
-): boolean {
-  return facilities.some((facility) => facility.name === PROJECTOR_FACILITY_NAME);
+function classroomHasProjector(facilities: Array<{ name: string }>): boolean {
+  return facilities.some(
+    (facility) => facility.name === PROJECTOR_FACILITY_NAME,
+  );
 }
 
 const REASON_LABELS: Record<BookingReasonType, string> = {
@@ -215,7 +215,9 @@ export class BookingsService {
   /** DI only. Links a facility to an Asset type (or clears the link). Never touches assets. */
   async saveFacilityLink(id: string, dto: SaveFacilityLinkDto) {
     if (dto.actorRole !== Role.DI) {
-      throw new ForbiddenException('Only DI can link a facility to an asset type');
+      throw new ForbiddenException(
+        'Only DI can link a facility to an asset type',
+      );
     }
     const facility = await this.prisma.facilityType.findUnique({
       where: { id },
@@ -367,11 +369,17 @@ export class BookingsService {
   async saveClassroom(id: string | null, dto: SaveClassroomDto) {
     this.assertClassroomManager(dto.actorRole);
     if (dto.maxSeats < dto.seats) {
-      throw new BadRequestException('Maximum seats must be at least the fixed seats');
+      throw new BadRequestException(
+        'Maximum seats must be at least the fixed seats',
+      );
     }
 
     const facilityIds = dto.builtInFacilityIds
-      ? [...new Set(dto.builtInFacilityIds.map((value) => value.trim()).filter(Boolean))]
+      ? [
+          ...new Set(
+            dto.builtInFacilityIds.map((value) => value.trim()).filter(Boolean),
+          ),
+        ]
       : null;
     if (facilityIds) {
       const found = await this.prisma.facilityType.count({
@@ -392,7 +400,11 @@ export class BookingsService {
       maxSeats: dto.maxSeats,
       ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
       ...(facilityIds
-        ? { builtInFacilities: { set: facilityIds.map((facilityId) => ({ id: facilityId })) } }
+        ? {
+            builtInFacilities: {
+              set: facilityIds.map((facilityId) => ({ id: facilityId })),
+            },
+          }
         : {}),
     };
 
@@ -408,7 +420,9 @@ export class BookingsService {
             ...(facilityIds
               ? {
                   builtInFacilities: {
-                    connect: facilityIds.map((facilityId) => ({ id: facilityId })),
+                    connect: facilityIds.map((facilityId) => ({
+                      id: facilityId,
+                    })),
                   },
                 }
               : {}),
@@ -501,18 +515,28 @@ export class BookingsService {
     }
 
     if (dto.type === BookingType.CLASSROOM && dto.facilityTypeId) {
-      throw new BadRequestException('A classroom booking cannot include a facility');
+      throw new BadRequestException(
+        'A classroom booking cannot include a facility',
+      );
     }
     if (dto.type === BookingType.FACILITY && dto.classroomId) {
-      throw new BadRequestException('A facility booking cannot include a classroom');
+      throw new BadRequestException(
+        'A facility booking cannot include a classroom',
+      );
     }
     if (dto.type === BookingType.CLASSROOM && dto.linkedClassroomBookingId) {
-      throw new BadRequestException('Only a facility can be linked to a classroom booking');
+      throw new BadRequestException(
+        'Only a facility can be linked to a classroom booking',
+      );
     }
 
     const linkedId = dto.linkedClassroomBookingId?.trim();
     if (linkedId) {
-      if (dto.isRecurring === true || dto.recurrenceRule || dto.occurrenceCount) {
+      if (
+        dto.isRecurring === true ||
+        dto.recurrenceRule ||
+        dto.occurrenceCount
+      ) {
         throw new BadRequestException(
           'A facility linked to a classroom booking cannot repeat on its own',
         );
@@ -546,7 +570,9 @@ export class BookingsService {
       );
     }
     if (!recurring && (dto.recurrenceRule || dto.occurrenceCount)) {
-      throw new BadRequestException('Set isRecurring to true to repeat a booking');
+      throw new BadRequestException(
+        'Set isRecurring to true to repeat a booking',
+      );
     }
 
     const slots = expandSlots(
@@ -589,16 +615,22 @@ export class BookingsService {
    */
   async listAll(query: FindBookingsQueryDto) {
     if (query.actorRole !== Role.ADMIN_LOGISTICS) {
-      throw new ForbiddenException('Only Admin & Logistics can view all bookings');
+      throw new ForbiddenException(
+        'Only Admin & Logistics can view all bookings',
+      );
     }
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const now = new Date();
-    const and: Prisma.BookingWhereInput[] = [{ linkedClassroomBookingId: null }];
+    const and: Prisma.BookingWhereInput[] = [
+      { linkedClassroomBookingId: null },
+    ];
 
     if (query.from && query.to && query.from > query.to) {
-      throw new BadRequestException('The start date must not be after the end date');
+      throw new BadRequestException(
+        'The start date must not be after the end date',
+      );
     }
     if (query.from) {
       and.push({ startDateTime: { gte: colomboDayBounds(query.from).start } });
@@ -739,7 +771,9 @@ export class BookingsService {
           reason: publicReasonText(row.reasonType),
           seats: row.seatCount,
           facilities: row.linkedFacilities
-            .filter((link) => cancelled || link.status === BookingStatus.CONFIRMED)
+            .filter(
+              (link) => cancelled || link.status === BookingStatus.CONFIRMED,
+            )
             .filter((link) => link.facilityType)
             .map((link) => ({
               name: link.facilityType?.name ?? '',
@@ -821,7 +855,9 @@ export class BookingsService {
 
     const cancelledReason = dto.cancelledReason.trim();
     if (cancelledReason.length < 3) {
-      throw new BadRequestException('Cancellation reason must be at least 3 characters');
+      throw new BadRequestException(
+        'Cancellation reason must be at least 3 characters',
+      );
     }
 
     try {
@@ -874,7 +910,7 @@ export class BookingsService {
 
     const classroom = await tx.classroom.findUnique({
       where: { id: classroomId },
-        select: {
+      select: {
         id: true,
         name: true,
         location: true,
@@ -888,7 +924,9 @@ export class BookingsService {
       throw new NotFoundException('Classroom not found');
     }
     if (!classroom.isActive) {
-      throw new BadRequestException('This classroom is not available for booking');
+      throw new BadRequestException(
+        'This classroom is not available for booking',
+      );
     }
 
     const reasonType = dto.reasonType;
@@ -896,7 +934,9 @@ export class BookingsService {
       throw new BadRequestException('Choose a reason for this booking');
     }
     if (reasonType === BookingReasonType.OTHER && !reason) {
-      throw new BadRequestException('Describe the reason when you choose Other');
+      throw new BadRequestException(
+        'Describe the reason when you choose Other',
+      );
     }
 
     const needsProjector = classroomHasProjector(classroom.builtInFacilities);
@@ -996,7 +1036,9 @@ export class BookingsService {
       settings?.classroomLeadTimeHours ?? DEFAULT_CLASSROOM_LEAD_TIME_HOURS;
     this.assertLeadTime(slots[0], leadHours, classroom.name);
     if (dto.seatCount == null || dto.seatCount < 1) {
-      throw new BadRequestException('Enter how many seats this classroom booking needs');
+      throw new BadRequestException(
+        'Enter how many seats this classroom booking needs',
+      );
     }
     if (dto.seatCount > classroom.maxSeats) {
       throw new BadRequestException(
@@ -1043,7 +1085,9 @@ export class BookingsService {
       const personBusy = await tx.booking.findFirst({
         where: {
           status: BookingStatus.CONFIRMED,
-          ...(validSiblingIds.length > 0 ? { id: { notIn: validSiblingIds } } : {}),
+          ...(validSiblingIds.length > 0
+            ? { id: { notIn: validSiblingIds } }
+            : {}),
           startDateTime: { lt: slot.end },
           endDateTime: { gt: slot.start },
           OR: [
@@ -1117,7 +1161,10 @@ export class BookingsService {
    * Adds one or more facilities to the booker's own classroom booking. Each facility row copies the
    * classroom booking's exact start and end. All rows are created together, or none are.
    */
-  async addLinkedFacilities(classroomBookingId: string, dto: AddLinkedFacilitiesDto) {
+  async addLinkedFacilities(
+    classroomBookingId: string,
+    dto: AddLinkedFacilitiesDto,
+  ) {
     const booker = await this.prisma.user.findUnique({
       where: { id: dto.userId },
       select: { id: true, status: true },
@@ -1162,9 +1209,14 @@ export class BookingsService {
         throw new BadRequestException('This classroom booking is cancelled');
       }
       if (parent.endDateTime.getTime() <= Date.now()) {
-        throw new BadRequestException('This classroom booking has already ended');
+        throw new BadRequestException(
+          'This classroom booking has already ended',
+        );
       }
-      const slot: BookingSlot = { start: parent.startDateTime, end: parent.endDateTime };
+      const slot: BookingSlot = {
+        start: parent.startDateTime,
+        end: parent.endDateTime,
+      };
       await this.holidays.assertSlotsBookable([slot.start]);
 
       // Lock in a stable order so two requests for the same facilities cannot deadlock.
@@ -1172,7 +1224,10 @@ export class BookingsService {
         x.facilityTypeId.localeCompare(y.facilityTypeId),
       );
       for (const item of ordered) {
-        const facility = await this.loadBookableFacility(tx, item.facilityTypeId);
+        const facility = await this.loadBookableFacility(
+          tx,
+          item.facilityTypeId,
+        );
 
         const earliest = Date.now() + facility.leadTimeHours * 60 * 60 * 1000;
         if (slot.start.getTime() < earliest) {
@@ -1227,7 +1282,10 @@ export class BookingsService {
    * Locks the facility type row and rejects missing, inactive, or fully used types.
    * `units` is the live count of bookable units (AVAILABLE assets of the linked type, or the stored quantity).
    */
-  private async loadBookableFacility(tx: Prisma.TransactionClient, facilityTypeId: string) {
+  private async loadBookableFacility(
+    tx: Prisma.TransactionClient,
+    facilityTypeId: string,
+  ) {
     await tx.$queryRaw`SELECT id FROM facility_types WHERE id = ${facilityTypeId} FOR UPDATE`;
     const facility = await tx.facilityType.findUnique({
       where: { id: facilityTypeId },
@@ -1245,7 +1303,9 @@ export class BookingsService {
       throw new NotFoundException('Facility not found');
     }
     if (!facility.isActive) {
-      throw new BadRequestException('This facility is not available for booking');
+      throw new BadRequestException(
+        'This facility is not available for booking',
+      );
     }
     const units = await this.unitsAvailable(tx, facility);
     if (units < 1) {

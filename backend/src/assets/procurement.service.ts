@@ -163,7 +163,10 @@ const ALLOWED_IT: Record<ProcurementStatus, ProcurementStatus[]> = {
   QUOTATIONS_ADDED: [ProcurementStatus.SENT_TO_DI, ProcurementStatus.REJECTED],
   SENT_TO_DI: [ProcurementStatus.PENDING_COO, ProcurementStatus.REJECTED],
   // Legacy rows that were verified before COO step existed
-  VERIFIED_BY_DI: [ProcurementStatus.PENDING_COO, ProcurementStatus.APPROVED_BY_COO],
+  VERIFIED_BY_DI: [
+    ProcurementStatus.PENDING_COO,
+    ProcurementStatus.APPROVED_BY_COO,
+  ],
   PENDING_COO: [
     ProcurementStatus.APPROVED_BY_COO,
     ProcurementStatus.QUOTATIONS_ADDED,
@@ -273,7 +276,9 @@ export class ProcurementService {
         ...(query.status ? { status: query.status } : {}),
         ...(query.category ? { category: query.category } : {}),
         ...(query.requestedById ? { requestedById: query.requestedById } : {}),
-        ...(query.linkedTicketId ? { linkedTicketId: query.linkedTicketId } : {}),
+        ...(query.linkedTicketId
+          ? { linkedTicketId: query.linkedTicketId }
+          : {}),
       },
       select: requestListSelect,
       orderBy: { createdAt: 'desc' },
@@ -754,9 +759,7 @@ export class ProcurementService {
       actorId: actor.id,
       action: 'STATUS_CHANGE',
       message: `${formatPersonName(actor)} set status to ${statusLabel}${
-        dto.rejectionReason?.trim()
-          ? ` — ${dto.rejectionReason.trim()}`
-          : ''
+        dto.rejectionReason?.trim() ? ` — ${dto.rejectionReason.trim()}` : ''
       }`,
       metadata: {
         from: request.status,
@@ -1116,7 +1119,9 @@ export class ProcurementService {
 
   private assertCoo(role: Role) {
     if (role !== Role.COO) {
-      throw new ForbiddenException('Only COO can approve or reject at this step');
+      throw new ForbiddenException(
+        'Only COO can approve or reject at this step',
+      );
     }
   }
 
@@ -1158,10 +1163,7 @@ export class ProcurementService {
       this.assertCoo(role);
       return;
     }
-    if (
-      status === ProcurementStatus.QUOTATIONS_ADDED &&
-      role === Role.COO
-    ) {
+    if (status === ProcurementStatus.QUOTATIONS_ADDED && role === Role.COO) {
       this.assertCoo(role);
       return;
     }

@@ -8,7 +8,12 @@ import {
 import { ThrottlerGuard } from '@nestjs/throttler';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const ACTOR_FIELDS = ['actorUserId', 'userId', 'senderId', 'createdById'] as const;
+const ACTOR_FIELDS = [
+  'actorUserId',
+  'userId',
+  'senderId',
+  'createdById',
+] as const;
 
 export const RATE_LIMIT_MESSAGE =
   'Too many requests. Please wait a moment before trying again.';
@@ -53,7 +58,8 @@ export function isStrictRateLimitedRequest(
   if (/\/users\/[^/]+\/profile$/.test(path) && verb === 'PATCH') return true;
   if (/\/letters$/.test(path) && verb === 'POST') return true;
   if (/\/salary-slips$/.test(path) && verb === 'POST') return true;
-  if (/\/settings$/.test(path) && (verb === 'PATCH' || verb === 'PUT')) return true;
+  if (/\/settings$/.test(path) && (verb === 'PATCH' || verb === 'PUT'))
+    return true;
   if (/\/policies$/.test(path) && verb === 'POST') return true;
   if (/\/news$/.test(path) && verb === 'POST') return true;
   if (/\/news\/[^/]+$/.test(path) && verb === 'PATCH') return true;
@@ -62,10 +68,7 @@ export function isStrictRateLimitedRequest(
   if (/\/tasks$/.test(path) && verb === 'POST') return true;
   if (/\/tasks\/[^/]+\/attachments$/.test(path) && verb === 'POST') return true;
   if (/\/inter-dept-requests$/.test(path) && verb === 'POST') return true;
-  if (
-    /\/inter-dept-requests\/[^/]+\/deliver$/.test(path) &&
-    verb === 'PATCH'
-  ) {
+  if (/\/inter-dept-requests\/[^/]+\/deliver$/.test(path) && verb === 'PATCH') {
     return true;
   }
   if (
@@ -93,7 +96,8 @@ export class WriteThrottlerGuard extends ThrottlerGuard {
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== 'http') return true;
     const { req } = this.getRequestResponse(context);
-    const method = typeof req.method === 'string' ? req.method.toUpperCase() : '';
+    const method =
+      typeof req.method === 'string' ? req.method.toUpperCase() : '';
     if (READ_METHODS.has(method)) return true;
     return super.shouldSkip(context);
   }

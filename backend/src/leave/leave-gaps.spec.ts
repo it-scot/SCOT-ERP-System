@@ -31,15 +31,30 @@ describe('Leave system gap fixes', () => {
 
     // Join month (March) -> 0.5 days immediately
     expect(
-      casualEntitlement(joinedAt, 2026, new Date('2026-03-15T00:00:00.000Z'), probation),
+      casualEntitlement(
+        joinedAt,
+        2026,
+        new Date('2026-03-15T00:00:00.000Z'),
+        probation,
+      ),
     ).toBe(0.5);
     // Month 2 (April) -> 1.0 day
     expect(
-      casualEntitlement(joinedAt, 2026, new Date('2026-04-01T00:00:00.000Z'), probation),
+      casualEntitlement(
+        joinedAt,
+        2026,
+        new Date('2026-04-01T00:00:00.000Z'),
+        probation,
+      ),
     ).toBe(1.0);
     // Month 6 (August) -> 3.0 days
     expect(
-      casualEntitlement(joinedAt, 2026, new Date('2026-08-10T00:00:00.000Z'), probation),
+      casualEntitlement(
+        joinedAt,
+        2026,
+        new Date('2026-08-10T00:00:00.000Z'),
+        probation,
+      ),
     ).toBe(3.0);
 
     // Extended probation (pushed to Dec 15) -> continues 0.5/month in October (8 months = 4.0 days)
@@ -52,7 +67,12 @@ describe('Leave system gap fixes', () => {
 
     // After probation ends (Sep 15) -> full 7 days (not pro-rated)
     expect(
-      casualEntitlement(joinedAt, 2026, new Date('2026-09-15T00:00:00.000Z'), probation),
+      casualEntitlement(
+        joinedAt,
+        2026,
+        new Date('2026-09-15T00:00:00.000Z'),
+        probation,
+      ),
     ).toBe(7);
 
     // Verify ensureBalancesFor resets unused probation casual leave (used -> 0, entitled -> 7)
@@ -224,7 +244,9 @@ describe('Leave system gap fixes', () => {
         reason: 'Personal errand',
       }),
     ).rejects.toThrow(
-      new BadRequestException('Half-day leave is only allowed for casual leave'),
+      new BadRequestException(
+        'Half-day leave is only allowed for casual leave',
+      ),
     );
 
     // Short leave on a Sunday via API -> rejected
@@ -240,7 +262,9 @@ describe('Leave system gap fixes', () => {
         reason: 'Sunday test',
       }),
     ).rejects.toThrow(
-      new BadRequestException('The selected dates do not include any working days'),
+      new BadRequestException(
+        'The selected dates do not include any working days',
+      ),
     );
   });
 });

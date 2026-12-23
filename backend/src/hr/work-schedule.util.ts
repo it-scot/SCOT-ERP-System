@@ -3,11 +3,13 @@ import { StaffType } from '@prisma/client';
 export const ACADEMIC_OFF_DAYS = new Set([2, 3]); // Tuesday, Wednesday
 export const NON_ACADEMIC_OFF_DAYS = new Set([6, 7]); // Saturday, Sunday
 
-export const DEFAULT_WORK_HOURS: Record<StaffType, { startTime: string; endTime: string }> =
-  {
-    ACADEMIC: { startTime: '08:30', endTime: '16:30' },
-    NON_ACADEMIC: { startTime: '08:00', endTime: '17:00' },
-  };
+export const DEFAULT_WORK_HOURS: Record<
+  StaffType,
+  { startTime: string; endTime: string }
+> = {
+  ACADEMIC: { startTime: '08:30', endTime: '16:30' },
+  NON_ACADEMIC: { startTime: '08:00', endTime: '17:00' },
+};
 
 export function weeklyOffDays(staffType: StaffType): Set<number> {
   return staffType === StaffType.ACADEMIC
@@ -15,7 +17,10 @@ export function weeklyOffDays(staffType: StaffType): Set<number> {
     : NON_ACADEMIC_OFF_DAYS;
 }
 
-export function isWeeklyHoliday(staffType: StaffType, dayOfWeek: number): boolean {
+export function isWeeklyHoliday(
+  staffType: StaffType,
+  dayOfWeek: number,
+): boolean {
   return weeklyOffDays(staffType).has(dayOfWeek);
 }
 

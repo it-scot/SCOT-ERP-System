@@ -11,7 +11,10 @@ export type BookingSlot = {
   end: Date;
 };
 
-export function parseBookingRange(startRaw: string, endRaw: string): BookingSlot {
+export function parseBookingRange(
+  startRaw: string,
+  endRaw: string,
+): BookingSlot {
   const start = new Date(startRaw);
   const end = new Date(endRaw);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
@@ -31,7 +34,12 @@ export function expandSlots(
   rule: RecurrenceRule | null,
   occurrenceCount: number,
 ): BookingSlot[] {
-  const stepDays = rule === RecurrenceRule.BIWEEKLY ? 14 : rule === RecurrenceRule.WEEKLY ? 7 : 0;
+  const stepDays =
+    rule === RecurrenceRule.BIWEEKLY
+      ? 14
+      : rule === RecurrenceRule.WEEKLY
+        ? 7
+        : 0;
   const slots: BookingSlot[] = [];
   for (let index = 0; index < occurrenceCount; index += 1) {
     const shift = stepDays * index * 24 * 60 * 60 * 1000;
@@ -45,10 +53,15 @@ export function expandSlots(
 
 /** Half-open overlap: a booking that ends when the next one starts does not conflict. */
 export function rangesOverlap(a: BookingSlot, b: BookingSlot): boolean {
-  return a.start.getTime() < b.end.getTime() && a.end.getTime() > b.start.getTime();
+  return (
+    a.start.getTime() < b.end.getTime() && a.end.getTime() > b.start.getTime()
+  );
 }
 
-export function siblingOverlapCount(slots: BookingSlot[], index: number): number {
+export function siblingOverlapCount(
+  slots: BookingSlot[],
+  index: number,
+): number {
   return slots.reduce((count, other, otherIndex) => {
     if (otherIndex === index) return count;
     return rangesOverlap(slots[index], other) ? count + 1 : count;
