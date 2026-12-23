@@ -1,0 +1,74 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { AnnualLeaveSubmissionService } from './annual-leave-submission.service';
+import {
+  FindAnnualSubmissionsQueryDto,
+  FindAnnualWindowQueryDto,
+  FindMyAnnualSubmissionQueryDto,
+  OpenAnnualLeaveWindowDto,
+  RejectAnnualLeaveSubmissionDto,
+  ReviewAnnualLeaveSubmissionDto,
+  SubmitAnnualLeaveDto,
+} from './dto/annual-leave-submission.dto';
+
+@Controller('leaves/annual-submissions')
+export class AnnualLeaveSubmissionController {
+  constructor(
+    private readonly submissions: AnnualLeaveSubmissionService,
+  ) {}
+
+  @Get('window')
+  getWindow(@Query() query: FindAnnualWindowQueryDto) {
+    return this.submissions.getWindow(query.targetYear);
+  }
+
+  @Post('window')
+  openWindow(@Body() dto: OpenAnnualLeaveWindowDto) {
+    return this.submissions.openOrUpdateWindow(dto);
+  }
+
+  @Get('mine')
+  getMine(@Query() query: FindMyAnnualSubmissionQueryDto) {
+    return this.submissions.getMine(query.userId, query.targetYear);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  submit(@Body() dto: SubmitAnnualLeaveDto) {
+    return this.submissions.submit(dto);
+  }
+
+  @Get()
+  list(@Query() query: FindAnnualSubmissionsQueryDto) {
+    return this.submissions.listForHr(
+      query.actorUserId,
+      query.targetYear,
+      query.status,
+    );
+  }
+
+  @Patch(':id/approve')
+  approve(
+    @Param('id') id: string,
+    @Body() dto: ReviewAnnualLeaveSubmissionDto,
+  ) {
+    return this.submissions.approve(id, dto);
+  }
+
+  @Patch(':id/reject')
+  reject(
+    @Param('id') id: string,
+    @Body() dto: RejectAnnualLeaveSubmissionDto,
+  ) {
+    return this.submissions.reject(id, dto);
+  }
+}

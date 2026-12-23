@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { HrAnnualLeavePanel } from "@/components/erp/leave/HrAnnualLeavePanel";
 import { LeaveApprovalQueue } from "@/components/erp/leave/LeaveApprovalQueue";
 import { LeaveDrawer } from "@/components/erp/leave/LeaveDrawer";
 import { LeaveRejectDialog } from "@/components/erp/leave/LeaveRejectDialog";
@@ -46,6 +47,7 @@ export function LeaveApprovalsWorkspace({
   const [rejecting, setRejecting] = useState<LeaveRequest | null>(null);
   const [held, setHeld] = useState<LeaveRequest | null>(null);
   const selectedId = searchParams.get("id");
+  const hrTab = isHr && searchParams.get("tab") === "annual" ? "annual" : "register";
 
   const supervisorQuery = useHodPendingLeaves(isSupervisorQueue ? userId : null);
   const hrQuery = useHrPendingLeaves(isHr ? userId : null, {
@@ -157,6 +159,37 @@ export function LeaveApprovalsWorkspace({
           the employee will see.
         </p>
       )}
+      {isHr && !embedded && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 dark:border-border">
+          <button
+            type="button"
+            onClick={() => router.replace("/leaves/approvals")}
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+              hrTab === "register"
+                ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-muted"
+            }`}
+          >
+            Leave Register
+          </button>
+          <button
+            type="button"
+            onClick={() => router.replace("/leaves/approvals?tab=annual")}
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+              hrTab === "annual"
+                ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-muted"
+            }`}
+          >
+            Annual Leave Submissions
+          </button>
+        </div>
+      )}
+
+      {isHr && hrTab === "annual" && userId ? (
+        <HrAnnualLeavePanel actorUserId={userId} />
+      ) : (
+        <>
       {!embedded && (
         <p className="font-sans text-sm text-slate-500 dark:text-slate-400">
           {isHr
@@ -206,6 +239,8 @@ export function LeaveApprovalsWorkspace({
         onApprove={(row) => void approve(row)}
         onReject={setRejecting}
       />
+        </>
+      )}
 
       <LeaveDrawer
         request={selected}

@@ -148,6 +148,19 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     setOpen(false);
                     if (item.leaveRequestId || isLeaveNotification(item.type)) {
                       const role = actor.user?.role ?? null;
+                      if (item.type === "ANNUAL_LEAVE_SUBMISSION_SUBMITTED") {
+                        if (role === "HR") setView("HR");
+                        router.push("/leaves/approvals?tab=annual");
+                        return;
+                      }
+                      if (
+                        item.type === "ANNUAL_LEAVE_SUBMISSION_OPENED" ||
+                        item.type === "ANNUAL_LEAVE_SUBMISSION_APPROVED" ||
+                        item.type === "ANNUAL_LEAVE_SUBMISSION_REJECTED"
+                      ) {
+                        router.push("/leaves?annual=1");
+                        return;
+                      }
                       if (isLeaveApprovalsNotification(item.type)) {
                         router.push(leaveApprovalsHref(item.leaveRequestId, role));
                         return;

@@ -207,6 +207,10 @@ enum NotificationType {
   OFF_DAY_WORK_REJECTED
   ATTENDANCE_CONCERN_RAISED
   ATTENDANCE_NOTE_SUBMITTED
+  ANNUAL_LEAVE_SUBMISSION_OPENED
+  ANNUAL_LEAVE_SUBMISSION_SUBMITTED
+  ANNUAL_LEAVE_SUBMISSION_APPROVED
+  ANNUAL_LEAVE_SUBMISSION_REJECTED
 }
 
 enum OffDayWorkStatus {
@@ -497,6 +501,9 @@ model User {
   offDayWorkDecisions           OffDayWorkRequest[]   @relation("OffDayWorkDecider")
   attendanceConcerns            AttendanceConcern[]   @relation("AttendanceConcernSubject")
   attendanceConcernsRaised      AttendanceConcern[]   @relation("AttendanceConcernAsker")
+  openedAnnualLeaveWindows      AnnualLeaveWindow[]   @relation("AnnualLeaveWindowOpener")
+  annualLeaveSubmissions        AnnualLeaveSubmission[] @relation("AnnualLeaveSubmissions")
+  reviewedAnnualLeaveSubmissions AnnualLeaveSubmission[] @relation("AnnualLeaveSubmissionReviewer")
 
   @@index([departmentId])
   @@index([supervisorId])
@@ -1639,4 +1646,51 @@ model AttendanceConcern {
   @@unique([userId, date, kind])
   @@index([userId, date])
   @@map("attendance_concerns")
+}
+
+enum AnnualLeaveSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// HR-opened window for employees to pre-submit next year's annual leave dates.
+model AnnualLeaveWindow {
+  id          String                  @id @default(cuid())
+  targetYear  Int                     @unique
+  deadline    DateTime                @db.Date
+  isOpen      Boolean                 @default(true)
+  openedBy    User                    @relation("AnnualLeaveWindowOpener", fields: [openedById], references: [id])
+  openedById  String
+  openedAt    DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  submissions AnnualLeaveSubmission[]
+
+  @@map("annual_leave_windows")
+}
+
+/// Employee's pre-planned annual leave submission for a target year.
+model AnnualLeaveSubmission {
+  id              String                      @id @default(cuid())
+  window          AnnualLeaveWindow           @relation(fields: [windowId], references: [id], onDelete: Cascade)
+  windowId        String
+  user            User                        @relation("AnnualLeaveSubmissions", fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  targetYear      Int
+  /// Sorted unique YYYY-MM-DD dates selected by the employee
+  dates           String[]
+  totalDays       Int
+  entitledDays    Int
+  status          AnnualLeaveSubmissionStatus @default(PENDING)
+  note            String?                     @db.Text
+  rejectionReason String?                     @db.Text
+  reviewedBy      User?                       @relation("AnnualLeaveSubmissionReviewer", fields: [reviewedById], references: [id])
+  reviewedById    String?
+  reviewedAt      DateTime?
+  submittedAt     DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  @@unique([userId, targetYear])
+  @@index([targetYear, status])
+  @@map("annual_leave_submissions")
 }
