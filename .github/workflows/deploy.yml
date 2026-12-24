@@ -250,7 +250,7 @@ jobs:
           [ -n "${INTERNAL_API_SECRET:-}" ] && echo "::add-mask::$INTERNAL_API_SECRET"
 
           port="${VM_SSH_PORT:-22}"
-          dest="${VM_PATH:-/opt/scot-erp}"
+          dest="${VM_PATH:-/opt/scot-ums}"
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VM_SSH_KEY" | sed 's/\r$//' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key

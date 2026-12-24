@@ -44,9 +44,9 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 | `VM_HOST` | **Yes** | Public IP or hostname of the Linux VM (e.g. `35.244.59.111`) |
 | `VM_USER` | **Yes** | SSH user on the VM with Docker access (e.g. `ubuntu` or `deploy`) |
 | `VM_SSH_KEY` | **Yes** | Private SSH key matching `~/.ssh/authorized_keys` on the VM |
-| `DATABASE_URL` | Optional | Encrypted Cloud SQL URL (`sslmode=require`, special characters URL-encoded). Used to bootstrap `/opt/scot-erp/.env.production` automatically if missing on a fresh VM (existing `.env.production` on the VM is never overwritten). |
+| `DATABASE_URL` | Optional | Encrypted Cloud SQL URL (`sslmode=require`, special characters URL-encoded). Used to bootstrap `/opt/scot-ums/.env.production` automatically if missing on a fresh VM (existing `.env.production` on the VM is never overwritten). |
 | `VM_SSH_PORT` | Optional | SSH port (defaults to `22`) |
-| `VM_PATH` | Optional | Deployment folder on the VM (defaults to `/opt/scot-erp`) |
+| `VM_PATH` | Optional | Deployment folder on the VM (defaults to `/opt/scot-ums`) |
 | `INTERNAL_API_SECRET` | Optional | Shared secret passed to backend & frontend build arg if enabled |
 
 > Note: `GITHUB_TOKEN` is automatically provided by GitHub Actions with `packages: write` in the publish job and `packages: read` in the deploy job to push/pull images on `ghcr.io`.
@@ -56,12 +56,12 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 1. Install Docker Engine + Docker Compose plugin on the VM and add `$VM_USER` to the `docker` group.
 2. Create the deployment directory and production environment file:
    ```bash
-   sudo mkdir -p /opt/scot-erp/deploy
-   sudo chown -R "$USER:$USER" /opt/scot-erp
-   cp env.production.example /opt/scot-erp/.env.production
-   chmod 600 /opt/scot-erp/.env.production
+   sudo mkdir -p /opt/scot-ums/deploy
+   sudo chown -R "$USER:$USER" /opt/scot-ums
+   cp env.production.example /opt/scot-ums/.env.production
+   chmod 600 /opt/scot-ums/.env.production
    ```
-3. Fill in `/opt/scot-erp/.env.production` with the Google Cloud SQL `DATABASE_URL` (`sslmode=require`), `CORS_ORIGINS`, `SITE_ADDRESS`, and `NEXT_PUBLIC_API_URL`.
+3. Fill in `/opt/scot-ums/.env.production` with the Google Cloud SQL `DATABASE_URL` (`sslmode=require`), `CORS_ORIGINS`, `SITE_ADDRESS`, and `NEXT_PUBLIC_API_URL`.
 
 ## Branch Protection (Recommended)
 
