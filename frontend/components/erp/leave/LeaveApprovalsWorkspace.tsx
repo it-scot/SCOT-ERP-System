@@ -8,8 +8,10 @@ import { HrAnnualLeavePanel } from "@/components/erp/leave/HrAnnualLeavePanel";
 import { LeaveApprovalQueue } from "@/components/erp/leave/LeaveApprovalQueue";
 import { LeaveDrawer } from "@/components/erp/leave/LeaveDrawer";
 import { LeaveRejectDialog } from "@/components/erp/leave/LeaveRejectDialog";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDepartments } from "@/hooks/use-departments";
+import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import {
   useHodApproveLeave,
   useHodPendingLeaves,
@@ -41,6 +43,7 @@ export function LeaveApprovalsWorkspace({
   const isHr = view === "HR";
   const isCoo = view === "COO";
   const isSupervisorQueue = canAccessLeaveApprovals(view) && !isHr;
+  const subTabCounts = useSubTabNotificationCounts(userId, view);
 
   const [departmentId, setDepartmentId] = useState("");
   const [type, setType] = useState<LeaveType | "">("");
@@ -164,24 +167,32 @@ export function LeaveApprovalsWorkspace({
           <button
             type="button"
             onClick={() => router.replace("/leaves/approvals")}
-            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
               hrTab === "register"
                 ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
                 : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-muted"
             }`}
           >
             Leave Register
+            <TabNotificationBell
+              count={subTabCounts["leaves-approvals:register"] ?? 0}
+              variant="inline"
+            />
           </button>
           <button
             type="button"
             onClick={() => router.replace("/leaves/approvals?tab=annual")}
-            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
               hrTab === "annual"
                 ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
                 : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-muted"
             }`}
           >
             Annual Leave Submissions
+            <TabNotificationBell
+              count={subTabCounts["leaves-approvals:annual"] ?? 0}
+              variant="inline"
+            />
           </button>
         </div>
       )}

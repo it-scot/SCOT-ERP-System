@@ -10,7 +10,39 @@ export function downloadNamedFile(fileName: string, contents: string, mime = "te
   URL.revokeObjectURL(url);
 }
 
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const comma = dataUrl.indexOf(",");
+  if (!dataUrl.startsWith("data:") || comma < 0) return null;
+  const header = dataUrl.slice(5, comma);
+  const mime = header.split(";")[0]?.trim() || "application/octet-stream";
+  const base64 = dataUrl.slice(comma + 1);
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
 export function downloadFromUrl(url: string, fileName: string) {
+  if (url.startsWith("data:")) {
+    const blob = dataUrlToBlob(url);
+    if (blob) {
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+      return;
+    }
+  }
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
@@ -19,6 +51,22 @@ export function downloadFromUrl(url: string, fileName: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+export function openFileInNewTab(url: string, fileName: string) {
+  if (url.startsWith("data:")) {
+    const blob = dataUrlToBlob(url);
+    if (blob) {
+      const objectUrl = URL.createObjectURL(blob);
+      const opened = window.open(objectUrl, "_blank", "noopener,noreferrer");
+      if (!opened) {
+        downloadFromUrl(url, fileName);
+      }
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      return;
+    }
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 function loadImage(src: string) {

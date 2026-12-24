@@ -4,10 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNotifications } from "@/hooks/use-notifications";
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
+  notificationSubTabKey,
   notificationTabPath,
   pathMatchesTab,
+  pruneSeenTabNotifications,
   readSeenTabNotifications,
   writeSeenTabNotifications,
+  type NotificationSubTabKey,
+  type TabBellOptions,
 } from "@/lib/notification-tabs";
 
 const SCROLL_THRESHOLD = 12;
@@ -21,9 +25,12 @@ export function useTabNotificationBells(
   userId: string | null,
   view: DashboardView,
   path: string,
+  options?: TabBellOptions,
 ) {
   const query = useNotifications(userId);
   const [seen, setSeen] = useState<Record<string, string[]>>({});
+  const hasTeam = options?.hasTeam;
+  const isFinanceHod = options?.isFinanceHod;
 
   useEffect(() => {
     if (!userId) {
@@ -33,23 +40,60 @@ export function useTabNotificationBells(
     setSeen(readSeenTabNotifications(userId));
   }, [userId]);
 
+  useEffect(() => {
+    if (!userId || !query.data) return;
+    const unreadIds = new Set(
+      query.data.items.filter((item) => !item.isRead).map((item) => item.id),
+    );
+    setSeen((current) => {
+      const pruned = pruneSeenTabNotifications(current, unreadIds);
+      const changed =
+        Object.keys(pruned).length !== Object.keys(current).length ||
+        Object.entries(current).some(
+          ([tab, ids]) => (pruned[tab]?.length ?? 0) !== ids.length,
+        );
+      if (!changed) return current;
+      writeSeenTabNotifications(userId, pruned);
+      return pruned;
+    });
+  }, [query.data, userId]);
+
   const counts = useMemo(() => {
     const next: Record<string, number> = {};
+    const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
     for (const item of query.data?.items ?? []) {
       if (item.isRead) continue;
-      const tab = notificationTabPath(item, view);
+      const tab = notificationTabPath(item, view, tabOpts);
       if (!tab) continue;
       if ((seen[tab] ?? []).includes(item.id)) continue;
       next[tab] = (next[tab] ?? 0) + 1;
     }
     return next;
-  }, [query.data?.items, seen, view]);
+  }, [hasTeam, isFinanceHod, query.data?.items, seen, view]);
+
+  const subTabCounts = useMemo(() => {
+    const next: Partial<Record<NotificationSubTabKey, number>> = {};
+    const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
+    for (const item of query.data?.items ?? []) {
+      if (item.isRead) continue;
+      const tab = notificationTabPath(item, view, tabOpts);
+      if (tab && (seen[tab] ?? []).includes(item.id)) continue;
+      const subTab = notificationSubTabKey(item, view);
+      if (!subTab) continue;
+      next[subTab] = (next[subTab] ?? 0) + 1;
+    }
+    return next;
+  }, [hasTeam, isFinanceHod, query.data?.items, seen, view]);
 
   const acknowledgeTab = useCallback(
     (tab: string) => {
       if (!userId) return;
+      const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
       const ids = (query.data?.items ?? [])
-        .filter((item) => !item.isRead && notificationTabPath(item, view) === tab)
+        .filter(
+          (item) =>
+            !item.isRead && notificationTabPath(item, view, tabOpts) === tab,
+        )
         .map((item) => item.id);
       if (ids.length === 0) return;
       setSeen((current) => {
@@ -59,7 +103,7 @@ export function useTabNotificationBells(
         return next;
       });
     },
-    [query.data?.items, userId, view],
+    [hasTeam, isFinanceHod, query.data?.items, userId, view],
   );
 
   useEffect(() => {
@@ -110,5 +154,23 @@ export function useTabNotificationBells(
     };
   }, [acknowledgeTab, counts, path, userId]);
 
-  return { counts };
+  return { counts, subTabCounts, acknowledgeTab };
+}
+
+/** Lightweight hook for multi-tab workspace screens to show animated sub-tab bells from the shared cache. */
+export function useSubTabNotificationCounts(
+  userId: string | null,
+  view: DashboardView,
+): Partial<Record<NotificationSubTabKey, number>> {
+  const query = useNotifications(userId);
+  return useMemo(() => {
+    const next: Partial<Record<NotificationSubTabKey, number>> = {};
+    for (const item of query.data?.items ?? []) {
+      if (item.isRead) continue;
+      const subTab = notificationSubTabKey(item, view);
+      if (!subTab) continue;
+      next[subTab] = (next[subTab] ?? 0) + 1;
+    }
+    return next;
+  }, [query.data?.items, view]);
 }

@@ -22,6 +22,7 @@ import {
   FindOnboardingQueryDto,
   OnboardingActorDto,
   OnboardingActorQueryDto,
+  UpdateOnboardingJoiningDateDto,
 } from './dto/onboarding-actor.dto';
 import {
   PublicOnboardingDocumentDto,
@@ -98,6 +99,24 @@ export class OnboardingController {
   @Patch(':id/cancel')
   cancel(@Param('id') id: string, @Body() dto: OnboardingActorDto) {
     return this.onboarding.cancel(id, dto.actorUserId, dto.actorRole);
+  }
+
+  @Patch(':id/joining-date')
+  updateJoiningDate(
+    @Param('id') id: string,
+    @Body() dto: UpdateOnboardingJoiningDateDto,
+  ) {
+    return this.onboarding.updateJoiningDate(
+      id,
+      dto.joiningDate,
+      dto.actorUserId,
+      dto.actorRole,
+    );
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @Query() query: OnboardingActorQueryDto) {
+    return this.onboarding.remove(id, query.actorUserId, query.actorRole);
   }
 
   @Post(':id/enroll')

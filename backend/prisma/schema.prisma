@@ -978,6 +978,7 @@ model Notification {
   createdAt            DateTime            @default(now())
 
   @@index([userId, isRead, createdAt])
+  @@index([onboardingCandidateId])
   @@map("notifications")
 }
 
@@ -1571,6 +1572,7 @@ model OnboardingCandidate {
   lastName        String?
   fullName        String?
   dateOfBirth     DateTime?        @db.Date
+  profileData     Json?
   submittedAt     DateTime?
   confirmedAt     DateTime?
   enrolledAt      DateTime?

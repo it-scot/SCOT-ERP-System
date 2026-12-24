@@ -266,30 +266,47 @@ export class TicketsService {
 
     const ticketNo = await this.nextTicketNo();
 
-    const createdId = await this.prisma.$transaction(async (tx) => {
-      await this.queue.resetIfNeeded(tx);
-      const created = await tx.ticket.create({
-        data: {
-          ticketNo,
-          title: dto.title.trim(),
-          description: dto.description.trim(),
-          category: dto.category,
-          priority: dto.priority ?? TicketPriority.MEDIUM,
-          status: TicketStatus.OPEN,
-          attachmentUrl: dto.attachmentUrl,
-          attachmentFileName: dto.attachmentFileName,
-          createdById: opener.id,
-        },
-        select: { id: true },
-      });
-      await this.queue.enqueueNew(tx, created.id);
-      return created.id;
-    });
+    const { createdId, queueNotices } = await this.prisma.$transaction(
+      async (tx) => {
+        const resetNotices = await this.queue.resetIfNeeded(tx);
+        const created = await tx.ticket.create({
+          data: {
+            ticketNo,
+            title: dto.title.trim(),
+            description: dto.description.trim(),
+            category: dto.category,
+            priority: dto.priority ?? TicketPriority.MEDIUM,
+            status: TicketStatus.OPEN,
+            attachmentUrl: dto.attachmentUrl,
+            attachmentFileName: dto.attachmentFileName,
+            createdById: opener.id,
+          },
+          select: { id: true },
+        });
+        const enqueued = await this.queue.enqueueNew(tx, created.id);
+        return {
+          createdId: created.id,
+          queueNotices: [...resetNotices, ...enqueued.notifications],
+        };
+      },
+    );
+    this.notifications.emitLive(queueNotices);
 
     const ticket = await this.prisma.ticket.findUniqueOrThrow({
       where: { id: createdId },
       select: ticketDetailSelect,
     });
+
+    const recipientIds = new Set<string>();
+    const diUsers = await this.prisma.user.findMany({
+      where: {
+        role: Role.DI,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+        id: { not: opener.id },
+      },
+      select: { id: true },
+    });
+    for (const di of diUsers) recipientIds.add(di.id);
 
     if (opener.role === Role.EMPLOYEE) {
       const supervisorId =
@@ -299,15 +316,21 @@ export class TicketsService {
           opener.departmentId,
           opener.id,
         ));
-      if (supervisorId) {
-        await this.notifications.create({
-          userId: supervisorId,
+      if (supervisorId && supervisorId !== opener.id) {
+        recipientIds.add(supervisorId);
+      }
+    }
+
+    if (recipientIds.size > 0) {
+      await this.notifications.createMany(
+        [...recipientIds].map((userId) => ({
+          userId,
           type: NotificationType.TICKET_OPENED,
-          title: 'IT ticket opened',
+          title: 'New IT ticket opened',
           message: `${formatPersonName(opener)} raised “${ticket.title}” (${ticket.ticketNo}). Status: Open.`,
           ticketId: ticket.id,
-        });
-      }
+        })),
+      );
     }
 
     return this.publish(this.withChatMeta(ticket, opener.id), 'ticket.created');
@@ -514,23 +537,28 @@ export class TicketsService {
 
     this.assertForwardStatus(ticket.status, dto.status);
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.ticket.update({
-        where: { id },
-        data: {
-          status: dto.status,
-          closedAt: null,
-        },
-        select: { id: true },
-      });
-      if (dto.status === TicketStatus.RESOLVED) {
-        await this.queue.leaveQueue(tx, row.id);
-      }
-      return tx.ticket.findUniqueOrThrow({
-        where: { id: row.id },
-        select: ticketDetailSelect,
-      });
-    });
+    const { updated, queueNotices } = await this.prisma.$transaction(
+      async (tx) => {
+        const row = await tx.ticket.update({
+          where: { id },
+          data: {
+            status: dto.status,
+            closedAt: null,
+          },
+          select: { id: true },
+        });
+        const notices =
+          dto.status === TicketStatus.RESOLVED
+            ? await this.queue.leaveQueue(tx, row.id)
+            : [];
+        const detail = await tx.ticket.findUniqueOrThrow({
+          where: { id: row.id },
+          select: ticketDetailSelect,
+        });
+        return { updated: detail, queueNotices: notices };
+      },
+    );
+    this.notifications.emitLive(queueNotices);
 
     if (dto.status === TicketStatus.IN_PROGRESS) {
       await this.notifications.create({
@@ -597,9 +625,11 @@ export class TicketsService {
       );
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await this.queue.moveTo(tx, ticket.id, dto.queueNumber);
+    const queueNotices = await this.prisma.$transaction(async (tx) => {
+      const moved = await this.queue.moveTo(tx, ticket.id, dto.queueNumber);
+      return moved.notifications;
     });
+    this.notifications.emitLive(queueNotices);
 
     const updated = await this.prisma.ticket.findUniqueOrThrow({
       where: { id: ticket.id },
@@ -700,6 +730,18 @@ export class TicketsService {
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
+    const notifyAssigned = addedIds.filter((userId) => userId !== actor.id);
+    if (notifyAssigned.length > 0) {
+      await this.notifications.createMany(
+        notifyAssigned.map((userId) => ({
+          userId,
+          type: NotificationType.TICKET_OPENED,
+          title: 'Assigned to IT ticket',
+          message: `${formatPersonName(actor)} assigned you to “${updated.title}” (${updated.ticketNo}).`,
+          ticketId: updated.id,
+        })),
+      );
+    }
     return this.publish(
       this.withChatMeta(updated, actor.id),
       'ticket.updated',
@@ -821,7 +863,7 @@ export class TicketsService {
     const closing = dto.issueFixed;
     const nextStatus = closing ? TicketStatus.CLOSED : TicketStatus.REOPENED;
 
-    await this.prisma.$transaction(async (tx) => {
+    const queueNotices = await this.prisma.$transaction(async (tx) => {
       await tx.ticketFeedback.create({
         data: {
           ticketId: ticket.id,
@@ -839,11 +881,12 @@ export class TicketsService {
         },
       });
       if (closing) {
-        await this.queue.leaveQueue(tx, ticket.id);
-      } else {
-        await this.queue.enqueueNew(tx, ticket.id);
+        return this.queue.leaveQueue(tx, ticket.id);
       }
+      const enqueued = await this.queue.enqueueNew(tx, ticket.id);
+      return enqueued.notifications;
     });
+    this.notifications.emitLive(queueNotices);
 
     if (closing && ticket.createdBy.role === Role.EMPLOYEE) {
       const supervisorId =

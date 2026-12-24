@@ -19,6 +19,7 @@ import { WriteButton } from "@/components/erp/WriteButton";
 import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { OnboardingDocuments } from "@/components/erp/profile/OnboardingDocuments";
+import { downloadFromUrl, openFileInNewTab } from "@/lib/profile";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { RequestDocuments } from "@/components/erp/profile/RequestDocuments";
 import { SalarySlips } from "@/components/erp/profile/SalarySlips";
@@ -291,16 +292,37 @@ export function StaffProfileDrawer({
                   {(detail?.cvUrl || (detail?.employeeDocuments?.length ?? 0) > 0) && (
                     <Section icon={FileText} title="Documents">
                       {detail?.cvUrl && (
-                        <a
-                          href={detail.cvUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn-primary inline-flex h-10 items-center rounded-lg px-4 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                        >
-                          Open CV
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openFileInNewTab(
+                                detail.cvUrl!,
+                                detail.cvFileName || "cv.pdf",
+                              )
+                            }
+                            className="btn-primary inline-flex h-9 items-center rounded-lg px-3.5 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                          >
+                            View CV
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadFromUrl(
+                                detail.cvUrl!,
+                                detail.cvFileName || "cv.pdf",
+                              )
+                            }
+                            className="btn-outline inline-flex h-9 items-center rounded-lg px-3.5 font-sans text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                          >
+                            Download CV
+                          </button>
+                        </div>
                       )}
-                      <OnboardingDocuments documents={detail?.employeeDocuments} />
+                      <OnboardingDocuments
+                        documents={detail?.employeeDocuments}
+                        excludeCv={Boolean(detail?.cvUrl)}
+                      />
                     </Section>
                   )}
 

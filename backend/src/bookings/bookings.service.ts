@@ -654,30 +654,63 @@ export class BookingsService {
       return this.createFacilityBookings(tx, dto, slots, reason, recurring);
     });
 
-    // Notify booked-for recipients (excluding the booker themselves)
-    if (
-      this.notifications &&
-      dto.type === BookingType.CLASSROOM &&
-      bookings.length > 0
-    ) {
-      const recipients = (dto.bookedForUserIds ?? []).filter(
-        (uid) => uid && uid !== dto.userId,
-      );
-      if (recipients.length > 0) {
-        const firstBooking = bookings[0];
+    // Notify booked-for recipients and Admin & Logistics operations on new bookings
+    if (this.notifications && bookings.length > 0) {
+      const firstBooking = bookings[0];
+      const bookerName = formatPersonName(booker);
+      const slotSummary = `${formatColombo(firstBooking.startDateTime)} – ${formatColombo(firstBooking.endDateTime)}`;
+      const extraCount =
+        bookings.length > 1 ? ` (+${bookings.length - 1} repeats)` : '';
+      const notices: Array<{
+        userId: string;
+        type: NotificationType;
+        title: string;
+        message: string;
+      }> = [];
+      const seenUserIds = new Set<string>([dto.userId]);
+
+      if (dto.type === BookingType.CLASSROOM) {
         const roomLabel = firstBooking.classroom?.name ?? 'a classroom';
-        const bookerName = formatPersonName(booker);
-        const slotSummary = `${formatColombo(firstBooking.startDateTime)} – ${formatColombo(firstBooking.endDateTime)}`;
-        const extraCount =
-          bookings.length > 1 ? ` (+${bookings.length - 1} repeats)` : '';
-        await this.notifications.createMany(
-          [...new Set(recipients)].map((userId) => ({
-            userId,
+        for (const uid of dto.bookedForUserIds ?? []) {
+          if (!uid || seenUserIds.has(uid)) continue;
+          seenUserIds.add(uid);
+          notices.push({
+            userId: uid,
             type: NotificationType.BOOKING_CREATED,
             title: `Booked for you: ${roomLabel}`,
             message: `${bookerName} booked ${roomLabel} for you on ${slotSummary}${extraCount}.`,
-          })),
-        );
+          });
+        }
+      }
+
+      const adminUsers = await this.prisma.user.findMany({
+        where: {
+          role: Role.ADMIN_LOGISTICS,
+          status: { notIn: BLOCKED_BOOKER_STATUSES },
+        },
+        select: { id: true },
+      });
+      const resourceLabel =
+        dto.type === BookingType.CLASSROOM
+          ? (firstBooking.classroom?.name ?? 'a classroom')
+          : (firstBooking.facilityType?.name ?? 'a facility');
+      const kindLabel =
+        dto.type === BookingType.CLASSROOM
+          ? 'classroom booking'
+          : 'facility booking';
+      for (const admin of adminUsers) {
+        if (seenUserIds.has(admin.id)) continue;
+        seenUserIds.add(admin.id);
+        notices.push({
+          userId: admin.id,
+          type: NotificationType.BOOKING_CREATED,
+          title: `New ${kindLabel}: ${resourceLabel}`,
+          message: `${bookerName} booked ${resourceLabel} on ${slotSummary}${extraCount}.`,
+        });
+      }
+
+      if (notices.length > 0) {
+        await this.notifications.createMany(notices);
       }
     }
 
@@ -1423,7 +1456,14 @@ export class BookingsService {
   ) {
     const booker = await this.prisma.user.findUnique({
       where: { id: dto.userId },
-      select: { id: true, status: true, staffType: true },
+      select: {
+        id: true,
+        status: true,
+        staffType: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!booker) {
       throw new NotFoundException('User not found');
@@ -1531,6 +1571,36 @@ export class BookingsService {
       }
       return created;
     });
+
+    if (this.notifications && bookings.length > 0) {
+      const adminUsers = await this.prisma.user.findMany({
+        where: {
+          role: Role.ADMIN_LOGISTICS,
+          status: { notIn: BLOCKED_BOOKER_STATUSES },
+          id: { not: dto.userId },
+        },
+        select: { id: true },
+      });
+      if (adminUsers.length > 0) {
+        const firstBooking = bookings[0];
+        const facilityNames = bookings
+          .map((row) => row.facilityType?.name)
+          .filter((name): name is string => Boolean(name));
+        const label =
+          facilityNames.length > 0
+            ? facilityNames.join(', ')
+            : 'facility items';
+        const slotSummary = `${formatColombo(firstBooking.startDateTime)} – ${formatColombo(firstBooking.endDateTime)}`;
+        await this.notifications.createMany(
+          adminUsers.map((admin) => ({
+            userId: admin.id,
+            type: NotificationType.BOOKING_CREATED,
+            title: 'Facility added to booking',
+            message: `${formatPersonName(booker)} added ${label} for ${slotSummary}.`,
+          })),
+        );
+      }
+    }
     return { bookings };
   }
 

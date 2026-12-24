@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Bell, CheckCheck, Inbox } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils";
 
 export function NotificationBell({ userId }: { userId: string | null }) {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const { view, setView } = useDashboardView();
   const actor = useDashboardActor();
   const [open, setOpen] = useState(false);
@@ -65,10 +66,37 @@ export function NotificationBell({ userId }: { userId: string | null }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="relative grid size-9 place-items-center rounded-lg hover:bg-muted"
+          className={cn(
+            "relative grid size-9 place-items-center rounded-lg transition-colors hover:bg-muted",
+            unread > 0 && "text-amber-600 dark:text-gold",
+          )}
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         >
-          <Bell className="size-[18px]" />
+          {unread > 0 && !reduceMotion && (
+            <motion.span
+              aria-hidden
+              className="pointer-events-none absolute inset-1 rounded-lg bg-gold/25"
+              animate={{ scale: [1, 1.25, 1], opacity: [0.5, 0, 0.5] }}
+              transition={{ duration: 1.9, repeat: Infinity, ease: "easeInOut" }}
+            />
+          )}
+          <motion.span
+            animate={
+              unread > 0 && !reduceMotion
+                ? { rotate: [0, -16, 14, -10, 8, 0] }
+                : { rotate: 0 }
+            }
+            transition={{
+              duration: 1.05,
+              repeat: unread > 0 ? Infinity : 0,
+              repeatDelay: 1.4,
+              ease: "easeInOut",
+            }}
+            style={{ transformOrigin: "50% 15%" }}
+            className="relative inline-flex"
+          >
+            <Bell className="size-[18px]" />
+          </motion.span>
           {unread > 0 && (
             <span
               className="absolute -top-0.5 -right-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-gold px-1 py-0.5 text-[10px] font-bold leading-none text-gold-foreground shadow-sm"

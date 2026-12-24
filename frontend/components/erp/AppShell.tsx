@@ -420,22 +420,33 @@ function SidebarNav({
             (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
             (n.to === "/library" && path.startsWith("/library")) ||
             (n.to === "/requests" && path.startsWith("/requests"));
+          const bellCount = tabCounts[n.to] ?? 0;
           return (
             <Link
               key={`${n.label}-${n.to}`}
               href={n.to}
               onClick={onClose}
+              title={
+                collapsed
+                  ? bellCount > 0
+                    ? `${n.label} (${bellCount} unread)`
+                    : n.label
+                  : undefined
+              }
               className={cn(
                 itemClass,
+                collapsed && "md:justify-center",
                 active
                   ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                  : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                  : bellCount > 0
+                    ? "bg-gold/10 text-sidebar-accent-foreground ring-1 ring-gold/30 hover:bg-gold/15"
+                    : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               )}
             >
               {active && <span className="absolute top-2 -left-3 h-6 w-1 rounded-r-full bg-gold" />}
               <n.icon className="size-[18px] shrink-0" />
-              <span className={cn("min-w-0 flex-1 whitespace-nowrap", labelClass)}>{n.label}</span>
-              <TabNotificationBell count={tabCounts[n.to] ?? 0} collapsed={collapsed} />
+              <span className={cn("min-w-0 flex-1 truncate whitespace-nowrap", labelClass)}>{n.label}</span>
+              <TabNotificationBell count={bellCount} collapsed={collapsed} />
             </Link>
           );
         })}
@@ -491,7 +502,10 @@ function StaffShell({ children }: { children: ReactNode }) {
     (view === "HOD" &&
       (actor.user?.department?.name ?? "").toLowerCase() === "finance") ||
     actor.user?.role === "CFO";
-  const { counts: tabCounts } = useTabNotificationBells(actor.user?.id ?? null, view, path);
+  const { counts: tabCounts } = useTabNotificationBells(actor.user?.id ?? null, view, path, {
+    hasTeam,
+    isFinanceHod,
+  });
   const nav = navFor(view, { hasTeam, isFinanceHod });
 
   useEffect(() => {

@@ -1,12 +1,12 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Download, FileText, Upload } from "lucide-react";
+import { Download, Eye, FileText, Upload } from "lucide-react";
 import { useRef, type ChangeEvent } from "react";
 import { toast } from "sonner";
 import { useSubmitGuard } from "@/components/erp/WriteButton";
 import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
-import { cvFileToDataUrl, downloadFromUrl } from "@/lib/profile";
+import { cvFileToDataUrl, downloadFromUrl, openFileInNewTab } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { formatProfileDate, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
@@ -101,14 +101,30 @@ export function ProfileFiles({
               Last updated {formatProfileDate(user.updatedAt)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={download}
-            className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-          >
-            <Download className="size-3.5" />
-            Download
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (user.cvUrl?.startsWith("data:") || user.cvUrl?.startsWith("http")) {
+                  openFileInNewTab(user.cvUrl, user.cvFileName || "cv.pdf");
+                  return;
+                }
+                toast.error("CV file is not available to view");
+              }}
+              className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <Eye className="size-3.5" />
+              View
+            </button>
+            <button
+              type="button"
+              onClick={download}
+              className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <Download className="size-3.5" />
+              Download
+            </button>
+          </div>
         </div>
       ) : (
         <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-muted/30 px-4 py-10 text-center dark:border-slate-700">
@@ -121,7 +137,7 @@ export function ProfileFiles({
           </p>
         </div>
       )}
-      <OnboardingDocuments documents={user.employeeDocuments} />
+      <OnboardingDocuments documents={user.employeeDocuments} excludeCv={hasCv} />
       <RequestDocuments userId={user.id} actorId={user.id} actorRole={user.role} />
     </motion.section>
     <SalarySlips user={user} actorId={user.id} actorRole={user.role} />

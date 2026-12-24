@@ -1,5 +1,6 @@
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
+  isAnnualLeavePlanNotification,
   isAssetDocumentNotification,
   isAssetWarrantyNotification,
   isAttendanceNotification,
@@ -16,6 +17,20 @@ import {
   type AppNotification,
 } from "@/lib/notifications";
 
+export type TabBellOptions = {
+  hasTeam?: boolean;
+  isFinanceHod?: boolean;
+};
+
+export type NotificationSubTabKey =
+  | "approvals:leave"
+  | "approvals:policy"
+  | "approvals:procurement"
+  | "leaves-approvals:register"
+  | "leaves-approvals:annual"
+  | "tasks:tasks"
+  | "tasks:requests";
+
 function isTicketNotification(item: AppNotification) {
   return (
     Boolean(item.ticketId) ||
@@ -28,9 +43,11 @@ function isTicketNotification(item: AppNotification) {
 export function notificationTabPath(
   item: AppNotification,
   view: DashboardView,
+  options?: TabBellOptions,
 ): string | null {
   if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
-    return "/recruitment";
+    if (view === "HR" || view === "DI") return "/recruitment";
+    return "/requests";
   }
   if (isBookingNotification(item.type)) {
     return "/bookings";
@@ -38,20 +55,35 @@ export function notificationTabPath(
   if (isStaffRequestNotification(item.type) || item.staffRequestId || item.resignationRequestId) {
     return staffRequestNotificationHref(item.type, view);
   }
-  if (isAttendanceNotification(item.type)) return "/attendance";
+  if (isAttendanceNotification(item.type)) {
+    if (view === "ADMIN_LOGISTICS") return "/";
+    return "/attendance";
+  }
   if (isTicketNotification(item)) return "/helpdesk";
-  if (isTaskNotification(item.type) || item.taskId) return "/tasks";
-  if (isInterDeptNotification(item.type) || item.interDeptRequestId) return "/tasks";
+  if (isTaskNotification(item.type) || item.taskId) {
+    if (view === "EMPLOYEE" || view === "HOD" || view === "COO") return "/tasks";
+    return "/";
+  }
+  if (isInterDeptNotification(item.type) || item.interDeptRequestId) {
+    if (view === "EMPLOYEE" || view === "HOD" || view === "COO") return "/tasks";
+    return "/";
+  }
 
   if (isLeaveNotification(item.type) || item.leaveRequestId) {
     if (view === "COO") {
       return isLeaveApprovalsNotification(item.type) ? "/approvals" : "/leaves";
     }
     if (view === "HR") return "/leaves/approvals";
-    if ((view === "HOD" || view === "EMPLOYEE") && isLeaveApprovalsNotification(item.type)) {
-      return "/leaves/approvals";
+    if (view === "HOD") {
+      return isLeaveApprovalsNotification(item.type) ? "/leaves/approvals" : "/leaves";
     }
-    return "/leaves";
+    if (view === "EMPLOYEE") {
+      if (isLeaveApprovalsNotification(item.type) && options?.hasTeam !== false) {
+        return "/leaves/approvals";
+      }
+      return "/leaves";
+    }
+    return "/";
   }
 
   if (isPolicyNotification(item.type) || item.policyDocumentId) {
@@ -59,8 +91,13 @@ export function notificationTabPath(
   }
 
   if (isProcurementNotification(item.type) || item.procurementRequestId) {
-    if (view === "HOD") return "/procurement";
-    return "/approvals";
+    if (view === "COO" || view === "ADMIN_LOGISTICS" || view === "DI") {
+      return "/approvals";
+    }
+    if (view === "HOD" || view === "EMPLOYEE") {
+      return options?.isFinanceHod === false ? "/" : "/procurement";
+    }
+    return "/";
   }
 
   if (
@@ -74,6 +111,44 @@ export function notificationTabPath(
     if (view === "COO") return "/my-assets";
     if (view === "HR") return "/staff";
     return "/profile";
+  }
+
+  return null;
+}
+
+/** Optional sub-tab identifier inside multi-tab workspace screens. */
+export function notificationSubTabKey(
+  item: AppNotification,
+  view: DashboardView,
+): NotificationSubTabKey | null {
+  if (view === "COO") {
+    if (isLeaveApprovalsNotification(item.type)) {
+      return "approvals:leave";
+    }
+    if (isPolicyNotification(item.type) || item.policyDocumentId) {
+      return "approvals:policy";
+    }
+    if (isProcurementNotification(item.type) || item.procurementRequestId) {
+      return "approvals:procurement";
+    }
+  }
+
+  if (view === "HR") {
+    if (isAnnualLeavePlanNotification(item.type)) {
+      return "leaves-approvals:annual";
+    }
+    if (isLeaveNotification(item.type) || item.leaveRequestId) {
+      return "leaves-approvals:register";
+    }
+  }
+
+  if (view === "EMPLOYEE" || view === "HOD" || view === "COO") {
+    if (isInterDeptNotification(item.type) || item.interDeptRequestId) {
+      return "tasks:requests";
+    }
+    if (isTaskNotification(item.type) || item.taskId) {
+      return "tasks:tasks";
+    }
   }
 
   return null;
@@ -106,5 +181,22 @@ export function readSeenTabNotifications(userId: string): Record<string, string[
 }
 
 export function writeSeenTabNotifications(userId: string, seen: Record<string, string[]>) {
-  window.localStorage.setItem(`${TAB_BELL_SEEN_PREFIX}${userId}`, JSON.stringify(seen));
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${TAB_BELL_SEEN_PREFIX}${userId}`, JSON.stringify(seen));
+  } catch {
+    // Ignore storage quota / private mode failures.
+  }
+}
+
+export function pruneSeenTabNotifications(
+  seen: Record<string, string[]>,
+  activeUnreadIds: Set<string>,
+): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
+  for (const [tab, ids] of Object.entries(seen)) {
+    const kept = ids.filter((id) => activeUnreadIds.has(id));
+    if (kept.length > 0) next[tab] = kept;
+  }
+  return next;
 }

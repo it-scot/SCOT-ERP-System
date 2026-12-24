@@ -7,7 +7,10 @@ import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ProcurementWorkspace } from "@/components/erp/assets/ProcurementWorkspace";
 import { LeaveApprovalsWorkspace } from "@/components/erp/leave/LeaveApprovalsWorkspace";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { PoliciesWorkspace } from "@/components/erp/policies/PoliciesWorkspace";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import { cn } from "@/lib/utils";
 
 export type ApprovalsTab = "leave" | "policy" | "procurement";
@@ -24,6 +27,8 @@ export function ApprovalsWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
+  const actor = useDashboardActor();
+  const subTabCounts = useSubTabNotificationCounts(actor.user?.id ?? null, view);
   const isCoo = view === "COO";
   const isAdmin = view === "ADMIN_LOGISTICS";
   const isDi = view === "DI";
@@ -120,6 +125,7 @@ export function ApprovalsWorkspace() {
               onClick={() => setTab("leave")}
               icon={CalendarCheck}
               label="Leave"
+              bellCount={subTabCounts["approvals:leave"] ?? 0}
             />
           )}
           {showPolicyTab && (
@@ -128,6 +134,7 @@ export function ApprovalsWorkspace() {
               onClick={() => setTab("policy")}
               icon={FileStack}
               label="Policy Approvals"
+              bellCount={subTabCounts["approvals:policy"] ?? 0}
             />
           )}
           <TabButton
@@ -135,6 +142,7 @@ export function ApprovalsWorkspace() {
             onClick={() => setTab("procurement")}
             icon={ShoppingCart}
             label="Procurement"
+            bellCount={subTabCounts["approvals:procurement"] ?? 0}
           />
         </div>
       )}
@@ -155,11 +163,13 @@ function TabButton({
   onClick,
   icon: Icon,
   label,
+  bellCount = 0,
 }: {
   active: boolean;
   onClick: () => void;
   icon: typeof ClipboardCheck;
   label: string;
+  bellCount?: number;
 }) {
   return (
     <button
@@ -176,6 +186,7 @@ function TabButton({
     >
       <Icon className="size-3.5" />
       {label}
+      <TabNotificationBell count={bellCount} variant="inline" />
     </button>
   );
 }

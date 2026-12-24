@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { assetKeys } from "@/hooks/use-assets";
+import { notificationKeys } from "@/hooks/use-notifications";
 import { userKeys } from "@/hooks/use-users";
 import {
   assignOnboardingAsset,
@@ -8,6 +9,7 @@ import {
   completePublicOnboarding,
   confirmOnboarding,
   createOnboardingInvite,
+  deleteOnboarding,
   deletePublicOnboardingDocument,
   enrollOnboarding,
   fetchOnboardingDetail,
@@ -15,8 +17,10 @@ import {
   fetchPublicOnboarding,
   releaseOnboardingAsset,
   savePublicOnboardingProfile,
+  updateOnboardingJoiningDate,
   uploadPublicOnboardingDocument,
   type OnboardingCandidate,
+  type PublicOnboardingProfilePayload,
 } from "@/lib/onboarding";
 import type { CreateStaffPayload, EmployeeDocumentKind, Role } from "@/lib/users";
 
@@ -121,6 +125,55 @@ export function useCancelOnboarding() {
   });
 }
 
+export function useDeleteOnboarding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      actorRole: Role;
+      actorUserId: string;
+    }) => deleteOnboarding(id, actorRole, actorUserId),
+    onSuccess: () => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+      toast.success("Onboarding record permanently deleted");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not delete record");
+    },
+  });
+}
+
+export function useUpdateOnboardingJoiningDate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      joiningDate,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      joiningDate: string;
+      actorRole: Role;
+      actorUserId: string;
+    }) => updateOnboardingJoiningDate(id, joiningDate, actorRole, actorUserId),
+    onSuccess: (row: OnboardingCandidate) => {
+      invalidateOnboarding(queryClient);
+      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("Joining date updated");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not update joining date");
+    },
+  });
+}
+
 export function useEnrollOnboarding() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -208,12 +261,8 @@ export function usePublicOnboarding(token: string) {
 export function useSavePublicOnboardingProfile(token: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (payload: {
-      firstName: string;
-      lastName: string;
-      fullName: string;
-      dateOfBirth: string;
-    }) => savePublicOnboardingProfile(token, payload),
+    mutationFn: (payload: PublicOnboardingProfilePayload) =>
+      savePublicOnboardingProfile(token, payload),
     onSuccess: (data) => {
       queryClient.setQueryData(onboardingKeys.public(token), data);
     },

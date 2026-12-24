@@ -98,6 +98,13 @@ function matchesEntityTarget(
     item.onboardingCandidateId === target.onboardingCandidateId
   )
     return true;
+  if (target.staffRequestId && item.staffRequestId === target.staffRequestId)
+    return true;
+  if (
+    target.resignationRequestId &&
+    item.resignationRequestId === target.resignationRequestId
+  )
+    return true;
   return false;
 }
 
@@ -125,6 +132,8 @@ export function useAutoReadNotifications(
         target.assetId ? `a:${target.assetId}` : "",
         target.policyDocumentId ? `po:${target.policyDocumentId}` : "",
         target.onboardingCandidateId ? `o:${target.onboardingCandidateId}` : "",
+        target.staffRequestId ? `sr:${target.staffRequestId}` : "",
+        target.resignationRequestId ? `rr:${target.resignationRequestId}` : "",
       ]
         .filter(Boolean)
         .join("|")

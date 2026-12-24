@@ -20,6 +20,10 @@ type QueueRow = {
   createdAt: Date;
 };
 
+type QueueNotificationRow = Awaited<
+  ReturnType<NotificationsService['createMany']>
+>[number];
+
 @Injectable()
 export class TicketQueueService {
   private queueCheckedAt = 0;
@@ -50,18 +54,21 @@ export class TicketQueueService {
       return;
     }
 
-    await this.prisma.$transaction((tx) => this.resetIfNeeded(tx));
+    const created = await this.prisma.$transaction((tx) =>
+      this.resetIfNeeded(tx),
+    );
+    this.notifications.emitLive(created);
     this.queueCheckedAt = Date.now();
     this.queueCheckedDate = date.getTime();
   }
 
-  async resetIfNeeded(tx: DbClient) {
+  async resetIfNeeded(tx: DbClient): Promise<QueueNotificationRow[]> {
     const date = currentQueueDate();
     const stale = await tx.ticket.findFirst({
       where: this.staleQueueWhere(date),
       select: { id: true },
     });
-    if (!stale) return;
+    if (!stale) return [];
 
     const active = await tx.ticket.findMany({
       where: { status: { in: QUEUE_STATUSES } },
@@ -80,11 +87,14 @@ export class TicketQueueService {
       if (aNum !== bNum) return aNum - bNum;
       return a.createdAt.getTime() - b.createdAt.getTime();
     });
-    await this.writeOrder(tx, ordered, date);
+    return this.writeOrder(tx, ordered, date);
   }
 
-  async enqueueNew(tx: DbClient, ticketId: string) {
-    await this.resetIfNeeded(tx);
+  async enqueueNew(
+    tx: DbClient,
+    ticketId: string,
+  ): Promise<{ queueNumber: number; notifications: QueueNotificationRow[] }> {
+    const resetNotices = await this.resetIfNeeded(tx);
     const date = currentQueueDate();
     const max = await tx.ticket.aggregate({
       where: {
@@ -106,7 +116,7 @@ export class TicketQueueService {
       where: { id: ticketId },
       data: { queueNumber: next, queueDate: date },
     });
-    await this.notifyChanges(
+    const notices = await this.notifyChanges(
       tx,
       [
         {
@@ -121,18 +131,21 @@ export class TicketQueueService {
       next === 1 ? previous.createdById : null,
       next === 1 ? next : null,
     );
-    return next;
+    return { queueNumber: next, notifications: [...resetNotices, ...notices] };
   }
 
-  async leaveQueue(tx: DbClient, ticketId: string) {
+  async leaveQueue(
+    tx: DbClient,
+    ticketId: string,
+  ): Promise<QueueNotificationRow[]> {
     await tx.ticket.update({
       where: { id: ticketId },
       data: { queueNumber: null, queueDate: null },
     });
-    await this.compact(tx);
+    return this.compact(tx);
   }
 
-  async compact(tx: DbClient) {
+  async compact(tx: DbClient): Promise<QueueNotificationRow[]> {
     const date = currentQueueDate();
     const active = await tx.ticket.findMany({
       where: { status: { in: QUEUE_STATUSES } },
@@ -150,11 +163,15 @@ export class TicketQueueService {
       if (aNum !== bNum) return aNum - bNum;
       return a.createdAt.getTime() - b.createdAt.getTime();
     });
-    await this.writeOrder(tx, ordered, date);
+    return this.writeOrder(tx, ordered, date);
   }
 
-  async moveTo(tx: DbClient, ticketId: string, queueNumber: number) {
-    await this.resetIfNeeded(tx);
+  async moveTo(
+    tx: DbClient,
+    ticketId: string,
+    queueNumber: number,
+  ): Promise<{ queueNumber: number; notifications: QueueNotificationRow[] }> {
+    const resetNotices = await this.resetIfNeeded(tx);
     const date = currentQueueDate();
     const active = await tx.ticket.findMany({
       where: { status: { in: QUEUE_STATUSES } },
@@ -186,11 +203,18 @@ export class TicketQueueService {
       );
     }
     ordered.splice(toIndex, 0, item);
-    await this.writeOrder(tx, ordered, date);
-    return toIndex + 1;
+    const notices = await this.writeOrder(tx, ordered, date);
+    return {
+      queueNumber: toIndex + 1,
+      notifications: [...resetNotices, ...notices],
+    };
   }
 
-  private async writeOrder(tx: DbClient, rows: QueueRow[], date: Date) {
+  private async writeOrder(
+    tx: DbClient,
+    rows: QueueRow[],
+    date: Date,
+  ): Promise<QueueNotificationRow[]> {
     const previousFirst = rows.find((row) => row.queueNumber === 1)?.id ?? null;
     const changes: Array<{
       id: string;
@@ -220,7 +244,7 @@ export class TicketQueueService {
     }
 
     const nextFirst = rows[0] ?? null;
-    await this.notifyChanges(
+    return this.notifyChanges(
       tx,
       changes,
       previousFirst,
@@ -242,33 +266,34 @@ export class TicketQueueService {
     nextFirstId: string | null,
     nextFirstUserId: string | null,
     nextFirstNumber: number | null,
-  ) {
+  ): Promise<QueueNotificationRow[]> {
+    const pending: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      ticketId: string;
+    }> = [];
     const becameFirst = Boolean(nextFirstId && nextFirstId !== previousFirstId);
     for (const change of changes) {
       if (change.from === change.to) continue;
       if (becameFirst && change.id === nextFirstId) {
-        await this.notifications.create(
-          {
-            userId: change.createdById,
-            type: NotificationType.QUEUE_NEXT,
-            title: 'You are next! Be ready! ⚡',
-            message: `Your IT ticket is now #${change.to} in the queue.`,
-            ticketId: change.id,
-          },
-          tx,
-        );
-        continue;
-      }
-      await this.notifications.create(
-        {
+        pending.push({
           userId: change.createdById,
-          type: NotificationType.QUEUE_UPDATED,
-          title: `Queue number updated to #${change.to} 🔢`,
+          type: NotificationType.QUEUE_NEXT,
+          title: 'You are next! Be ready! ⚡',
           message: `Your IT ticket is now #${change.to} in the queue.`,
           ticketId: change.id,
-        },
-        tx,
-      );
+        });
+        continue;
+      }
+      pending.push({
+        userId: change.createdById,
+        type: NotificationType.QUEUE_UPDATED,
+        title: `Queue number updated to #${change.to} 🔢`,
+        message: `Your IT ticket is now #${change.to} in the queue.`,
+        ticketId: change.id,
+      });
     }
 
     if (
@@ -277,17 +302,17 @@ export class TicketQueueService {
       nextFirstUserId &&
       !changes.some((change) => change.id === nextFirstId)
     ) {
-      await this.notifications.create(
-        {
-          userId: nextFirstUserId,
-          type: NotificationType.QUEUE_NEXT,
-          title: 'You are next! Be ready! ⚡',
-          message: `Your IT ticket is now #${nextFirstNumber ?? 1} in the queue.`,
-          ticketId: nextFirstId,
-        },
-        tx,
-      );
+      pending.push({
+        userId: nextFirstUserId,
+        type: NotificationType.QUEUE_NEXT,
+        title: 'You are next! Be ready! ⚡',
+        message: `Your IT ticket is now #${nextFirstNumber ?? 1} in the queue.`,
+        ticketId: nextFirstId,
+      });
     }
+
+    if (pending.length === 0) return [];
+    return this.notifications.createMany(pending, tx);
   }
 
   private staleQueueWhere(date: Date): Prisma.TicketWhereInput {

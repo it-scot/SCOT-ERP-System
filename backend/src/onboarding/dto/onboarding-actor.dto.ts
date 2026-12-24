@@ -1,5 +1,6 @@
 import { Role } from '@prisma/client';
 import {
+  IsDateString,
   IsEnum,
   IsNotEmpty,
   IsOptional,
@@ -28,6 +29,11 @@ export class OnboardingActorDto {
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   actorUserId!: string;
+}
+
+export class UpdateOnboardingJoiningDateDto extends OnboardingActorDto {
+  @IsDateString()
+  joiningDate!: string;
 }
 
 export class FindOnboardingQueryDto extends OnboardingActorQueryDto {

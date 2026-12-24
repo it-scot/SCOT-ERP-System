@@ -186,6 +186,7 @@ const emptyForm = {
   emergencyContactName: "",
   emergencyContactRelationship: "",
   emergencyContactPhone: "",
+  emergencyContactAddress: "",
   epfName: "",
   designation: "",
   resignedAt: "",
@@ -250,12 +251,34 @@ export function StaffFormDialog({
   createDescription?: string;
   submitLabel?: string;
   prefill?: {
+    title?: Title;
     firstName?: string;
     lastName?: string;
     fullName?: string;
     dateOfBirth?: string;
     joinedAt?: string;
+    gender?: Gender;
+    maritalStatus?: MaritalStatus;
+    nic?: string;
+    phone?: string;
     personalEmail?: string;
+    address?: string;
+    emergencyContactName?: string;
+    emergencyContactRelationship?: string;
+    emergencyContactPhone?: string;
+    emergencyContactAddress?: string;
+    passportNumber?: string;
+    permanentAddress?: string;
+    temporaryAddress?: string;
+    landline?: string;
+    personalMobile2?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    bankBranch?: string;
+    medicalConditions?: string;
+    allergies?: string;
+    doctorName?: string;
+    doctorPhone?: string;
   };
 }) {
   const { data: departments = [] } = useDepartments();
@@ -338,12 +361,34 @@ export function StaffFormDialog({
     if (!editing) {
       setForm({
         ...emptyForm,
+        title: prefill?.title ?? "",
         firstName: prefill?.firstName ?? "",
         lastName: prefill?.lastName ?? "",
         fullName: prefill?.fullName ?? "",
         dateOfBirth: prefill?.dateOfBirth ?? "",
         joinedAt: prefill?.joinedAt ?? "",
+        gender: prefill?.gender ?? "",
+        maritalStatus: prefill?.maritalStatus ?? "",
+        nic: prefill?.nic ?? "",
+        phone: prefill?.phone ?? "",
         personalEmail: prefill?.personalEmail ?? "",
+        address: prefill?.address ?? "",
+        emergencyContactName: prefill?.emergencyContactName ?? "",
+        emergencyContactRelationship: prefill?.emergencyContactRelationship ?? "",
+        emergencyContactPhone: prefill?.emergencyContactPhone ?? "",
+        emergencyContactAddress: prefill?.emergencyContactAddress ?? "",
+        passportNumber: prefill?.passportNumber ?? "",
+        permanentAddress: prefill?.permanentAddress ?? "",
+        temporaryAddress: prefill?.temporaryAddress ?? "",
+        landline: prefill?.landline ?? "",
+        personalMobile2: prefill?.personalMobile2 ?? "",
+        bankName: prefill?.bankName ?? "",
+        bankAccountNumber: prefill?.bankAccountNumber ?? "",
+        bankBranch: prefill?.bankBranch ?? "",
+        medicalConditions: prefill?.medicalConditions ?? "",
+        allergies: prefill?.allergies ?? "",
+        doctorName: prefill?.doctorName ?? "",
+        doctorPhone: prefill?.doctorPhone ?? "",
       });
       lastAutoStaffId.current = "";
       return;
@@ -393,6 +438,7 @@ export function StaffFormDialog({
       emergencyContactName: editing.emergencyContactName ?? "",
       emergencyContactRelationship: editing.emergencyContactRelationship ?? "",
       emergencyContactPhone: editing.emergencyContactPhone ?? "",
+      emergencyContactAddress: editing.emergencyContactAddress ?? "",
       epfName: editing.epfName ?? "",
       designation: editing.designation ?? "",
       resignedAt: toDateInput(editing.resignedAt),
@@ -711,6 +757,7 @@ export function StaffFormDialog({
       emergencyContactName: opt(form.emergencyContactName),
       emergencyContactRelationship: opt(form.emergencyContactRelationship),
       emergencyContactPhone: opt(form.emergencyContactPhone),
+      emergencyContactAddress: opt(form.emergencyContactAddress),
       epfName: opt(form.epfName),
       designation: form.designation.trim(),
       resignedAt: opt(form.resignedAt),
@@ -1302,6 +1349,13 @@ export function StaffFormDialog({
                     value={form.emergencyContactPhone}
                     onChange={(event) => set("emergencyContactPhone", event.target.value)}
                     placeholder={PHONE_PLACEHOLDER}
+                  />
+                </Field>
+                <Field label="Emergency contact address">
+                  <Input
+                    value={form.emergencyContactAddress}
+                    onChange={(event) => set("emergencyContactAddress", event.target.value)}
+                    placeholder="Emergency contact address"
                   />
                 </Field>
               </FormSection>

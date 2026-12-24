@@ -10,14 +10,21 @@ import {
   AssetCategory,
   AssetMovementType,
   AssetStatus,
+  Gender,
+  MaritalStatus,
   NotificationType,
   OnboardingDocumentKind,
   OnboardingStatus,
   Prisma,
   Role,
+  Title,
 } from '@prisma/client';
+import { colomboDateKeyForInstant } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
-import { assertOnboardingFile } from '../files/file-policy';
+import {
+  assertOnboardingFile,
+  withDocumentDataUrlMime,
+} from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -56,6 +63,7 @@ const listSelect = {
   lastName: true,
   fullName: true,
   dateOfBirth: true,
+  profileData: true,
   submittedAt: true,
   confirmedAt: true,
   enrolledAt: true,
@@ -76,8 +84,33 @@ const listSelect = {
       lastName: true,
     },
   },
-  _count: { select: { documents: true, assetHolds: true } },
 } satisfies Prisma.OnboardingCandidateSelect;
+
+export type OnboardingProfileData = {
+  title?: Title;
+  gender?: Gender;
+  maritalStatus?: MaritalStatus;
+  nic?: string;
+  phone?: string;
+  personalEmail?: string;
+  address?: string;
+  permanentAddress?: string;
+  temporaryAddress?: string;
+  passportNumber?: string;
+  landline?: string;
+  personalMobile2?: string;
+  emergencyContactName?: string;
+  emergencyContactRelationship?: string;
+  emergencyContactPhone?: string;
+  emergencyContactAddress?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankBranch?: string;
+  medicalConditions?: string;
+  allergies?: string;
+  doctorName?: string;
+  doctorPhone?: string;
+};
 
 const documentMetaSelect = {
   id: true,
@@ -171,12 +204,17 @@ export class OnboardingService {
         },
       },
       orderBy: [{ joiningDate: 'asc' }, { createdAt: 'desc' }],
+      take: 200,
     });
     return rows.map((row) => this.serializeList(row));
   }
 
   async findOne(id: string, actorUserId: string, actorRole: Role) {
     await this.requireActor(actorUserId, actorRole, [Role.HR, Role.DI]);
+    return this.loadDetail(id, actorRole);
+  }
+
+  private async loadDetail(id: string, actorRole: Role) {
     const row = await this.prisma.onboardingCandidate.findUnique({
       where: { id },
       select: {
@@ -250,7 +288,7 @@ export class OnboardingService {
       `${name} is confirmed. IT assets can be prepared before joining.`,
       id,
     );
-    return this.findOne(id, actorUserId, actorRole);
+    return this.loadDetail(id, actorRole);
   }
 
   async cancel(id: string, actorUserId: string, actorRole: Role) {
@@ -270,7 +308,49 @@ export class OnboardingService {
         cancelledAt: new Date(),
       },
     });
-    return this.findOne(id, actorUserId, actorRole);
+    return this.loadDetail(id, actorRole);
+  }
+
+  async updateJoiningDate(
+    id: string,
+    joiningDateRaw: string,
+    actorUserId: string,
+    actorRole: Role,
+  ) {
+    await this.requireActor(actorUserId, actorRole, [Role.HR]);
+    const candidate = await this.requireCandidate(id);
+    if (
+      candidate.status === OnboardingStatus.ENROLLED ||
+      candidate.status === OnboardingStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Cannot change the joining date for an enrolled or cancelled record',
+      );
+    }
+    const joiningDate = this.toDateOnly(joiningDateRaw);
+    await this.prisma.onboardingCandidate.update({
+      where: { id },
+      data: { joiningDate },
+    });
+    return this.loadDetail(id, actorRole);
+  }
+
+  async remove(id: string, actorUserId: string, actorRole: Role) {
+    await this.requireActor(actorUserId, actorRole, [Role.HR]);
+    const candidate = await this.requireCandidate(id);
+    if (candidate.status === OnboardingStatus.ENROLLED) {
+      throw new BadRequestException('Enrolled candidates cannot be deleted');
+    }
+    await this.releaseAllHolds(id, actorUserId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.notification.deleteMany({
+        where: { onboardingCandidateId: id },
+      });
+      await tx.onboardingCandidate.delete({
+        where: { id },
+      });
+    });
+    return { deleted: true, id };
   }
 
   async enroll(id: string, dto: EnrollOnboardingDto) {
@@ -283,6 +363,13 @@ export class OnboardingService {
         'Confirm the application before enrolling this employee',
       );
     }
+    const todayKey = colomboDateKeyForInstant(new Date());
+    const joiningKey = this.dateOnly(candidate.joiningDate);
+    if (todayKey !== joiningKey) {
+      throw new BadRequestException(
+        `Employee can only be enrolled on their joining date (${joiningKey}).`,
+      );
+    }
     await this.assertComplete(candidate.id);
 
     const email = dto.email?.trim().toLowerCase();
@@ -290,13 +377,95 @@ export class OnboardingService {
       throw new BadRequestException('SCOT email is required to enroll');
     }
 
+    const profile = this.readProfileData(candidate.profileData);
+    const mergedPersonalEmail =
+      dto.personalEmail?.trim() ||
+      profile.personalEmail ||
+      candidate.expectedEmail ||
+      undefined;
+    const mergedPhone = dto.phone?.trim() || profile.phone || undefined;
+    const mergedAddress =
+      dto.address?.trim() ||
+      profile.address ||
+      profile.permanentAddress ||
+      undefined;
+
+    const mergedPersonalInfo = {
+      passportNumber:
+        dto.personalInfo?.passportNumber?.trim() ||
+        profile.passportNumber ||
+        undefined,
+      permanentAddress:
+        dto.personalInfo?.permanentAddress?.trim() ||
+        profile.permanentAddress ||
+        profile.address ||
+        undefined,
+      temporaryAddress:
+        dto.personalInfo?.temporaryAddress?.trim() ||
+        profile.temporaryAddress ||
+        undefined,
+      landline:
+        dto.personalInfo?.landline?.trim() || profile.landline || undefined,
+      personalMobile1:
+        dto.personalInfo?.personalMobile1?.trim() || mergedPhone,
+      personalMobile2:
+        dto.personalInfo?.personalMobile2?.trim() ||
+        profile.personalMobile2 ||
+        undefined,
+      personalEmail:
+        dto.personalInfo?.personalEmail?.trim() || mergedPersonalEmail,
+      medicalConditions:
+        dto.personalInfo?.medicalConditions?.trim() ||
+        profile.medicalConditions ||
+        undefined,
+      allergies:
+        dto.personalInfo?.allergies?.trim() || profile.allergies || undefined,
+      doctorName:
+        dto.personalInfo?.doctorName?.trim() || profile.doctorName || undefined,
+      doctorPhone:
+        dto.personalInfo?.doctorPhone?.trim() ||
+        profile.doctorPhone ||
+        undefined,
+      bankName:
+        dto.personalInfo?.bankName?.trim() || profile.bankName || undefined,
+      bankAccountNumber:
+        dto.personalInfo?.bankAccountNumber?.trim() ||
+        profile.bankAccountNumber ||
+        undefined,
+      bankBranch:
+        dto.personalInfo?.bankBranch?.trim() || profile.bankBranch || undefined,
+    };
+    const hasPersonalInfo = Object.values(mergedPersonalInfo).some(Boolean);
+
     const createDto: CreateUserDto = {
       ...dto,
       actorRole: Role.HR,
       email,
+      title: dto.title ?? profile.title,
+      gender: dto.gender ?? profile.gender,
+      maritalStatus: dto.maritalStatus ?? profile.maritalStatus,
       firstName: dto.firstName?.trim() || candidate.firstName || undefined,
       lastName: dto.lastName?.trim() || candidate.lastName || undefined,
       fullName: dto.fullName?.trim() || candidate.fullName || '',
+      nic: dto.nic?.trim() || profile.nic || undefined,
+      phone: mergedPhone,
+      address: mergedAddress,
+      emergencyContactName:
+        dto.emergencyContactName?.trim() ||
+        profile.emergencyContactName ||
+        undefined,
+      emergencyContactRelationship:
+        dto.emergencyContactRelationship?.trim() ||
+        profile.emergencyContactRelationship ||
+        undefined,
+      emergencyContactPhone:
+        dto.emergencyContactPhone?.trim() ||
+        profile.emergencyContactPhone ||
+        undefined,
+      emergencyContactAddress:
+        dto.emergencyContactAddress?.trim() ||
+        profile.emergencyContactAddress ||
+        undefined,
       dateOfBirth:
         dto.dateOfBirth ||
         (candidate.dateOfBirth
@@ -304,7 +473,8 @@ export class OnboardingService {
           : undefined),
       joinedAt:
         dto.joinedAt || candidate.joiningDate.toISOString().slice(0, 10),
-      personalEmail: dto.personalEmail || candidate.expectedEmail || undefined,
+      personalEmail: mergedPersonalEmail,
+      personalInfo: hasPersonalInfo ? mergedPersonalInfo : undefined,
     };
 
     const documents = await this.prisma.onboardingDocument.findMany({
@@ -359,7 +529,7 @@ export class OnboardingService {
     );
 
     return {
-      candidate: await this.findOne(id, dto.actorUserId, Role.HR),
+      candidate: await this.loadDetail(id, Role.HR),
       user: created,
     };
   }
@@ -440,7 +610,7 @@ export class OnboardingService {
       id,
     );
 
-    return this.findOne(id, dto.actorUserId, dto.actorRole);
+    return this.loadDetail(id, dto.actorRole);
   }
 
   async releaseAsset(
@@ -461,20 +631,33 @@ export class OnboardingService {
       throw new BadRequestException('This hold is no longer active');
     }
     await this.releaseHold(hold, actorUserId);
-    return this.findOne(id, actorUserId, actorRole);
+    return this.loadDetail(id, actorRole);
   }
 
   async publicInvite(token: string) {
     const candidate = await this.requireToken(token);
-    const settings = await this.settings.get();
-    const documents = await this.prisma.onboardingDocument.findMany({
-      where: { candidateId: candidate.id },
-      select: documentMetaSelect,
-      orderBy: { createdAt: 'asc' },
-    });
+    return this.buildPublicInvite(candidate);
+  }
+
+  private async buildPublicInvite(
+    candidate: Awaited<ReturnType<OnboardingService['requireToken']>>,
+    maxDocumentSizeMB?: number,
+  ) {
+    const [resolvedMaxSize, documents] = await Promise.all([
+      maxDocumentSizeMB !== undefined
+        ? Promise.resolve(maxDocumentSizeMB)
+        : this.settings.get().then((s) => s.maxDocumentSizeMB),
+      this.prisma.onboardingDocument.findMany({
+        where: { candidateId: candidate.id },
+        select: documentMetaSelect,
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    const profileData = this.readProfileData(candidate.profileData);
     return {
       status: candidate.status,
       expectedName: candidate.expectedName,
+      expectedEmail: candidate.expectedEmail,
       joiningDate: this.dateOnly(candidate.joiningDate),
       firstName: candidate.firstName,
       lastName: candidate.lastName,
@@ -482,38 +665,80 @@ export class OnboardingService {
       dateOfBirth: candidate.dateOfBirth
         ? this.dateOnly(candidate.dateOfBirth)
         : null,
+      profileData,
       submittedAt: candidate.submittedAt,
-      maxDocumentSizeMB: settings.maxDocumentSizeMB,
+      maxDocumentSizeMB: resolvedMaxSize,
       documents,
-      open:
-        candidate.status === OnboardingStatus.INVITED ||
-        (candidate.status === OnboardingStatus.SUBMITTED &&
-          !candidate.confirmedAt),
+      open: candidate.status === OnboardingStatus.INVITED,
     };
   }
 
   async savePublicProfile(token: string, dto: PublicOnboardingProfileDto) {
     const candidate = await this.requireOpenToken(token);
     this.assertBirthDate(dto.dateOfBirth);
-    await this.prisma.onboardingCandidate.update({
+    const existing = this.readProfileData(candidate.profileData);
+    const nextProfile: OnboardingProfileData = {
+      ...existing,
+      title: dto.title ?? existing.title,
+      gender: dto.gender ?? existing.gender,
+      maritalStatus: dto.maritalStatus ?? existing.maritalStatus,
+      nic: dto.nic ?? existing.nic,
+      phone: dto.phone ?? existing.phone,
+      personalEmail: dto.personalEmail
+        ? dto.personalEmail.toLowerCase()
+        : existing.personalEmail,
+      address: dto.address ?? existing.address,
+      permanentAddress:
+        dto.permanentAddress ?? dto.address ?? existing.permanentAddress,
+      temporaryAddress: dto.temporaryAddress ?? existing.temporaryAddress,
+      passportNumber: dto.passportNumber ?? existing.passportNumber,
+      landline: dto.landline ?? existing.landline,
+      personalMobile2: dto.personalMobile2 ?? existing.personalMobile2,
+      emergencyContactName:
+        dto.emergencyContactName ?? existing.emergencyContactName,
+      emergencyContactRelationship:
+        dto.emergencyContactRelationship ??
+        existing.emergencyContactRelationship,
+      emergencyContactPhone:
+        dto.emergencyContactPhone ?? existing.emergencyContactPhone,
+      emergencyContactAddress:
+        dto.emergencyContactAddress ?? existing.emergencyContactAddress,
+      bankName: dto.bankName ?? existing.bankName,
+      bankAccountNumber: dto.bankAccountNumber ?? existing.bankAccountNumber,
+      bankBranch: dto.bankBranch ?? existing.bankBranch,
+      medicalConditions: dto.medicalConditions ?? existing.medicalConditions,
+      allergies: dto.allergies ?? existing.allergies,
+      doctorName: dto.doctorName ?? existing.doctorName,
+      doctorPhone: dto.doctorPhone ?? existing.doctorPhone,
+    };
+
+    const updated = await this.prisma.onboardingCandidate.update({
       where: { id: candidate.id },
       data: {
         firstName: dto.firstName.trim(),
         lastName: dto.lastName.trim(),
         fullName: dto.fullName.trim(),
         dateOfBirth: this.toDateOnly(dto.dateOfBirth),
+        ...(nextProfile.personalEmail
+          ? { expectedEmail: nextProfile.personalEmail }
+          : {}),
+        profileData: nextProfile as Prisma.InputJsonValue,
       },
     });
-    return this.publicInvite(token);
+    return this.buildPublicInvite(updated);
   }
 
   async addPublicDocument(token: string, dto: PublicOnboardingDocumentDto) {
     const candidate = await this.requireOpenToken(token);
     const settings = await this.settings.get();
+    const normalizedFileUrl =
+      dto.kind === OnboardingDocumentKind.CV
+        ? withDocumentDataUrlMime(dto.fileUrl, dto.fileName)
+        : dto.fileUrl;
     await assertOnboardingFile({
       kind: dto.kind === OnboardingDocumentKind.CV ? 'cv' : 'scan',
       fileName: dto.fileName,
-      dataUrl: dto.fileUrl,
+      dataUrl: normalizedFileUrl,
       maxSizeMB: settings.maxDocumentSizeMB,
     });
 
@@ -536,11 +761,11 @@ export class OnboardingService {
       data: {
         candidateId: candidate.id,
         kind: dto.kind,
-        fileUrl: dto.fileUrl,
+        fileUrl: normalizedFileUrl,
         fileName: dto.fileName.trim(),
       },
     });
-    return this.publicInvite(token);
+    return this.buildPublicInvite(candidate, settings.maxDocumentSizeMB);
   }
 
   async removePublicDocument(token: string, documentId: string) {
@@ -551,17 +776,12 @@ export class OnboardingService {
     });
     if (!existing) throw new NotFoundException('Document not found');
     await this.prisma.onboardingDocument.delete({ where: { id: documentId } });
-    return this.publicInvite(token);
+    return this.buildPublicInvite(candidate);
   }
 
   async completePublic(token: string) {
-    const candidate = await this.requireToken(token);
-    if (
-      candidate.status !== OnboardingStatus.INVITED &&
-      candidate.status !== OnboardingStatus.SUBMITTED
-    ) {
-      throw new BadRequestException('This onboarding form is closed');
-    }
+    const candidate = await this.requireOpenToken(token);
+    const profile = this.readProfileData(candidate.profileData);
     if (
       !candidate.firstName ||
       !candidate.lastName ||
@@ -570,10 +790,26 @@ export class OnboardingService {
     ) {
       throw new BadRequestException('Save your name and date of birth first');
     }
+    const missingDetails: string[] = [];
+    if (!profile.nic) missingDetails.push('NIC');
+    if (!profile.phone) missingDetails.push('Phone number');
+    if (!profile.personalEmail && !candidate.expectedEmail)
+      missingDetails.push('Personal email');
+    if (!profile.address) missingDetails.push('Address');
+    if (!profile.emergencyContactName)
+      missingDetails.push('Emergency contact name');
+    if (!profile.emergencyContactRelationship)
+      missingDetails.push('Emergency contact relationship');
+    if (!profile.emergencyContactPhone)
+      missingDetails.push('Emergency contact phone');
+    if (missingDetails.length > 0) {
+      throw new BadRequestException(
+        `Missing required profile details: ${missingDetails.join(', ')}`,
+      );
+    }
     await this.assertComplete(candidate.id);
 
-    const firstSubmit = candidate.status === OnboardingStatus.INVITED;
-    await this.prisma.onboardingCandidate.update({
+    const updated = await this.prisma.onboardingCandidate.update({
       where: { id: candidate.id },
       data: {
         status: OnboardingStatus.SUBMITTED,
@@ -581,25 +817,33 @@ export class OnboardingService {
       },
     });
 
-    if (firstSubmit) {
-      const name = this.candidateName(candidate);
-      await this.notifyRole(
-        Role.HR,
-        NotificationType.ONBOARDING_SUBMITTED,
-        'Onboarding form submitted',
-        `${name} submitted onboarding documents and is waiting for confirmation.`,
-        candidate.id,
-      );
-      await this.notifyRole(
-        Role.DI,
-        NotificationType.ONBOARDING_SUBMITTED,
-        'Upcoming employee submitted',
-        `${name} submitted onboarding details. IT assets can be prepared.`,
-        candidate.id,
+    const name = this.candidateName(updated);
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        role: { in: [Role.HR, Role.DI] },
+        isSystemAdmin: true,
+      },
+      select: { id: true, role: true },
+    });
+    if (recipients.length > 0) {
+      await this.notifications.createMany(
+        recipients.map((user) => ({
+          userId: user.id,
+          type: NotificationType.ONBOARDING_SUBMITTED,
+          title:
+            user.role === Role.HR
+              ? 'Onboarding submission completed'
+              : 'Upcoming employee submitted',
+          message:
+            user.role === Role.HR
+              ? `${name} completed the onboarding form and uploaded documents. Ready for HR review.`
+              : `${name} submitted onboarding details. IT assets can be prepared.`,
+          onboardingCandidateId: updated.id,
+        })),
       );
     }
 
-    return this.publicInvite(token);
+    return this.buildPublicInvite(updated);
   }
 
   private async assertComplete(candidateId: string) {
@@ -877,12 +1121,8 @@ export class OnboardingService {
     if (candidate.status === OnboardingStatus.CANCELLED) {
       throw new BadRequestException('This onboarding link has been cancelled');
     }
-    const isUnconfirmedOpen =
-      candidate.status === OnboardingStatus.INVITED ||
-      (candidate.status === OnboardingStatus.SUBMITTED &&
-        !candidate.confirmedAt);
     if (
-      isUnconfirmedOpen &&
+      candidate.status === OnboardingStatus.INVITED &&
       Date.now() - candidate.createdAt.getTime() > INVITE_EXPIRY_MS
     ) {
       throw new BadRequestException(
@@ -894,21 +1134,62 @@ export class OnboardingService {
 
   private async requireOpenToken(token: string) {
     const candidate = await this.requireToken(token);
-    if (
-      candidate.status !== OnboardingStatus.INVITED &&
-      candidate.status !== OnboardingStatus.SUBMITTED
-    ) {
-      throw new BadRequestException('This onboarding form is closed');
-    }
-    if (
-      candidate.status === OnboardingStatus.SUBMITTED &&
-      candidate.confirmedAt
-    ) {
+    if (candidate.status === OnboardingStatus.SUBMITTED) {
       throw new BadRequestException(
-        'HR has already confirmed this application',
+        'Your onboarding application has already been submitted and can no longer be edited.',
       );
     }
+    if (candidate.status !== OnboardingStatus.INVITED) {
+      throw new BadRequestException('This onboarding form is closed');
+    }
     return candidate;
+  }
+
+  private readProfileData(raw: Prisma.JsonValue | null | undefined): OnboardingProfileData {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const record = raw as Record<string, unknown>;
+    const pick = (key: string) =>
+      typeof record[key] === 'string' && record[key].trim()
+        ? record[key].trim()
+        : undefined;
+    const titleRaw = pick('title');
+    const genderRaw = pick('gender');
+    const maritalRaw = pick('maritalStatus');
+    return {
+      title:
+        titleRaw && Object.values(Title).includes(titleRaw as Title)
+          ? (titleRaw as Title)
+          : undefined,
+      gender:
+        genderRaw && Object.values(Gender).includes(genderRaw as Gender)
+          ? (genderRaw as Gender)
+          : undefined,
+      maritalStatus:
+        maritalRaw &&
+        Object.values(MaritalStatus).includes(maritalRaw as MaritalStatus)
+          ? (maritalRaw as MaritalStatus)
+          : undefined,
+      nic: pick('nic'),
+      phone: pick('phone'),
+      personalEmail: pick('personalEmail'),
+      address: pick('address'),
+      permanentAddress: pick('permanentAddress'),
+      temporaryAddress: pick('temporaryAddress'),
+      passportNumber: pick('passportNumber'),
+      landline: pick('landline'),
+      personalMobile2: pick('personalMobile2'),
+      emergencyContactName: pick('emergencyContactName'),
+      emergencyContactRelationship: pick('emergencyContactRelationship'),
+      emergencyContactPhone: pick('emergencyContactPhone'),
+      emergencyContactAddress: pick('emergencyContactAddress'),
+      bankName: pick('bankName'),
+      bankAccountNumber: pick('bankAccountNumber'),
+      bankBranch: pick('bankBranch'),
+      medicalConditions: pick('medicalConditions'),
+      allergies: pick('allergies'),
+      doctorName: pick('doctorName'),
+      doctorPhone: pick('doctorPhone'),
+    };
   }
 
   private serializeList(
@@ -931,6 +1212,7 @@ export class OnboardingService {
       lastName: row.lastName,
       fullName: row.fullName,
       dateOfBirth: row.dateOfBirth ? this.dateOnly(row.dateOfBirth) : null,
+      profileData: this.readProfileData(row.profileData),
       submittedAt: row.submittedAt,
       confirmedAt: row.confirmedAt,
       enrolledAt: row.enrolledAt,
@@ -940,7 +1222,7 @@ export class OnboardingService {
       enrolledUserId: row.enrolledUserId,
       createdBy: row.createdBy,
       enrolledUser: row.enrolledUser,
-      documentCount: row._count.documents,
+      documentCount: row.documents.length,
       documents: row.documents,
       assetHolds: row.assetHolds.filter((hold) => !hold.releasedAt),
       displayName: this.candidateName(row),

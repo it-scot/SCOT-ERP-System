@@ -204,19 +204,34 @@ export class NotificationsService {
       select: notificationSelect,
     });
 
-    // A transaction client has not committed yet. Those rows stay on the poll.
-    if (db === this.prisma && isRealtimeNotification(created.type)) {
-      try {
-        this.realtime.emitCreated(created);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'emit failed';
-        this.logger.warn(
-          `Saved notification ${created.id} was not pushed: ${message}`,
-        );
-      }
+    // A transaction client has not committed yet; callers can push after commit via emitLive().
+    if (db === this.prisma) {
+      this.emitLive([created]);
     }
 
     return created;
+  }
+
+  /** Push already-committed notification rows live over Socket.IO. */
+  emitLive(
+    rows: Array<{
+      id: string;
+      userId: string;
+      type: NotificationType;
+      createdAt: Date | string;
+    }>,
+  ) {
+    for (const row of rows) {
+      if (!isRealtimeNotification(row.type)) continue;
+      try {
+        this.realtime.emitCreated(row);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'emit failed';
+        this.logger.warn(
+          `Saved notification ${row.id} was not pushed: ${message}`,
+        );
+      }
+    }
   }
 
   /**
@@ -269,18 +284,7 @@ export class NotificationsService {
     });
 
     if (db === this.prisma) {
-      for (const row of rows) {
-        if (!isRealtimeNotification(row.type)) continue;
-        try {
-          this.realtime.emitCreated(row);
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : 'emit failed';
-          this.logger.warn(
-            `Saved notification ${row.id} was not pushed: ${message}`,
-          );
-        }
-      }
+      this.emitLive(rows);
     }
 
     return rows;

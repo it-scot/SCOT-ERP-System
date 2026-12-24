@@ -33,9 +33,25 @@ const DOCUMENT_MIME_BY_EXT: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
+const SCAN_MIME_BY_EXT: Record<string, string> = {
+  ...DOCUMENT_MIME_BY_EXT,
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
 /** Windows often leaves PDF/DOC MIME empty, which the API then rejects. */
 export function withDocumentDataUrlMime(dataUrl: string, fileName: string) {
   const mime = DOCUMENT_MIME_BY_EXT[fileExtension(fileName)];
+  const comma = dataUrl.indexOf(",");
+  if (!mime || !dataUrl.startsWith("data:") || comma < 0) return dataUrl;
+  return `data:${mime};base64,${dataUrl.slice(comma + 1)}`;
+}
+
+/** Normalize empty or generic browser MIME types on PDF/image scans. */
+export function withScanDataUrlMime(dataUrl: string, fileName: string) {
+  const mime = SCAN_MIME_BY_EXT[fileExtension(fileName)];
   const comma = dataUrl.indexOf(",");
   if (!mime || !dataUrl.startsWith("data:") || comma < 0) return dataUrl;
   return `data:${mime};base64,${dataUrl.slice(comma + 1)}`;

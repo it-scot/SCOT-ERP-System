@@ -14,7 +14,9 @@ import { SendInterDeptRequestDialog } from "@/components/erp/tasks/SendInterDept
 import { TaskDrawer } from "@/components/erp/tasks/TaskDrawer";
 import { TaskSummaryCards } from "@/components/erp/tasks/TaskSummaryCards";
 import { TaskTable } from "@/components/erp/tasks/TaskTable";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
@@ -61,6 +63,7 @@ export function TasksWorkspace() {
   const settingsQuery = useSettings();
   const userId = actor.user?.id ?? null;
   const isHod = view === "HOD";
+  const subTabCounts = useSubTabNotificationCounts(userId, view);
   const selectedId = searchParams.get("id");
   const selectedRequestId = searchParams.get("request");
   const assignFromUrl = searchParams.get("assign") === "1";
@@ -252,12 +255,14 @@ export function TasksWorkspace() {
             onClick={() => setTab("tasks")}
             label="Tasks"
             tone="bg-blue-600 text-white"
+            bellCount={subTabCounts["tasks:tasks"] ?? 0}
           />
           <TabButton
             active={activeTab === "requests"}
             onClick={() => setTab("requests")}
             label="Requests"
             tone="bg-violet-600 text-white"
+            bellCount={subTabCounts["tasks:requests"] ?? 0}
           />
         </div>
 
@@ -494,22 +499,25 @@ function TabButton({
   onClick,
   label,
   tone,
+  bellCount = 0,
 }: {
   active: boolean;
   onClick: () => void;
   label: string;
   tone: string;
+  bellCount?: number;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        "h-9 rounded-lg px-4 text-sm font-medium transition-all",
+        "inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all",
         active ? tone : "text-slate-600 hover:bg-muted dark:text-slate-300",
       )}
     >
       {label}
+      <TabNotificationBell count={bellCount} variant="inline" />
     </button>
   );
 }

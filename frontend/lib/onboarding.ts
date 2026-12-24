@@ -1,5 +1,12 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { CreateStaffPayload, EmployeeDocumentKind, Role } from "@/lib/users";
+import type {
+  CreateStaffPayload,
+  EmployeeDocumentKind,
+  Gender,
+  MaritalStatus,
+  Role,
+  Title,
+} from "@/lib/users";
 
 export type OnboardingStatus =
   | "INVITED"
@@ -7,6 +14,39 @@ export type OnboardingStatus =
   | "CONFIRMED"
   | "ENROLLED"
   | "CANCELLED";
+
+export type OnboardingProfileData = {
+  title?: Title;
+  gender?: Gender;
+  maritalStatus?: MaritalStatus;
+  nic?: string;
+  phone?: string;
+  personalEmail?: string;
+  address?: string;
+  permanentAddress?: string;
+  temporaryAddress?: string;
+  passportNumber?: string;
+  landline?: string;
+  personalMobile2?: string;
+  emergencyContactName?: string;
+  emergencyContactRelationship?: string;
+  emergencyContactPhone?: string;
+  emergencyContactAddress?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankBranch?: string;
+  medicalConditions?: string;
+  allergies?: string;
+  doctorName?: string;
+  doctorPhone?: string;
+};
+
+export type PublicOnboardingProfilePayload = OnboardingProfileData & {
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  dateOfBirth: string;
+};
 
 export type OnboardingDocument = {
   id: string;
@@ -52,6 +92,7 @@ export type OnboardingCandidate = {
   lastName: string | null;
   fullName: string | null;
   dateOfBirth: string | null;
+  profileData?: OnboardingProfileData;
   submittedAt: string | null;
   confirmedAt: string | null;
   enrolledAt: string | null;
@@ -82,11 +123,13 @@ export type OnboardingCandidate = {
 export type PublicOnboardingInvite = {
   status: OnboardingStatus;
   expectedName: string | null;
+  expectedEmail?: string | null;
   joiningDate: string;
   firstName: string | null;
   lastName: string | null;
   fullName: string | null;
   dateOfBirth: string | null;
+  profileData?: OnboardingProfileData;
   submittedAt: string | null;
   maxDocumentSizeMB: number;
   documents: OnboardingDocument[];
@@ -122,10 +165,10 @@ export const PUBLIC_DOCUMENT_FIELDS: Array<{
   { kind: "BIRTH_CERTIFICATE", required: true, multiple: false, hint: "JPG, PNG, WEBP, or PDF" },
   { kind: "POLICE_REPORT", required: false, multiple: false, hint: "Optional · JPG, PNG, WEBP, or PDF" },
   { kind: "MEDICAL_REPORT", required: true, multiple: false, hint: "JPG, PNG, WEBP, or PDF" },
-  { kind: "EDUCATION_CERTIFICATE", required: true, multiple: true, hint: "One or more files" },
+  { kind: "EDUCATION_CERTIFICATE", required: true, multiple: true, hint: "One or more files (up to 8)" },
   { kind: "BANK_PASSBOOK", required: true, multiple: false, hint: "Passbook photo or PDF" },
   { kind: "CV", required: true, multiple: false, hint: "PDF, DOC, or DOCX" },
-  { kind: "SERVICE_LETTER", required: true, multiple: true, hint: "One or more files" },
+  { kind: "SERVICE_LETTER", required: true, multiple: true, hint: "One or more files (up to 8)" },
 ];
 
 export const SCAN_ACCEPT =
@@ -170,6 +213,26 @@ export function cancelOnboarding(id: string, actorRole: Role, actorUserId: strin
   return apiPatch<OnboardingCandidate>(`/onboarding/${id}/cancel`, { actorRole, actorUserId });
 }
 
+export function updateOnboardingJoiningDate(
+  id: string,
+  joiningDate: string,
+  actorRole: Role,
+  actorUserId: string,
+) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/joining-date`, {
+    joiningDate,
+    actorRole,
+    actorUserId,
+  });
+}
+
+export function deleteOnboarding(id: string, actorRole: Role, actorUserId: string) {
+  return apiDelete<{ deleted: true; id: string }>(`/onboarding/${id}`, {
+    actorRole,
+    actorUserId,
+  });
+}
+
 export function enrollOnboarding(id: string, payload: CreateStaffPayload & { actorUserId: string }) {
   return apiPost<{ candidate: OnboardingCandidate; user: { id: string; email: string } }>(
     `/onboarding/${id}/enroll`,
@@ -202,7 +265,7 @@ export function fetchPublicOnboarding(token: string) {
 
 export function savePublicOnboardingProfile(
   token: string,
-  payload: { firstName: string; lastName: string; fullName: string; dateOfBirth: string },
+  payload: PublicOnboardingProfilePayload,
 ) {
   return apiPost<PublicOnboardingInvite>(`/onboarding/public/${token}/profile`, payload);
 }

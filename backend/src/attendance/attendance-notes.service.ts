@@ -572,16 +572,16 @@ export class AttendanceNotesService {
       );
       if (hodId) recipients.add(hodId);
     }
-    await Promise.all(
-      [...recipients].map((userId) =>
-        this.notifications.create({
+    if (recipients.size > 0) {
+      await this.notifications.createMany(
+        [...recipients].map((userId) => ({
           userId,
           type: notice.type ?? NotificationType.ATTENDANCE_CONCERN_RAISED,
           title: notice.title,
           message: notice.message,
-        }),
-      ),
-    );
+        })),
+      );
+    }
   }
 
   private async notifyOffDaySubmit(userId: string, date: string) {
@@ -608,15 +608,15 @@ export class AttendanceNotesService {
       select: { id: true },
     });
     for (const reviewer of reviewers) recipients.add(reviewer.id);
-    await Promise.all(
-      [...recipients].map((id) =>
-        this.notifications.create({
+    if (recipients.size > 0) {
+      await this.notifications.createMany(
+        [...recipients].map((id) => ({
           userId: id,
           type: NotificationType.OFF_DAY_WORK_SUBMITTED,
           title: 'Off-day work request',
           message: `${name} asked to work on ${date}.`,
-        }),
-      ),
-    );
+        })),
+      );
+    }
   }
 }
