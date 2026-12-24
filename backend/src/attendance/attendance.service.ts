@@ -3,7 +3,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AttendanceStatus, LeaveStatus, Prisma, Role } from '@prisma/client';
+import {
+  AttendanceStatus,
+  LeaveStatus,
+  ManagedHolidayType,
+  Prisma,
+  Role,
+} from '@prisma/client';
+import {
+  holidayAudiencesForStaffType,
+  holidayMatchesStaffType,
+} from '../common/holiday-audience';
 import { isStatutoryHoliday } from '../hr/holidays';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceNotesService } from './attendance-notes.service';
@@ -116,6 +126,8 @@ export class AttendanceService {
             where: {
               userId,
               status: LeaveStatus.APPROVED,
+              isHalfDay: false,
+              shortLeaveDuration: null,
               startDate: { lt: new Date(Date.UTC(year + 1, 0, 1)) },
               endDate: { gte: new Date(Date.UTC(year, 0, 1)) },
             },
@@ -123,6 +135,8 @@ export class AttendanceService {
           }),
           this.prisma.managedHoliday.findMany({
             where: {
+              type: { not: ManagedHolidayType.EVENT },
+              audience: { in: holidayAudiencesForStaffType(user.staffType) },
               date: {
                 gte: new Date(Date.UTC(year, 0, 1)),
                 lt: new Date(Date.UTC(year + 1, 0, 1)),
@@ -324,6 +338,7 @@ export class AttendanceService {
           firstName: true,
           lastName: true,
           employeeId: true,
+          staffType: true,
           department: { select: { id: true, name: true } },
           workSchedules: {
             select: {
@@ -366,6 +381,8 @@ export class AttendanceService {
                 where: {
                   userId: { in: staffIds },
                   status: LeaveStatus.APPROVED,
+                  isHalfDay: false,
+                  shortLeaveDuration: null,
                   startDate: { lt: endDate },
                   endDate: { gte: startDate },
                 },
@@ -373,12 +390,21 @@ export class AttendanceService {
               })
             : Promise.resolve([]),
           this.prisma.managedHoliday.findMany({
-            where: { date: { gte: startDate, lt: endDate } },
-            select: { date: true },
+            where: {
+              type: { not: ManagedHolidayType.EVENT },
+              date: { gte: startDate, lt: endDate },
+            },
+            select: { date: true, audience: true },
           }),
         ]);
 
-        const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
+        const holidayAudiencesByDate = new Map<string, Set<string>>();
+        for (const h of holidays) {
+          const k = dateToUtcKey(h.date);
+          const set = holidayAudiencesByDate.get(k) ?? new Set<string>();
+          set.add(h.audience);
+          holidayAudiencesByDate.set(k, set);
+        }
         const leavesByUser = new Map<string, Set<string>>();
         for (const leave of leaves) {
           const set = leavesByUser.get(leave.userId) ?? new Set<string>();
@@ -440,7 +466,12 @@ export class AttendanceService {
               isOnApprovedLeave:
                 leavesByUser.get(person.id)?.has(dateKey) ?? false,
               isHoliday:
-                holidaySet.has(dateKey) ||
+                [...(holidayAudiencesByDate.get(dateKey) ?? [])].some((aud) =>
+                  holidayMatchesStaffType(
+                    aud as Parameters<typeof holidayMatchesStaffType>[0],
+                    person.staffType,
+                  ),
+                ) ||
                 isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
               isOffDayWorkApproved: approvedOffDays.has(
                 `${person.id}|${dateKey}`,
@@ -492,6 +523,7 @@ export class AttendanceService {
           firstName: true,
           lastName: true,
           employeeId: true,
+          staffType: true,
           department: { select: { id: true, name: true } },
           workSchedules: {
             select: {
@@ -633,13 +665,19 @@ export class AttendanceService {
             where: {
               userId,
               status: LeaveStatus.APPROVED,
+              isHalfDay: false,
+              shortLeaveDuration: null,
               startDate: { lte: todayUtc },
               endDate: { gte: todayUtc },
             },
             select: { id: true },
           }),
           this.prisma.managedHoliday.findFirst({
-            where: { date: todayUtc },
+            where: {
+              date: todayUtc,
+              type: { not: ManagedHolidayType.EVENT },
+              audience: { in: holidayAudiencesForStaffType(user.staffType) },
+            },
             select: { id: true },
           }),
         ]);
@@ -720,6 +758,7 @@ export class AttendanceService {
         firstName: true,
         lastName: true,
         employeeId: true,
+        staffType: true,
         department: { select: { id: true, name: true } },
         workSchedules: {
           select: {
@@ -747,18 +786,23 @@ export class AttendanceService {
       });
 
       if (bio.available) {
-        const [leaves, holiday] = await Promise.all([
+        const [leaves, holidays] = await Promise.all([
           this.prisma.leaveRequest.findMany({
             where: {
               status: LeaveStatus.APPROVED,
+              isHalfDay: false,
+              shortLeaveDuration: null,
               startDate: { lte: todayUtc },
               endDate: { gte: todayUtc },
             },
             select: { userId: true },
           }),
-          this.prisma.managedHoliday.findFirst({
-            where: { date: todayUtc },
-            select: { id: true },
+          this.prisma.managedHoliday.findMany({
+            where: {
+              date: todayUtc,
+              type: { not: ManagedHolidayType.EVENT },
+            },
+            select: { audience: true },
           }),
         ]);
 
@@ -794,7 +838,9 @@ export class AttendanceService {
             schedules: person.workSchedules,
             isOnApprovedLeave: onLeaveSet.has(person.id),
             isHoliday:
-              Boolean(holiday) ||
+              holidays.some((h) =>
+                holidayMatchesStaffType(h.audience, person.staffType),
+              ) ||
               isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
             isOffDayWorkApproved: approvedOffDays.has(
               `${person.id}|${todayKey}`,

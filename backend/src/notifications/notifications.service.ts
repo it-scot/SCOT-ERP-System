@@ -496,6 +496,8 @@ export class NotificationsService {
       assetId?: string;
       policyDocumentId?: string;
       onboardingCandidateId?: string;
+      staffRequestId?: string;
+      resignationRequestId?: string;
     },
   ) {
     const entityFilters: Prisma.NotificationWhereInput[] = [];
@@ -516,6 +518,10 @@ export class NotificationsService {
       entityFilters.push({
         onboardingCandidateId: target.onboardingCandidateId,
       });
+    if (target.staffRequestId)
+      entityFilters.push({ staffRequestId: target.staffRequestId });
+    if (target.resignationRequestId)
+      entityFilters.push({ resignationRequestId: target.resignationRequestId });
 
     if (entityFilters.length > 0) {
       await this.prisma.notification.updateMany({

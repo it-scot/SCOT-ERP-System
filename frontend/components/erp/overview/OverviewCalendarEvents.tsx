@@ -1,8 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { useCampusCalendar } from "@/hooks/use-staff-requests";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { monthEndKey, monthStartKey, colomboDateKey } from "@/lib/bookings";
+import type { CampusCalendarEvent } from "@/lib/staff-requests";
+
+const EVENT_LABELS: Record<CampusCalendarEvent["kind"], { label: string; badge: string }> = {
+  HR_MEETING: {
+    label: "HR Meeting",
+    badge: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900",
+  },
+  RESIGNATION: {
+    label: "Resignation",
+    badge: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900",
+  },
+  ASSET_HANDOVER: {
+    label: "Asset Handover",
+    badge: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900",
+  },
+  LAST_WORKING_DAY: {
+    label: "Last Working Day",
+    badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900",
+  },
+};
 
 export function OverviewCalendarEvents({ monthDate }: { monthDate?: string }) {
   const actor = useDashboardActor();
@@ -24,20 +45,32 @@ export function OverviewCalendarEvents({ monthDate }: { monthDate?: string }) {
 
   return (
     <ul className="mt-3 space-y-2">
-      {events.map((event) => (
-        <li
-          key={event.id}
-          className="rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 dark:border-border dark:bg-card/80"
-        >
-          <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-            {event.title}
-          </p>
-          <p className="font-sans text-[11px] text-slate-500">
-            {new Date(event.startAt).toLocaleString()} –{" "}
-            {new Date(event.endAt).toLocaleTimeString()}
-          </p>
-        </li>
-      ))}
+      {events.map((event) => {
+        const meta = EVENT_LABELS[event.kind];
+        return (
+          <li key={event.id}>
+            <Link
+              href="/requests"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 transition hover:border-slate-300 hover:shadow-sm dark:border-border dark:bg-card/80 dark:hover:border-slate-600"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {event.title}
+                </p>
+                <p className="font-sans text-[11px] text-slate-500">
+                  {new Date(event.startAt).toLocaleString()} –{" "}
+                  {new Date(event.endAt).toLocaleTimeString()}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${meta.badge}`}
+              >
+                {meta.label}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }

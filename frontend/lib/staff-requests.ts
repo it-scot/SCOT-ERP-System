@@ -158,11 +158,22 @@ export function fetchEligibility(actorUserId: string) {
   return apiGet<Eligibility>("/staff-requests/eligibility", { actorUserId });
 }
 
+export type HrMeetingRecord = {
+  id: string;
+  meetingAt: string;
+  meetingEndAt: string | null;
+  reason: string;
+  location: string;
+  bookingId: string | null;
+  createdAt: string;
+};
+
 export function fetchMyRequests(actorUserId: string) {
-  return apiGet<{ requests: StaffRequestRecord[]; resignation: ResignationRecord | null }>(
-    "/staff-requests/mine",
-    { actorUserId },
-  );
+  return apiGet<{
+    requests: StaffRequestRecord[];
+    resignation: ResignationRecord | null;
+    hrMeetings?: HrMeetingRecord[];
+  }>("/staff-requests/mine", { actorUserId });
 }
 
 export function createStaffRequest(body: {
@@ -216,6 +227,8 @@ export function completeStaffRequest(id: string, actorUserId: string, actorRole:
 export type HrMeetingAvailability = {
   date: string;
   location: string;
+  blockedReason?: string | null;
+  holidayName?: string | null;
   booked: Array<{ start: string; end: string }>;
   slots: Array<{ start: string; end: string; available: boolean }>;
 };
@@ -235,6 +248,10 @@ export function createHrMeeting(body: {
   reason: string;
 }) {
   return apiPost("/staff-requests/hr-meeting", body);
+}
+
+export function cancelHrMeeting(id: string, userId: string, reason: string) {
+  return apiPatch(`/staff-requests/hr-meeting/${id}/cancel`, { userId, reason });
 }
 
 export function submitResignation(body: {

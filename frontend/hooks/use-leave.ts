@@ -329,13 +329,17 @@ export function useApplyLeave(userId: string | null) {
   });
 }
 
-export function useHodPendingLeaves(hodUserId: string | null) {
+export function useHodPendingLeaves(
+  hodUserId: string | null,
+  options?: { refetchInterval?: number | false; staleTime?: number },
+) {
   return useQuery({
     queryKey: leaveKeys.pendingHod(hodUserId ?? ""),
     queryFn: () => fetchHodPendingLeaves(hodUserId!),
     enabled: Boolean(hodUserId),
-    staleTime: 0,
-    refetchInterval: 25_000,
+    staleTime: options?.staleTime ?? 0,
+    refetchInterval:
+      options?.refetchInterval !== undefined ? options.refetchInterval : 25_000,
   });
 }
 

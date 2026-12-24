@@ -122,9 +122,11 @@ export function AdminDepartmentReports() {
   }, [assets]);
 
   const activeAssets = assets.filter((asset) => asset.status !== "RETIRED");
-  const openProcurement = (procurementQuery.data ?? []).filter(
-    (row) => row.status !== "HANDED_OVER" && row.status !== "REJECTED",
-  ).length;
+  const openProcurement = (procurementQuery.data ?? []).filter((row) => {
+    if (row.status === "HANDED_OVER" || row.status === "REJECTED") return false;
+    if (row.category === "NON_IT" && row.status === "PURCHASED") return false;
+    return true;
+  }).length;
 
   const statusDonut = useMemo(() => {
     const total = assets.length || 1;

@@ -8,7 +8,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AnnualLeaveSubmissionService } from './annual-leave-submission.service';
 import {
   FindAnnualSubmissionsQueryDto,
@@ -21,6 +23,7 @@ import {
 } from './dto/annual-leave-submission.dto';
 
 @Controller('leaves/annual-submissions')
+@UseGuards(InternalWriteGuard)
 export class AnnualLeaveSubmissionController {
   constructor(private readonly submissions: AnnualLeaveSubmissionService) {}
 

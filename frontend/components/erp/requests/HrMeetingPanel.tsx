@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Clock3, Handshake, MapPin } from "lucide-react";
+import { AlertTriangle, CalendarDays, Clock3, Handshake, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,10 +30,13 @@ export function HrMeetingPanel({
     actorUserId,
     form.meetingDate || null,
   );
-  const selectedBusy = (availability.data?.booked ?? []).some((slot) => {
-    if (!form.meetingDate || !form.meetingTime || !form.meetingEndTime) return false;
-    return form.meetingTime < slot.end && form.meetingEndTime > slot.start;
-  });
+  const blockedReason = availability.data?.blockedReason ?? null;
+  const selectedBusy =
+    Boolean(blockedReason) ||
+    (availability.data?.booked ?? []).some((slot) => {
+      if (!form.meetingDate || !form.meetingTime || !form.meetingEndTime) return false;
+      return form.meetingTime < slot.end && form.meetingEndTime > slot.start;
+    });
 
   return (
     <div className="space-y-4">
@@ -100,6 +103,11 @@ export function HrMeetingPanel({
           <div className="h-16 animate-pulse rounded-xl bg-muted" />
         ) : availability.isError ? (
           <p className="font-sans text-xs text-rose-600">Could not load Boardroom availability.</p>
+        ) : blockedReason ? (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <span>{blockedReason}</span>
+          </div>
         ) : (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(availability.data?.slots ?? []).map((slot) => (

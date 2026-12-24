@@ -839,6 +839,15 @@ export class ProcurementService {
         procurementRequestId: input.request.id,
         excludeUserId: input.actorId,
       });
+      if (!isNonIt && input.request.requestedById !== input.actorId) {
+        await this.notifications.create({
+          userId: input.request.requestedById,
+          type: NotificationType.PROCUREMENT_COO_APPROVED,
+          title: 'COO approved IT procurement',
+          message: `${base}. Approved by COO — Admin & Logistics can now proceed with purchase.`,
+          procurementRequestId: input.request.id,
+        });
+      }
       return;
     }
 

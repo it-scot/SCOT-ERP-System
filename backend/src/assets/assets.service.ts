@@ -14,7 +14,9 @@ import {
   Prisma,
   RepairStatus,
   Role,
+  TicketStatus,
 } from '@prisma/client';
+import { INACTIVE_EMPLOYMENT_STATUSES } from '../common/exit-cleanup';
 import { formatPersonName } from '../common/person-name';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -382,6 +384,13 @@ export class AssetsService {
             },
             data: { type: nextName },
           });
+          await tx.facilityType.updateMany({
+            where: {
+              category: existing.category,
+              assetType: { equals: existing.name, mode: 'insensitive' },
+            },
+            data: { assetType: nextName },
+          });
         }
 
         return row;
@@ -660,6 +669,16 @@ export class AssetsService {
     const asset = await this.requireAsset(id);
     await this.requireActor(actorUserId);
     this.assertManager(actorRole, asset.category);
+
+    const activeHold = await this.prisma.onboardingAssetHold.findFirst({
+      where: { assetId: id, releasedAt: null, convertedAt: null },
+      select: { id: true },
+    });
+    if (activeHold) {
+      throw new BadRequestException(
+        'Cannot delete an asset held for an onboarding employee. Release the hold first.',
+      );
+    }
 
     if (asset.status !== AssetStatus.AVAILABLE) {
       if (asset.status === AssetStatus.ASSIGNED) {
@@ -1240,40 +1259,143 @@ export class AssetsService {
       return;
     }
 
-    if (status !== RepairStatus.COMPLETED) {
+    if (
+      status !== RepairStatus.COMPLETED &&
+      status !== RepairStatus.CANNOT_REPAIR &&
+      status !== RepairStatus.PENDING
+    ) {
       return;
-    }
-
-    if (repairId) {
-      await tx.assetAssignment.updateMany({
-        where: {
-          repairRecordId: repairId,
-          isTemporary: true,
-          returnedAt: null,
-        },
-        data: { returnedAt: new Date() },
-      });
     }
 
     const asset = await tx.asset.findUnique({
       where: { id: assetId },
-      select: { category: true },
+      select: { category: true, status: true },
     });
     const stockDepartmentId = asset
       ? await this.stockDepartmentId(asset.category)
       : null;
 
-    const active = await tx.assetAssignment.findFirst({
-      where: { assetId, returnedAt: null },
-      select: {
-        id: true,
-        userId: true,
-        departmentId: true,
-        user: { select: { departmentId: true } },
-      },
-    });
+    if (
+      repairId &&
+      (status === RepairStatus.COMPLETED ||
+        status === RepairStatus.CANNOT_REPAIR)
+    ) {
+      const tempLoans = await tx.assetAssignment.findMany({
+        where: {
+          repairRecordId: repairId,
+          isTemporary: true,
+          returnedAt: null,
+        },
+        include: {
+          asset: {
+            select: {
+              id: true,
+              assetCode: true,
+              category: true,
+              status: true,
+            },
+          },
+        },
+      });
+      if (tempLoans.length > 0) {
+        const now = new Date();
+        await tx.assetAssignment.updateMany({
+          where: { id: { in: tempLoans.map((l) => l.id) } },
+          data: { returnedAt: now },
+        });
+        const loanAssetIds = [...new Set(tempLoans.map((l) => l.assetId))];
+        const [otherActiveRows, itStockDeptId, nonItStockDeptId] =
+          await Promise.all([
+            tx.assetAssignment.findMany({
+              where: { assetId: { in: loanAssetIds }, returnedAt: null },
+              select: { assetId: true },
+            }),
+            tempLoans.some((l) => l.asset.category === AssetCategory.IT)
+              ? this.stockDepartmentId(AssetCategory.IT)
+              : Promise.resolve(null),
+            tempLoans.some((l) => l.asset.category === AssetCategory.NON_IT)
+              ? this.stockDepartmentId(AssetCategory.NON_IT)
+              : Promise.resolve(null),
+          ]);
+        const stillAssignedIds = new Set(
+          otherActiveRows.map((row) => row.assetId),
+        );
+        const freedItIds: string[] = [];
+        const freedNonItIds: string[] = [];
+        for (const loan of tempLoans) {
+          if (
+            !stillAssignedIds.has(loan.assetId) &&
+            loan.asset.status !== AssetStatus.RETIRED &&
+            loan.asset.status !== AssetStatus.UNDER_REPAIR
+          ) {
+            if (loan.asset.category === AssetCategory.IT) {
+              freedItIds.push(loan.assetId);
+            } else {
+              freedNonItIds.push(loan.assetId);
+            }
+          }
+        }
+        if (freedItIds.length > 0) {
+          await tx.asset.updateMany({
+            where: { id: { in: [...new Set(freedItIds)] } },
+            data: {
+              status: AssetStatus.AVAILABLE,
+              ...(itStockDeptId ? { currentDepartmentId: itStockDeptId } : {}),
+            },
+          });
+        }
+        if (freedNonItIds.length > 0) {
+          await tx.asset.updateMany({
+            where: { id: { in: [...new Set(freedNonItIds)] } },
+            data: {
+              status: AssetStatus.AVAILABLE,
+              ...(nonItStockDeptId
+                ? { currentDepartmentId: nonItStockDeptId }
+                : {}),
+            },
+          });
+        }
+        await tx.assetMovement.createMany({
+          data: tempLoans.map((loan) => ({
+            assetId: loan.assetId,
+            type: AssetMovementType.RETURNED,
+            description: `Temporary replacement ${loan.asset.assetCode} auto-returned after repair update`,
+            actorId,
+            metadata: {
+              userId: loan.userId,
+              assignmentId: loan.id,
+              repairRecordId: repairId,
+            },
+          })),
+        });
+      }
+    }
 
-    const nextStatus = active ? AssetStatus.ASSIGNED : AssetStatus.AVAILABLE;
+    if (
+      status === RepairStatus.PENDING &&
+      asset?.status !== AssetStatus.UNDER_REPAIR
+    ) {
+      return;
+    }
+
+    const [active, activeHold] = await Promise.all([
+      tx.assetAssignment.findFirst({
+        where: { assetId, returnedAt: null },
+        select: {
+          id: true,
+          userId: true,
+          departmentId: true,
+          user: { select: { departmentId: true } },
+        },
+      }),
+      tx.onboardingAssetHold.findFirst({
+        where: { assetId, releasedAt: null, convertedAt: null },
+        select: { id: true },
+      }),
+    ]);
+
+    const nextStatus =
+      active || activeHold ? AssetStatus.ASSIGNED : AssetStatus.AVAILABLE;
     await tx.asset.update({
       where: { id: assetId },
       data: {
@@ -1289,9 +1411,9 @@ export class AssetsService {
       data: {
         assetId,
         type: AssetMovementType.STATUS_CHANGED,
-        description: `Repair completed; asset set to ${nextStatus}`,
+        description: `Repair ${status.toLowerCase().replace('_', ' ')}; asset set to ${nextStatus}`,
         actorId,
-        metadata: { status: nextStatus },
+        metadata: { status: nextStatus, repairStatus: status },
       },
     });
   }
@@ -1551,6 +1673,17 @@ export class AssetsService {
   private async withConsistentAssignmentStatuses<
     T extends { id: string; status: AssetStatus; assignments: unknown[] },
   >(assets: T[]): Promise<T[]> {
+    if (assets.length === 0) return assets;
+    const heldRows = await this.prisma.onboardingAssetHold.findMany({
+      where: {
+        assetId: { in: assets.map((asset) => asset.id) },
+        releasedAt: null,
+        convertedAt: null,
+      },
+      select: { assetId: true },
+    });
+    const heldIds = new Set(heldRows.map((row) => row.assetId));
+
     const assignedIds: string[] = [];
     const availableIds: string[] = [];
     const synced = assets.map((asset) => {
@@ -1560,7 +1693,8 @@ export class AssetsService {
       ) {
         return asset;
       }
-      const hasActiveAssignment = asset.assignments.length > 0;
+      const hasActiveAssignment =
+        asset.assignments.length > 0 || heldIds.has(asset.id);
       const expected = hasActiveAssignment
         ? AssetStatus.ASSIGNED
         : AssetStatus.AVAILABLE;
@@ -1616,6 +1750,7 @@ export class AssetsService {
       where: { id: userId },
       select: {
         id: true,
+        status: true,
         departmentId: true,
         fullName: true,
         firstName: true,
@@ -1624,6 +1759,11 @@ export class AssetsService {
     });
     if (!user) {
       throw new BadRequestException('Staff member not found');
+    }
+    if (INACTIVE_EMPLOYMENT_STATUSES.includes(user.status)) {
+      throw new BadRequestException(
+        'Cannot assign assets to an exited or inactive staff member',
+      );
     }
     if (!user.departmentId) {
       throw new BadRequestException(
@@ -1669,10 +1809,15 @@ export class AssetsService {
     if (!ticketId) return;
     const ticket = await this.prisma.ticket.findUnique({
       where: { id: ticketId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!ticket) {
       throw new BadRequestException('Linked ticket was not found');
+    }
+    if (ticket.status === TicketStatus.CLOSED) {
+      throw new BadRequestException(
+        'Cannot link a new repair to a closed ticket',
+      );
     }
   }
 }

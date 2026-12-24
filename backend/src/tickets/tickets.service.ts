@@ -34,6 +34,11 @@ import { isQueuedStatus, TicketQueueService } from './ticket-queue';
 const OPENER_ROLES = new Set<Role>([
   Role.EMPLOYEE,
   Role.HOD,
+  Role.DEPUTY_HOD,
+  Role.COO,
+  Role.CEO,
+  Role.CFO,
+  Role.CAO,
   Role.HR,
   Role.ADMIN_LOGISTICS,
 ]);
@@ -152,6 +157,28 @@ const ticketDetailSelect = {
       comment: true,
       createdAt: true,
       submittedById: true,
+    },
+  },
+  repairRecords: {
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+    select: {
+      id: true,
+      status: true,
+      repairType: true,
+      faultDescription: true,
+      asset: { select: { id: true, assetCode: true, name: true, category: true } },
+    },
+  },
+  procurementRequests: {
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      category: true,
+      quantity: true,
     },
   },
 } satisfies Prisma.TicketSelect;

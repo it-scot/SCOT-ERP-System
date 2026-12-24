@@ -13,6 +13,7 @@ const ACTOR_FIELDS = [
   'userId',
   'senderId',
   'createdById',
+  'uploadedById',
 ] as const;
 
 export const RATE_LIMIT_MESSAGE =
@@ -77,6 +78,9 @@ export function isStrictRateLimitedRequest(
   ) {
     return true;
   }
+  if (/\/staff-requests\/[^/]+\/documents$/.test(path) && verb === 'POST') {
+    return true;
+  }
 
   return false;
 }
@@ -103,6 +107,20 @@ export class WriteThrottlerGuard extends ThrottlerGuard {
   }
 
   protected async getTracker(req: Record<string, unknown>): Promise<string> {
+    const actorObj = req.actor as { id?: unknown } | undefined;
+    if (typeof actorObj?.id === 'string' && actorObj.id.trim()) {
+      return `user:${actorObj.id.trim()}`;
+    }
+    const headers = req.headers as
+      | Record<string, string | string[] | undefined>
+      | undefined;
+    const headerVal = headers?.['x-actor-user-id'];
+    const headerActorId = Array.isArray(headerVal)
+      ? headerVal[0]?.trim()
+      : typeof headerVal === 'string'
+        ? headerVal.trim()
+        : undefined;
+    if (headerActorId) return `user:${headerActorId}`;
     const actorId = readActorId(req.body) ?? readActorId(req.query);
     if (actorId) return `user:${actorId}`;
     const ip = typeof req.ip === 'string' && req.ip ? req.ip : 'unknown';

@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { CreateWorkLogDto } from './dto/create-work-log.dto';
 import { DeleteWorkLogQueryDto } from './dto/delete-work-log-query.dto';
 import { FindWorkLogsQueryDto } from './dto/find-work-logs-query.dto';
@@ -17,6 +19,7 @@ import { UpdateWorkLogDto } from './dto/update-work-log.dto';
 import { WorkLogsService } from './work-logs.service';
 
 @Controller('work-logs')
+@UseGuards(InternalWriteGuard)
 export class WorkLogsController {
   constructor(private readonly workLogs: WorkLogsService) {}
 

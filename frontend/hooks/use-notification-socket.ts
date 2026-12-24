@@ -109,13 +109,47 @@ export function useNotificationSocket(userId: string | null) {
       try {
         const item = toNotification(payload);
         if (!item || item.userId !== userId) return;
+        const hadCache = Boolean(
+          queryClient.getQueryData<NotificationList>(notificationKeys.byUser(userId)),
+        );
         queryClient.setQueryData<NotificationList>(notificationKeys.byUser(userId), (current) =>
           current ? prependNotification(current, item) : current,
         );
         toast(item.title, { id: item.id, description: item.message });
-        void queryClient.invalidateQueries({ queryKey: notificationKeys.byUser(userId) });
+        if (!hadCache) {
+          void queryClient.invalidateQueries({ queryKey: notificationKeys.byUser(userId) });
+        }
+        // Refresh only the module affected by this live notification (replaces aggressive polling)
+        if (
+          item.staffRequestId ||
+          item.resignationRequestId ||
+          item.type.startsWith("STAFF_REQUEST_") ||
+          item.type.startsWith("RESIGNATION_") ||
+          item.type.startsWith("HR_MEETING_")
+        ) {
+          void queryClient.invalidateQueries({ queryKey: ["staff-requests"] });
+        } else if (item.type.startsWith("BOOKING_")) {
+          void queryClient.invalidateQueries({ queryKey: ["bookings"] });
+        } else if (item.taskId || item.type.startsWith("TASK_")) {
+          void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+        } else if (item.interDeptRequestId || item.type.startsWith("INTER_DEPT_")) {
+          void queryClient.invalidateQueries({ queryKey: ["inter-dept-requests"] });
+        } else if (item.procurementRequestId || item.type.startsWith("PROCUREMENT_")) {
+          void queryClient.invalidateQueries({ queryKey: ["procurement"] });
+        } else if (item.policyDocumentId || item.type.startsWith("POLICY_")) {
+          void queryClient.invalidateQueries({ queryKey: ["policies"] });
+        } else if (item.onboardingCandidateId || item.type.startsWith("ONBOARDING_")) {
+          void queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+        } else if (
+          item.type.startsWith("OFF_DAY_WORK_") ||
+          item.type.startsWith("ATTENDANCE_")
+        ) {
+          void queryClient.invalidateQueries({ queryKey: ["attendance"] });
+        } else if (item.assetId || item.assetDocumentId || item.type.startsWith("ASSET_")) {
+          void queryClient.invalidateQueries({ queryKey: ["assets"] });
+        }
       } catch {
-        // The 10s poll still refreshes the bell.
+        // Fallback polling / refetch on mount still refreshes the bell.
       }
     };
 

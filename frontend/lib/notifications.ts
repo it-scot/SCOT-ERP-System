@@ -66,7 +66,10 @@ export type NotificationType =
   | "RESIGNATION_ADMIN_HANDOVER"
   | "RESIGNATION_IT_HANDOVER"
   | "RESIGNATION_READY"
-  | "RESIGNATION_COMPLETED";
+  | "RESIGNATION_COMPLETED"
+  | "HR_MEETING_CANCELLED"
+  | "BOOKING_CREATED"
+  | "BOOKING_CANCELLED";
 
 export type AppNotification = {
   id: string;
@@ -136,6 +139,8 @@ export type NotificationEntityTarget = {
   assetId?: string;
   policyDocumentId?: string;
   onboardingCandidateId?: string;
+  staffRequestId?: string;
+  resignationRequestId?: string;
 };
 
 export function markEntityNotificationsRead(
@@ -322,12 +327,25 @@ export function onboardingNotificationHref(candidateId: string | null | undefine
   return `/recruitment?id=${candidateId}`;
 }
 
+export function isBookingNotification(type: NotificationType) {
+  return type === "BOOKING_CREATED" || type === "BOOKING_CANCELLED";
+}
+
+export function isAssetDocumentNotification(type: NotificationType) {
+  return (
+    type === "ASSET_HANDOVER" ||
+    type === "ASSET_RETURN" ||
+    type === "ASSET_CLEARANCE"
+  );
+}
+
 export function isStaffRequestNotification(type: NotificationType) {
   return (
     type === "STAFF_REQUEST_SUBMITTED" ||
     type === "STAFF_REQUEST_COMPLETED" ||
     type === "RESIGNATION_SUBMITTED" ||
     type === "HR_MEETING_REQUESTED" ||
+    type === "HR_MEETING_CANCELLED" ||
     type === "RESIGNATION_WITHDRAWN" ||
     type === "RESIGNATION_CONFIRMED" ||
     type === "RESIGNATION_WORK_HANDOVER" ||
@@ -343,12 +361,17 @@ export function staffRequestNotificationHref(
   view?: string | null,
 ) {
   if (
+    type === "HR_MEETING_REQUESTED" ||
+    type === "HR_MEETING_CANCELLED" ||
+    type === "RESIGNATION_WITHDRAWN"
+  ) {
+    return "/requests";
+  }
+  if (
     (type === "RESIGNATION_SUBMITTED" ||
-      type === "RESIGNATION_WITHDRAWN" ||
       type === "RESIGNATION_CONFIRMED" ||
       type === "RESIGNATION_READY" ||
-      type === "RESIGNATION_COMPLETED" ||
-      type === "HR_MEETING_REQUESTED") &&
+      type === "RESIGNATION_COMPLETED") &&
     (view === "HR" || view === "DI")
   ) {
     return "/recruitment";

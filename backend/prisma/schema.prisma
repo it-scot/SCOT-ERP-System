@@ -222,6 +222,9 @@ enum NotificationType {
   RESIGNATION_IT_HANDOVER
   RESIGNATION_READY
   RESIGNATION_COMPLETED
+  HR_MEETING_CANCELLED
+  BOOKING_CREATED
+  BOOKING_CANCELLED
 }
 
 enum StaffRequestType {
@@ -1632,7 +1635,7 @@ model OnboardingAssetHold {
   assignmentId String?
 
   @@index([candidateId, releasedAt])
-  @@index([assetId, releasedAt])
+  @@index([assetId, releasedAt, convertedAt])
   @@map("onboarding_asset_holds")
 }
 
@@ -1909,6 +1912,7 @@ model HrMeetingRequest {
 
   @@index([userId, meetingAt])
   @@index([hrUserId, meetingAt])
+  @@index([bookingId])
   @@map("hr_meeting_requests")
 }
 

@@ -12,6 +12,7 @@ import {
   TaskPriority,
   TaskStatus,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
 import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { todayInColombo } from '../leave/leave-rules';
@@ -495,17 +496,19 @@ export class TasksService {
       include: taskInclude,
     });
 
-    if (
-      dto.status === TaskStatus.COMPLETED &&
-      updated.assignedById !== actor.id
-    ) {
-      await this.notifications.create({
-        userId: updated.assignedById,
-        type: NotificationType.TASK_COMPLETED,
-        title: 'Task ready for review',
-        message: `${formatPersonName(actor)} marked “${updated.title}” as completed.`,
-        taskId: updated.id,
-      });
+    if (dto.status === TaskStatus.COMPLETED) {
+      const targetHodId =
+        (await findActiveDepartmentHodId(this.prisma, updated.departmentId)) ??
+        updated.assignedById;
+      if (targetHodId !== actor.id) {
+        await this.notifications.create({
+          userId: targetHodId,
+          type: NotificationType.TASK_COMPLETED,
+          title: 'Task ready for review',
+          message: `${formatPersonName(actor)} marked “${updated.title}” as completed.`,
+          taskId: updated.id,
+        });
+      }
     }
 
     return this.serializeWithGroup(updated);
@@ -667,7 +670,7 @@ export class TasksService {
             title: task.title,
             description: task.description,
             assignedToId: extraId,
-            assignedById: task.assignedById,
+            assignedById: hod.id,
             departmentId: task.departmentId,
             dueDate: task.dueDate,
             priority: task.priority,
@@ -740,9 +743,12 @@ export class TasksService {
       },
     });
 
+    const activeHodId =
+      (await findActiveDepartmentHodId(this.prisma, task.departmentId)) ??
+      task.assignedById;
     const notifyIds = new Set<string>();
     if (task.assignedToId !== actor.id) notifyIds.add(task.assignedToId);
-    if (task.assignedById !== actor.id) notifyIds.add(task.assignedById);
+    if (activeHodId !== actor.id) notifyIds.add(activeHodId);
 
     await this.notifications.createMany(
       [...notifyIds].map((userId) => ({
@@ -789,9 +795,12 @@ export class TasksService {
       include: taskInclude,
     });
 
-    if (updated.assignedById !== actor.id) {
+    const targetHodId =
+      (await findActiveDepartmentHodId(this.prisma, updated.departmentId)) ??
+      updated.assignedById;
+    if (targetHodId !== actor.id) {
       await this.notifications.create({
-        userId: updated.assignedById,
+        userId: targetHodId,
         type: NotificationType.TASK_COMMENT,
         title: 'Task attachment added',
         message: `${formatPersonName(actor)} added a file to “${updated.title}”.`,

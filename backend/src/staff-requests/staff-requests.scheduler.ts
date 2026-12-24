@@ -16,9 +16,10 @@ export class StaffRequestsScheduler implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly staffRequests: StaffRequestsService) {}
 
   onModuleInit() {
+    // Poll every 10 minutes instead of every minute to avoid idle DB queries
     this.timer = setInterval(() => {
       void this.tick();
-    }, 60_000);
+    }, 10 * 60_000);
     void this.tick();
   }
 

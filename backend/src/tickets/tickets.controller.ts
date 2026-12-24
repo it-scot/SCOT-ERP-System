@@ -8,7 +8,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AssignTicketDto } from './dto/assign-ticket.dto';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { CreateTicketFeedbackDto } from './dto/create-ticket-feedback.dto';
@@ -24,6 +26,7 @@ import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto';
 import { TicketsService } from './tickets.service';
 
 @Controller('tickets')
+@UseGuards(InternalWriteGuard)
 export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}
 

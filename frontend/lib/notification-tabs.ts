@@ -1,7 +1,9 @@
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
+  isAssetDocumentNotification,
   isAssetWarrantyNotification,
   isAttendanceNotification,
+  isBookingNotification,
   isInterDeptNotification,
   isLeaveApprovalsNotification,
   isLeaveNotification,
@@ -10,6 +12,7 @@ import {
   isProcurementNotification,
   isStaffRequestNotification,
   isTaskNotification,
+  staffRequestNotificationHref,
   type AppNotification,
 } from "@/lib/notifications";
 
@@ -29,9 +32,11 @@ export function notificationTabPath(
   if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
     return "/recruitment";
   }
+  if (isBookingNotification(item.type)) {
+    return "/bookings";
+  }
   if (isStaffRequestNotification(item.type) || item.staffRequestId || item.resignationRequestId) {
-    if ((view === "HR" || view === "DI") && item.resignationRequestId) return "/recruitment";
-    return "/requests";
+    return staffRequestNotificationHref(item.type, view);
   }
   if (isAttendanceNotification(item.type)) return "/attendance";
   if (isTicketNotification(item)) return "/helpdesk";
@@ -39,7 +44,9 @@ export function notificationTabPath(
   if (isInterDeptNotification(item.type) || item.interDeptRequestId) return "/tasks";
 
   if (isLeaveNotification(item.type) || item.leaveRequestId) {
-    if (view === "COO") return "/approvals";
+    if (view === "COO") {
+      return isLeaveApprovalsNotification(item.type) ? "/approvals" : "/leaves";
+    }
     if (view === "HR") return "/leaves/approvals";
     if ((view === "HOD" || view === "EMPLOYEE") && isLeaveApprovalsNotification(item.type)) {
       return "/leaves/approvals";
@@ -58,9 +65,7 @@ export function notificationTabPath(
 
   if (
     isAssetWarrantyNotification(item.type) ||
-    item.type === "ASSET_HANDOVER" ||
-    item.type === "ASSET_RETURN" ||
-    item.type === "ASSET_CLEARANCE" ||
+    isAssetDocumentNotification(item.type) ||
     item.assetId ||
     item.assetDocumentId
   ) {

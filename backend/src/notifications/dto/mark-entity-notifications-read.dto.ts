@@ -56,4 +56,16 @@ export class MarkEntityNotificationsReadDto {
   @MaxLength(64)
   @Matches(ID_PATTERN)
   onboardingCandidateId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(ID_PATTERN)
+  staffRequestId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(ID_PATTERN)
+  resignationRequestId?: string;
 }

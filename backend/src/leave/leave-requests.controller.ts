@@ -8,7 +8,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AddCompOffDto } from './dto/add-comp-off.dto';
 import { ApproveLeaveDto } from './dto/approve-leave.dto';
 import { CancelLeaveRequestDto } from './dto/cancel-leave-request.dto';
@@ -21,6 +23,7 @@ import { RejectLeaveDto } from './dto/reject-leave.dto';
 import { LeaveRequestsService } from './leave-requests.service';
 
 @Controller('leaves')
+@UseGuards(InternalWriteGuard)
 export class LeaveRequestsController {
   constructor(private readonly leaveRequests: LeaveRequestsService) {}
 

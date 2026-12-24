@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { BookingsService } from './bookings.service';
 import { AddLinkedFacilitiesDto } from './dto/add-linked-facilities.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -25,6 +27,7 @@ import { FindPublicBookingsQueryDto } from './dto/find-public-bookings-query.dto
 import { FindMyBookingsQueryDto } from './dto/find-my-bookings-query.dto';
 
 @Controller('bookings')
+@UseGuards(InternalWriteGuard)
 export class BookingsController {
   constructor(private readonly bookings: BookingsService) {}
 

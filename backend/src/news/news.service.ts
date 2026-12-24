@@ -99,8 +99,16 @@ export class NewsService {
     if (!dto.actorUserId || !dto.actorRole) {
       throw new BadRequestException('actorUserId and actorRole are required');
     }
-    await this.assertPublisher(dto.actorUserId, dto.actorRole);
+    const publisher = await this.assertPublisher(dto.actorUserId, dto.actorRole);
     const existing = await this.requireNews(id);
+    if (
+      existing.createdById !== publisher.id &&
+      existing.publisherRole !== publisher.role
+    ) {
+      throw new ForbiddenException(
+        'You can only edit news published by your own role',
+      );
+    }
     const publishedAt = dto.publishedAt ?? this.dateKey(existing.publishedAt);
     const endsAt =
       dto.endsAt === undefined
@@ -142,8 +150,16 @@ export class NewsService {
   }
 
   async remove(id: string, actorRole: Role, actorUserId: string) {
-    await this.assertPublisher(actorUserId, actorRole);
-    await this.requireNews(id);
+    const publisher = await this.assertPublisher(actorUserId, actorRole);
+    const existing = await this.requireNews(id);
+    if (
+      existing.createdById !== publisher.id &&
+      existing.publisherRole !== publisher.role
+    ) {
+      throw new ForbiddenException(
+        'You can only delete news published by your own role',
+      );
+    }
     await this.prisma.campusNews.update({
       where: { id },
       data: { deletedAt: new Date() },

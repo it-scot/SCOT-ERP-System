@@ -19,6 +19,7 @@ import {
 import { AnnualLeaveSubmissionService } from './annual-leave-submission.service';
 import { LeaveRequestsController } from './leave-requests.controller';
 import { LeaveRequestsService } from './leave-requests.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 describe('Annual Leave Submission — Rules & Service', () => {
   describe('defaultAnnualSubmissionDeadline & maxConsecutiveDates', () => {
@@ -583,6 +584,7 @@ describe('Annual Leave Submission — Rules & Service', () => {
         providers: [
           { provide: AnnualLeaveSubmissionService, useValue: { listForHr } },
           { provide: LeaveRequestsService, useValue: { findOne } },
+          { provide: PrismaService, useValue: {} },
         ],
       }).compile();
 

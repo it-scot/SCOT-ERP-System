@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AssetCategory,
@@ -12,14 +13,21 @@ import {
   BookingStatus,
   BookingType,
   EmploymentStatus,
+  HolidayAudience,
+  LeaveStatus,
+  NotificationType,
   Prisma,
   ProjectorReasonType,
   RecurrenceRule,
   Role,
 } from '@prisma/client';
+import { activeResignationLastDays } from '../common/exit-cleanup';
+import { enumerateColomboDateKeys } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
 import { isSystemAdminRole } from '../common/system-admins';
 import { HolidaysService } from '../holidays/holidays.service';
+import { findStatutoryHoliday } from '../hr/holidays';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BookingSlot,
@@ -194,11 +202,12 @@ export class BookingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly holidays: HolidaysService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   /**
    * Facility catalog. `availableQuantity` is the live number of units that can be booked:
-   * AVAILABLE assets of the linked Asset type, or the stored quantity when no type is linked.
+   * AVAILABLE assets of the linked Asset type (excluding active onboarding holds), or the stored quantity when no type is linked.
    */
   async listFacilities() {
     const [facilities, counts] = await Promise.all([
@@ -208,7 +217,10 @@ export class BookingsService {
       }),
       this.prisma.asset.groupBy({
         by: ['category', 'type'],
-        where: { status: AssetStatus.AVAILABLE },
+        where: {
+          status: AssetStatus.AVAILABLE,
+          onboardingHolds: { none: { releasedAt: null, convertedAt: null } },
+        },
         _count: { _all: true },
       }),
     ]);
@@ -256,6 +268,7 @@ export class BookingsService {
         category: facility.category,
         type: facility.assetType,
         status: AssetStatus.AVAILABLE,
+        onboardingHolds: { none: { releasedAt: null, convertedAt: null } },
       },
     });
   }
@@ -516,7 +529,14 @@ export class BookingsService {
   async create(dto: CreateBookingDto) {
     const booker = await this.prisma.user.findUnique({
       where: { id: dto.userId },
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        staffType: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     if (!booker) {
       throw new NotFoundException('User not found');
@@ -591,7 +611,17 @@ export class BookingsService {
       recurring ? (dto.recurrenceRule as RecurrenceRule) : null,
       recurring ? (dto.occurrenceCount as number) : 1,
     );
-    await this.holidays.assertSlotsBookable(slots.map((slot) => slot.start));
+    await this.holidays.assertRangesBookable(slots, booker.staffType);
+    const affectedUserIds = [
+      ...new Set([
+        dto.userId,
+        ...(dto.type === BookingType.CLASSROOM
+          ? (dto.bookedForUserIds ?? [])
+          : []),
+      ]),
+    ];
+    await this.assertNoResignationPastLastDay(affectedUserIds, slots);
+    await this.assertNoApprovedLeaveConflict(affectedUserIds, slots);
     const reason = dto.reason?.trim() || null;
     if (reason && reason.length < 3) {
       throw new BadRequestException('Reason must be at least 3 characters');
@@ -603,6 +633,33 @@ export class BookingsService {
       }
       return this.createFacilityBookings(tx, dto, slots, reason, recurring);
     });
+
+    // Notify booked-for recipients (excluding the booker themselves)
+    if (
+      this.notifications &&
+      dto.type === BookingType.CLASSROOM &&
+      bookings.length > 0
+    ) {
+      const recipients = (dto.bookedForUserIds ?? []).filter(
+        (uid) => uid && uid !== dto.userId,
+      );
+      if (recipients.length > 0) {
+        const firstBooking = bookings[0];
+        const roomLabel = firstBooking.classroom?.name ?? 'a classroom';
+        const bookerName = formatPersonName(booker);
+        const slotSummary = `${formatColombo(firstBooking.startDateTime)} – ${formatColombo(firstBooking.endDateTime)}`;
+        const extraCount =
+          bookings.length > 1 ? ` (+${bookings.length - 1} repeats)` : '';
+        await this.notifications.createMany(
+          [...new Set(recipients)].map((userId) => ({
+            userId,
+            type: NotificationType.BOOKING_CREATED,
+            title: `Booked for you: ${roomLabel}`,
+            message: `${bookerName} booked ${roomLabel} for you on ${slotSummary}${extraCount}.`,
+          })),
+        );
+      }
+    }
 
     return { bookings };
   }
@@ -717,9 +774,25 @@ export class BookingsService {
     const day = colomboDayBounds(date);
     const now = new Date();
 
+    const hrMeetingRows = this.prisma.hrMeetingRequest?.findMany
+      ? await this.prisma.hrMeetingRequest.findMany({
+          where: {
+            bookingId: { not: null },
+            meetingAt: { lt: day.end },
+          },
+          select: { bookingId: true },
+        })
+      : [];
+    const hrMeetingBookingIds = hrMeetingRows
+      .map((row) => row.bookingId)
+      .filter((id): id is string => Boolean(id));
+
     const where: Prisma.BookingWhereInput = {
       type: BookingType.CLASSROOM,
       linkedClassroomBookingId: null,
+      ...(hrMeetingBookingIds.length > 0
+        ? { id: { notIn: hrMeetingBookingIds } }
+        : {}),
       startDateTime: { lt: day.end },
       endDateTime: { gt: day.start },
       classroom: query.building
@@ -779,9 +852,42 @@ export class BookingsService {
       }),
     ]);
 
+    const dateOnly = new Date(`${date}T00:00:00.000Z`);
+    const managedHolidayRows = this.prisma.managedHoliday?.findMany
+      ? await this.prisma.managedHoliday.findMany({
+          where: {
+            date: dateOnly,
+            audience: HolidayAudience.ALL_STAFF,
+          },
+          select: { name: true, type: true, disableBooking: true },
+          orderBy: { name: 'asc' },
+        })
+      : [];
+    const statutory = findStatutoryHoliday(dateOnly);
+    const holidays = [
+      ...managedHolidayRows.map((h) => ({
+        name: h.name,
+        type: h.type,
+        disableBooking: h.disableBooking,
+      })),
+      ...(statutory &&
+      !managedHolidayRows.some(
+        (h) => h.name.toLowerCase() === statutory.name.toLowerCase(),
+      )
+        ? [
+            {
+              name: statutory.name,
+              type: 'STATUTORY',
+              disableBooking: false,
+            },
+          ]
+        : []),
+    ];
+
     return {
       date,
       buildings: buildingRows.map((row) => row.location),
+      holidays,
       items: rows.map((row) => {
         const cancelled = row.status === BookingStatus.CANCELLED;
         return {
@@ -855,7 +961,7 @@ export class BookingsService {
   async cancel(id: string, dto: CancelBookingDto) {
     const actor = await this.prisma.user.findUnique({
       where: { id: dto.actorUserId },
-      select: { id: true },
+      select: { id: true, fullName: true, firstName: true, lastName: true },
     });
     if (!actor) {
       throw new NotFoundException('User not found');
@@ -887,7 +993,14 @@ export class BookingsService {
     }
 
     try {
+      let linkedMeeting: {
+        id: string;
+        userId: string;
+        hrUserId: string;
+        meetingAt: Date;
+      } | null = null;
       const cancelled = await this.prisma.$transaction(async (tx) => {
+        const now = new Date();
         const updated = await tx.booking.update({
           where: { id, status: BookingStatus.CONFIRMED },
           data: {
@@ -908,11 +1021,89 @@ export class BookingsService {
             },
           });
         }
+        // Sync linked HR meeting + campus calendar events if this Boardroom booking belongs to an HR meeting
+        const hrMeeting = await tx.hrMeetingRequest.findFirst({
+          where: { bookingId: id, cancelledAt: null },
+          select: { id: true, userId: true, hrUserId: true, meetingAt: true },
+        });
+        if (hrMeeting) {
+          linkedMeeting = hrMeeting;
+          await tx.hrMeetingRequest.update({
+            where: { id: hrMeeting.id },
+            data: { cancelledAt: now },
+          });
+          await tx.campusCalendarEvent.updateMany({
+            where: {
+              OR: [{ meetingId: hrMeeting.id }, { bookingId: id }],
+              cancelledAt: null,
+            },
+            data: { cancelledAt: now, cancelReason: cancelledReason },
+          });
+        }
         return tx.booking.findUniqueOrThrow({
           where: { id },
           include: bookingInclude,
         });
       });
+
+      if (this.notifications) {
+        const actorName = formatPersonName(actor);
+        const itemLabel =
+          cancelled.classroom?.name ??
+          cancelled.facilityType?.name ??
+          'booking';
+        const slotSummary = `${formatColombo(cancelled.startDateTime)} – ${formatColombo(cancelled.endDateTime)}`;
+        if (linkedMeeting) {
+          const meetingRef = linkedMeeting as {
+            id: string;
+            userId: string;
+            hrUserId: string;
+          };
+          const hrAdmins = await this.prisma.user.findMany({
+            where: {
+              role: Role.HR,
+              status: { notIn: BLOCKED_BOOKER_STATUSES },
+            },
+            select: { id: true },
+          });
+          const targets = [
+            ...new Set([
+              meetingRef.userId,
+              meetingRef.hrUserId,
+              ...hrAdmins.map((u) => u.id),
+            ]),
+          ].filter((uid) => uid !== dto.actorUserId);
+          if (targets.length > 0) {
+            await this.notifications.createMany(
+              targets.map((userId) => ({
+                userId,
+                type: NotificationType.HR_MEETING_CANCELLED,
+                title: 'HR meeting cancelled',
+                message: `${actorName} cancelled the Boardroom HR meeting on ${slotSummary}. Reason: ${cancelledReason}`,
+              })),
+            );
+          }
+        } else {
+          const notifyIds = new Set<string>();
+          if (!isOwner) notifyIds.add(cancelled.userId);
+          for (const entry of cancelled.bookedFor ?? []) {
+            if (entry.user.id !== dto.actorUserId) {
+              notifyIds.add(entry.user.id);
+            }
+          }
+          if (notifyIds.size > 0) {
+            await this.notifications.createMany(
+              [...notifyIds].map((userId) => ({
+                userId,
+                type: NotificationType.BOOKING_CANCELLED,
+                title: `Booking cancelled: ${itemLabel}`,
+                message: `${actorName} cancelled ${itemLabel} (${slotSummary}). Reason: ${cancelledReason}`,
+              })),
+            );
+          }
+        }
+      }
+
       return withBookingDepartment(cancelled);
     } catch (error) {
       if (
@@ -1088,6 +1279,58 @@ export class BookingsService {
       validSiblingIds = siblings.map((row) => row.id);
     }
 
+    // Single range query for all slots (avoids 2*N queries on 52-week recurring bookings)
+    const minStart = slots.reduce(
+      (min, s) => (s.start < min ? s.start : min),
+      slots[0].start,
+    );
+    const maxEnd = slots.reduce(
+      (max, s) => (s.end > max ? s.end : max),
+      slots[0].end,
+    );
+    const existingOverlaps = await tx.booking.findMany({
+      where: {
+        status: BookingStatus.CONFIRMED,
+        ...(validSiblingIds.length > 0
+          ? { id: { notIn: validSiblingIds } }
+          : {}),
+        startDateTime: { lt: maxEnd },
+        endDateTime: { gt: minStart },
+        OR: [
+          { classroomId },
+          { userId: { in: bookedForUserIds } },
+          { bookedFor: { some: { userId: { in: bookedForUserIds } } } },
+        ],
+      },
+      select: {
+        classroomId: true,
+        startDateTime: true,
+        endDateTime: true,
+        userId: true,
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        bookedFor: {
+          where: { userId: { in: bookedForUserIds } },
+          select: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
     for (let index = 0; index < slots.length; index += 1) {
       const slot = slots[index];
       if (siblingOverlapCount(slots, index) > 0) {
@@ -1095,58 +1338,24 @@ export class BookingsService {
           'These repeats overlap each other. Shorten each booking or leave more time between them.',
         );
       }
-      const taken = await tx.booking.count({
-        where: {
-          status: BookingStatus.CONFIRMED,
-          classroomId,
-          startDateTime: { lt: slot.end },
-          endDateTime: { gt: slot.start },
-        },
-      });
-      if (taken > 0) {
+      const roomTaken = existingOverlaps.some(
+        (row) =>
+          row.classroomId === classroomId &&
+          row.startDateTime < slot.end &&
+          row.endDateTime > slot.start,
+      );
+      if (roomTaken) {
         throw new ConflictException(
           `${classroom.name} (${classroom.location}) is already booked ${formatColombo(slot.start)} – ${formatColombo(slot.end)}`,
         );
       }
 
-      const personBusy = await tx.booking.findFirst({
-        where: {
-          status: BookingStatus.CONFIRMED,
-          ...(validSiblingIds.length > 0
-            ? { id: { notIn: validSiblingIds } }
-            : {}),
-          startDateTime: { lt: slot.end },
-          endDateTime: { gt: slot.start },
-          OR: [
-            { userId: { in: bookedForUserIds } },
-            { bookedFor: { some: { userId: { in: bookedForUserIds } } } },
-          ],
-        },
-        select: {
-          userId: true,
-          user: {
-            select: {
-              id: true,
-              fullName: true,
-              firstName: true,
-              lastName: true,
-            },
-          },
-          bookedFor: {
-            where: { userId: { in: bookedForUserIds } },
-            select: {
-              user: {
-                select: {
-                  id: true,
-                  fullName: true,
-                  firstName: true,
-                  lastName: true,
-                },
-              },
-            },
-          },
-        },
-      });
+      const personBusy = existingOverlaps.find(
+        (row) =>
+          row.startDateTime < slot.end &&
+          row.endDateTime > slot.start &&
+          (bookedForUserIds.includes(row.userId) || row.bookedFor.length > 0),
+      );
       if (personBusy) {
         const conflictPerson =
           personBusy.bookedFor[0]?.user ??
@@ -1194,7 +1403,7 @@ export class BookingsService {
   ) {
     const booker = await this.prisma.user.findUnique({
       where: { id: dto.userId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, staffType: true },
     });
     if (!booker) {
       throw new NotFoundException('User not found');
@@ -1244,7 +1453,7 @@ export class BookingsService {
         start: parent.startDateTime,
         end: parent.endDateTime,
       };
-      await this.holidays.assertSlotsBookable([slot.start]);
+      await this.holidays.assertRangesBookable([slot], booker.staffType);
 
       // Lock in a stable order so two requests for the same facilities cannot deadlock.
       const ordered = [...dto.facilities].sort((x, y) =>
@@ -1481,5 +1690,86 @@ export class BookingsService {
       orderBy: { startDateTime: 'asc' },
     });
     return rows.map(withBookingDepartment);
+  }
+
+  /** Reject bookings scheduled after a staff member's active resignation last working day. */
+  private async assertNoResignationPastLastDay(
+    userIds: string[],
+    slots: BookingSlot[],
+  ) {
+    if (userIds.length === 0 || slots.length === 0) return;
+    const lastDays = await activeResignationLastDays(this.prisma, userIds);
+    if (lastDays.size === 0) return;
+    const slotKeys = [
+      ...new Set(
+        slots.flatMap((slot) => enumerateColomboDateKeys(slot.start, slot.end)),
+      ),
+    ];
+    for (const [uid, lastDay] of lastDays.entries()) {
+      const pastDay = slotKeys.find((key) => key > lastDay);
+      if (pastDay) {
+        const user = await this.prisma.user.findUnique({
+          where: { id: uid },
+          select: { fullName: true, firstName: true, lastName: true },
+        });
+        const label = user ? formatPersonName(user) : 'This staff member';
+        throw new BadRequestException(
+          `${label} cannot be booked on ${pastDay} (after last working day ${lastDay}).`,
+        );
+      }
+    }
+  }
+
+  /** Reject bookings when the booker or a Book-for attendee is on approved full-day leave. */
+  private async assertNoApprovedLeaveConflict(
+    userIds: string[],
+    slots: BookingSlot[],
+  ) {
+    if (
+      userIds.length === 0 ||
+      slots.length === 0 ||
+      !this.prisma.leaveRequest?.findMany
+    ) {
+      return;
+    }
+    const slotKeys = [
+      ...new Set(
+        slots.flatMap((slot) => enumerateColomboDateKeys(slot.start, slot.end)),
+      ),
+    ].sort();
+    if (slotKeys.length === 0) return;
+    const minDate = new Date(`${slotKeys[0]}T00:00:00.000Z`);
+    const maxDate = new Date(`${slotKeys[slotKeys.length - 1]}T00:00:00.000Z`);
+
+    const leaves = await this.prisma.leaveRequest.findMany({
+      where: {
+        userId: { in: userIds },
+        status: LeaveStatus.APPROVED,
+        isHalfDay: false,
+        shortLeaveDuration: null,
+        startDate: { lte: maxDate },
+        endDate: { gte: minDate },
+      },
+      select: {
+        userId: true,
+        startDate: true,
+        endDate: true,
+        user: { select: { fullName: true, firstName: true, lastName: true } },
+      },
+    });
+    if (leaves.length === 0) return;
+
+    for (const leave of leaves) {
+      const startKey = leave.startDate.toISOString().slice(0, 10);
+      const endKey = leave.endDate.toISOString().slice(0, 10);
+      const conflictKey = slotKeys.find(
+        (key) => key >= startKey && key <= endKey,
+      );
+      if (conflictKey) {
+        throw new BadRequestException(
+          `${formatPersonName(leave.user)} is on approved leave on ${conflictKey} and cannot be booked.`,
+        );
+      }
+    }
   }
 }

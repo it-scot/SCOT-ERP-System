@@ -137,13 +137,16 @@ export function RequestsWorkspace() {
     isStaff && resignOpen && resignStep === "meeting" ? userId : null,
     meetingForm.meetingDate || null,
   );
-  const meetingBusy = (meetingAvailability.data?.booked ?? []).some(
-    (slot) =>
-      Boolean(meetingForm.meetingTime) &&
-      Boolean(meetingForm.meetingEndTime) &&
-      meetingForm.meetingTime < slot.end &&
-      meetingForm.meetingEndTime > slot.start,
-  );
+  const meetingBlockedReason = meetingAvailability.data?.blockedReason ?? null;
+  const meetingBusy =
+    Boolean(meetingBlockedReason) ||
+    (meetingAvailability.data?.booked ?? []).some(
+      (slot) =>
+        Boolean(meetingForm.meetingTime) &&
+        Boolean(meetingForm.meetingEndTime) &&
+        meetingForm.meetingTime < slot.end &&
+        meetingForm.meetingEndTime > slot.start,
+    );
 
   const teamRows = useMemo(
     () => (resignations.data ?? []).filter((row) => row.userId !== userId && row.status !== "WITHDRAWN"),
@@ -548,6 +551,10 @@ export function RequestsWorkspace() {
                   }
                   className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
                   onClick={async () => {
+                    if (meetingBlockedReason) {
+                      toast.error(meetingBlockedReason);
+                      return;
+                    }
                     if (meetingBusy) {
                       toast.error("That Boardroom time is already booked");
                       return;

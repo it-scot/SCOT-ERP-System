@@ -216,7 +216,17 @@ export function formatQueuePosition(ticket: Pick<TicketListItem, "queueNumber" |
 }
 
 export function canRaiseTicket(role: Role) {
-  return role === "EMPLOYEE" || role === "HOD" || role === "HR" || role === "ADMIN_LOGISTICS";
+  return (
+    role === "EMPLOYEE" ||
+    role === "HOD" ||
+    role === "DEPUTY_HOD" ||
+    role === "COO" ||
+    role === "CEO" ||
+    role === "CFO" ||
+    role === "CAO" ||
+    role === "HR" ||
+    role === "ADMIN_LOGISTICS"
+  );
 }
 
 export function raiserDepartment(ticket: Pick<TicketListItem, "createdBy">) {

@@ -20,8 +20,10 @@ import {
   attendanceNotificationHref,
   helpdeskTicketHref,
   interDeptNotificationHref,
+  isAssetDocumentNotification,
   isAssetWarrantyNotification,
   isAttendanceNotification,
+  isBookingNotification,
   isFeedbackNotification,
   isInterDeptNotification,
   isLeaveNotification,
@@ -198,9 +200,31 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       router.push(policyNotificationHref(item.policyDocumentId, role));
                       return;
                     }
+                    if (isBookingNotification(item.type)) {
+                      router.push("/bookings");
+                      return;
+                    }
                     if (isAssetWarrantyNotification(item.type)) {
+                      const role = actor.user?.role ?? null;
+                      if (role === "ADMIN_LOGISTICS") {
+                        setView("ADMIN_LOGISTICS");
+                        router.push(
+                          item.assetId
+                            ? `/inventory?asset=${encodeURIComponent(item.assetId)}`
+                            : "/inventory",
+                        );
+                        return;
+                      }
                       setView("DI");
                       router.push(assetWarrantyNotificationHref(item.assetId));
+                      return;
+                    }
+                    if (item.assetDocumentId || isAssetDocumentNotification(item.type)) {
+                      if (view === "DI") router.push("/assets");
+                      else if (view === "ADMIN_LOGISTICS") router.push("/inventory");
+                      else if (view === "HR") router.push("/staff");
+                      else if (view === "COO") router.push("/my-assets");
+                      else router.push("/profile?tab=assets");
                       return;
                     }
                     if (isAttendanceNotification(item.type)) {

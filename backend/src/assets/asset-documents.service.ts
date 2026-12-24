@@ -9,11 +9,13 @@ import {
   AssetCondition,
   AssetDocumentStatus,
   AssetDocumentType,
+  AssetMovementType,
   AssetStatus,
   NotificationType,
   Prisma,
   Role,
 } from '@prisma/client';
+import { INACTIVE_EMPLOYMENT_STATUSES } from '../common/exit-cleanup';
 import { formatPersonName } from '../common/person-name';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -115,6 +117,24 @@ export class AssetDocumentsService {
     let assignmentIds: string[] | null = null;
 
     if (dto.type === AssetDocumentType.HANDOVER) {
+      if (INACTIVE_EMPLOYMENT_STATUSES.includes(employee.status)) {
+        throw new BadRequestException(
+          'Cannot prepare a handover for an exited or inactive staff member',
+        );
+      }
+      const heldAssets = await this.prisma.onboardingAssetHold.findMany({
+        where: {
+          assetId: { in: assetIds },
+          releasedAt: null,
+          convertedAt: null,
+        },
+        select: { asset: { select: { assetCode: true } } },
+      });
+      if (heldAssets.length > 0) {
+        throw new BadRequestException(
+          `${heldAssets[0].asset.assetCode} is held for an onboarding employee and cannot be handed over`,
+        );
+      }
       for (const asset of assets) {
         if (asset.status !== AssetStatus.AVAILABLE) {
           throw new BadRequestException(
@@ -223,47 +243,44 @@ export class AssetDocumentsService {
     const assignmentIds = asStringArray(document.assignmentIds);
     const conditionsMap = asConditionsMap(document.conditions);
 
-    if (document.type === AssetDocumentType.HANDOVER) {
-      for (const assetId of assetIds) {
-        await this.assignToEmployee({
-          assetId,
+    const confirmed = await this.prisma.$transaction(async (tx) => {
+      if (document.type === AssetDocumentType.HANDOVER) {
+        await this.assignBatch(tx, {
+          assetIds,
           userId: document.employeeId,
           actorUserId: dto.actorUserId,
           actorRole: dto.actorRole,
           notes: document.notes,
-          condition: conditionsMap[assetId],
+          conditionsMap,
+          documentId: document.id,
+          documentNo: document.documentNo,
         });
-      }
-    } else {
-      if (!assignmentIds.length) {
-        throw new BadRequestException('No assignments linked to this document');
-      }
-      const assignments = await this.prisma.assetAssignment.findMany({
-        where: { id: { in: assignmentIds } },
-        select: { id: true, assetId: true },
-      });
-      const assignmentAsset = new Map(
-        assignments.map((row) => [row.id, row.assetId]),
-      );
-      for (const assignmentId of assignmentIds) {
-        const assetId = assignmentAsset.get(assignmentId);
-        await this.returnOne({
-          assignmentId,
+      } else {
+        if (!assignmentIds.length) {
+          throw new BadRequestException(
+            'No assignments linked to this document',
+          );
+        }
+        await this.returnBatch(tx, {
+          assignmentIds,
+          category: document.category,
           actorUserId: dto.actorUserId,
           actorRole: dto.actorRole,
           notes: document.notes,
-          condition: assetId ? conditionsMap[assetId] : undefined,
+          conditionsMap,
+          documentId: document.id,
+          documentNo: document.documentNo,
         });
       }
-    }
 
-    const confirmed = await this.prisma.assetDocument.update({
-      where: { id },
-      data: {
-        status: AssetDocumentStatus.CONFIRMED,
-        confirmedAt: new Date(),
-      },
-      select: documentSelect,
+      return tx.assetDocument.update({
+        where: { id },
+        data: {
+          status: AssetDocumentStatus.CONFIRMED,
+          confirmedAt: new Date(),
+        },
+        select: documentSelect,
+      });
     });
 
     if (document.type === AssetDocumentType.CLEARANCE) {
@@ -352,126 +369,244 @@ export class AssetDocumentsService {
     return `${prefix}${String(seq).padStart(3, '0')}`;
   }
 
-  private async assignToEmployee(input: {
-    assetId: string;
-    userId: string;
-    actorUserId: string;
-    actorRole: Role;
-    notes?: string | null;
-    condition?: AssetCondition;
-  }) {
-    const asset = await this.prisma.asset.findUnique({
-      where: { id: input.assetId },
-      select: { id: true, assetCode: true, category: true, status: true },
-    });
-    if (!asset) {
-      throw new BadRequestException('Asset not found');
-    }
-    this.assertManager(input.actorRole, asset.category);
-    if (asset.status !== AssetStatus.AVAILABLE) {
+  private async assignBatch(
+    tx: Prisma.TransactionClient,
+    input: {
+      assetIds: string[];
+      userId: string;
+      actorUserId: string;
+      actorRole: Role;
+      notes?: string | null;
+      conditionsMap: Record<string, AssetCondition>;
+      documentId: string;
+      documentNo: string;
+    },
+  ) {
+    if (input.assetIds.length === 0) return;
+    const [employee, assets, activeHolds, activeAssignments] =
+      await Promise.all([
+        this.requireEmployee(input.userId),
+        tx.asset.findMany({
+          where: { id: { in: input.assetIds } },
+          select: { id: true, assetCode: true, category: true, status: true },
+        }),
+        tx.onboardingAssetHold.findMany({
+          where: {
+            assetId: { in: input.assetIds },
+            releasedAt: null,
+            convertedAt: null,
+          },
+          select: { assetId: true },
+        }),
+        tx.assetAssignment.findMany({
+          where: { assetId: { in: input.assetIds }, returnedAt: null },
+          select: { assetId: true },
+        }),
+      ]);
+
+    if (INACTIVE_EMPLOYMENT_STATUSES.includes(employee.status)) {
       throw new BadRequestException(
-        `${asset.assetCode} is no longer available — refresh and try again`,
+        'Cannot assign assets to an exited or inactive staff member',
       );
     }
-    const active = await this.prisma.assetAssignment.findFirst({
-      where: { assetId: asset.id, returnedAt: null },
-      select: { id: true },
-    });
-    if (active) {
-      throw new BadRequestException(
-        `${asset.assetCode} already has an active assignment`,
-      );
+
+    const assetById = new Map(assets.map((row) => [row.id, row]));
+    const heldIds = new Set(activeHolds.map((row) => row.assetId));
+    const assignedIds = new Set(activeAssignments.map((row) => row.assetId));
+
+    for (const assetId of input.assetIds) {
+      const asset = assetById.get(assetId);
+      if (!asset) throw new BadRequestException('Asset not found');
+      this.assertManager(input.actorRole, asset.category);
+      if (asset.status !== AssetStatus.AVAILABLE) {
+        throw new BadRequestException(
+          `${asset.assetCode} is no longer available — refresh and try again`,
+        );
+      }
+      if (heldIds.has(asset.id)) {
+        throw new BadRequestException(
+          `${asset.assetCode} is held for an onboarding employee`,
+        );
+      }
+      if (assignedIds.has(asset.id)) {
+        throw new BadRequestException(
+          `${asset.assetCode} already has an active assignment`,
+        );
+      }
     }
-    const employee = await this.requireEmployee(input.userId);
-    await this.prisma.$transaction([
-      this.prisma.assetAssignment.create({
-        data: {
-          assetId: asset.id,
-          userId: employee.id,
-          assignedById: input.actorUserId,
-          notes: input.notes?.trim() || null,
-        },
-      }),
-      this.prisma.asset.update({
-        where: { id: asset.id },
+
+    const trimmedNotes = input.notes?.trim() || null;
+    await tx.assetAssignment.createMany({
+      data: input.assetIds.map((assetId) => ({
+        assetId,
+        userId: employee.id,
+        assignedById: input.actorUserId,
+        notes: trimmedNotes,
+      })),
+    });
+
+    // Group asset updates by condition so common cases stay O(1) updateMany calls
+    const byCondition = new Map<AssetCondition | 'UNCHANGED', string[]>();
+    for (const assetId of input.assetIds) {
+      const key = input.conditionsMap[assetId] ?? 'UNCHANGED';
+      const bucket = byCondition.get(key) ?? [];
+      bucket.push(assetId);
+      byCondition.set(key, bucket);
+    }
+    for (const [condKey, ids] of byCondition.entries()) {
+      await tx.asset.updateMany({
+        where: { id: { in: ids } },
         data: {
           status: AssetStatus.ASSIGNED,
           currentDepartmentId: employee.departmentId,
-          ...(input.condition ? { condition: input.condition } : {}),
+          ...(condKey !== 'UNCHANGED' ? { condition: condKey } : {}),
         },
+      });
+    }
+
+    const employeeName = formatPersonName(employee);
+    await tx.assetMovement.createMany({
+      data: input.assetIds.map((assetId) => {
+        const asset = assetById.get(assetId)!;
+        return {
+          assetId,
+          type: AssetMovementType.ASSIGNED,
+          description: `Assigned ${asset.assetCode} to ${employeeName} (${input.documentNo})`,
+          actorId: input.actorUserId,
+          metadata: {
+            userId: employee.id,
+            documentId: input.documentId,
+            documentNo: input.documentNo,
+          },
+        };
       }),
-    ]);
+    });
   }
 
-  private async returnOne(input: {
-    assignmentId: string;
-    actorUserId: string;
-    actorRole: Role;
-    notes?: string | null;
-    condition?: AssetCondition;
-  }) {
-    const assignment = await this.prisma.assetAssignment.findUnique({
-      where: { id: input.assignmentId },
-      include: {
-        asset: {
-          select: { id: true, assetCode: true, category: true, status: true },
+  private async returnBatch(
+    tx: Prisma.TransactionClient,
+    input: {
+      assignmentIds: string[];
+      category: AssetCategory;
+      actorUserId: string;
+      actorRole: Role;
+      notes?: string | null;
+      conditionsMap: Record<string, AssetCondition>;
+      documentId: string;
+      documentNo: string;
+    },
+  ) {
+    this.assertManager(input.actorRole, input.category);
+    const [assignments, stockDepartmentId] = await Promise.all([
+      tx.assetAssignment.findMany({
+        where: { id: { in: input.assignmentIds } },
+        include: {
+          asset: {
+            select: { id: true, assetCode: true, category: true, status: true },
+          },
         },
+      }),
+      this.stockDepartmentId(input.category),
+    ]);
+
+    if (assignments.length !== input.assignmentIds.length) {
+      throw new BadRequestException('One or more assignments were not found');
+    }
+    const open = assignments.filter((row) => !row.returnedAt);
+    if (open.length === 0) return;
+
+    for (const row of open) {
+      this.assertManager(input.actorRole, row.asset.category);
+    }
+
+    const now = new Date();
+    const trimmedNotes = input.notes?.trim() || null;
+    await tx.assetAssignment.updateMany({
+      where: { id: { in: open.map((row) => row.id) }, returnedAt: null },
+      data: {
+        returnedAt: now,
+        ...(trimmedNotes ? { notes: trimmedNotes } : {}),
       },
     });
-    if (!assignment) {
-      throw new BadRequestException('Assignment not found');
-    }
-    if (assignment.returnedAt) {
-      return;
-    }
-    this.assertManager(input.actorRole, assignment.asset.category);
-    const stockDepartmentId = await this.stockDepartmentId(
-      assignment.asset.category,
-    );
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.assetAssignment.update({
-        where: { id: assignment.id },
-        data: {
-          returnedAt: new Date(),
-          notes: input.notes?.trim() || assignment.notes,
-        },
-      });
-      const stillActive = await tx.assetAssignment.findFirst({
-        where: { assetId: assignment.assetId, returnedAt: null },
-        select: {
-          departmentId: true,
-          user: { select: { departmentId: true } },
-        },
-      });
-      if (!stillActive) {
-        await tx.asset.update({
-          where: { id: assignment.assetId },
-          data: {
-            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
-            assignment.asset.status !== AssetStatus.RETIRED
-              ? { status: AssetStatus.AVAILABLE }
-              : {}),
-            currentDepartmentId: stockDepartmentId,
-            ...(input.condition ? { condition: input.condition } : {}),
-          },
-        });
+    const assetIds = [...new Set(open.map((row) => row.assetId))];
+    const stillActiveRows = await tx.assetAssignment.findMany({
+      where: { assetId: { in: assetIds }, returnedAt: null },
+      select: {
+        assetId: true,
+        departmentId: true,
+        user: { select: { departmentId: true } },
+      },
+    });
+    const stillActiveByAsset = new Map<string, string | null>();
+    for (const row of stillActiveRows) {
+      if (!stillActiveByAsset.has(row.assetId)) {
+        stillActiveByAsset.set(
+          row.assetId,
+          row.departmentId ?? row.user?.departmentId ?? stockDepartmentId,
+        );
+      }
+    }
+
+    const assetById = new Map(open.map((row) => [row.assetId, row.asset]));
+    // Group updates by (status, dept, condition) to stay batched
+    const updateGroups = new Map<
+      string,
+      {
+        data: Prisma.AssetUncheckedUpdateManyInput;
+        ids: string[];
+      }
+    >();
+    for (const assetId of assetIds) {
+      const asset = assetById.get(assetId)!;
+      const hasOtherActive = stillActiveByAsset.has(assetId);
+      const nextDept = hasOtherActive
+        ? stillActiveByAsset.get(assetId)!
+        : stockDepartmentId;
+      const keepStatus =
+        asset.status === AssetStatus.UNDER_REPAIR ||
+        asset.status === AssetStatus.RETIRED;
+      const nextStatus = keepStatus
+        ? undefined
+        : hasOtherActive
+          ? AssetStatus.ASSIGNED
+          : AssetStatus.AVAILABLE;
+      const nextCond = input.conditionsMap[assetId];
+      const key = `${nextStatus ?? 'KEEP'}|${nextDept ?? ''}|${nextCond ?? 'KEEP'}`;
+      const existingGroup = updateGroups.get(key);
+      if (existingGroup) {
+        existingGroup.ids.push(assetId);
       } else {
-        await tx.asset.update({
-          where: { id: assignment.assetId },
+        updateGroups.set(key, {
+          ids: [assetId],
           data: {
-            ...(assignment.asset.status !== AssetStatus.UNDER_REPAIR &&
-            assignment.asset.status !== AssetStatus.RETIRED
-              ? { status: AssetStatus.ASSIGNED }
-              : {}),
-            currentDepartmentId:
-              stillActive.departmentId ??
-              stillActive.user?.departmentId ??
-              stockDepartmentId,
-            ...(input.condition ? { condition: input.condition } : {}),
+            ...(nextStatus ? { status: nextStatus } : {}),
+            currentDepartmentId: nextDept,
+            ...(nextCond ? { condition: nextCond } : {}),
           },
         });
       }
+    }
+    for (const group of updateGroups.values()) {
+      await tx.asset.updateMany({
+        where: { id: { in: group.ids } },
+        data: group.data,
+      });
+    }
+
+    await tx.assetMovement.createMany({
+      data: open.map((assignment) => ({
+        assetId: assignment.assetId,
+        type: AssetMovementType.RETURNED,
+        description: `Returned ${assignment.asset.assetCode} (${input.documentNo})`,
+        actorId: input.actorUserId,
+        metadata: {
+          userId: assignment.userId,
+          assignmentId: assignment.id,
+          documentId: input.documentId,
+          documentNo: input.documentNo,
+        },
+      })),
     });
   }
 
@@ -536,6 +671,7 @@ export class AssetDocumentsService {
       where: { id: userId },
       select: {
         id: true,
+        status: true,
         fullName: true,
         firstName: true,
         lastName: true,

@@ -84,13 +84,11 @@ export function OverviewBookingCalendar() {
     return rows.sort((a, b) => a.startDateTime.localeCompare(b.startDateTime));
   }, [mineQuery.data, monthFrom, monthTo, userId]);
 
-  /** Company / campus holidays only (purple). Public holidays come from Sri Lanka static list (amber). */
+  /** All visible HR-managed campus holidays (statutory, public, company, event). */
   const companyHolidays = useMemo(
     () =>
-      (managedHolidaysQuery.data ?? []).filter(
-        (holiday) =>
-          (holiday.type === "COMPANY_DECLARED" || holiday.type === "EVENT") &&
-          isHolidayVisibleForStaff(holiday, user),
+      (managedHolidaysQuery.data ?? []).filter((holiday) =>
+        isHolidayVisibleForStaff(holiday, user),
       ),
     [managedHolidaysQuery.data, user],
   );

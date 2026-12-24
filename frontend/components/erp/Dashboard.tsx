@@ -195,7 +195,14 @@ export function Dashboard() {
   const ot = getOtCycle(mins, shiftEndMins);
   const overtime = ot.overtimeMins;
   const notificationsQuery = useNotifications(user?.role === "HOD" ? user.id : null);
-  const hodAlerts = (notificationsQuery.data?.items ?? []).slice(0, 4);
+  const hodAlerts = (notificationsQuery.data?.items ?? [])
+    .filter(
+      (item) =>
+        Boolean(item.ticketId) ||
+        item.type.startsWith("TICKET_") ||
+        item.type.startsWith("QUEUE_"),
+    )
+    .slice(0, 4);
   const myTasks = useMyTasks(
     view === "EMPLOYEE" || view === "COO" ? (user?.id ?? null) : null,
   );

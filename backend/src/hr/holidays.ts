@@ -155,6 +155,12 @@ export function isStatutoryHoliday(date: Date): boolean {
   return HOLIDAY_BY_DATE.has(toDateKey(date));
 }
 
+export function findStatutoryHoliday(
+  date: Date,
+): StatutoryHolidayEntry | null {
+  return HOLIDAY_BY_DATE.get(toDateKey(date)) ?? null;
+}
+
 export function statutoryHolidaysForYear(
   year: number,
 ): StatutoryHolidayEntry[] {

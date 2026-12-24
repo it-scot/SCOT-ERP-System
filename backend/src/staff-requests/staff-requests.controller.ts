@@ -8,8 +8,10 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { AssetCategory } from '@prisma/client';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { ActorQueryDto } from './dto/actor-query.dto';
 import { CalendarQueryDto } from './dto/calendar-query.dto';
 import { CompleteStaffRequestDto } from './dto/complete-staff-request.dto';
@@ -27,6 +29,7 @@ import { WithdrawResignationDto } from './dto/withdraw-resignation.dto';
 import { StaffRequestsService } from './staff-requests.service';
 
 @Controller('staff-requests')
+@UseGuards(InternalWriteGuard)
 export class StaffRequestsController {
   constructor(private readonly staffRequests: StaffRequestsService) {}
 
@@ -98,6 +101,14 @@ export class StaffRequestsController {
   @HttpCode(HttpStatus.CREATED)
   hrMeeting(@Body() dto: CreateHrMeetingDto) {
     return this.staffRequests.createHrMeeting(dto);
+  }
+
+  @Patch('hr-meeting/:id/cancel')
+  cancelHrMeeting(
+    @Param('id') id: string,
+    @Body() dto: WithdrawResignationDto,
+  ) {
+    return this.staffRequests.cancelHrMeeting(id, dto);
   }
 
   @Post('resignations')

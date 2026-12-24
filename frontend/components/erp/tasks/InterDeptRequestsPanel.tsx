@@ -125,10 +125,20 @@ export function InterDeptRequestsPanel({
 
   const selectedRole = useMemo(() => {
     if (!selected) return "assignee" as const;
-    if (selected.fromHodId === userId) return "requester" as const;
-    if (selected.toHodId === userId) return "receiver" as const;
+    if (
+      selected.fromHodId === userId ||
+      (isHod && departmentId && selected.fromDepartmentId === departmentId)
+    ) {
+      return "requester" as const;
+    }
+    if (
+      selected.toHodId === userId ||
+      (isHod && departmentId && selected.toDepartmentId === departmentId)
+    ) {
+      return "receiver" as const;
+    }
     return "assignee" as const;
-  }, [selected, userId]);
+  }, [departmentId, isHod, selected, userId]);
 
   const fetching = Boolean(listQuery.isFetching && !listQuery.isLoading);
 

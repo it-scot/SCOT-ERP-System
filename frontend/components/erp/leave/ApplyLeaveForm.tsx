@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
 import { useApplyLeave, useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useManagedHolidays } from "@/hooks/use-managed-holidays";
+import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
 import { useSettings } from "@/hooks/use-settings";
 import { assertTicketAttachmentFile, TICKET_ATTACHMENT_ACCEPT } from "@/lib/files";
 import {
@@ -59,13 +61,22 @@ export function ApplyLeaveForm({
   const requestsQuery = useMyLeaveRequests(userId);
   const apply = useApplyLeave(userId);
   const settingsQuery = useSettings();
+  const actor = useDashboardActor();
   const managedHolidaysQuery = useManagedHolidays({
     from: `${year}-01-01`,
     to: `${year + 1}-12-31`,
   });
   const managedHolidayKeys = useMemo(
-    () => new Set((managedHolidaysQuery.data ?? []).map((h) => h.date.slice(0, 10))),
-    [managedHolidaysQuery.data],
+    () =>
+      new Set(
+        (managedHolidaysQuery.data ?? [])
+          .filter(
+            (h) =>
+              h.type !== "EVENT" && isHolidayVisibleForStaff(h, actor.user),
+          )
+          .map((h) => h.date.slice(0, 10)),
+      ),
+    [actor.user, managedHolidaysQuery.data],
   );
 
   const casualRemaining = balancesQuery.data
