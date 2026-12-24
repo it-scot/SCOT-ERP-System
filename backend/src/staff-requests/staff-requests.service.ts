@@ -23,7 +23,7 @@ import {
   StaffRequestType,
 } from '@prisma/client';
 import { formatPersonName, personNameSelect } from '../common/person-name';
-import { assertUpload } from '../files/file-policy';
+import { assertUpload, withDocumentDataUrlMime } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -38,6 +38,7 @@ import { UploadStaffRequestDocumentDto } from './dto/upload-staff-request-docume
 import { WithdrawResignationDto } from './dto/withdraw-resignation.dto';
 import {
   BOARDROOM_NAME,
+  HR_ADMIN_EMAIL,
   HR_MANAGER_EMAIL,
   INACTIVE_STATUSES,
   MEETING_DURATION_MINUTES,
@@ -237,8 +238,8 @@ export class StaffRequestsService {
     if (!request) throw new NotFoundException('Request not found');
 
     const limits = await this.settings.get();
-    const fileUrl = dto.fileUrl.trim();
     const fileName = dto.fileName.trim();
+    const fileUrl = withDocumentDataUrlMime(dto.fileUrl.trim(), fileName);
     await assertUpload({
       kind: 'document',
       fileName,
@@ -348,26 +349,41 @@ export class StaffRequestsService {
   }
 
   async createHrMeeting(dto: CreateHrMeetingDto) {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dto.meetingTime)) {
-      throw new BadRequestException('Choose a valid meeting time');
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!timePattern.test(dto.meetingTime) || !timePattern.test(dto.meetingEndTime)) {
+      throw new BadRequestException('Choose a valid meeting start and end time');
     }
     const meetingHour = Number(dto.meetingTime.slice(0, 2));
     if (meetingHour < 8 || meetingHour >= 18) {
       throw new BadRequestException(
-        'HR meetings must be between 08:00 and 18:00',
+        'HR meetings must start between 08:00 and 18:00',
       );
+    }
+    if (dto.meetingEndTime <= dto.meetingTime) {
+      throw new BadRequestException('Meeting end time must be after the start time');
+    }
+    if (dto.meetingEndTime > '18:00') {
+      throw new BadRequestException('HR meetings must end by 18:00');
     }
     const start = colomboDateTime(
       dto.meetingDate.slice(0, 10),
       dto.meetingTime,
     );
-    if (Number.isNaN(start.getTime()) || start.getTime() <= Date.now()) {
+    const end = colomboDateTime(
+      dto.meetingDate.slice(0, 10),
+      dto.meetingEndTime,
+    );
+    if (
+      Number.isNaN(start.getTime()) ||
+      Number.isNaN(end.getTime()) ||
+      start.getTime() <= Date.now()
+    ) {
       throw new BadRequestException('Choose a future meeting date and time');
     }
-    const end = new Date(start.getTime() + MEETING_DURATION_MINUTES * 60_000);
-    const [employee, hrUser, classroom] = await Promise.all([
+    const [employee, hrUser, hrAdmin, classroom] = await Promise.all([
       this.requireActiveStaff(dto.userId),
       this.resolveHrManager(),
+      this.resolveHrAdmin(),
       this.prisma.classroom.findFirst({
         where: {
           name: { equals: BOARDROOM_NAME, mode: 'insensitive' },
@@ -381,6 +397,13 @@ export class StaffRequestsService {
         'Boardroom is not available in the classroom catalog',
       );
     }
+    const attendeeIds = [
+      ...new Set(
+        [employee.id, hrUser.id, hrAdmin?.id].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    ];
 
     const meeting = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM classrooms WHERE id = ${classroom.id} FOR UPDATE`;
@@ -405,12 +428,12 @@ export class StaffRequestsService {
           userId: employee.id,
           startDateTime: start,
           endDateTime: end,
-          seatCount: 2,
+          seatCount: attendeeIds.length,
           reasonType: BookingReasonType.OTHER,
           reason: 'HR resignation discussion',
           specialNote: dto.reason.trim(),
           bookedFor: {
-            create: [{ userId: employee.id }, { userId: hrUser.id }],
+            create: attendeeIds.map((userId) => ({ userId })),
           },
         },
       });
@@ -419,6 +442,7 @@ export class StaffRequestsService {
           userId: employee.id,
           hrUserId: hrUser.id,
           meetingAt: start,
+          meetingEndAt: end,
           reason: dto.reason.trim(),
           location: classroom.name,
           bookingId: booking.id,
@@ -432,7 +456,7 @@ export class StaffRequestsService {
         bookingId: booking.id,
       };
       await tx.campusCalendarEvent.createMany({
-        data: [employee.id, hrUser.id].map((userId) => ({
+        data: attendeeIds.map((userId) => ({
           userId,
           meetingId: created.id,
           bookingId: booking.id,
@@ -446,12 +470,19 @@ export class StaffRequestsService {
       return created;
     });
 
-    await this.notifications.create({
-      userId: hrUser.id,
-      type: NotificationType.HR_MEETING_REQUESTED,
-      title: 'HR meeting requested',
-      message: `${formatPersonName(employee)} asked to meet on ${dto.meetingDate.slice(0, 10)} at ${dto.meetingTime} in the Boardroom.`,
-    });
+    const notifyIds = [
+      ...new Set(
+        [hrUser.id, hrAdmin?.id].filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    await this.notifications.createMany(
+      notifyIds.map((userId) => ({
+        userId,
+        type: NotificationType.HR_MEETING_REQUESTED,
+        title: 'HR meeting requested',
+        message: `${formatPersonName(employee)} asked to meet on ${dto.meetingDate.slice(0, 10)} from ${dto.meetingTime} to ${dto.meetingEndTime} in the Boardroom.`,
+      })),
+    );
     return meeting;
   }
 
@@ -710,7 +741,12 @@ export class StaffRequestsService {
   }
 
   async calendarEvents(actorUserId: string, from: string, to: string) {
-    await this.requireActor(actorUserId);
+    const actor = await this.requireActor(actorUserId);
+    try {
+      await this.ensureHrAdminMeetingCalendar(actor.id);
+    } catch {
+      // Calendar reads still succeed if a backfill write fails.
+    }
     const start = colomboDateTime(from.slice(0, 10), '00:00');
     const end = colomboDateTime(to.slice(0, 10), '23:59');
     return this.prisma.campusCalendarEvent.findMany({
@@ -1405,6 +1441,81 @@ export class StaffRequestsService {
     if (!hr)
       throw new BadRequestException('No HR manager account is available');
     return hr;
+  }
+
+  private async resolveHrAdmin() {
+    return this.prisma.user.findFirst({
+      where: {
+        email: { equals: HR_ADMIN_EMAIL, mode: 'insensitive' },
+        status: { notIn: INACTIVE_STATUSES },
+      },
+      select: { id: true, email: true },
+    });
+  }
+
+  /** Existing meetings were stored only for the employee and Sheran. Copy them onto the HR admin calendar. */
+  private async ensureHrAdminMeetingCalendar(actorUserId: string) {
+    const admin = await this.resolveHrAdmin();
+    if (!admin || admin.id !== actorUserId) return;
+    const missing = await this.prisma.hrMeetingRequest.findMany({
+      where: {
+        cancelledAt: null,
+        calendarEvents: { none: { userId: admin.id } },
+      },
+      select: {
+        id: true,
+        bookingId: true,
+        meetingAt: true,
+        meetingEndAt: true,
+        reason: true,
+        location: true,
+        user: {
+          select: {
+            employeeId: true,
+            firstName: true,
+            lastName: true,
+            fullName: true,
+          },
+        },
+      },
+      take: 100,
+    });
+    if (missing.length === 0) return;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.campusCalendarEvent.createMany({
+        data: missing.map((meeting) => ({
+          userId: admin.id,
+          meetingId: meeting.id,
+          bookingId: meeting.bookingId,
+          kind: CampusCalendarEventKind.HR_MEETING,
+          title: `HR meeting · ${formatPersonName(meeting.user)}`,
+          details: {
+            employeeName: formatPersonName(meeting.user),
+            employeeId: meeting.user.employeeId,
+            reason: meeting.reason,
+            location: meeting.location,
+            bookingId: meeting.bookingId,
+          },
+          startAt: meeting.meetingAt,
+          endAt:
+            meeting.meetingEndAt ??
+            new Date(
+              meeting.meetingAt.getTime() + MEETING_DURATION_MINUTES * 60_000,
+            ),
+        })),
+      });
+      const bookingIds = missing
+        .map((meeting) => meeting.bookingId)
+        .filter((id): id is string => Boolean(id));
+      if (bookingIds.length === 0) return;
+      await tx.bookingBookedFor.createMany({
+        data: bookingIds.map((bookingId) => ({
+          bookingId,
+          userId: admin.id,
+        })),
+        skipDuplicates: true,
+      });
+    });
   }
 
   private async roleUserIds(role: Role) {

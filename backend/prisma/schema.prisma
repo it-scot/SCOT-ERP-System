@@ -1898,6 +1898,7 @@ model HrMeetingRequest {
   hrUser       User      @relation("HrMeetingHost", fields: [hrUserId], references: [id])
   hrUserId     String
   meetingAt    DateTime
+  meetingEndAt DateTime?
   reason       String    @db.Text
   location     String    @default("Boardroom")
   bookingId    String?

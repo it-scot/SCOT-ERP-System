@@ -106,7 +106,12 @@ export function RequestsWorkspace() {
   });
   const [resignOpen, setResignOpen] = useState(false);
   const [resignStep, setResignStep] = useState<"choice" | "meeting" | "form">("choice");
-  const [meetingForm, setMeetingForm] = useState({ meetingDate: "", meetingTime: "10:00", reason: "" });
+  const [meetingForm, setMeetingForm] = useState({
+    meetingDate: "",
+    meetingTime: "10:00",
+    meetingEndTime: "11:00",
+    reason: "",
+  });
   const [resignForm, setResignForm] = useState({
     reason: "",
     lastWorkingDay: "",
@@ -485,7 +490,7 @@ export function RequestsWorkspace() {
               <DialogHeader>
                 <DialogTitle>Meet with HR Manager</DialogTitle>
                 <DialogDescription>
-                  The meeting is booked in the Boardroom and added to both calendars.
+                  The meeting is booked in the Boardroom and added to your calendar, Sheran’s calendar, and the HR calendar.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
@@ -498,15 +503,29 @@ export function RequestsWorkspace() {
                     }
                   />
                 </Field>
-                <Field label="Meeting time">
-                  <Input
-                    type="time"
-                    value={meetingForm.meetingTime}
-                    onChange={(event) =>
-                      setMeetingForm((current) => ({ ...current, meetingTime: event.target.value }))
-                    }
-                  />
-                </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Start time">
+                    <Input
+                      type="time"
+                      value={meetingForm.meetingTime}
+                      onChange={(event) =>
+                        setMeetingForm((current) => ({ ...current, meetingTime: event.target.value }))
+                      }
+                    />
+                  </Field>
+                  <Field label="End time">
+                    <Input
+                      type="time"
+                      value={meetingForm.meetingEndTime}
+                      onChange={(event) =>
+                        setMeetingForm((current) => ({
+                          ...current,
+                          meetingEndTime: event.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+                </div>
                 <Field label="Reason for meeting">
                   <Textarea
                     value={meetingForm.reason}

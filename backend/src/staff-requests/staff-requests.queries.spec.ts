@@ -55,6 +55,17 @@ describe('staff request query shape', () => {
     expect(source).toContain('groupStaffRequestsByEmployee');
   });
 
+  it('books HR meetings with an end time for Sheran and the HR admin', () => {
+    const meeting = source.slice(
+      source.indexOf('async createHrMeeting'),
+      source.indexOf('async submitResignation'),
+    );
+    expect(meeting).toContain('dto.meetingEndTime');
+    expect(meeting).toContain('resolveHrAdmin');
+    expect(source).toContain('HR_ADMIN_EMAIL');
+    expect(source).toContain('ensureHrAdminMeetingCalendar');
+  });
+
   it('returns assigned assets with one batched write during handover', () => {
     const handover = source.slice(
       source.indexOf('private async confirmAssetHandover'),

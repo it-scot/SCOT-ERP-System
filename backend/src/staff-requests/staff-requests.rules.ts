@@ -1,6 +1,7 @@
 import { EmploymentStatus } from '@prisma/client';
 
 export const HR_MANAGER_EMAIL = 'sheran@scot.lk';
+export const HR_ADMIN_EMAIL = 'hr@scot.lk';
 export const BOARDROOM_NAME = 'Boardroom';
 export const WITHDRAWAL_WORKING_DAYS = 10;
 export const NOTICE_CALENDAR_MONTHS = 1;

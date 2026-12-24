@@ -46,6 +46,20 @@ export function fileExtension(fileName: string) {
   return parts.length > 1 ? (parts.pop() ?? '') : '';
 }
 
+const DOCUMENT_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
+/** Rewrite empty or generic browser MIME types from the file extension. */
+export function withDocumentDataUrlMime(dataUrl: string, fileName: string) {
+  const mime = DOCUMENT_MIME_BY_EXT[fileExtension(fileName)];
+  const comma = dataUrl.indexOf(',');
+  if (!mime || !dataUrl.startsWith('data:') || comma < 0) return dataUrl;
+  return `data:${mime};base64,${dataUrl.slice(comma + 1)}`;
+}
+
 export function parseDataUrl(value: string) {
   const decoded = decodeDataUrl(value);
   if (!decoded) return null;

@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -12,7 +12,7 @@ import {
   useStaffRequestInbox,
   useUploadStaffRequestDocument,
 } from "@/hooks/use-staff-requests";
-import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
+import { DOCUMENT_ACCEPT, assertDocumentFile, withDocumentDataUrlMime } from "@/lib/files";
 import { cvFileToDataUrl, downloadFromUrl } from "@/lib/profile";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import {
@@ -36,7 +36,7 @@ export function HrStaffRequestInbox({
   const { data: settings } = useSettings();
   const maxDocumentSizeMB = settings?.maxDocumentSizeMB ?? DEFAULT_SETTINGS.maxDocumentSizeMB;
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploadTarget, setUploadTarget] = useState<string | null>(null);
+  const uploadTargetRef = useRef<string | null>(null);
 
   const download = async (id: string) => {
     try {
@@ -64,13 +64,16 @@ export function HrStaffRequestInbox({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          const requestId = uploadTarget;
-          setUploadTarget(null);
+          const requestId = uploadTargetRef.current;
+          uploadTargetRef.current = null;
           if (!file || !requestId) return;
           void (async () => {
             try {
               assertDocumentFile(file, maxDocumentSizeMB);
-              const fileUrl = await cvFileToDataUrl(file);
+              const fileUrl = withDocumentDataUrlMime(
+                await cvFileToDataUrl(file),
+                file.name,
+              );
               await upload.mutateAsync({
                 id: requestId,
                 actorUserId,
@@ -111,7 +114,7 @@ export function HrStaffRequestInbox({
                 }
               }}
               onUpload={(id) => {
-                setUploadTarget(id);
+                uploadTargetRef.current = id;
                 inputRef.current?.click();
               }}
               onDownload={download}
@@ -246,14 +249,15 @@ function RequestCard({
         </ul>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        <WriteButton
-          pending={uploadPending}
-          className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+        <button
+          type="button"
+          disabled={uploadPending}
+          className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:opacity-50"
           onClick={() => onUpload(row.id)}
         >
           <Upload className="size-3.5" />
-          Upload document
-        </WriteButton>
+          {uploadPending ? "Uploading…" : "Upload document"}
+        </button>
         {row.status === "PENDING" ? (
           <WriteButton
             pending={completePending}

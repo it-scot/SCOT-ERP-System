@@ -22,6 +22,10 @@ export class CreateHrMeetingDto {
   meetingTime!: string;
 
   @IsString()
+  @Matches(/^\d{2}:\d{2}$/)
+  meetingEndTime!: string;
+
+  @IsString()
   @IsNotEmpty()
   @MinLength(3)
   @MaxLength(2000)

@@ -23,6 +23,7 @@ import {
 } from "@/lib/staff-requests";
 import type { Role } from "@/lib/users";
 import { ApiError } from "@/lib/api";
+import { bookingKeys } from "@/hooks/use-bookings";
 
 export const staffRequestKeys = {
   all: ["staff-requests"] as const,
@@ -172,6 +173,7 @@ export function useCreateHrMeeting() {
     onSuccess: () => {
       toast.success("HR meeting booked in the Boardroom");
       invalidate(queryClient);
+      void queryClient.invalidateQueries({ queryKey: bookingKeys.all });
     },
     onError: fail,
   });

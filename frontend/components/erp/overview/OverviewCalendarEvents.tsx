@@ -33,7 +33,8 @@ export function OverviewCalendarEvents({ monthDate }: { monthDate?: string }) {
             {event.title}
           </p>
           <p className="font-sans text-[11px] text-slate-500">
-            {new Date(event.startAt).toLocaleString()}
+            {new Date(event.startAt).toLocaleString()} –{" "}
+            {new Date(event.endAt).toLocaleTimeString()}
           </p>
         </li>
       ))}

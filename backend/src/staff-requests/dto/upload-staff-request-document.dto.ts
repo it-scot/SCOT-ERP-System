@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsNotEmpty,
@@ -11,6 +12,7 @@ import {
   DOCUMENT_DATA_MIMES,
   IsAllowedDataUrl,
 } from '../../common/validators/request-constraints';
+import { withDocumentDataUrlMime } from '../../files/file-policy';
 
 export class UploadStaffRequestDocumentDto {
   @IsString()
@@ -23,6 +25,11 @@ export class UploadStaffRequestDocumentDto {
   @IsEnum(Role)
   actorRole?: Role;
 
+  @Transform(({ value, obj }) =>
+    typeof value === 'string'
+      ? withDocumentDataUrlMime(value, String(obj.fileName ?? ''))
+      : value,
+  )
   @IsString()
   @IsNotEmpty()
   @MaxLength(8_000_000)

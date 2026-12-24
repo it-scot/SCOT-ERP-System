@@ -217,6 +217,7 @@ export function createHrMeeting(body: {
   userId: string;
   meetingDate: string;
   meetingTime: string;
+  meetingEndTime: string;
   reason: string;
 }) {
   return apiPost("/staff-requests/hr-meeting", body);
