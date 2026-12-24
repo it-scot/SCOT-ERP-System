@@ -32,6 +32,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { WriteButton, useSubmitGuard } from "@/components/erp/WriteButton";
 import { HodRequirementsDialog } from "@/components/erp/onboarding/HodRequirementsDialog";
 import { OffboardingPanel } from "@/components/erp/onboarding/OffboardingPanel";
@@ -71,6 +72,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
 import { useDesignations } from "@/hooks/use-designations";
 import { useAutoReadNotifications } from "@/hooks/use-notifications";
+import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import {
   useCancelOnboarding,
   useConfirmOnboarding,
@@ -168,7 +170,19 @@ export function RecruitmentWorkspace() {
   const todayColombo = colomboDateKey();
   const minJoiningDate = addDateKey(todayColombo, 15);
 
-  const [section, setSection] = useState<WorkspaceSection>("onboarding");
+  const urlSection = searchParams.get("section");
+  const [manualSection, setManualSection] = useState<WorkspaceSection | null>(
+    null,
+  );
+  const section: WorkspaceSection =
+    manualSection ??
+    (urlSection === "offboarding"
+      ? "offboarding"
+      : urlSection === "history"
+        ? "history"
+        : "onboarding");
+  const setSection = (next: WorkspaceSection) => setManualSection(next);
+
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState("ALL");
@@ -184,6 +198,7 @@ export function RecruitmentWorkspace() {
     actorUserId,
     selectedId ? { onboardingCandidateId: selectedId } : null,
   );
+  const subTabCounts = useSubTabNotificationCounts(actorUserId, view);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
@@ -191,18 +206,12 @@ export function RecruitmentWorkspace() {
   const [deleteTarget, setDeleteTarget] = useState<OnboardingCandidate | null>(null);
   const [editingJoiningDate, setEditingJoiningDate] = useState(false);
   const [nextJoiningDate, setNextJoiningDate] = useState("");
-  const [confirmEmployeeId, setConfirmEmployeeId] = useState("");
 
   // HOD requirement popup state
   const [hodReqTarget, setHodReqTarget] = useState<{
     candidate: OnboardingCandidate;
     kind: "it" | "admin";
   } | null>(null);
-
-  // Row-by-row fulfillment state for DI and Admin
-  const [scotEmail, setScotEmail] = useState("");
-  const [itRows, setItRows] = useState<PrepRow[]>([makePrepRow()]);
-  const [adminRows, setAdminRows] = useState<PrepRow[]>([makePrepRow()]);
 
   // New invite form state
   const [expectedName, setExpectedName] = useState("");
@@ -215,7 +224,6 @@ export function RecruitmentWorkspace() {
 
   const listQuery = useOnboardingList(actorUserId, hasAccess ? view : null, {
     search: debouncedSearch || undefined,
-    status: isHr && section === "onboarding" ? status : undefined,
   });
   const detailQuery = useOnboardingDetail(
     selectedId,
@@ -226,11 +234,20 @@ export function RecruitmentWorkspace() {
     hasAccess ? actorUserId : null,
     hasAccess ? (actor.user?.role ?? null) : null,
   );
-  const departmentsQuery = useDepartments();
-  const designationsQuery = useDesignations();
+  const needsCatalog = isHr && (inviteOpen || Boolean(selectedId));
+  const departmentsQuery = useDepartments({ enabled: needsCatalog });
+  const designationsQuery = useDesignations({ enabled: needsCatalog });
   const usersQuery = useUsers(undefined, { enabled: isHr && inviteOpen });
+
+  const allRows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
+  const selected =
+    detailQuery.data ?? allRows.find((row) => row.id === selectedId) ?? null;
+
   const nextIdQuery = useNextEmployeeId(
-    isHr && Boolean(selectedId),
+    isHr &&
+      Boolean(selectedId) &&
+      selected?.status === "SUBMITTED" &&
+      !selected?.employeeId,
     "PERMANENT",
   );
 
@@ -248,11 +265,26 @@ export function RecruitmentWorkspace() {
 
   const itAssetsQuery = useAssets(
     { category: "IT", status: "AVAILABLE" },
-    { enabled: isDi && Boolean(selectedId) },
+    {
+      enabled:
+        isDi &&
+        Boolean(selectedId) &&
+        selected?.status === "CONFIRMED" &&
+        Boolean(selected?.hodItSubmittedAt) &&
+        !selected?.itReadyAt,
+    },
   );
   const nonItAssetsQuery = useAssets(
     { category: "NON_IT", status: "AVAILABLE" },
-    { enabled: isAdmin && Boolean(selectedId) },
+    {
+      enabled:
+        isAdmin &&
+        Boolean(selectedId) &&
+        selected?.status === "CONFIRMED" &&
+        Boolean(selected?.itReadyAt) &&
+        Boolean(selected?.hodAdminSubmittedAt) &&
+        !selected?.adminReadyAt,
+    },
   );
 
   const inviteGuard = useSubmitGuard(createInvite.isPending);
@@ -296,10 +328,16 @@ export function RecruitmentWorkspace() {
     );
   }, [inviteDepartmentId, usersQuery.data]);
 
-  const allRows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
   const activeOnboardingRows = useMemo(
     () => allRows.filter((row) => row.status !== "ENROLLED"),
     [allRows],
+  );
+  const filteredActiveOnboardingRows = useMemo(
+    () =>
+      isHr && status !== "ALL"
+        ? activeOnboardingRows.filter((row) => row.status === status)
+        : activeOnboardingRows,
+    [activeOnboardingRows, isHr, status],
   );
   const historyRows = useMemo(
     () => allRows.filter((row) => row.status === "ENROLLED"),
@@ -366,17 +404,10 @@ export function RecruitmentWorkspace() {
     }).length;
   }, [actorUserId, isAdmin, isDi, isHod, resignationsQuery.data]);
 
-  const selected =
-    detailQuery.data ?? allRows.find((row) => row.id === selectedId) ?? null;
-
   const openCandidate = (row: OnboardingCandidate) => {
     setManualSelectedId(row.id);
     setEditingJoiningDate(false);
     setNextJoiningDate(row.joiningDate);
-    setConfirmEmployeeId(row.employeeId ?? nextIdQuery.data?.employeeId ?? "");
-    setScotEmail(row.scotEmail ?? "");
-    setItRows(buildRowsFromRequested(row.hodItRequestedItems ?? []));
-    setAdminRows(buildRowsFromRequested(row.hodAdminRequestedItems ?? []));
   };
 
   const closeCandidate = () => {
@@ -433,78 +464,9 @@ export function RecruitmentWorkspace() {
     }
   };
 
-  const handleSubmitItReady = () => {
-    if (!selected || !actorUserId) return;
-    const cleanedEmail = scotEmail.trim().toLowerCase();
-    if (!cleanedEmail || !/^[^\s@]+@scot\.lk$/i.test(cleanedEmail)) {
-      toast.error("Enter a valid official @scot.lk email address");
-      return;
-    }
-    const items = itRows
-      .filter((row) => row.checked && row.name.trim())
-      .map((row) => ({
-        ...(row.assetId ? { assetId: row.assetId } : {}),
-        name: row.name.trim(),
-        ...(row.serialNumber.trim()
-          ? { serialNumber: row.serialNumber.trim() }
-          : {}),
-        quantity: Math.max(1, Number.parseInt(row.quantity, 10) || 1),
-      }));
-    if (items.length === 0) {
-      toast.error("Tick at least one IT asset row before clicking Mark IT Ready");
-      return;
-    }
-
-    void actionGuard.run(async () => {
-      try {
-        await markItReady.mutateAsync({
-          id: selected.id,
-          scotEmail: cleanedEmail,
-          items,
-          actorRole: "DI",
-          actorUserId,
-        });
-      } catch {
-        // toast handled by mutation
-      }
-    });
-  };
-
-  const handleSubmitAdminReady = () => {
-    if (!selected || !actorUserId) return;
-    const items = adminRows
-      .filter((row) => row.checked && row.name.trim())
-      .map((row) => ({
-        ...(row.assetId ? { assetId: row.assetId } : {}),
-        name: row.name.trim(),
-        ...(row.serialNumber.trim()
-          ? { serialNumber: row.serialNumber.trim() }
-          : {}),
-        quantity: Math.max(1, Number.parseInt(row.quantity, 10) || 1),
-      }));
-    if (items.length === 0) {
-      toast.error(
-        "Tick at least one Admin asset row before clicking Mark Admin Ready",
-      );
-      return;
-    }
-
-    void actionGuard.run(async () => {
-      try {
-        await markAdminReady.mutateAsync({
-          id: selected.id,
-          items,
-          actorRole: "ADMIN_LOGISTICS",
-          actorUserId,
-        });
-      } catch {
-        // toast handled by mutation
-      }
-    });
-  };
-
   const selectedProfile = selected?.profileData ?? {};
-  const visibleRows = section === "history" ? historyRows : activeOnboardingRows;
+  const visibleRows =
+    section === "history" ? historyRows : filteredActiveOnboardingRows;
 
   return (
     <div className="space-y-5">
@@ -546,6 +508,10 @@ export function RecruitmentWorkspace() {
         >
           <UserPlus className="size-3.5" />
           Active Onboarding ({activeOnboardingRows.length})
+          <TabNotificationBell
+            count={subTabCounts["recruitment:onboarding"] ?? 0}
+            variant="inline"
+          />
           {urgentOnboardingCount > 0 && (
             <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
               URGENT
@@ -577,6 +543,10 @@ export function RecruitmentWorkspace() {
         >
           <LogOut className="size-3.5" />
           Offboarding
+          <TabNotificationBell
+            count={subTabCounts["recruitment:offboarding"] ?? 0}
+            variant="inline"
+          />
           {urgentOffboardingCount > 0 && (
             <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
               URGENT
@@ -1000,52 +970,31 @@ export function RecruitmentWorkspace() {
               )}
 
               {/* HR Confirm + Assign Employee ID (for SUBMITTED) */}
-              {isHr && selected.status === "SUBMITTED" && (
-                <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-900/70 dark:bg-blue-950/25">
-                  <div className="flex items-center gap-2">
-                    <IdCard className="size-4 text-steel dark:text-primary" />
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Assign Employee ID &amp; Send to Department HOD
-                    </h3>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Confirming this submission locks the Employee ID and automatically notifies{" "}
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      {selected.hodUser
-                        ? formatStaffCardName(selected.hodUser)
-                        : "the department HOD / COO"}
-                    </span>{" "}
-                    to submit required IT &amp; Admin assets today.
-                  </p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <Label htmlFor="confirmEmployeeId">Employee ID *</Label>
-                      <Input
-                        id="confirmEmployeeId"
-                        value={confirmEmployeeId}
-                        onChange={(e) =>
-                          setConfirmEmployeeId(e.target.value.toUpperCase())
-                        }
-                        placeholder="e.g. 185 or T12"
-                        className="mt-1.5 bg-white font-mono text-sm dark:bg-card"
-                      />
-                    </div>
-                    <div className="flex flex-col justify-end text-xs text-slate-500">
-                      <span>
-                        Department:{" "}
-                        <strong className="text-slate-800 dark:text-slate-200">
-                          {selected.department?.name ?? "—"}
-                        </strong>
-                      </span>
-                      <span>
-                        Designation:{" "}
-                        <strong className="text-slate-800 dark:text-slate-200">
-                          {selected.designation ?? "—"}
-                        </strong>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+              {isHr && selected.status === "SUBMITTED" && actorUserId && (
+                <HrConfirmSection
+                  key={`${selected.id}:${selected.employeeId ?? ""}`}
+                  candidate={selected}
+                  suggestedEmployeeId={nextIdQuery.data?.employeeId ?? ""}
+                  departments={activeDepartments}
+                  designationOptions={designationOptions}
+                  pending={confirm.isPending}
+                  onConfirm={(payload) => {
+                    void actionGuard.run(async () => {
+                      try {
+                        await confirm.mutateAsync({
+                          id: selected.id,
+                          employeeId: payload.employeeId,
+                          departmentId: payload.departmentId,
+                          designation: payload.designation,
+                          actorRole: "HR",
+                          actorUserId,
+                        });
+                      } catch {
+                        // toast handled
+                      }
+                    });
+                  }}
+                />
               )}
 
               {/* HOD Requirements Summary + Action Buttons */}
@@ -1206,45 +1155,30 @@ export function RecruitmentWorkspace() {
                     />
                   ) : isDi &&
                     selected.status === "CONFIRMED" &&
-                    selected.hodItSubmittedAt ? (
-                    <div className="space-y-4">
-                      <div>
-                        <Label htmlFor="scotEmailInput">
-                          Official SCOT Email (@scot.lk) *
-                        </Label>
-                        <Input
-                          id="scotEmailInput"
-                          type="email"
-                          value={scotEmail}
-                          onChange={(e) => setScotEmail(e.target.value)}
-                          placeholder="firstname.lastname@scot.lk"
-                          className="mt-1.5 font-mono text-sm"
-                        />
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          The new employee will sign in to SCOT Campus UMS using this @scot.lk email.
-                        </p>
-                      </div>
-
-                      <AssetRowsBuilder
-                        label="HOD-requested IT items (tick ready items, add serial/qty or extra rows)"
-                        rows={itRows}
-                        setRows={setItRows}
-                        catalogAssets={itAssetsQuery.data ?? []}
-                        namePlaceholder="e.g. 4P cores Laptop, Monitor, Wireless Mouse"
-                      />
-
-                      <div className="flex justify-end">
-                        <WriteButton
-                          type="button"
-                          pending={markItReady.isPending}
-                          onClick={handleSubmitItReady}
-                          className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
-                        >
-                          <CheckCircle2 className="size-4" />
-                          Mark IT Ready
-                        </WriteButton>
-                      </div>
-                    </div>
+                    selected.hodItSubmittedAt &&
+                    actorUserId ? (
+                    <DiPreparationSection
+                      key={`${selected.id}:it:${selected.hodItSubmittedAt}`}
+                      initialEmail={selected.scotEmail ?? ""}
+                      hodRequestedItems={selected.hodItRequestedItems ?? []}
+                      catalogAssets={itAssetsQuery.data ?? []}
+                      pending={markItReady.isPending}
+                      onSubmit={(payload) => {
+                        void actionGuard.run(async () => {
+                          try {
+                            await markItReady.mutateAsync({
+                              id: selected.id,
+                              scotEmail: payload.scotEmail,
+                              items: payload.items,
+                              actorRole: "DI",
+                              actorUserId,
+                            });
+                          } catch {
+                            // toast handled
+                          }
+                        });
+                      }}
+                    />
                   ) : (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {!selected.hodItSubmittedAt
@@ -1295,28 +1229,28 @@ export function RecruitmentWorkspace() {
                   ) : isAdmin &&
                     selected.status === "CONFIRMED" &&
                     selected.itReadyAt &&
-                    selected.hodAdminSubmittedAt ? (
-                    <div className="space-y-4">
-                      <AssetRowsBuilder
-                        label="HOD-requested Admin items (tick ready items, add serial/qty or extra rows)"
-                        rows={adminRows}
-                        setRows={setAdminRows}
-                        catalogAssets={nonItAssetsQuery.data ?? []}
-                        namePlaceholder="e.g. Dialog SIM, Table, Chair, Stationary items"
-                      />
-
-                      <div className="flex justify-end">
-                        <WriteButton
-                          type="button"
-                          pending={markAdminReady.isPending}
-                          onClick={handleSubmitAdminReady}
-                          className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
-                        >
-                          <CheckCircle2 className="size-4" />
-                          Mark Admin Ready
-                        </WriteButton>
-                      </div>
-                    </div>
+                    selected.hodAdminSubmittedAt &&
+                    actorUserId ? (
+                    <AdminPreparationSection
+                      key={`${selected.id}:admin:${selected.hodAdminSubmittedAt}`}
+                      hodRequestedItems={selected.hodAdminRequestedItems ?? []}
+                      catalogAssets={nonItAssetsQuery.data ?? []}
+                      pending={markAdminReady.isPending}
+                      onSubmit={(items) => {
+                        void actionGuard.run(async () => {
+                          try {
+                            await markAdminReady.mutateAsync({
+                              id: selected.id,
+                              items,
+                              actorRole: "ADMIN_LOGISTICS",
+                              actorUserId,
+                            });
+                          } catch {
+                            // toast handled
+                          }
+                        });
+                      }}
+                    />
                   ) : (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {!selected.itReadyAt
@@ -1688,68 +1622,33 @@ export function RecruitmentWorkspace() {
                 )}
               </div>
 
-              {selected.status !== "CANCELLED" && (
+              {selected.status === "CONFIRMED" && (
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  {selected.status === "SUBMITTED" && (
-                    <WriteButton
-                      type="button"
-                      pending={confirm.isPending}
-                      onClick={() => {
-                        if (!actorUserId) return;
-                        const cleanedId = confirmEmployeeId.trim().toUpperCase();
-                        if (!/^(\d+|T\d+)$/.test(cleanedId)) {
-                          toast.error(
-                            "Enter a valid Employee ID (digits like 185 or temporary T12)",
-                          );
-                          return;
-                        }
-                        void actionGuard.run(async () => {
-                          try {
-                            await confirm.mutateAsync({
-                              id: selected.id,
-                              employeeId: cleanedId,
-                              departmentId: selected.departmentId ?? undefined,
-                              designation: selected.designation ?? undefined,
-                              actorRole: "HR",
-                              actorUserId,
-                            });
-                          } catch {
-                            // toast handled
-                          }
-                        });
-                      }}
-                      className="btn-primary h-10 rounded-lg px-4 text-sm font-semibold"
-                    >
-                      Confirm &amp; Send to HOD
-                    </WriteButton>
-                  )}
-                  {selected.status === "CONFIRMED" && (
-                    <button
-                      type="button"
-                      disabled={!canEnrollNow}
-                      title={
-                        canEnrollNow
-                          ? "Enroll employee into SCOT Campus UMS"
-                          : !selected.hodItSubmittedAt ||
-                              !selected.hodAdminSubmittedAt
-                            ? "Waiting for HOD requirements"
-                            : !selected.itReadyAt
-                              ? "Waiting for IT preparation"
-                              : !selected.adminReadyAt
-                                ? "Waiting for Admin preparation"
-                                : `Available only on joining date (${selected.joiningDate})`
-                      }
-                      onClick={() => setEnrollOpen(true)}
-                      className="btn-primary inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {canEnrollNow ? (
-                        <Link2 className="size-4" />
-                      ) : (
-                        <Lock className="size-4" />
-                      )}
-                      Enroll
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={!canEnrollNow}
+                    title={
+                      canEnrollNow
+                        ? "Enroll employee into SCOT Campus UMS"
+                        : !selected.hodItSubmittedAt ||
+                            !selected.hodAdminSubmittedAt
+                          ? "Waiting for HOD requirements"
+                          : !selected.itReadyAt
+                            ? "Waiting for IT preparation"
+                            : !selected.adminReadyAt
+                              ? "Waiting for Admin preparation"
+                              : `Available only on joining date (${selected.joiningDate})`
+                    }
+                    onClick={() => setEnrollOpen(true)}
+                    className="btn-primary inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {canEnrollNow ? (
+                      <Link2 className="size-4" />
+                    ) : (
+                      <Lock className="size-4" />
+                    )}
+                    Enroll
+                  </button>
                 </div>
               )}
             </DialogFooter>
@@ -2095,6 +1994,332 @@ export function RecruitmentWorkspace() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+function HrConfirmSection({
+  candidate,
+  suggestedEmployeeId,
+  departments,
+  designationOptions,
+  pending,
+  onConfirm,
+}: {
+  candidate: OnboardingCandidate;
+  suggestedEmployeeId: string;
+  departments: Array<{ id: string; name: string }>;
+  designationOptions: string[];
+  pending: boolean;
+  onConfirm: (payload: {
+    employeeId: string;
+    departmentId?: string;
+    designation?: string;
+  }) => void;
+}) {
+  const [typedEmployeeId, setTypedEmployeeId] = useState<string | null>(
+    candidate.employeeId ?? null,
+  );
+  const [departmentId, setDepartmentId] = useState(
+    candidate.departmentId ?? "",
+  );
+  const [designationChoice, setDesignationChoice] = useState(
+    candidate.designation ?? "",
+  );
+  const [customDesignation, setCustomDesignation] = useState("");
+
+  const employeeIdValue = typedEmployeeId ?? suggestedEmployeeId;
+  const needsDepartment = !candidate.departmentId;
+  const needsDesignation = !candidate.designation;
+
+  const handleConfirm = () => {
+    const cleanedId = employeeIdValue.trim().toUpperCase();
+    if (!/^(\d+|T\d+)$/.test(cleanedId)) {
+      toast.error(
+        "Enter a valid Employee ID (digits like 185 or temporary T12)",
+      );
+      return;
+    }
+    const resolvedDept = candidate.departmentId || departmentId;
+    if (!resolvedDept) {
+      toast.error("Select a department before confirming");
+      return;
+    }
+    const resolvedDesignation =
+      candidate.designation ||
+      (designationChoice === OTHER_DESIGNATION_VALUE
+        ? customDesignation.trim()
+        : designationChoice.trim());
+    if (!resolvedDesignation) {
+      toast.error("Select or enter a designation before confirming");
+      return;
+    }
+    onConfirm({
+      employeeId: cleanedId,
+      departmentId: resolvedDept,
+      designation: resolvedDesignation,
+    });
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-900/70 dark:bg-blue-950/25">
+      <div className="flex items-center gap-2">
+        <IdCard className="size-4 text-steel dark:text-primary" />
+        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          Assign Employee ID &amp; Send to Department HOD
+        </h3>
+      </div>
+      <p className="text-xs text-slate-600 dark:text-slate-300">
+        Confirming this submission locks the Employee ID and automatically notifies{" "}
+        <span className="font-semibold text-slate-900 dark:text-slate-100">
+          {candidate.hodUser
+            ? formatStaffCardName(candidate.hodUser)
+            : "the department HOD / COO"}
+        </span>{" "}
+        to submit required IT &amp; Admin assets today.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="confirmEmployeeId">Employee ID *</Label>
+          <Input
+            id="confirmEmployeeId"
+            value={employeeIdValue}
+            onChange={(e) => setTypedEmployeeId(e.target.value.toUpperCase())}
+            placeholder="e.g. 185 or T12"
+            className="mt-1.5 bg-white font-mono text-sm dark:bg-card"
+          />
+        </div>
+        {!needsDepartment && !needsDesignation ? (
+          <div className="flex flex-col justify-end text-xs text-slate-500">
+            <span>
+              Department:{" "}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {candidate.department?.name ?? "—"}
+              </strong>
+            </span>
+            <span>
+              Designation:{" "}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {candidate.designation ?? "—"}
+              </strong>
+            </span>
+          </div>
+        ) : null}
+        {needsDepartment && (
+          <div>
+            <Label htmlFor="confirmDepartment">Department *</Label>
+            <Select value={departmentId} onValueChange={setDepartmentId}>
+              <SelectTrigger id="confirmDepartment" className="mt-1.5 bg-white dark:bg-card">
+                <SelectValue placeholder="Select department" />
+              </SelectTrigger>
+              <SelectContent>
+                {departments.map((dept) => (
+                  <SelectItem key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        {needsDesignation && (
+          <div className="sm:col-span-2">
+            <Label htmlFor="confirmDesignation">Designation *</Label>
+            <Select
+              value={designationChoice}
+              onValueChange={setDesignationChoice}
+            >
+              <SelectTrigger id="confirmDesignation" className="mt-1.5 bg-white dark:bg-card">
+                <SelectValue placeholder="Select designation" />
+              </SelectTrigger>
+              <SelectContent>
+                {designationOptions.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+                <SelectItem value={OTHER_DESIGNATION_VALUE}>
+                  Other (type manually)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            {designationChoice === OTHER_DESIGNATION_VALUE && (
+              <Input
+                value={customDesignation}
+                onChange={(e) => setCustomDesignation(e.target.value)}
+                placeholder="Enter custom designation"
+                className="mt-2 bg-white dark:bg-card"
+              />
+            )}
+          </div>
+        )}
+      </div>
+      <div className="flex justify-end pt-1">
+        <WriteButton
+          type="button"
+          pending={pending}
+          onClick={handleConfirm}
+          className="btn-primary h-10 rounded-lg px-4 text-sm font-semibold"
+        >
+          Confirm &amp; Send to HOD
+        </WriteButton>
+      </div>
+    </div>
+  );
+}
+
+function DiPreparationSection({
+  initialEmail,
+  hodRequestedItems,
+  catalogAssets,
+  pending,
+  onSubmit,
+}: {
+  initialEmail: string;
+  hodRequestedItems: string[];
+  catalogAssets: Asset[];
+  pending: boolean;
+  onSubmit: (payload: {
+    scotEmail: string;
+    items: Array<{
+      assetId?: string;
+      name: string;
+      serialNumber?: string;
+      quantity: number;
+    }>;
+  }) => void;
+}) {
+  const [scotEmail, setScotEmail] = useState(initialEmail);
+  const [rows, setRows] = useState<PrepRow[]>(() =>
+    buildRowsFromRequested(hodRequestedItems),
+  );
+
+  const handleSubmit = () => {
+    const cleanedEmail = scotEmail.trim().toLowerCase();
+    if (!cleanedEmail || !/^[^\s@]+@scot\.lk$/i.test(cleanedEmail)) {
+      toast.error("Enter a valid official @scot.lk email address");
+      return;
+    }
+    const items = rows
+      .filter((row) => row.checked && row.name.trim())
+      .map((row) => ({
+        ...(row.assetId ? { assetId: row.assetId } : {}),
+        name: row.name.trim(),
+        ...(row.serialNumber.trim()
+          ? { serialNumber: row.serialNumber.trim() }
+          : {}),
+        quantity: Math.max(1, Number.parseInt(row.quantity, 10) || 1),
+      }));
+    if (items.length === 0) {
+      toast.error("Tick at least one IT asset row before clicking Mark IT Ready");
+      return;
+    }
+    onSubmit({ scotEmail: cleanedEmail, items });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <Label htmlFor="scotEmailInput">Official SCOT Email (@scot.lk) *</Label>
+        <Input
+          id="scotEmailInput"
+          type="email"
+          value={scotEmail}
+          onChange={(e) => setScotEmail(e.target.value)}
+          placeholder="firstname.lastname@scot.lk"
+          className="mt-1.5 font-mono text-sm"
+        />
+        <p className="mt-1 text-[11px] text-slate-500">
+          The new employee will sign in to SCOT Campus UMS using this @scot.lk email.
+        </p>
+      </div>
+
+      <AssetRowsBuilder
+        label="HOD-requested IT items (tick ready items, add serial/qty or extra rows)"
+        rows={rows}
+        setRows={setRows}
+        catalogAssets={catalogAssets}
+        namePlaceholder="e.g. 4P cores Laptop, Monitor, Wireless Mouse"
+      />
+
+      <div className="flex justify-end">
+        <WriteButton
+          type="button"
+          pending={pending}
+          onClick={handleSubmit}
+          className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+        >
+          <CheckCircle2 className="size-4" />
+          Mark IT Ready
+        </WriteButton>
+      </div>
+    </div>
+  );
+}
+
+function AdminPreparationSection({
+  hodRequestedItems,
+  catalogAssets,
+  pending,
+  onSubmit,
+}: {
+  hodRequestedItems: string[];
+  catalogAssets: Asset[];
+  pending: boolean;
+  onSubmit: (
+    items: Array<{
+      assetId?: string;
+      name: string;
+      serialNumber?: string;
+      quantity: number;
+    }>,
+  ) => void;
+}) {
+  const [rows, setRows] = useState<PrepRow[]>(() =>
+    buildRowsFromRequested(hodRequestedItems),
+  );
+
+  const handleSubmit = () => {
+    const items = rows
+      .filter((row) => row.checked && row.name.trim())
+      .map((row) => ({
+        ...(row.assetId ? { assetId: row.assetId } : {}),
+        name: row.name.trim(),
+        ...(row.serialNumber.trim()
+          ? { serialNumber: row.serialNumber.trim() }
+          : {}),
+        quantity: Math.max(1, Number.parseInt(row.quantity, 10) || 1),
+      }));
+    if (items.length === 0) {
+      toast.error(
+        "Tick at least one Admin asset row before clicking Mark Admin Ready",
+      );
+      return;
+    }
+    onSubmit(items);
+  };
+
+  return (
+    <div className="space-y-4">
+      <AssetRowsBuilder
+        label="HOD-requested Admin items (tick ready items, add serial/qty or extra rows)"
+        rows={rows}
+        setRows={setRows}
+        catalogAssets={catalogAssets}
+        namePlaceholder="e.g. Dialog SIM, Table, Chair, Stationary items"
+      />
+
+      <div className="flex justify-end">
+        <WriteButton
+          type="button"
+          pending={pending}
+          onClick={handleSubmit}
+          className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+        >
+          <CheckCircle2 className="size-4" />
+          Mark Admin Ready
+        </WriteButton>
+      </div>
     </div>
   );
 }

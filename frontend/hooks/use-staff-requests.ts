@@ -63,7 +63,6 @@ export function useMyRequests(userId: string | null) {
     queryFn: () => fetchMyRequests(userId!),
     enabled: Boolean(userId),
     staleTime: 30_000,
-    refetchInterval: 60_000,
   });
 }
 
@@ -73,7 +72,6 @@ export function useStaffRequestInbox(userId: string | null, role: Role | null) {
     queryFn: () => fetchStaffRequestInbox(userId!, role!),
     enabled: Boolean(userId) && role === "HR",
     staleTime: 30_000,
-    refetchInterval: 60_000,
   });
 }
 
@@ -83,7 +81,6 @@ export function useResignations(userId: string | null, role: Role | null) {
     queryFn: () => fetchResignations(userId!, role!),
     enabled: Boolean(userId) && Boolean(role),
     staleTime: 30_000,
-    refetchInterval: 60_000,
   });
 }
 

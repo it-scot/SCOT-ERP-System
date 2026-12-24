@@ -7,10 +7,11 @@ export const designationKeys = {
   all: ["designations"] as const,
 };
 
-export function useDesignations() {
+export function useDesignations(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: designationKeys.all,
     queryFn: fetchDesignations,
+    enabled: options?.enabled ?? true,
   });
 }
 

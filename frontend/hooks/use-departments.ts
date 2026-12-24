@@ -5,9 +5,10 @@ export const departmentKeys = {
   all: ["departments"] as const,
 };
 
-export function useDepartments() {
+export function useDepartments(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: departmentKeys.all,
     queryFn: fetchDepartments,
+    enabled: options?.enabled ?? true,
   });
 }

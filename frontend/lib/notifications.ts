@@ -371,11 +371,17 @@ export function staffRequestNotificationHref(
     (type === "RESIGNATION_SUBMITTED" ||
       type === "RESIGNATION_CONFIRMED" ||
       type === "RESIGNATION_WORK_HANDOVER" ||
+      type === "RESIGNATION_ADMIN_HANDOVER" ||
+      type === "RESIGNATION_IT_HANDOVER" ||
       type === "RESIGNATION_READY" ||
       type === "RESIGNATION_COMPLETED") &&
-    (view === "HR" || view === "DI" || view === "HOD" || view === "COO")
+    (view === "HR" ||
+      view === "DI" ||
+      view === "ADMIN_LOGISTICS" ||
+      view === "HOD" ||
+      view === "COO")
   ) {
-    return "/recruitment";
+    return "/recruitment?section=offboarding";
   }
   return "/requests";
 }

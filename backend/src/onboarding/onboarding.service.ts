@@ -271,10 +271,7 @@ export class OnboardingService {
       where,
       select: {
         ...listSelect,
-        documents: {
-          select: documentMetaSelect,
-          orderBy: { createdAt: 'asc' },
-        },
+        _count: { select: { documents: true } },
         assetHolds: {
           where: { releasedAt: null },
           select: holdSelect,
@@ -363,7 +360,6 @@ export class OnboardingService {
   }
 
   async createInvite(dto: CreateOnboardingInviteDto) {
-    await this.requireActor(dto.actorUserId, dto.actorRole, [Role.HR]);
     const joiningDate = this.toDateOnly(dto.joiningDate);
     const joiningKey = this.dateOnly(joiningDate);
     const minJoiningKey = this.addDaysToDateKey(
@@ -376,14 +372,17 @@ export class OnboardingService {
       );
     }
 
-    const department = await this.prisma.department.findUnique({
-      where: { id: dto.departmentId },
-      select: { id: true, isActive: true },
-    });
+    const [, department, hodUserId] = await Promise.all([
+      this.requireActor(dto.actorUserId, dto.actorRole, [Role.HR]),
+      this.prisma.department.findUnique({
+        where: { id: dto.departmentId },
+        select: { id: true, isActive: true },
+      }),
+      this.resolveDepartmentHodOrCoo(dto.departmentId),
+    ]);
     if (!department || !department.isActive) {
       throw new BadRequestException('Selected department was not found');
     }
-    const hodUserId = await this.resolveDepartmentHodOrCoo(dto.departmentId);
 
     const created = await this.prisma.onboardingCandidate.create({
       data: {
@@ -399,7 +398,7 @@ export class OnboardingService {
       },
       select: {
         ...listSelect,
-        documents: { select: documentMetaSelect },
+        _count: { select: { documents: true } },
         assetHolds: { where: { releasedAt: null }, select: holdSelect },
       },
     });
@@ -620,7 +619,9 @@ export class OnboardingService {
               : 'HOD submitted Admin item requirements',
           message:
             user.role === Role.ADMIN_LOGISTICS
-              ? `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. Prepare items once IT marks Ready.`
+              ? candidate.itReadyAt
+                ? `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. IT is already ready — please prepare Admin assets now.`
+                : `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. Prepare items once IT marks Ready.`
               : `HOD submitted ${items.length} required Admin item${items.length === 1 ? '' : 's'} for ${name}.`,
           onboardingCandidateId: id,
         })),
@@ -1185,13 +1186,44 @@ export class OnboardingService {
     });
 
     const name = formatPersonName(created);
-    await this.notifyRole(
-      Role.DI,
-      NotificationType.ONBOARDING_ENROLLED,
-      'Employee enrolled',
-      `${name} has joined the UMS. Held IT assets are now assigned.`,
-      id,
-    );
+    const enrolledRecipients = await this.prisma.user.findMany({
+      where: {
+        role: { in: [Role.DI, Role.ADMIN_LOGISTICS] },
+        isSystemAdmin: true,
+      },
+      select: { id: true, role: true },
+    });
+    const enrolledNotices: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      onboardingCandidateId: string;
+    }> = enrolledRecipients.map((user) => ({
+      userId: user.id,
+      type: NotificationType.ONBOARDING_ENROLLED,
+      title: 'Employee enrolled',
+      message:
+        user.role === Role.DI
+          ? `${name} has joined SCOT Campus UMS. Held IT assets are now assigned.`
+          : `${name} has joined SCOT Campus UMS. Held Admin assets are now assigned.`,
+      onboardingCandidateId: id,
+    }));
+    if (
+      candidate.hodUserId &&
+      !enrolledNotices.some((notice) => notice.userId === candidate.hodUserId)
+    ) {
+      enrolledNotices.push({
+        userId: candidate.hodUserId,
+        type: NotificationType.ONBOARDING_ENROLLED,
+        title: 'New team member enrolled',
+        message: `${name} has officially joined your department and is now active in SCOT Campus UMS.`,
+        onboardingCandidateId: id,
+      });
+    }
+    if (enrolledNotices.length > 0) {
+      await this.notifications.createMany(enrolledNotices);
+    }
 
     return {
       candidate: await this.loadDetail(id, Role.HR),
@@ -1968,11 +2000,20 @@ export class OnboardingService {
   private serializeList(
     row: Prisma.OnboardingCandidateGetPayload<{
       select: typeof listSelect & {
-        documents: { select: typeof documentMetaSelect };
         assetHolds: { select: typeof holdSelect };
       };
-    }>,
+    }> & {
+      _count?: { documents: number };
+      documents?: Array<{
+        id: string;
+        kind: OnboardingDocumentKind;
+        fileName: string;
+        createdAt: Date;
+      }>;
+    },
   ) {
+    const documents = row.documents ?? [];
+    const documentCount = row._count?.documents ?? documents.length;
     return {
       id: row.id,
       token: row.token,
@@ -2023,8 +2064,8 @@ export class OnboardingService {
       enrolledUserId: row.enrolledUserId,
       createdBy: row.createdBy,
       enrolledUser: row.enrolledUser,
-      documentCount: row.documents.length,
-      documents: row.documents,
+      documentCount,
+      documents,
       assetHolds: row.assetHolds.filter((hold) => !hold.releasedAt),
       displayName: this.candidateName(row),
     };

@@ -259,7 +259,13 @@ export class StaffRequestsService {
     }
     const request = await this.prisma.staffRequest.findUnique({
       where: { id },
-      select: { id: true, userId: true, type: true, subject: true, status: true },
+      select: {
+        id: true,
+        userId: true,
+        type: true,
+        subject: true,
+        status: true,
+      },
     });
     if (!request) throw new NotFoundException('Request not found');
 
@@ -308,7 +314,9 @@ export class StaffRequestsService {
       (actor.role === Role.DI &&
         actor.email?.trim().toLowerCase() === 'it@scot.lk');
     if (targetUserId !== actor.id && !canViewAll) {
-      throw new ForbiddenException('You can only view your own request documents');
+      throw new ForbiddenException(
+        'You can only view your own request documents',
+      );
     }
     return this.prisma.staffRequestDocument.findMany({
       where: { userId: targetUserId },
@@ -386,8 +394,13 @@ export class StaffRequestsService {
 
   async createHrMeeting(dto: CreateHrMeetingDto) {
     const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
-    if (!timePattern.test(dto.meetingTime) || !timePattern.test(dto.meetingEndTime)) {
-      throw new BadRequestException('Choose a valid meeting start and end time');
+    if (
+      !timePattern.test(dto.meetingTime) ||
+      !timePattern.test(dto.meetingEndTime)
+    ) {
+      throw new BadRequestException(
+        'Choose a valid meeting start and end time',
+      );
     }
     const meetingHour = Number(dto.meetingTime.slice(0, 2));
     if (meetingHour < 8 || meetingHour >= 18) {
@@ -396,7 +409,9 @@ export class StaffRequestsService {
       );
     }
     if (dto.meetingEndTime <= dto.meetingTime) {
-      throw new BadRequestException('Meeting end time must be after the start time');
+      throw new BadRequestException(
+        'Meeting end time must be after the start time',
+      );
     }
     if (dto.meetingEndTime > '18:00') {
       throw new BadRequestException('HR meetings must end by 18:00');
@@ -455,8 +470,8 @@ export class StaffRequestsService {
 
     const attendeeIds = [
       ...new Set(
-        [employee.id, hrUser.id, hrAdmin?.id].filter(
-          (id): id is string => Boolean(id),
+        [employee.id, hrUser.id, hrAdmin?.id].filter((id): id is string =>
+          Boolean(id),
         ),
       ),
     ];
@@ -620,8 +635,8 @@ export class StaffRequestsService {
 
     const attendeeIds = [
       ...new Set(
-        [actor.id, hrUser?.id, hrAdmin?.id].filter(
-          (id): id is string => Boolean(id),
+        [actor.id, hrUser?.id, hrAdmin?.id].filter((id): id is string =>
+          Boolean(id),
         ),
       ),
     ];
@@ -687,7 +702,8 @@ export class StaffRequestsService {
         !blockedReason &&
         slotStartAt.getTime() > minStartMs &&
         !bookedRows.some(
-          (row) => row.startDateTime < slotEndAt && row.endDateTime > slotStartAt,
+          (row) =>
+            row.startDateTime < slotEndAt && row.endDateTime > slotStartAt,
         );
       slots.push({ start: slotStart, end: slotEnd, available });
     }
@@ -925,7 +941,7 @@ export class StaffRequestsService {
   async listResignations(actorUserId: string, actorRole?: Role) {
     const actor = await this.requireActor(actorUserId);
     const role = actorRole ?? actor.role;
-    const where = await this.resignationScope(actor, role);
+    const where = this.resignationScope(actor, role);
     const rows = await this.prisma.resignationRequest.findMany({
       where,
       include: resignationListInclude,
@@ -942,7 +958,7 @@ export class StaffRequestsService {
       include: resignationDetailInclude,
     });
     if (!resignation) throw new NotFoundException('Resignation not found');
-    await this.assertCanView(actor, actorRole ?? actor.role, resignation.user);
+    this.assertCanView(actor, actorRole ?? actor.role, resignation.user);
     return (await this.serializeResignations([resignation]))[0];
   }
 
@@ -1258,7 +1274,8 @@ export class StaffRequestsService {
                 workHandoverStatus: HandoverStageStatus.INITIATED,
                 workHandoverInitiatedAt: new Date(),
                 workHandoverInitiatedById: actor.id,
-                ...(resignation.adminHandoverStatus === HandoverStageStatus.PENDING
+                ...(resignation.adminHandoverStatus ===
+                HandoverStageStatus.PENDING
                   ? { adminHandoverStatus: HandoverStageStatus.INITIATED }
                   : {}),
               }
@@ -1268,7 +1285,8 @@ export class StaffRequestsService {
                 workHandoverCompletedById: actor.id,
                 ...(resignation.adminHandoverStatus ===
                   HandoverStageStatus.COMPLETED &&
-                resignation.itHandoverStatus === HandoverStageStatus.COMPLETED &&
+                resignation.itHandoverStatus ===
+                  HandoverStageStatus.COMPLETED &&
                 resignation.status !== ResignationStatus.RESIGNED
                   ? {
                       status: ResignationStatus.COMPLETED,
@@ -1702,14 +1720,19 @@ export class StaffRequestsService {
     return [...ids];
   }
 
-  private async resignationScope(
+  private resignationScope(
     actor: { id: string; role: Role; departmentId: string | null },
     role: Role,
-  ): Promise<Prisma.ResignationRequestWhereInput> {
-    if (role === Role.HR || role === Role.DI || role === Role.ADMIN_LOGISTICS) {
+  ): Prisma.ResignationRequestWhereInput {
+    if (
+      role === Role.HR ||
+      role === Role.DI ||
+      role === Role.ADMIN_LOGISTICS ||
+      role === Role.COO
+    ) {
       return { status: { not: ResignationStatus.WITHDRAWN } };
     }
-    if (role === Role.HOD || role === Role.COO || role === Role.EMPLOYEE) {
+    if (role === Role.HOD || role === Role.EMPLOYEE) {
       return {
         OR: [
           { userId: actor.id },
@@ -1723,7 +1746,7 @@ export class StaffRequestsService {
     return { userId: actor.id };
   }
 
-  private async assertCanView(
+  private assertCanView(
     actor: { id: string; role: Role; departmentId: string | null },
     role: Role,
     employee: {
@@ -1733,7 +1756,12 @@ export class StaffRequestsService {
     },
   ) {
     if (actor.id === employee.id) return;
-    if (role === Role.HR || role === Role.DI || role === Role.ADMIN_LOGISTICS)
+    if (
+      role === Role.HR ||
+      role === Role.DI ||
+      role === Role.ADMIN_LOGISTICS ||
+      role === Role.COO
+    )
       return;
     if (employee.supervisorId === actor.id) return;
     if (
@@ -1959,10 +1987,7 @@ export class StaffRequestsService {
       category === AssetCategory.IT ? 'Digital Infrastructure' : 'Admin';
     const dept = await db.department.findFirst({
       where: {
-        OR: [
-          { code },
-          { name: { contains: nameMatch, mode: 'insensitive' } },
-        ],
+        OR: [{ code }, { name: { contains: nameMatch, mode: 'insensitive' } }],
       },
       select: { id: true },
     });
@@ -1984,7 +2009,9 @@ export class StaffRequestsService {
       },
       select: { date: true },
     });
-    const keys = new Set(rows.map((row) => row.date.toISOString().slice(0, 10)));
+    const keys = new Set(
+      rows.map((row) => row.date.toISOString().slice(0, 10)),
+    );
     const cursor = dateOnlyUtc(from);
     const limit = dateOnlyUtc(to);
     let guard = 0;

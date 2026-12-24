@@ -29,7 +29,9 @@ export type NotificationSubTabKey =
   | "leaves-approvals:register"
   | "leaves-approvals:annual"
   | "tasks:tasks"
-  | "tasks:requests";
+  | "tasks:requests"
+  | "recruitment:onboarding"
+  | "recruitment:offboarding";
 
 function isTicketNotification(item: AppNotification) {
   return (
@@ -61,7 +63,8 @@ export function notificationTabPath(
     return "/bookings";
   }
   if (isStaffRequestNotification(item.type) || item.staffRequestId || item.resignationRequestId) {
-    return staffRequestNotificationHref(item.type, view);
+    const href = staffRequestNotificationHref(item.type, view);
+    return href.split("?")[0] ?? href;
   }
   if (isAttendanceNotification(item.type)) {
     if (view === "ADMIN_LOGISTICS") return "/";
@@ -156,6 +159,24 @@ export function notificationSubTabKey(
     }
     if (isTaskNotification(item.type) || item.taskId) {
       return "tasks:tasks";
+    }
+  }
+
+  if (
+    view === "HR" ||
+    view === "DI" ||
+    view === "ADMIN_LOGISTICS" ||
+    view === "HOD" ||
+    view === "COO"
+  ) {
+    if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
+      return "recruitment:onboarding";
+    }
+    if (
+      item.resignationRequestId ||
+      (item.type.startsWith("RESIGNATION_") && item.type !== "RESIGNATION_WITHDRAWN")
+    ) {
+      return "recruitment:offboarding";
     }
   }
 

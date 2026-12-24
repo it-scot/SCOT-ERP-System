@@ -264,7 +264,16 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       item.resignationRequestId ||
                       isStaffRequestNotification(item.type)
                     ) {
-                      router.push(staffRequestNotificationHref(item.type, view));
+                      const role = actor.user?.role ?? null;
+                      const href = staffRequestNotificationHref(item.type, role ?? view);
+                      if (href.startsWith("/recruitment")) {
+                        if (role === "HR") setView("HR");
+                        if (role === "DI") setView("DI");
+                        if (role === "ADMIN_LOGISTICS") setView("ADMIN_LOGISTICS");
+                        if (role === "HOD") setView("HOD");
+                        if (role === "COO") setView("COO");
+                      }
+                      router.push(href);
                       return;
                     }
                     if (item.onboardingCandidateId || isOnboardingNotification(item.type)) {
