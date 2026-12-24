@@ -315,9 +315,16 @@ export function canSeeEvaluation(view: DashboardView) {
   return DASHBOARD_VIEWS.includes(view);
 }
 
-/** Requests placeholder — Employee and HOD only for now. */
+/** Requests and resignation queues for staff and the offboarding departments. */
 export function canSeeRequests(view: DashboardView) {
-  return view === "EMPLOYEE" || view === "HOD";
+  return (
+    view === "EMPLOYEE" ||
+    view === "HOD" ||
+    view === "COO" ||
+    view === "HR" ||
+    view === "DI" ||
+    view === "ADMIN_LOGISTICS"
+  );
 }
 
 export function isDashboardView(value: string | null): value is DashboardView {

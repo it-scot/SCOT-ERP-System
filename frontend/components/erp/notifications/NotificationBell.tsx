@@ -28,7 +28,9 @@ import {
   isLeaveHrInfoNotification,
   isOnboardingNotification,
   isPolicyNotification,
+  isStaffRequestNotification,
   onboardingNotificationHref,
+  staffRequestNotificationHref,
   isProcurementNotification,
   isTaskNotification,
   leaveApprovalsHref,
@@ -42,7 +44,7 @@ import { cn } from "@/lib/utils";
 
 export function NotificationBell({ userId }: { userId: string | null }) {
   const router = useRouter();
-  const { setView } = useDashboardView();
+  const { view, setView } = useDashboardView();
   const actor = useDashboardActor();
   const [open, setOpen] = useState(false);
   const query = useNotifications(userId);
@@ -189,6 +191,14 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     }
                     if (isAttendanceNotification(item.type)) {
                       router.push("/attendance");
+                      return;
+                    }
+                    if (
+                      item.staffRequestId ||
+                      item.resignationRequestId ||
+                      isStaffRequestNotification(item.type)
+                    ) {
+                      router.push(staffRequestNotificationHref(item.type, view));
                       return;
                     }
                     if (item.onboardingCandidateId || isOnboardingNotification(item.type)) {

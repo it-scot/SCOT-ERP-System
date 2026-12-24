@@ -21,6 +21,8 @@ const notificationSelect = {
   assetId: true,
   policyDocumentId: true,
   onboardingCandidateId: true,
+  staffRequestId: true,
+  resignationRequestId: true,
   isRead: true,
   createdAt: true,
   ticket: {
@@ -64,6 +66,8 @@ export class NotificationsService {
       assetId?: string | null;
       policyDocumentId?: string | null;
       onboardingCandidateId?: string | null;
+      staffRequestId?: string | null;
+      resignationRequestId?: string | null;
     },
     db: NotificationClient = this.prisma,
   ) {
@@ -76,6 +80,8 @@ export class NotificationsService {
     const assetId = data.assetId?.trim() || null;
     const policyDocumentId = data.policyDocumentId?.trim() || null;
     const onboardingCandidateId = data.onboardingCandidateId?.trim() || null;
+    const staffRequestId = data.staffRequestId?.trim() || null;
+    const resignationRequestId = data.resignationRequestId?.trim() || null;
 
     if (ticketId) {
       const ticket = await db.ticket.findUnique({
@@ -157,6 +163,26 @@ export class NotificationsService {
       }
     }
 
+    if (staffRequestId) {
+      const request = await db.staffRequest.findUnique({
+        where: { id: staffRequestId },
+        select: { id: true },
+      });
+      if (!request) {
+        return null;
+      }
+    }
+
+    if (resignationRequestId) {
+      const resignation = await db.resignationRequest.findUnique({
+        where: { id: resignationRequestId },
+        select: { id: true },
+      });
+      if (!resignation) {
+        return null;
+      }
+    }
+
     const created = await db.notification.create({
       data: {
         userId: data.userId,
@@ -172,6 +198,8 @@ export class NotificationsService {
         assetId,
         policyDocumentId,
         onboardingCandidateId,
+        staffRequestId,
+        resignationRequestId,
       },
       select: notificationSelect,
     });
@@ -207,6 +235,8 @@ export class NotificationsService {
       assetId?: string | null;
       policyDocumentId?: string | null;
       onboardingCandidateId?: string | null;
+      staffRequestId?: string | null;
+      resignationRequestId?: string | null;
     }>,
     db: NotificationClient = this.prisma,
   ) {
@@ -231,6 +261,8 @@ export class NotificationsService {
         assetId: item.assetId?.trim() || null,
         policyDocumentId: item.policyDocumentId?.trim() || null,
         onboardingCandidateId: item.onboardingCandidateId?.trim() || null,
+        staffRequestId: item.staffRequestId?.trim() || null,
+        resignationRequestId: item.resignationRequestId?.trim() || null,
       })),
     });
 
@@ -259,6 +291,8 @@ export class NotificationsService {
     assetId?: string | null;
     policyDocumentId?: string | null;
     onboardingCandidateId?: string | null;
+    staffRequestId?: string | null;
+    resignationRequestId?: string | null;
   }>(items: T[], db: NotificationClient): Promise<T[]> {
     const ids = (pick: (item: T) => string | null | undefined) =>
       [...new Set(items.map((item) => pick(item)?.trim()).filter((id): id is string => Boolean(id)))];
@@ -272,6 +306,8 @@ export class NotificationsService {
     const assetIds = ids((item) => item.assetId);
     const policyIds = ids((item) => item.policyDocumentId);
     const onboardingIds = ids((item) => item.onboardingCandidateId);
+    const staffRequestIds = ids((item) => item.staffRequestId);
+    const resignationIds = ids((item) => item.resignationRequestId);
 
     const [
       tickets,
@@ -283,6 +319,8 @@ export class NotificationsService {
       assets,
       policies,
       onboarding,
+      staffRequests,
+      resignations,
     ] = await Promise.all([
       ticketIds.length
         ? db.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true } })
@@ -326,6 +364,18 @@ export class NotificationsService {
             select: { id: true },
           })
         : [],
+      staffRequestIds.length
+        ? db.staffRequest.findMany({
+            where: { id: { in: staffRequestIds } },
+            select: { id: true },
+          })
+        : [],
+      resignationIds.length
+        ? db.resignationRequest.findMany({
+            where: { id: { in: resignationIds } },
+            select: { id: true },
+          })
+        : [],
     ]);
 
     const has = (rows: Array<{ id: string }>, id?: string | null) => {
@@ -344,7 +394,9 @@ export class NotificationsService {
         has(documents, item.assetDocumentId) &&
         has(assets, item.assetId) &&
         has(policies, item.policyDocumentId) &&
-        has(onboarding, item.onboardingCandidateId),
+        has(onboarding, item.onboardingCandidateId) &&
+        has(staffRequests, item.staffRequestId) &&
+        has(resignations, item.resignationRequestId),
     );
   }
 

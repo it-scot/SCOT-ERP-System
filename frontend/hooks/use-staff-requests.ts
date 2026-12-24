@@ -1,0 +1,208 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  completeStaffRequest,
+  confirmAdminHandover,
+  confirmItHandover,
+  completeWorkHandover,
+  createHrMeeting,
+  createStaffRequest,
+  fetchCampusCalendar,
+  fetchEligibility,
+  fetchHandoverAssets,
+  fetchMyRequests,
+  fetchResignations,
+  fetchStaffRequestInbox,
+  initiateWorkHandover,
+  submitResignation,
+  withdrawResignation,
+  type StaffRequestType,
+} from "@/lib/staff-requests";
+import type { Role } from "@/lib/users";
+import { ApiError } from "@/lib/api";
+
+export const staffRequestKeys = {
+  all: ["staff-requests"] as const,
+  eligibility: (userId: string) => ["staff-requests", "eligibility", userId] as const,
+  mine: (userId: string) => ["staff-requests", "mine", userId] as const,
+  inbox: (userId: string) => ["staff-requests", "inbox", userId] as const,
+  resignations: (userId: string, role: string) =>
+    ["staff-requests", "resignations", userId, role] as const,
+  assets: (id: string, kind: string) => ["staff-requests", "assets", id, kind] as const,
+  calendar: (userId: string, from: string, to: string) =>
+    ["staff-requests", "calendar", userId, from, to] as const,
+};
+
+function fail(error: unknown) {
+  toast.error(error instanceof ApiError ? error.message : "Something went wrong");
+}
+
+function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: staffRequestKeys.all });
+}
+
+export function useEligibility(userId: string | null) {
+  return useQuery({
+    queryKey: staffRequestKeys.eligibility(userId ?? ""),
+    queryFn: () => fetchEligibility(userId!),
+    enabled: Boolean(userId),
+  });
+}
+
+export function useMyRequests(userId: string | null) {
+  return useQuery({
+    queryKey: staffRequestKeys.mine(userId ?? ""),
+    queryFn: () => fetchMyRequests(userId!),
+    enabled: Boolean(userId),
+    refetchInterval: 12_000,
+  });
+}
+
+export function useStaffRequestInbox(userId: string | null, role: Role | null) {
+  return useQuery({
+    queryKey: staffRequestKeys.inbox(userId ?? ""),
+    queryFn: () => fetchStaffRequestInbox(userId!, role!),
+    enabled: Boolean(userId) && role === "HR",
+    refetchInterval: 12_000,
+  });
+}
+
+export function useResignations(userId: string | null, role: Role | null) {
+  return useQuery({
+    queryKey: staffRequestKeys.resignations(userId ?? "", role ?? ""),
+    queryFn: () => fetchResignations(userId!, role!),
+    enabled: Boolean(userId) && Boolean(role),
+    refetchInterval: 12_000,
+  });
+}
+
+export function useHandoverAssets(
+  id: string | null,
+  userId: string | null,
+  kind: "admin" | "it",
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: staffRequestKeys.assets(id ?? "", kind),
+    queryFn: () => fetchHandoverAssets(id!, userId!, kind),
+    enabled: Boolean(id) && Boolean(userId) && enabled,
+  });
+}
+
+export function useCampusCalendar(userId: string | null, from: string, to: string) {
+  return useQuery({
+    queryKey: staffRequestKeys.calendar(userId ?? "", from, to),
+    queryFn: () => fetchCampusCalendar(userId!, from, to),
+    enabled: Boolean(userId),
+    refetchInterval: 20_000,
+  });
+}
+
+export function useCreateStaffRequest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createStaffRequest,
+    onSuccess: () => {
+      toast.success("Request submitted");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export function useCompleteStaffRequest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; actorUserId: string; actorRole: Role }) =>
+      completeStaffRequest(input.id, input.actorUserId, input.actorRole),
+    onSuccess: () => {
+      toast.success("Request marked completed");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export function useCreateHrMeeting() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createHrMeeting,
+    onSuccess: () => {
+      toast.success("HR meeting booked in the Boardroom");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export function useSubmitResignation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: submitResignation,
+    onSuccess: () => {
+      toast.success("Resignation request submitted");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export function useWithdrawResignation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; userId: string; reason: string }) =>
+      withdrawResignation(input.id, input.userId, input.reason),
+    onSuccess: () => {
+      toast.success("Resignation withdrawn");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export function useWorkHandover() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      id: string;
+      actorUserId: string;
+      actorRole: Role;
+      complete?: boolean;
+    }) =>
+      input.complete
+        ? completeWorkHandover(input.id, input.actorUserId, input.actorRole)
+        : initiateWorkHandover(input.id, input.actorUserId, input.actorRole),
+    onSuccess: (_data, input) => {
+      toast.success(input.complete ? "Work handover completed" : "Work handover started");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export function useConfirmHandover() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      id: string;
+      actorUserId: string;
+      actorRole: Role;
+      kind: "admin" | "it";
+      items: Array<{ assignmentId: string; returned: boolean; notes?: string }>;
+    }) =>
+      input.kind === "admin"
+        ? confirmAdminHandover(input.id, input.actorUserId, input.actorRole, input.items)
+        : confirmItHandover(input.id, input.actorUserId, input.actorRole, input.items),
+    onSuccess: (_data, input) => {
+      toast.success(
+        input.kind === "admin"
+          ? "Administration handover confirmed"
+          : "IT handover confirmed",
+      );
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export type { StaffRequestType };

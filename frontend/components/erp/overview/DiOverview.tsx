@@ -33,6 +33,7 @@ import {
   OverviewSummaryCards,
   overviewCard,
 } from "@/components/erp/overview/OverviewPrimitives";
+import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
 import { ScotNewsSection } from "@/components/erp/overview/ScotNewsSection";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
@@ -445,6 +446,7 @@ export function DiOverview() {
             </Link>
           </div>
         </OverviewPanel>
+        <OverviewBookingCalendar />
         <ScotNewsSection />
       </div>
     </TooltipProvider>

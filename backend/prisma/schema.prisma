@@ -207,6 +207,51 @@ enum NotificationType {
   OFF_DAY_WORK_REJECTED
   ATTENDANCE_CONCERN_RAISED
   ATTENDANCE_NOTE_SUBMITTED
+  STAFF_REQUEST_SUBMITTED
+  STAFF_REQUEST_COMPLETED
+  RESIGNATION_SUBMITTED
+  HR_MEETING_REQUESTED
+  RESIGNATION_WITHDRAWN
+  RESIGNATION_CONFIRMED
+  RESIGNATION_WORK_HANDOVER
+  RESIGNATION_ADMIN_HANDOVER
+  RESIGNATION_IT_HANDOVER
+  RESIGNATION_READY
+  RESIGNATION_COMPLETED
+}
+
+enum StaffRequestType {
+  SERVICE_LETTER
+  SERVICE_CONFIRMATION
+  SALARY_CONFIRMATION
+  OTHER
+}
+
+enum StaffRequestStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum ResignationStatus {
+  WITHDRAWAL_OPEN
+  CONFIRMED
+  WITHDRAWN
+  COMPLETED
+  RESIGNED
+}
+
+enum HandoverStageStatus {
+  PENDING
+  INITIATED
+  COMPLETED
+}
+
+enum CampusCalendarEventKind {
+  HR_MEETING
+  RESIGNATION
+  ASSET_HANDOVER
+  LAST_WORKING_DAY
 }
 
 enum OffDayWorkStatus {
@@ -497,6 +542,17 @@ model User {
   offDayWorkDecisions           OffDayWorkRequest[]   @relation("OffDayWorkDecider")
   attendanceConcerns            AttendanceConcern[]   @relation("AttendanceConcernSubject")
   attendanceConcernsRaised      AttendanceConcern[]   @relation("AttendanceConcernAsker")
+  staffRequests                 StaffRequest[]        @relation("StaffRequestOwner")
+  staffRequestsCompleted        StaffRequest[]        @relation("StaffRequestCompleter")
+  resignationRequests           ResignationRequest[]  @relation("ResignationOwner")
+  resignationWorkInitiated      ResignationRequest[]  @relation("ResignationWorkInitiator")
+  resignationWorkCompleted      ResignationRequest[]  @relation("ResignationWorkCompleter")
+  resignationAdminHandovers     ResignationRequest[]  @relation("ResignationAdminHandover")
+  resignationItHandovers        ResignationRequest[]  @relation("ResignationItHandover")
+  hrMeetingsRequested           HrMeetingRequest[]    @relation("HrMeetingEmployee")
+  hrMeetingsHosted              HrMeetingRequest[]    @relation("HrMeetingHost")
+  resignationAudits             ResignationAuditEvent[] @relation("ResignationAuditActor")
+  campusCalendarEvents          CampusCalendarEvent[]
 
   @@index([departmentId])
   @@index([supervisorId])
@@ -898,6 +954,10 @@ model Notification {
   policyDocumentId     String?
   onboardingCandidate  OnboardingCandidate? @relation(fields: [onboardingCandidateId], references: [id], onDelete: SetNull)
   onboardingCandidateId String?
+  staffRequest         StaffRequest?       @relation(fields: [staffRequestId], references: [id], onDelete: SetNull)
+  staffRequestId       String?
+  resignationRequest   ResignationRequest? @relation(fields: [resignationRequestId], references: [id], onDelete: SetNull)
+  resignationRequestId String?
   isRead               Boolean             @default(false)
   createdAt            DateTime            @default(now())
 
@@ -1636,4 +1696,154 @@ model AttendanceConcern {
   @@unique([userId, date, kind])
   @@index([userId, date])
   @@map("attendance_concerns")
+}
+
+/// Employee letter / custom request submitted from the Requests tab.
+model StaffRequest {
+  id              String             @id @default(cuid())
+  user            User               @relation("StaffRequestOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  type            StaffRequestType
+  addressedTo     String
+  subject         String
+  purpose         String             @db.Text
+  additionalInfo  String?            @db.Text
+  status          StaffRequestStatus @default(PENDING)
+  completedBy     User?              @relation("StaffRequestCompleter", fields: [completedById], references: [id])
+  completedById   String?
+  completedAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  notifications   Notification[]
+
+  @@index([userId, createdAt])
+  @@index([status, type, createdAt])
+  @@map("staff_requests")
+}
+
+/// One resignation / offboarding record shared by Employee, HOD, HR, Admin, and DI.
+model ResignationRequest {
+  id                         String              @id @default(cuid())
+  user                       User                @relation("ResignationOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId                     String
+  reason                     String              @db.Text
+  submittedAt                DateTime            @default(now())
+  lastWorkingDay             DateTime            @db.Date
+  handoverAt                 DateTime
+  status                     ResignationStatus   @default(WITHDRAWAL_OPEN)
+  withdrawalDeadline         DateTime
+  withdrawnAt                DateTime?
+  withdrawalReason           String?             @db.Text
+  confirmedAt                DateTime?
+  workHandoverStatus         HandoverStageStatus @default(PENDING)
+  workHandoverInitiatedAt    DateTime?
+  workHandoverInitiatedBy    User?               @relation("ResignationWorkInitiator", fields: [workHandoverInitiatedById], references: [id])
+  workHandoverInitiatedById  String?
+  workHandoverCompletedAt    DateTime?
+  workHandoverCompletedBy    User?               @relation("ResignationWorkCompleter", fields: [workHandoverCompletedById], references: [id])
+  workHandoverCompletedById  String?
+  adminHandoverStatus        HandoverStageStatus @default(PENDING)
+  adminHandoverCompletedAt   DateTime?
+  adminHandoverBy            User?               @relation("ResignationAdminHandover", fields: [adminHandoverById], references: [id])
+  adminHandoverById          String?
+  itHandoverStatus           HandoverStageStatus @default(PENDING)
+  itHandoverCompletedAt      DateTime?
+  itHandoverBy               User?               @relation("ResignationItHandover", fields: [itHandoverById], references: [id])
+  itHandoverById             String?
+  readyAt                    DateTime?
+  resignedAppliedAt          DateTime?
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
+  handoverItems              ResignationHandoverItem[]
+  auditEvents                ResignationAuditEvent[]
+  calendarEvents             CampusCalendarEvent[]
+  notifications              Notification[]
+
+  @@index([userId, status])
+  @@index([status, lastWorkingDay])
+  @@index([status, withdrawalDeadline])
+  @@index([status, resignedAppliedAt, handoverAt])
+  @@index([handoverAt])
+  @@map("resignation_requests")
+}
+
+model ResignationHandoverItem {
+  id             String              @id @default(cuid())
+  resignation    ResignationRequest  @relation(fields: [resignationId], references: [id], onDelete: Cascade)
+  resignationId  String
+  assignmentId   String
+  assetId        String
+  category       AssetCategory
+  assetCode      String
+  assetName      String
+  returned       Boolean             @default(false)
+  notes          String?             @db.Text
+  confirmedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@unique([resignationId, assignmentId])
+  @@index([resignationId, category])
+  @@map("resignation_handover_items")
+}
+
+model ResignationAuditEvent {
+  id              String             @id @default(cuid())
+  resignation     ResignationRequest @relation(fields: [resignationId], references: [id], onDelete: Cascade)
+  resignationId   String
+  actor           User               @relation("ResignationAuditActor", fields: [actorId], references: [id])
+  actorId         String
+  action          String
+  previousStatus  String?
+  nextStatus      String?
+  note            String?            @db.Text
+  createdAt       DateTime           @default(now())
+
+  @@index([resignationId, createdAt])
+  @@map("resignation_audit_events")
+}
+
+model HrMeetingRequest {
+  id           String    @id @default(cuid())
+  user         User      @relation("HrMeetingEmployee", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  hrUser       User      @relation("HrMeetingHost", fields: [hrUserId], references: [id])
+  hrUserId     String
+  meetingAt    DateTime
+  reason       String    @db.Text
+  location     String    @default("Boardroom")
+  bookingId    String?
+  cancelledAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  calendarEvents CampusCalendarEvent[]
+
+  @@index([userId, meetingAt])
+  @@index([hrUserId, meetingAt])
+  @@map("hr_meeting_requests")
+}
+
+model CampusCalendarEvent {
+  id                   String                   @id @default(cuid())
+  user                 User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId               String
+  resignation          ResignationRequest?      @relation(fields: [resignationId], references: [id], onDelete: Cascade)
+  resignationId        String?
+  meeting              HrMeetingRequest?        @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meetingId            String?
+  bookingId            String?
+  kind                 CampusCalendarEventKind
+  title                String
+  details              Json?
+  startAt              DateTime
+  endAt                DateTime
+  cancelledAt          DateTime?
+  cancelReason         String?                  @db.Text
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  @@index([userId, startAt])
+  @@index([resignationId])
+  @@index([meetingId])
+  @@map("campus_calendar_events")
 }

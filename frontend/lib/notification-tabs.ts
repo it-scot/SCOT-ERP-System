@@ -8,6 +8,7 @@ import {
   isOnboardingNotification,
   isPolicyNotification,
   isProcurementNotification,
+  isStaffRequestNotification,
   isTaskNotification,
   type AppNotification,
 } from "@/lib/notifications";
@@ -27,6 +28,10 @@ export function notificationTabPath(
 ): string | null {
   if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
     return "/recruitment";
+  }
+  if (isStaffRequestNotification(item.type) || item.staffRequestId || item.resignationRequestId) {
+    if ((view === "HR" || view === "DI") && item.resignationRequestId) return "/recruitment";
+    return "/requests";
   }
   if (isAttendanceNotification(item.type)) return "/attendance";
   if (isTicketNotification(item)) return "/helpdesk";

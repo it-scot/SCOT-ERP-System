@@ -34,6 +34,7 @@ import {
   OverviewQuickLinks,
   OverviewSummaryCards,
 } from "@/components/erp/overview/OverviewPrimitives";
+import { OverviewBookingCalendar } from "@/components/erp/overview/OverviewBookingCalendar";
 import { ScotNewsSection } from "@/components/erp/overview/ScotNewsSection";
 import {
   Tooltip,
@@ -408,6 +409,7 @@ export function AdminOverview() {
             </Link>
           </div>
         </OverviewPanel>
+        <OverviewBookingCalendar />
         <ScotNewsSection />
       </div>
     </TooltipProvider>
