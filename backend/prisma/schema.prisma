@@ -542,6 +542,8 @@ model User {
   managedHolidaysCreated        ManagedHoliday[]     @relation("ManagedHolidayCreator")
   onboardingInvitesCreated      OnboardingCandidate[] @relation("OnboardingCreator")
   onboardingConfirmed           OnboardingCandidate[] @relation("OnboardingConfirmer")
+  onboardingItPrepared          OnboardingCandidate[] @relation("OnboardingItPreparer")
+  onboardingAdminPrepared       OnboardingCandidate[] @relation("OnboardingAdminPreparer")
   onboardingEnrolled            OnboardingCandidate?  @relation("OnboardingEnrolledUser")
   employeeDocuments             EmployeeDocument[]
   onboardingAssetHoldsAssigned  OnboardingAssetHold[] @relation("OnboardingHoldAssigner")
@@ -1573,6 +1575,15 @@ model OnboardingCandidate {
   fullName        String?
   dateOfBirth     DateTime?        @db.Date
   profileData     Json?
+  scotEmail       String?
+  itReadyAt       DateTime?
+  itReadyBy       User?            @relation("OnboardingItPreparer", fields: [itReadyById], references: [id])
+  itReadyById     String?
+  itPreparationItems Json?
+  adminReadyAt    DateTime?
+  adminReadyBy    User?            @relation("OnboardingAdminPreparer", fields: [adminReadyById], references: [id])
+  adminReadyById  String?
+  adminPreparationItems Json?
   submittedAt     DateTime?
   confirmedAt     DateTime?
   enrolledAt      DateTime?

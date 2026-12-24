@@ -80,6 +80,14 @@ export type OnboardingAssetHold = {
   };
 };
 
+export type OnboardingPreparationItem = {
+  assetId?: string;
+  assetCode?: string;
+  name: string;
+  serialNumber?: string;
+  quantity: number;
+};
+
 export type OnboardingCandidate = {
   id: string;
   token?: string;
@@ -93,6 +101,24 @@ export type OnboardingCandidate = {
   fullName: string | null;
   dateOfBirth: string | null;
   profileData?: OnboardingProfileData;
+  scotEmail: string | null;
+  itReadyAt: string | null;
+  itReadyBy?: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+  } | null;
+  itPreparationItems: OnboardingPreparationItem[];
+  adminReadyAt: string | null;
+  adminReadyBy?: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+  } | null;
+  adminPreparationItems: OnboardingPreparationItem[];
+  progressPercent: number;
   submittedAt: string | null;
   confirmedAt: string | null;
   enrolledAt: string | null;
@@ -231,6 +257,39 @@ export function deleteOnboarding(id: string, actorRole: Role, actorUserId: strin
     actorRole,
     actorUserId,
   });
+}
+
+export function markOnboardingItReady(
+  id: string,
+  payload: {
+    scotEmail: string;
+    items: Array<{
+      assetId?: string;
+      name: string;
+      serialNumber?: string;
+      quantity: number;
+    }>;
+    actorRole: Role;
+    actorUserId: string;
+  },
+) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/it-ready`, payload);
+}
+
+export function markOnboardingAdminReady(
+  id: string,
+  payload: {
+    items: Array<{
+      assetId?: string;
+      name: string;
+      serialNumber?: string;
+      quantity: number;
+    }>;
+    actorRole: Role;
+    actorUserId: string;
+  },
+) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/admin-ready`, payload);
 }
 
 export function enrollOnboarding(id: string, payload: CreateStaffPayload & { actorUserId: string }) {

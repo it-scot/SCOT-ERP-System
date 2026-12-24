@@ -35,6 +35,11 @@ import { CreateOnboardingInviteDto } from './dto/create-invite.dto';
 import { EnrollOnboardingDto } from './dto/enroll-onboarding.dto';
 import { FindOnboardingQueryDto } from './dto/onboarding-actor.dto';
 import {
+  MarkOnboardingAdminReadyDto,
+  MarkOnboardingItReadyDto,
+  OnboardingPreparationItemDto,
+} from './dto/onboarding-preparation.dto';
+import {
   PublicOnboardingDocumentDto,
   PublicOnboardingProfileDto,
 } from './dto/public-onboarding.dto';
@@ -64,6 +69,11 @@ const listSelect = {
   fullName: true,
   dateOfBirth: true,
   profileData: true,
+  scotEmail: true,
+  itReadyAt: true,
+  itPreparationItems: true,
+  adminReadyAt: true,
+  adminPreparationItems: true,
   submittedAt: true,
   confirmedAt: true,
   enrolledAt: true,
@@ -72,6 +82,12 @@ const listSelect = {
   updatedAt: true,
   enrolledUserId: true,
   createdBy: {
+    select: { id: true, fullName: true, firstName: true, lastName: true },
+  },
+  itReadyBy: {
+    select: { id: true, fullName: true, firstName: true, lastName: true },
+  },
+  adminReadyBy: {
     select: { id: true, fullName: true, firstName: true, lastName: true },
   },
   enrolledUser: {
@@ -85,6 +101,14 @@ const listSelect = {
     },
   },
 } satisfies Prisma.OnboardingCandidateSelect;
+
+export type OnboardingPreparationItem = {
+  assetId?: string;
+  assetCode?: string;
+  name: string;
+  serialNumber?: string;
+  quantity: number;
+};
 
 export type OnboardingProfileData = {
   title?: Title;
@@ -158,6 +182,7 @@ export class OnboardingService {
     await this.requireActor(query.actorUserId, query.actorRole, [
       Role.HR,
       Role.DI,
+      Role.ADMIN_LOGISTICS,
     ]);
     const where: Prisma.OnboardingCandidateWhereInput = {};
     if (query.status && query.status !== 'ALL') {
@@ -175,6 +200,7 @@ export class OnboardingService {
       where.OR = [
         { expectedName: { contains: search, mode: 'insensitive' } },
         { expectedEmail: { contains: search, mode: 'insensitive' } },
+        { scotEmail: { contains: search, mode: 'insensitive' } },
         { fullName: { contains: search, mode: 'insensitive' } },
         { firstName: { contains: search, mode: 'insensitive' } },
         { lastName: { contains: search, mode: 'insensitive' } },
@@ -185,7 +211,14 @@ export class OnboardingService {
         in:
           query.status && query.status !== 'ALL'
             ? [query.status as OnboardingStatus]
-            : OPEN_ASSET_STATUSES,
+            : [...OPEN_ASSET_STATUSES, OnboardingStatus.ENROLLED],
+      };
+    } else if (query.actorRole === Role.ADMIN_LOGISTICS) {
+      where.status = {
+        in:
+          query.status && query.status !== 'ALL'
+            ? [query.status as OnboardingStatus]
+            : [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED],
       };
     }
 
@@ -210,7 +243,11 @@ export class OnboardingService {
   }
 
   async findOne(id: string, actorUserId: string, actorRole: Role) {
-    await this.requireActor(actorUserId, actorRole, [Role.HR, Role.DI]);
+    await this.requireActor(actorUserId, actorRole, [
+      Role.HR,
+      Role.DI,
+      Role.ADMIN_LOGISTICS,
+    ]);
     return this.loadDetail(id, actorRole);
   }
 
@@ -237,6 +274,15 @@ export class OnboardingService {
       row.status !== OnboardingStatus.ENROLLED
     ) {
       throw new ForbiddenException('This candidate is not ready for IT setup');
+    }
+    if (
+      actorRole === Role.ADMIN_LOGISTICS &&
+      row.status !== OnboardingStatus.CONFIRMED &&
+      row.status !== OnboardingStatus.ENROLLED
+    ) {
+      throw new ForbiddenException(
+        'This candidate is not ready for Administration setup',
+      );
     }
     return this.serializeDetail(row, actorRole === Role.HR);
   }
@@ -353,6 +399,298 @@ export class OnboardingService {
     return { deleted: true, id };
   }
 
+  async markItReady(id: string, dto: MarkOnboardingItReadyDto) {
+    await this.requireActor(dto.actorUserId, dto.actorRole, [Role.DI]);
+    const candidate = await this.requireCandidate(id);
+    if (candidate.status !== OnboardingStatus.CONFIRMED) {
+      throw new BadRequestException(
+        'HR must confirm the application before IT preparation can be completed',
+      );
+    }
+    if (candidate.itReadyAt) {
+      throw new ConflictException('IT preparation is already marked ready');
+    }
+
+    const scotEmail = dto.scotEmail.trim().toLowerCase();
+    if (!scotEmail.endsWith('@scot.lk')) {
+      throw new BadRequestException(
+        'Official email must be a valid @scot.lk address',
+      );
+    }
+
+    const [existingUser, existingCandidate] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { email: scotEmail },
+        select: { id: true },
+      }),
+      this.prisma.onboardingCandidate.findFirst({
+        where: {
+          scotEmail,
+          id: { not: id },
+          status: { not: OnboardingStatus.CANCELLED },
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (existingUser) {
+      throw new ConflictException(
+        `Email ${scotEmail} is already registered to another staff member`,
+      );
+    }
+    if (existingCandidate) {
+      throw new ConflictException(
+        `Email ${scotEmail} is already reserved for another onboarding candidate`,
+      );
+    }
+
+    const prepared = await this.prepareAndHoldStageItems(
+      id,
+      this.candidateName(candidate),
+      dto.actorUserId,
+      dto.items,
+      AssetCategory.IT,
+      {
+        scotEmail,
+        itReadyAt: new Date(),
+        itReadyById: dto.actorUserId,
+      },
+    );
+
+    const name = this.candidateName(candidate);
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        role: { in: [Role.ADMIN_LOGISTICS, Role.HR] },
+        isSystemAdmin: true,
+      },
+      select: { id: true, role: true },
+    });
+    if (recipients.length > 0) {
+      await this.notifications.createMany(
+        recipients.map((user) => ({
+          userId: user.id,
+          type: NotificationType.ONBOARDING_ASSETS_READY,
+          title:
+            user.role === Role.ADMIN_LOGISTICS
+              ? 'Admin onboarding assets needed'
+              : 'IT onboarding preparation ready',
+          message:
+            user.role === Role.ADMIN_LOGISTICS
+              ? `IT completed setup for ${name} (${scotEmail}). Please prepare Admin assets next.`
+              : `IT marked ${prepared.length} item${prepared.length === 1 ? '' : 's'} & ${scotEmail} ready for ${name}. Waiting for Admin assets.`,
+          onboardingCandidateId: id,
+        })),
+      );
+    }
+
+    return this.loadDetail(id, dto.actorRole);
+  }
+
+  async markAdminReady(id: string, dto: MarkOnboardingAdminReadyDto) {
+    await this.requireActor(dto.actorUserId, dto.actorRole, [
+      Role.ADMIN_LOGISTICS,
+    ]);
+    const candidate = await this.requireCandidate(id);
+    if (candidate.status !== OnboardingStatus.CONFIRMED) {
+      throw new BadRequestException(
+        'Candidate must be confirmed by HR before Admin preparation',
+      );
+    }
+    if (!candidate.itReadyAt) {
+      throw new BadRequestException(
+        'IT preparation must be completed before Admin assets can be marked ready',
+      );
+    }
+    if (candidate.adminReadyAt) {
+      throw new ConflictException('Admin preparation is already marked ready');
+    }
+
+    const prepared = await this.prepareAndHoldStageItems(
+      id,
+      this.candidateName(candidate),
+      dto.actorUserId,
+      dto.items,
+      AssetCategory.NON_IT,
+      {
+        adminReadyAt: new Date(),
+        adminReadyById: dto.actorUserId,
+      },
+    );
+
+    const name = this.candidateName(candidate);
+    const joiningKey = this.dateOnly(candidate.joiningDate);
+    await this.notifyRole(
+      Role.HR,
+      NotificationType.ONBOARDING_ASSETS_READY,
+      'Onboarding ready for joining date',
+      `Admin marked ${prepared.length} item${prepared.length === 1 ? '' : 's'} ready for ${name}. Ready to enroll on ${joiningKey}.`,
+      id,
+    );
+
+    return this.loadDetail(id, dto.actorRole);
+  }
+
+  private async prepareAndHoldStageItems(
+    candidateId: string,
+    candidateName: string,
+    actorUserId: string,
+    items: OnboardingPreparationItemDto[],
+    category: AssetCategory,
+    stageUpdate:
+      | { scotEmail: string; itReadyAt: Date; itReadyById: string }
+      | { adminReadyAt: Date; adminReadyById: string },
+  ): Promise<OnboardingPreparationItem[]> {
+    const requestedAssetIds = [
+      ...new Set(
+        items
+          .map((item) => item.assetId?.trim())
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ];
+
+    const assetMap = new Map<
+      string,
+      {
+        id: string;
+        assetCode: string;
+        name: string;
+        serialNumber: string;
+        category: AssetCategory;
+        status: AssetStatus;
+      }
+    >();
+    let toHoldIds: string[] = [];
+
+    if (requestedAssetIds.length > 0) {
+      const [assets, activeAssignments, activeHolds] = await Promise.all([
+        this.prisma.asset.findMany({
+          where: { id: { in: requestedAssetIds } },
+          select: {
+            id: true,
+            assetCode: true,
+            name: true,
+            serialNumber: true,
+            category: true,
+            status: true,
+          },
+        }),
+        this.prisma.assetAssignment.findMany({
+          where: { assetId: { in: requestedAssetIds }, returnedAt: null },
+          select: { assetId: true },
+        }),
+        this.prisma.onboardingAssetHold.findMany({
+          where: {
+            assetId: { in: requestedAssetIds },
+            releasedAt: null,
+            convertedAt: null,
+          },
+          select: { assetId: true, candidateId: true },
+        }),
+      ]);
+
+      for (const asset of assets) assetMap.set(asset.id, asset);
+      const assignedSet = new Set(activeAssignments.map((row) => row.assetId));
+      const heldByOtherSet = new Set(
+        activeHolds
+          .filter((row) => row.candidateId !== candidateId)
+          .map((row) => row.assetId),
+      );
+      const alreadyHeldHereSet = new Set(
+        activeHolds
+          .filter((row) => row.candidateId === candidateId)
+          .map((row) => row.assetId),
+      );
+
+      for (const assetId of requestedAssetIds) {
+        const asset = assetMap.get(assetId);
+        if (!asset) {
+          throw new NotFoundException('One of the selected assets was not found');
+        }
+        if (asset.category !== category) {
+          throw new BadRequestException(
+            category === AssetCategory.IT
+              ? `${asset.assetCode} is not an IT asset`
+              : `${asset.assetCode} is not an Admin (Non-IT) asset`,
+          );
+        }
+        if (alreadyHeldHereSet.has(asset.id)) continue;
+        if (asset.status !== AssetStatus.AVAILABLE || assignedSet.has(asset.id)) {
+          throw new BadRequestException(
+            `${asset.assetCode} is not available to reserve`,
+          );
+        }
+        if (heldByOtherSet.has(asset.id)) {
+          throw new ConflictException(
+            `${asset.assetCode} is already held for another joiner`,
+          );
+        }
+        toHoldIds.push(asset.id);
+      }
+    }
+
+    const normalized: OnboardingPreparationItem[] = items.map((item) => {
+      const asset = item.assetId ? assetMap.get(item.assetId) : undefined;
+      return {
+        ...(asset ? { assetId: asset.id, assetCode: asset.assetCode } : {}),
+        name: item.name.trim() || asset?.name || 'Asset',
+        ...(item.serialNumber?.trim() || asset?.serialNumber
+          ? {
+              serialNumber:
+                item.serialNumber?.trim() || asset?.serialNumber || undefined,
+            }
+          : {}),
+        quantity: item.quantity,
+      };
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      if (toHoldIds.length > 0) {
+        await tx.onboardingAssetHold.createMany({
+          data: toHoldIds.map((assetId) => ({
+            candidateId,
+            assetId,
+            assignedById: actorUserId,
+            notes:
+              category === AssetCategory.IT
+                ? 'Prepared during IT onboarding readiness'
+                : 'Prepared during Admin onboarding readiness',
+          })),
+        });
+        await tx.asset.updateMany({
+          where: { id: { in: toHoldIds } },
+          data: { status: AssetStatus.ASSIGNED },
+        });
+        await tx.assetMovement.createMany({
+          data: toHoldIds.map((assetId) => ({
+            assetId,
+            type: AssetMovementType.ASSIGNED,
+            description: `Held ${assetMap.get(assetId)?.assetCode ?? assetId} for upcoming employee ${candidateName}`,
+            actorId: actorUserId,
+            metadata: { onboardingCandidateId: candidateId },
+          })),
+        });
+      }
+
+      await tx.onboardingCandidate.update({
+        where: { id: candidateId },
+        data:
+          'scotEmail' in stageUpdate
+            ? {
+                scotEmail: stageUpdate.scotEmail,
+                itReadyAt: stageUpdate.itReadyAt,
+                itReadyById: stageUpdate.itReadyById,
+                itPreparationItems: normalized as Prisma.InputJsonValue,
+              }
+            : {
+                adminReadyAt: stageUpdate.adminReadyAt,
+                adminReadyById: stageUpdate.adminReadyById,
+                adminPreparationItems: normalized as Prisma.InputJsonValue,
+              },
+      });
+    });
+
+    return normalized;
+  }
+
   async enroll(id: string, dto: EnrollOnboardingDto) {
     await this.requireActor(dto.actorUserId, dto.actorRole ?? Role.HR, [
       Role.HR,
@@ -361,6 +699,16 @@ export class OnboardingService {
     if (candidate.status !== OnboardingStatus.CONFIRMED) {
       throw new BadRequestException(
         'Confirm the application before enrolling this employee',
+      );
+    }
+    if (!candidate.itReadyAt) {
+      throw new BadRequestException(
+        'Digital Infrastructure must complete IT assets & SCOT email setup before enrolling',
+      );
+    }
+    if (!candidate.adminReadyAt) {
+      throw new BadRequestException(
+        'Admin & Logistics must complete Admin assets setup before enrolling',
       );
     }
     const todayKey = colomboDateKeyForInstant(new Date());
@@ -372,7 +720,9 @@ export class OnboardingService {
     }
     await this.assertComplete(candidate.id);
 
-    const email = dto.email?.trim().toLowerCase();
+    const email =
+      dto.email?.trim().toLowerCase() ||
+      candidate.scotEmail?.trim().toLowerCase();
     if (!email) {
       throw new BadRequestException('SCOT email is required to enroll');
     }
@@ -1192,6 +1542,52 @@ export class OnboardingService {
     };
   }
 
+  private readPreparationItems(
+    raw: Prisma.JsonValue | null | undefined,
+  ): OnboardingPreparationItem[] {
+    if (!Array.isArray(raw)) return [];
+    const items: OnboardingPreparationItem[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const row = entry as Record<string, unknown>;
+      const name = typeof row.name === 'string' ? row.name.trim() : '';
+      if (!name) continue;
+      const qtyRaw = Number(row.quantity);
+      const quantity =
+        Number.isInteger(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+      items.push({
+        ...(typeof row.assetId === 'string' && row.assetId.trim()
+          ? { assetId: row.assetId.trim() }
+          : {}),
+        ...(typeof row.assetCode === 'string' && row.assetCode.trim()
+          ? { assetCode: row.assetCode.trim() }
+          : {}),
+        name,
+        ...(typeof row.serialNumber === 'string' && row.serialNumber.trim()
+          ? { serialNumber: row.serialNumber.trim() }
+          : {}),
+        quantity,
+      });
+    }
+    return items;
+  }
+
+  private progressPercentFor(row: {
+    status: OnboardingStatus;
+    itReadyAt: Date | null;
+    adminReadyAt: Date | null;
+  }) {
+    if (row.status === OnboardingStatus.CANCELLED) return 0;
+    if (row.status === OnboardingStatus.ENROLLED) return 100;
+    if (row.status === OnboardingStatus.CONFIRMED) {
+      if (row.itReadyAt && row.adminReadyAt) return 85;
+      if (row.itReadyAt) return 65;
+      return 40;
+    }
+    if (row.status === OnboardingStatus.SUBMITTED) return 25;
+    return 10;
+  }
+
   private serializeList(
     row: Prisma.OnboardingCandidateGetPayload<{
       select: typeof listSelect & {
@@ -1213,6 +1609,16 @@ export class OnboardingService {
       fullName: row.fullName,
       dateOfBirth: row.dateOfBirth ? this.dateOnly(row.dateOfBirth) : null,
       profileData: this.readProfileData(row.profileData),
+      scotEmail: row.scotEmail,
+      itReadyAt: row.itReadyAt,
+      itReadyBy: row.itReadyBy,
+      itPreparationItems: this.readPreparationItems(row.itPreparationItems),
+      adminReadyAt: row.adminReadyAt,
+      adminReadyBy: row.adminReadyBy,
+      adminPreparationItems: this.readPreparationItems(
+        row.adminPreparationItems,
+      ),
+      progressPercent: this.progressPercentFor(row),
       submittedAt: row.submittedAt,
       confirmedAt: row.confirmedAt,
       enrolledAt: row.enrolledAt,

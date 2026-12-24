@@ -251,6 +251,7 @@ export function StaffFormDialog({
   createDescription?: string;
   submitLabel?: string;
   prefill?: {
+    email?: string;
     title?: Title;
     firstName?: string;
     lastName?: string;
@@ -361,6 +362,7 @@ export function StaffFormDialog({
     if (!editing) {
       setForm({
         ...emptyForm,
+        email: prefill?.email ?? "",
         title: prefill?.title ?? "",
         firstName: prefill?.firstName ?? "",
         lastName: prefill?.lastName ?? "",

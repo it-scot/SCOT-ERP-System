@@ -15,6 +15,8 @@ import {
   fetchOnboardingDetail,
   fetchOnboardingList,
   fetchPublicOnboarding,
+  markOnboardingAdminReady,
+  markOnboardingItReady,
   releaseOnboardingAsset,
   savePublicOnboardingProfile,
   updateOnboardingJoiningDate,
@@ -170,6 +172,87 @@ export function useUpdateOnboardingJoiningDate() {
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not update joining date");
+    },
+  });
+}
+
+export function useMarkOnboardingItReady() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      scotEmail,
+      items,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      scotEmail: string;
+      items: Array<{
+        assetId?: string;
+        name: string;
+        serialNumber?: string;
+        quantity: number;
+      }>;
+      actorRole: Role;
+      actorUserId: string;
+    }) =>
+      markOnboardingItReady(id, {
+        scotEmail,
+        items,
+        actorRole,
+        actorUserId,
+      }),
+    onSuccess: (row: OnboardingCandidate) => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("IT assets & SCOT email marked ready — Admin notified");
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error ? error.message : "Could not complete IT preparation",
+      );
+    },
+  });
+}
+
+export function useMarkOnboardingAdminReady() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      items,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      items: Array<{
+        assetId?: string;
+        name: string;
+        serialNumber?: string;
+        quantity: number;
+      }>;
+      actorRole: Role;
+      actorUserId: string;
+    }) =>
+      markOnboardingAdminReady(id, {
+        items,
+        actorRole,
+        actorUserId,
+      }),
+    onSuccess: (row: OnboardingCandidate) => {
+      invalidateOnboarding(queryClient);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
+      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("Admin assets marked ready — ready for joining date");
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not complete Admin preparation",
+      );
     },
   });
 }

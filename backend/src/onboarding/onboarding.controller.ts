@@ -25,6 +25,10 @@ import {
   UpdateOnboardingJoiningDateDto,
 } from './dto/onboarding-actor.dto';
 import {
+  MarkOnboardingAdminReadyDto,
+  MarkOnboardingItReadyDto,
+} from './dto/onboarding-preparation.dto';
+import {
   PublicOnboardingDocumentDto,
   PublicOnboardingProfileDto,
 } from './dto/public-onboarding.dto';
@@ -117,6 +121,19 @@ export class OnboardingController {
   @Delete(':id')
   remove(@Param('id') id: string, @Query() query: OnboardingActorQueryDto) {
     return this.onboarding.remove(id, query.actorUserId, query.actorRole);
+  }
+
+  @Patch(':id/it-ready')
+  markItReady(@Param('id') id: string, @Body() dto: MarkOnboardingItReadyDto) {
+    return this.onboarding.markItReady(id, dto);
+  }
+
+  @Patch(':id/admin-ready')
+  markAdminReady(
+    @Param('id') id: string,
+    @Body() dto: MarkOnboardingAdminReadyDto,
+  ) {
+    return this.onboarding.markAdminReady(id, dto);
   }
 
   @Post(':id/enroll')

@@ -154,6 +154,16 @@ const detailSelect = {
     },
     orderBy: [{ kind: 'asc' as const }, { createdAt: 'asc' as const }],
   },
+  onboardingEnrolled: {
+    select: {
+      id: true,
+      joiningDate: true,
+      enrolledAt: true,
+      scotEmail: true,
+      itPreparationItems: true,
+      adminPreparationItems: true,
+    },
+  },
 } satisfies Prisma.UserSelect;
 
 @Injectable()

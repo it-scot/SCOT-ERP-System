@@ -235,6 +235,26 @@ export type UserDetail = UserListItem & {
   } | null;
   workSchedules?: WorkSchedule[];
   employeeDocuments?: EmployeeDocument[];
+  onboardingEnrolled?: {
+    id: string;
+    joiningDate: string;
+    enrolledAt: string | null;
+    scotEmail: string | null;
+    itPreparationItems?: Array<{
+      assetId?: string;
+      assetCode?: string;
+      name: string;
+      serialNumber?: string;
+      quantity: number;
+    }> | null;
+    adminPreparationItems?: Array<{
+      assetId?: string;
+      assetCode?: string;
+      name: string;
+      serialNumber?: string;
+      quantity: number;
+    }> | null;
+  } | null;
 };
 
 export type EmployeeDocumentKind =

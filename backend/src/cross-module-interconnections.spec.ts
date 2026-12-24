@@ -563,6 +563,8 @@ describe('Cross-module interconnections', () => {
           findUnique: jest.fn().mockResolvedValue({
             id: 'cand-2',
             status: OnboardingStatus.CONFIRMED,
+            itReadyAt: new Date(),
+            adminReadyAt: new Date(),
             joiningDate: new Date(`${joiningKey}T00:00:00.000Z`),
           }),
         },
@@ -584,6 +586,156 @@ describe('Cross-module interconnections', () => {
         new BadRequestException(
           `Employee can only be enrolled on their joining date (${joiningKey}).`,
         ),
+      );
+    });
+
+    it('enforces sequential IT Ready -> Admin Ready -> Enroll order', async () => {
+      const todayKey = colomboDateKeyForInstant(new Date());
+      const prisma = {
+        user: {
+          findUnique: jest
+            .fn()
+            .mockImplementation(({ where: { id } }: { where: { id: string } }) =>
+              id === 'admin-1'
+                ? Promise.resolve({ id: 'admin-1', role: Role.ADMIN_LOGISTICS })
+                : Promise.resolve({ id: 'hr-1', role: Role.HR }),
+            ),
+        },
+        onboardingCandidate: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'cand-seq',
+            status: OnboardingStatus.CONFIRMED,
+            itReadyAt: null,
+            adminReadyAt: null,
+            joiningDate: new Date(`${todayKey}T00:00:00.000Z`),
+          }),
+        },
+      };
+      const service = new OnboardingService(
+        prisma as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+
+      // Admin cannot mark ready before IT finishes
+      await expect(
+        service.markAdminReady('cand-seq', {
+          actorUserId: 'admin-1',
+          actorRole: Role.ADMIN_LOGISTICS,
+          items: [{ name: 'Office Desk', quantity: 1 }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // HR cannot enroll before IT & Admin finish
+      await expect(
+        service.enroll('cand-seq', {
+          actorUserId: 'hr-1',
+          actorRole: Role.HR,
+          email: 'new.staff@scot.lk',
+        } as never),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('records IT SCOT email + assets and notifies Admin & HR in one batched call', async () => {
+      const tx = {
+        onboardingCandidate: {
+          update: jest.fn().mockResolvedValue({}),
+        },
+      };
+      const detailRow = {
+        id: 'cand-it',
+        token: 'c'.repeat(32),
+        status: OnboardingStatus.CONFIRMED,
+        expectedName: 'Kasun',
+        expectedEmail: 'kasun@gmail.com',
+        joiningDate: new Date('2027-02-01T00:00:00.000Z'),
+        notes: null,
+        firstName: 'Kasun',
+        lastName: 'Perera',
+        fullName: 'Kasun Perera',
+        dateOfBirth: new Date('1998-05-10T00:00:00.000Z'),
+        profileData: null,
+        scotEmail: 'kasun.p@scot.lk',
+        itReadyAt: new Date(),
+        itReadyBy: { id: 'di-1', fullName: 'IT Admin', firstName: 'IT', lastName: 'Admin' },
+        itPreparationItems: [{ name: 'Dell Laptop', serialNumber: 'SN-100', quantity: 1 }],
+        adminReadyAt: null,
+        adminReadyBy: null,
+        adminPreparationItems: null,
+        submittedAt: new Date(),
+        confirmedAt: new Date(),
+        enrolledAt: null,
+        cancelledAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        enrolledUserId: null,
+        createdBy: { id: 'hr-1', fullName: 'HR', firstName: 'HR', lastName: null },
+        enrolledUser: null,
+        documents: [],
+        assetHolds: [],
+      };
+      const prisma = {
+        user: {
+          findUnique: jest
+            .fn()
+            .mockImplementation(({ where }: { where: { id?: string; email?: string } }) => {
+              if (where.id === 'di-1') return Promise.resolve({ id: 'di-1', role: Role.DI });
+              return Promise.resolve(null);
+            }),
+          findMany: jest.fn().mockResolvedValue([
+            { id: 'admin-1', role: Role.ADMIN_LOGISTICS },
+            { id: 'hr-1', role: Role.HR },
+          ]),
+        },
+        onboardingCandidate: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce({
+              id: 'cand-it',
+              status: OnboardingStatus.CONFIRMED,
+              firstName: 'Kasun',
+              lastName: 'Perera',
+              fullName: 'Kasun Perera',
+              expectedName: 'Kasun',
+              itReadyAt: null,
+              joiningDate: new Date('2027-02-01T00:00:00.000Z'),
+            })
+            .mockResolvedValueOnce(detailRow),
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+      };
+      const notifications = {
+        createMany: jest.fn().mockResolvedValue([]),
+      };
+      const service = new OnboardingService(
+        prisma as never,
+        {} as never,
+        notifications as never,
+        {} as never,
+      );
+
+      const res = await service.markItReady('cand-it', {
+        actorUserId: 'di-1',
+        actorRole: Role.DI,
+        scotEmail: 'kasun.p@scot.lk',
+        items: [{ name: 'Dell Laptop', serialNumber: 'SN-100', quantity: 1 }],
+      });
+
+      expect(res.scotEmail).toBe('kasun.p@scot.lk');
+      expect(res.progressPercent).toBe(65);
+      expect(notifications.createMany).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId: 'admin-1',
+            type: NotificationType.ONBOARDING_ASSETS_READY,
+          }),
+          expect.objectContaining({
+            userId: 'hr-1',
+            type: NotificationType.ONBOARDING_ASSETS_READY,
+          }),
+        ]),
       );
     });
 

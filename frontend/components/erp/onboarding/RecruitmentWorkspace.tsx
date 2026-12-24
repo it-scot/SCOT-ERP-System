@@ -5,13 +5,17 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   CalendarDays,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   Eye,
   HeartHandshake,
   Landmark,
+  Laptop,
   Link2,
   Lock,
+  Mail,
+  Package,
   Plus,
   Search,
   Trash2,
@@ -24,6 +28,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { WriteButton, useSubmitGuard } from "@/components/erp/WriteButton";
 import { OffboardingPanel } from "@/components/erp/onboarding/OffboardingPanel";
+import { OnboardingTimeline } from "@/components/erp/onboarding/OnboardingTimeline";
 import { StaffFormDialog } from "@/components/erp/staff/StaffFormDialog";
 import {
   AlertDialog,
@@ -58,17 +63,19 @@ import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { useAssets } from "@/hooks/use-assets";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
-  useAssignOnboardingAsset,
   useCancelOnboarding,
   useConfirmOnboarding,
   useCreateOnboardingInvite,
   useDeleteOnboarding,
   useEnrollOnboarding,
+  useMarkOnboardingAdminReady,
+  useMarkOnboardingItReady,
   useOnboardingDetail,
   useOnboardingList,
   useReleaseOnboardingAsset,
   useUpdateOnboardingJoiningDate,
 } from "@/hooks/use-onboarding";
+import type { Asset } from "@/lib/assets";
 import { colomboDateKey } from "@/lib/bookings";
 import { downloadFromUrl, openFileInNewTab } from "@/lib/profile";
 import {
@@ -76,6 +83,7 @@ import {
   ONBOARDING_STATUS_LABELS,
   onboardingLink,
   type OnboardingCandidate,
+  type OnboardingPreparationItem,
   type OnboardingStatus,
 } from "@/lib/onboarding";
 import {
@@ -99,6 +107,24 @@ const STATUS_CLASS: Record<OnboardingStatus, string> = {
     "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-200 dark:border-rose-900",
 };
 
+type PrepRow = {
+  key: string;
+  assetId: string;
+  name: string;
+  serialNumber: string;
+  quantity: string;
+};
+
+function makePrepRow(): PrepRow {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    assetId: "",
+    name: "",
+    serialNumber: "",
+    quantity: "1",
+  };
+}
+
 export function RecruitmentWorkspace() {
   const { view } = useDashboardView();
   const actor = useDashboardActor();
@@ -106,6 +132,8 @@ export function RecruitmentWorkspace() {
   const searchParams = useSearchParams();
   const isHr = view === "HR";
   const isDi = view === "DI";
+  const isAdmin = view === "ADMIN_LOGISTICS";
+  const hasAccess = isHr || isDi || isAdmin;
   const actorUserId = actor.user?.id ?? null;
 
   const [search, setSearch] = useState("");
@@ -122,24 +150,34 @@ export function RecruitmentWorkspace() {
   const [deleteTarget, setDeleteTarget] = useState<OnboardingCandidate | null>(null);
   const [editingJoiningDate, setEditingJoiningDate] = useState(false);
   const [nextJoiningDate, setNextJoiningDate] = useState("");
-  const [assetId, setAssetId] = useState("");
 
-  const listQuery = useOnboardingList(actorUserId, isHr || isDi ? view : null, {
+  // Row-by-row preparation state for IT (DI) and Admin & Logistics
+  const [scotEmail, setScotEmail] = useState("");
+  const [itRows, setItRows] = useState<PrepRow[]>([makePrepRow()]);
+  const [adminRows, setAdminRows] = useState<PrepRow[]>([makePrepRow()]);
+
+  const listQuery = useOnboardingList(actorUserId, hasAccess ? view : null, {
     search: debouncedSearch || undefined,
     status: isHr ? status : undefined,
   });
-  const detailQuery = useOnboardingDetail(selectedId, actorUserId, isHr || isDi ? view : null);
+  const detailQuery = useOnboardingDetail(selectedId, actorUserId, hasAccess ? view : null);
   const createInvite = useCreateOnboardingInvite();
   const confirm = useConfirmOnboarding();
   const cancel = useCancelOnboarding();
   const deleteRecord = useDeleteOnboarding();
   const updateJoiningDate = useUpdateOnboardingJoiningDate();
+  const markItReady = useMarkOnboardingItReady();
+  const markAdminReady = useMarkOnboardingAdminReady();
   const enroll = useEnrollOnboarding();
-  const assignAsset = useAssignOnboardingAsset();
   const releaseAsset = useReleaseOnboardingAsset();
-  const assetsQuery = useAssets(
+
+  const itAssetsQuery = useAssets(
     { category: "IT", status: "AVAILABLE" },
-    { enabled: isDi },
+    { enabled: isDi && Boolean(selectedId) },
+  );
+  const nonItAssetsQuery = useAssets(
+    { category: "NON_IT", status: "AVAILABLE" },
+    { enabled: isAdmin && Boolean(selectedId) },
   );
 
   const [expectedName, setExpectedName] = useState("");
@@ -152,7 +190,8 @@ export function RecruitmentWorkspace() {
       cancel.isPending ||
       deleteRecord.isPending ||
       updateJoiningDate.isPending ||
-      assignAsset.isPending ||
+      markItReady.isPending ||
+      markAdminReady.isPending ||
       releaseAsset.isPending,
   );
 
@@ -167,21 +206,27 @@ export function RecruitmentWorkspace() {
   useEffect(() => {
     setEditingJoiningDate(false);
     setNextJoiningDate(selected?.joiningDate ?? "");
-  }, [selected?.id, selected?.joiningDate]);
+    setScotEmail(selected?.scotEmail ?? "");
+    setItRows([makePrepRow()]);
+    setAdminRows([makePrepRow()]);
+  }, [selected?.id, selected?.joiningDate, selected?.scotEmail]);
 
   const filtered = useMemo(() => rows, [rows]);
   const todayColombo = colomboDateKey();
-  const isJoiningDateToday = Boolean(
-    selected && selected.joiningDate === todayColombo,
-  );
-  const joiningDatePassed = Boolean(
-    selected && selected.joiningDate < todayColombo,
+  const isJoiningDateToday = Boolean(selected && selected.joiningDate === todayColombo);
+  const joiningDatePassed = Boolean(selected && selected.joiningDate < todayColombo);
+  const canEnrollNow = Boolean(
+    selected &&
+      selected.status === "CONFIRMED" &&
+      selected.itReadyAt &&
+      selected.adminReadyAt &&
+      isJoiningDateToday,
   );
 
-  if (!isHr && !isDi) {
+  if (!hasAccess) {
     return (
       <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-8 text-sm text-slate-600 dark:border-border dark:bg-card/90 dark:text-slate-300">
-        Onboarding/Offboarding is available to HR and Digital Infrastructure.
+        Onboarding/Offboarding is available to HR, Digital Infrastructure, and Admin &amp; Logistics.
       </div>
     );
   }
@@ -195,6 +240,70 @@ export function RecruitmentWorkspace() {
     } else {
       toast.error("Could not copy the link automatically — copy it from the link box below");
     }
+  };
+
+  const handleSubmitItReady = () => {
+    if (!selected || !actorUserId) return;
+    const cleanedEmail = scotEmail.trim().toLowerCase();
+    if (!cleanedEmail || !/^[^\s@]+@scot\.lk$/i.test(cleanedEmail)) {
+      toast.error("Enter a valid official @scot.lk email address");
+      return;
+    }
+    const items = itRows
+      .map((row) => ({
+        ...(row.assetId ? { assetId: row.assetId } : {}),
+        name: row.name.trim(),
+        ...(row.serialNumber.trim() ? { serialNumber: row.serialNumber.trim() } : {}),
+        quantity: Math.max(1, Number.parseInt(row.quantity, 10) || 1),
+      }))
+      .filter((row) => Boolean(row.name));
+    if (items.length === 0) {
+      toast.error("Add at least one IT asset row before clicking IT Ready");
+      return;
+    }
+
+    void actionGuard.run(async () => {
+      try {
+        await markItReady.mutateAsync({
+          id: selected.id,
+          scotEmail: cleanedEmail,
+          items,
+          actorRole: "DI",
+          actorUserId,
+        });
+      } catch {
+        // toast handled by mutation
+      }
+    });
+  };
+
+  const handleSubmitAdminReady = () => {
+    if (!selected || !actorUserId) return;
+    const items = adminRows
+      .map((row) => ({
+        ...(row.assetId ? { assetId: row.assetId } : {}),
+        name: row.name.trim(),
+        ...(row.serialNumber.trim() ? { serialNumber: row.serialNumber.trim() } : {}),
+        quantity: Math.max(1, Number.parseInt(row.quantity, 10) || 1),
+      }))
+      .filter((row) => Boolean(row.name));
+    if (items.length === 0) {
+      toast.error("Add at least one Admin asset row before clicking Admin Ready");
+      return;
+    }
+
+    void actionGuard.run(async () => {
+      try {
+        await markAdminReady.mutateAsync({
+          id: selected.id,
+          items,
+          actorRole: "ADMIN_LOGISTICS",
+          actorUserId,
+        });
+      } catch {
+        // toast handled by mutation
+      }
+    });
   };
 
   const selectedProfile = selected?.profileData ?? {};
@@ -220,7 +329,7 @@ export function RecruitmentWorkspace() {
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search name or email"
+            placeholder="Search name, personal email, or SCOT email"
             className="pl-9"
           />
         </div>
@@ -243,8 +352,8 @@ export function RecruitmentWorkspace() {
 
       {listQuery.isLoading && (
         <div className="grid gap-3">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="h-24 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="h-44 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70" />
           ))}
         </div>
       )}
@@ -257,30 +366,55 @@ export function RecruitmentWorkspace() {
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-12 text-center dark:border-slate-700 dark:bg-card/70">
           <UserPlus className="mx-auto size-8 text-slate-400" />
           <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-            {isHr ? "No onboarding records yet" : "No upcoming employees waiting for IT assets"}
+            {isHr
+              ? "No onboarding records yet"
+              : isDi
+                ? "No upcoming employees waiting for IT preparation"
+                : "No upcoming employees waiting for Admin assets"}
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {isHr
               ? "Create an onboarding link and send it to the new joiner."
-              : "Submitted and confirmed candidates will appear here."}
+              : isDi
+                ? "Confirmed candidates appear here so IT can assign @scot.lk email and IT assets."
+                : "Confirmed candidates appear here. Admin assets unlock after IT finishes preparation."}
           </p>
         </div>
       )}
 
-      <div className="grid gap-3">
+      <div className="grid gap-4">
         {filtered.map((row) => {
-          const canEnrollToday = row.joiningDate === todayColombo;
+          const readyForEnrollment =
+            row.status === "CONFIRMED" &&
+            Boolean(row.itReadyAt) &&
+            Boolean(row.adminReadyAt);
+          const needsDiAction =
+            isDi && row.status === "CONFIRMED" && !row.itReadyAt;
+          const needsAdminAction =
+            isAdmin &&
+            row.status === "CONFIRMED" &&
+            Boolean(row.itReadyAt) &&
+            !row.adminReadyAt;
+
+          const actionLabel = needsDiAction
+            ? "Prepare IT assets"
+            : needsAdminAction
+              ? "Prepare Admin assets"
+              : row.status === "SUBMITTED" && isHr
+                ? "Review submission"
+                : "Review";
+
           return (
             <motion.div
               key={row.id}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm transition-all hover:shadow-md dark:border-border dark:bg-card/90"
+              className="space-y-4 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm transition-all hover:shadow-md dark:border-border dark:bg-card/90 sm:p-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <p className="font-sans text-base font-bold text-slate-900 dark:text-slate-100">
                       {row.displayName}
                     </p>
                     <span
@@ -291,23 +425,25 @@ export function RecruitmentWorkspace() {
                     >
                       {ONBOARDING_STATUS_LABELS[row.status]}
                     </span>
-                    {isHr && row.status === "CONFIRMED" && canEnrollToday && (
+                    {row.scotEmail && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-navy/8 px-2.5 py-0.5 font-mono text-[11px] font-medium text-steel dark:bg-primary/15 dark:text-primary">
+                        <Mail className="size-3" />
+                        {row.scotEmail}
+                      </span>
+                    )}
+                    {isHr && readyForEnrollment && row.joiningDate === todayColombo && (
                       <span className="rounded-full bg-gold/25 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-gold">
-                        Joining today — ready to enroll
+                        Ready to enroll today
                       </span>
                     )}
                   </div>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Joining {row.joiningDate}
+                    Joining <span className="font-semibold text-slate-700 dark:text-slate-200">{row.joiningDate}</span>
                     {row.profileData?.personalEmail || row.expectedEmail
                       ? ` · ${row.profileData?.personalEmail ?? row.expectedEmail}`
                       : ""}
                     {row.profileData?.phone ? ` · ${row.profileData.phone}` : ""}
-                  </p>
-                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    {row.documentCount} document{row.documentCount === 1 ? "" : "s"} ·{" "}
-                    {row.assetHolds.length} IT hold
-                    {row.assetHolds.length === 1 ? "" : "s"}
+                    {` · ${row.documentCount} document${row.documentCount === 1 ? "" : "s"}`}
                   </p>
                 </div>
 
@@ -317,13 +453,15 @@ export function RecruitmentWorkspace() {
                     onClick={() => setSelectedId(row.id)}
                     className={cn(
                       "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-all hover:scale-[1.02] active:scale-[0.98]",
-                      row.status === "SUBMITTED"
+                      needsDiAction ||
+                        needsAdminAction ||
+                        (row.status === "SUBMITTED" && isHr)
                         ? "btn-primary"
                         : "btn-outline",
                     )}
                   >
                     <Eye className="size-3.5" />
-                    {row.status === "SUBMITTED" ? "Review submission" : "Review"}
+                    {actionLabel}
                   </button>
                   {isHr && row.status !== "ENROLLED" && (
                     <button
@@ -338,6 +476,8 @@ export function RecruitmentWorkspace() {
                   )}
                 </div>
               </div>
+
+              <OnboardingTimeline row={row} />
             </motion.div>
           );
         })}
@@ -345,13 +485,13 @@ export function RecruitmentWorkspace() {
 
       <Dialog open={Boolean(selectedId)} onOpenChange={(open) => !open && setSelectedId(null)}>
         <DialogContent
-          className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+          className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
           onCloseAutoFocus={() => router.replace("/recruitment")}
         >
           <DialogHeader>
             <DialogTitle>{selected?.displayName ?? "Candidate"}</DialogTitle>
             <DialogDescription>
-              Joining date {selected?.joiningDate ?? "—"}. Review submitted details, documents, and IT preparation.
+              Joining date {selected?.joiningDate ?? "—"} · Track sequential HR, IT, and Admin readiness before joining day enrollment.
             </DialogDescription>
           </DialogHeader>
 
@@ -371,6 +511,12 @@ export function RecruitmentWorkspace() {
                   {selected.fullName && (
                     <span className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 dark:border-border dark:text-slate-300">
                       {selected.fullName}
+                    </span>
+                  )}
+                  {selected.scotEmail && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-mono text-xs font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+                      <Mail className="size-3.5" />
+                      {selected.scotEmail}
                     </span>
                   )}
                 </div>
@@ -437,27 +583,181 @@ export function RecruitmentWorkspace() {
                   )}
               </div>
 
-              {isHr &&
-                selected.token &&
-                selected.status === "INVITED" && (
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <Input
-                      readOnly
-                      value={onboardingLink(selected.token)}
-                      onFocus={(event) => event.currentTarget.select()}
-                      aria-label="Onboarding link"
-                      className="h-9 flex-1 font-mono text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void copyLink(selected.token)}
-                      className="btn-outline inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm"
-                    >
-                      <Copy className="size-3.5" />
-                      Copy onboarding link
-                    </button>
+              {/* Progress Timeline */}
+              <OnboardingTimeline row={selected} />
+
+              {isHr && selected.token && selected.status === "INVITED" && (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Input
+                    readOnly
+                    value={onboardingLink(selected.token)}
+                    onFocus={(event) => event.currentTarget.select()}
+                    aria-label="Onboarding link"
+                    className="h-9 flex-1 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void copyLink(selected.token)}
+                    className="btn-outline inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm"
+                  >
+                    <Copy className="size-3.5" />
+                    Copy onboarding link
+                  </button>
+                </div>
+              )}
+
+              {/* STAGE 3: IT Preparation (DI — it@scot.lk) */}
+              {selected.status !== "INVITED" && selected.status !== "CANCELLED" && (
+                <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-border dark:bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Laptop className="size-4 text-steel dark:text-primary" />
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        Step 1 · IT Assets &amp; Official SCOT Email
+                      </h3>
+                    </div>
+                    {selected.itReadyAt ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <CheckCircle2 className="size-3.5" />
+                        IT Ready
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        {selected.status === "CONFIRMED"
+                          ? "Pending Digital Infrastructure"
+                          : "Waiting for HR confirmation"}
+                      </span>
+                    )}
                   </div>
-                )}
+
+                  {selected.itReadyAt ? (
+                    <PreparedStageSummary
+                      email={selected.scotEmail}
+                      readyBy={
+                        selected.itReadyBy
+                          ? formatStaffCardName(selected.itReadyBy)
+                          : "Digital Infrastructure"
+                      }
+                      readyAt={selected.itReadyAt}
+                      items={selected.itPreparationItems ?? []}
+                    />
+                  ) : isDi && selected.status === "CONFIRMED" ? (
+                    <div className="space-y-4">
+                      <div>
+                        <Label htmlFor="scotEmailInput">
+                          Official SCOT Email (@scot.lk) *
+                        </Label>
+                        <Input
+                          id="scotEmailInput"
+                          type="email"
+                          value={scotEmail}
+                          onChange={(e) => setScotEmail(e.target.value)}
+                          placeholder="firstname.lastname@scot.lk"
+                          className="mt-1.5 font-mono text-sm"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          The new employee will sign in to SCOT Campus UMS using this @scot.lk email.
+                        </p>
+                      </div>
+
+                      <AssetRowsBuilder
+                        label="IT Assets (add row by row)"
+                        rows={itRows}
+                        setRows={setItRows}
+                        catalogAssets={itAssetsQuery.data ?? []}
+                        namePlaceholder="e.g. Dell Latitude Laptop, Monitor, Mouse"
+                      />
+
+                      <div className="flex justify-end">
+                        <WriteButton
+                          type="button"
+                          pending={markItReady.isPending}
+                          onClick={handleSubmitItReady}
+                          className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+                        >
+                          <CheckCircle2 className="size-4" />
+                          Mark IT Ready
+                        </WriteButton>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {selected.status === "SUBMITTED"
+                        ? "HR needs to confirm the candidate's submission before IT preparation starts."
+                        : "Digital Infrastructure (it@scot.lk) will assign the official @scot.lk email and IT assets here."}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* STAGE 4: Admin Assets Preparation (Admin & Logistics — unlocks after IT Ready) */}
+              {selected.status !== "INVITED" && selected.status !== "CANCELLED" && (
+                <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-border dark:bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Package className="size-4 text-steel dark:text-primary" />
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        Step 2 · Admin &amp; Logistics Assets
+                      </h3>
+                    </div>
+                    {selected.adminReadyAt ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <CheckCircle2 className="size-3.5" />
+                        Admin Ready
+                      </span>
+                    ) : !selected.itReadyAt ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        <Lock className="size-3" />
+                        Unlocks after IT Ready
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        Pending Admin &amp; Logistics
+                      </span>
+                    )}
+                  </div>
+
+                  {selected.adminReadyAt ? (
+                    <PreparedStageSummary
+                      readyBy={
+                        selected.adminReadyBy
+                          ? formatStaffCardName(selected.adminReadyBy)
+                          : "Admin & Logistics"
+                      }
+                      readyAt={selected.adminReadyAt}
+                      items={selected.adminPreparationItems ?? []}
+                    />
+                  ) : isAdmin && selected.status === "CONFIRMED" && selected.itReadyAt ? (
+                    <div className="space-y-4">
+                      <AssetRowsBuilder
+                        label="Admin Assets (add row by row)"
+                        rows={adminRows}
+                        setRows={setAdminRows}
+                        catalogAssets={nonItAssetsQuery.data ?? []}
+                        namePlaceholder="e.g. Office Desk, Chair, Locker Key, Staff Access Card"
+                      />
+
+                      <div className="flex justify-end">
+                        <WriteButton
+                          type="button"
+                          pending={markAdminReady.isPending}
+                          onClick={handleSubmitAdminReady}
+                          className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+                        >
+                          <CheckCircle2 className="size-4" />
+                          Mark Admin Ready
+                        </WriteButton>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {!selected.itReadyAt
+                        ? "Waiting for Digital Infrastructure (it@scot.lk) to mark IT assets & SCOT email ready first."
+                        : "Admin & Logistics will add prepared Non-IT assets and mark Admin Ready."}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Candidate Profile Details */}
               {(selected.fullName ||
@@ -576,58 +876,60 @@ export function RecruitmentWorkspace() {
                 </div>
               )}
 
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Documents ({selected.documents.length})
-                </p>
-                {selected.documents.length === 0 ? (
-                  <p className="text-sm text-slate-500">No documents uploaded yet.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {selected.documents.map((doc) => (
-                      <li
-                        key={doc.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2 dark:border-border"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {DOCUMENT_KIND_LABELS[doc.kind]}
-                          </p>
-                          <p className="truncate text-xs text-slate-500">{doc.fileName}</p>
-                        </div>
-                        {doc.fileUrl && (
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openFileInNewTab(doc.fileUrl!, doc.fileName)}
-                              className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs"
-                            >
-                              <Eye className="size-3.5" />
-                              View
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => downloadFromUrl(doc.fileUrl!, doc.fileName)}
-                              className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs"
-                            >
-                              <Download className="size-3.5" />
-                              Download
-                            </button>
+              {/* Documents (visible to HR & DI) */}
+              {(isHr || isDi) && (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Documents ({selected.documents.length})
+                  </p>
+                  {selected.documents.length === 0 ? (
+                    <p className="text-sm text-slate-500">No documents uploaded yet.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {selected.documents.map((doc) => (
+                        <li
+                          key={doc.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2 dark:border-border"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">
+                              {DOCUMENT_KIND_LABELS[doc.kind]}
+                            </p>
+                            <p className="truncate text-xs text-slate-500">{doc.fileName}</p>
                           </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                          {doc.fileUrl && (
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openFileInNewTab(doc.fileUrl!, doc.fileName)}
+                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs"
+                              >
+                                <Eye className="size-3.5" />
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => downloadFromUrl(doc.fileUrl!, doc.fileName)}
+                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs"
+                              >
+                                <Download className="size-3.5" />
+                                Download
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  IT assets
-                </p>
-                {selected.assetHolds.filter((hold) => !hold.releasedAt).length === 0 ? (
-                  <p className="text-sm text-slate-500">No IT assets held yet.</p>
-                ) : (
+              {/* Active Held Catalog Assets */}
+              {selected.assetHolds.filter((hold) => !hold.releasedAt).length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Reserved Inventory Assets
+                  </p>
                   <ul className="space-y-2">
                     {selected.assetHolds
                       .filter((hold) => !hold.releasedAt)
@@ -641,7 +943,8 @@ export function RecruitmentWorkspace() {
                               {hold.asset.assetCode} · {hold.asset.name}
                             </p>
                             <p className="text-xs text-slate-500">
-                              Held by {formatStaffCardName(hold.assignedBy)}
+                              {hold.asset.category === "IT" ? "IT" : "Admin"} · Held by{" "}
+                              {formatStaffCardName(hold.assignedBy)}
                             </p>
                           </div>
                           {!hold.convertedAt && (isDi || isHr) && selected.status !== "ENROLLED" && (
@@ -659,7 +962,7 @@ export function RecruitmentWorkspace() {
                                       actorUserId,
                                     });
                                   } catch {
-                                    // toast handled by mutation
+                                    // toast handled
                                   }
                                 });
                               }}
@@ -671,57 +974,21 @@ export function RecruitmentWorkspace() {
                         </li>
                       ))}
                   </ul>
-                )}
+                </div>
+              )}
 
-                {isDi && (selected.status === "SUBMITTED" || selected.status === "CONFIRMED") && (
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                    <Select value={assetId} onValueChange={setAssetId}>
-                      <SelectTrigger className="flex-1">
-                        <SelectValue placeholder="Select available IT asset" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(assetsQuery.data ?? []).map((asset) => (
-                          <SelectItem key={asset.id} value={asset.id}>
-                            {asset.assetCode} · {asset.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <WriteButton
-                      type="button"
-                      pending={assignAsset.isPending}
-                      disabled={!assetId}
-                      onClick={() => {
-                        if (!actorUserId || !assetId) return;
-                        void actionGuard.run(async () => {
-                          try {
-                            await assignAsset.mutateAsync({
-                              id: selected.id,
-                              assetId,
-                              actorRole: "DI",
-                              actorUserId,
-                            });
-                            setAssetId("");
-                          } catch {
-                            // toast handled
-                          }
-                        });
-                      }}
-                      className="btn-primary h-10 rounded-lg px-4 text-sm"
-                    >
-                      Hold asset
-                    </WriteButton>
-                  </div>
-                )}
-              </div>
-
-              {isHr && selected.status === "CONFIRMED" && !isJoiningDateToday && (
+              {/* HR Enrollment Readiness Banner */}
+              {isHr && selected.status === "CONFIRMED" && !canEnrollNow && (
                 <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-200">
                   <Lock className="size-4 shrink-0" />
                   <span>
-                    {joiningDatePassed
-                      ? `Joining date (${selected.joiningDate}) has passed. Update the joining date to today (${todayColombo}) to enable enrollment, or delete this record if the candidate is not joining.`
-                      : `Enrollment is locked until the candidate's joining date (${selected.joiningDate}).`}
+                    {!selected.itReadyAt
+                      ? "Waiting for Digital Infrastructure (it@scot.lk) to assign the @scot.lk email and mark IT assets ready."
+                      : !selected.adminReadyAt
+                        ? "IT is ready. Waiting for Admin & Logistics to mark Admin assets ready."
+                        : joiningDatePassed
+                          ? `All assets are ready, but joining date (${selected.joiningDate}) has passed. Update the joining date to today (${todayColombo}) to enroll, or delete this record.`
+                          : `IT & Admin assets are ready! Enrollment unlocks on the joining date (${selected.joiningDate}).`}
                   </span>
                 </div>
               )}
@@ -778,16 +1045,20 @@ export function RecruitmentWorkspace() {
                   {selected.status === "CONFIRMED" && (
                     <button
                       type="button"
-                      disabled={!isJoiningDateToday}
+                      disabled={!canEnrollNow}
                       title={
-                        isJoiningDateToday
-                          ? "Enroll employee into UMS"
-                          : `Available only on joining date (${selected.joiningDate})`
+                        canEnrollNow
+                          ? "Enroll employee into SCOT Campus UMS"
+                          : !selected.itReadyAt
+                            ? "Waiting for IT preparation"
+                            : !selected.adminReadyAt
+                              ? "Waiting for Admin preparation"
+                              : `Available only on joining date (${selected.joiningDate})`
                       }
                       onClick={() => setEnrollOpen(true)}
                       className="btn-primary inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {isJoiningDateToday ? (
+                      {canEnrollNow ? (
                         <Link2 className="size-4" />
                       ) : (
                         <Lock className="size-4" />
@@ -897,9 +1168,10 @@ export function RecruitmentWorkspace() {
           actorView="HR"
           saving={enroll.isPending}
           createTitle="Enroll employee"
-          createDescription="Enter the SCOT email, department, designation, and shift. Personal, contact, emergency, bank, and document details are prefilled from the onboarding submission."
+          createDescription="Official SCOT email, personal details, contact info, emergency contact, bank details, and joining documents are prefilled automatically."
           submitLabel="Enroll"
           prefill={{
+            email: selected.scotEmail ?? "",
             title: selectedProfile.title,
             firstName: selected.firstName ?? "",
             lastName: selected.lastName ?? "",
@@ -954,7 +1226,7 @@ export function RecruitmentWorkspace() {
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel this invitation?</AlertDialogTitle>
             <AlertDialogDescription>
-              The public form will close and any held IT assets will return to stock.
+              The public form will close and any held IT or Admin assets will return to stock.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -995,8 +1267,8 @@ export function RecruitmentWorkspace() {
               <span className="font-semibold text-foreground">
                 {deleteTarget?.displayName}
               </span>
-              , all uploaded documents, and any related onboarding alerts. Any held IT assets will be
-              automatically released back to available stock.
+              , all uploaded documents, and any related onboarding alerts. Any held IT or Admin
+              assets will be automatically released back to available stock.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1028,6 +1300,189 @@ export function RecruitmentWorkspace() {
       </AlertDialog>
 
       <OffboardingPanel />
+    </div>
+  );
+}
+
+function AssetRowsBuilder({
+  label,
+  rows,
+  setRows,
+  catalogAssets,
+  namePlaceholder,
+}: {
+  label: string;
+  rows: PrepRow[];
+  setRows: React.Dispatch<React.SetStateAction<PrepRow[]>>;
+  catalogAssets: Asset[];
+  namePlaceholder: string;
+}) {
+  const updateRow = (key: string, patch: Partial<PrepRow>) => {
+    setRows((current) =>
+      current.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const removeRow = (key: string) => {
+    setRows((current) =>
+      current.length <= 1 ? [makePrepRow()] : current.filter((row) => row.key !== key),
+    );
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+          {label} *
+        </Label>
+        <button
+          type="button"
+          onClick={() => setRows((current) => [...current, makePrepRow()])}
+          className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
+        >
+          <Plus className="size-3.5" />
+          Add row
+        </button>
+      </div>
+
+      <div className="space-y-2">
+        {rows.map((row, idx) => (
+          <div
+            key={row.key}
+            className="grid gap-2 rounded-xl border border-slate-200/80 bg-muted/25 p-3 dark:border-border sm:grid-cols-12"
+          >
+            {catalogAssets.length > 0 && (
+              <div className="sm:col-span-12">
+                <Select
+                  value={row.assetId || "__custom__"}
+                  onValueChange={(value) => {
+                    if (value === "__custom__") {
+                      updateRow(row.key, { assetId: "" });
+                      return;
+                    }
+                    const found = catalogAssets.find((item) => item.id === value);
+                    if (found) {
+                      updateRow(row.key, {
+                        assetId: found.id,
+                        name: `${found.assetCode} · ${found.name}`,
+                        serialNumber: found.serialNumber || "",
+                        quantity: "1",
+                      });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 bg-white text-xs dark:bg-card">
+                    <SelectValue placeholder="Pick from available inventory (optional)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__custom__">
+                      Custom / manual entry (type below)
+                    </SelectItem>
+                    {catalogAssets.map((asset) => (
+                      <SelectItem key={asset.id} value={asset.id}>
+                        {asset.assetCode} · {asset.name}
+                        {asset.serialNumber ? ` (SN: ${asset.serialNumber})` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            <div className="sm:col-span-6">
+              <Input
+                value={row.name}
+                onChange={(e) => updateRow(row.key, { name: e.target.value })}
+                placeholder={`Item #${idx + 1} (${namePlaceholder})`}
+                className="h-9 bg-white text-xs dark:bg-card"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <Input
+                value={row.serialNumber}
+                onChange={(e) => updateRow(row.key, { serialNumber: e.target.value })}
+                placeholder="Serial / Tag No."
+                className="h-9 bg-white font-mono text-xs dark:bg-card"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 sm:col-span-3">
+              <Input
+                type="number"
+                min={1}
+                max={100}
+                value={row.quantity}
+                onChange={(e) => updateRow(row.key, { quantity: e.target.value })}
+                aria-label="Quantity"
+                placeholder="Qty"
+                className="h-9 bg-white text-xs dark:bg-card"
+              />
+              <button
+                type="button"
+                onClick={() => removeRow(row.key)}
+                aria-label="Remove row"
+                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PreparedStageSummary({
+  email,
+  readyBy,
+  readyAt,
+  items,
+}: {
+  email?: string | null;
+  readyBy: string;
+  readyAt: string;
+  items: OnboardingPreparationItem[];
+}) {
+  return (
+    <div className="space-y-2.5 text-xs">
+      <p className="text-slate-500 dark:text-slate-400">
+        Marked ready by <span className="font-medium text-slate-700 dark:text-slate-200">{readyBy}</span> on{" "}
+        {new Date(readyAt).toLocaleString()}
+      </p>
+      {email && (
+        <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-mono text-xs font-semibold text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+          <Mail className="size-3.5" />
+          {email}
+        </div>
+      )}
+      {items.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-slate-200/80 dark:border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-muted/50 text-[10px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-3 py-2">Asset</th>
+                <th className="px-3 py-2">Serial / Tag No.</th>
+                <th className="px-3 py-2 text-right">Qty</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/70 dark:divide-border">
+              {items.map((item, idx) => (
+                <tr key={idx}>
+                  <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-100">
+                    {item.name}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300">
+                    {item.serialNumber || "—"}
+                  </td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                    {item.quantity}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

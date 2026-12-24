@@ -45,6 +45,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
+import { NewEmployeeWelcomeModal } from "@/components/erp/onboarding/NewEmployeeWelcomeModal";
 import { useTabNotificationBells } from "@/hooks/use-tab-notification-bells";
 import {
   CommandDialog,
@@ -176,6 +177,7 @@ function navFor(
     return [
       overview,
       staff,
+      recruitment,
       nonItAssets,
       approvals,
       bookings,
@@ -623,6 +625,10 @@ function StaffShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen w-full">
       <ActivityVisitTracker />
+      <NewEmployeeWelcomeModal
+        userId={actor.user?.id ?? null}
+        enabled={canAccessEmployeeSelfService(view)}
+      />
       {/* Desktop sidebar — no slide animation */}
       <aside
         className={cn(

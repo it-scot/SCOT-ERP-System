@@ -46,7 +46,9 @@ export function notificationTabPath(
   options?: TabBellOptions,
 ): string | null {
   if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
-    if (view === "HR" || view === "DI") return "/recruitment";
+    if (view === "HR" || view === "DI" || view === "ADMIN_LOGISTICS") {
+      return "/recruitment";
+    }
     return "/requests";
   }
   if (isBookingNotification(item.type)) {
