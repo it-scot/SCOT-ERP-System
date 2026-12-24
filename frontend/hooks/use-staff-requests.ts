@@ -9,6 +9,7 @@ import {
   createStaffRequest,
   fetchCampusCalendar,
   fetchEligibility,
+  fetchHrMeetingAvailability,
   fetchHandoverAssets,
   fetchMyRequests,
   fetchResignations,
@@ -36,6 +37,8 @@ export const staffRequestKeys = {
   assets: (id: string, kind: string) => ["staff-requests", "assets", id, kind] as const,
   calendar: (userId: string, from: string, to: string) =>
     ["staff-requests", "calendar", userId, from, to] as const,
+  availability: (userId: string, date: string) =>
+    ["staff-requests", "hr-meeting-availability", userId, date] as const,
 };
 
 function fail(error: unknown) {
@@ -166,6 +169,15 @@ export function useCompleteStaffRequest() {
   });
 }
 
+export function useHrMeetingAvailability(userId: string | null, date: string | null) {
+  return useQuery({
+    queryKey: staffRequestKeys.availability(userId ?? "", date ?? ""),
+    queryFn: () => fetchHrMeetingAvailability(userId!, date!),
+    enabled: Boolean(userId) && Boolean(date),
+    staleTime: 15_000,
+  });
+}
+
 export function useCreateHrMeeting() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -174,6 +186,9 @@ export function useCreateHrMeeting() {
       toast.success("HR meeting booked in the Boardroom");
       invalidate(queryClient);
       void queryClient.invalidateQueries({ queryKey: bookingKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: ["staff-requests", "hr-meeting-availability"],
+      });
     },
     onError: fail,
   });

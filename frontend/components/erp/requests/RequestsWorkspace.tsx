@@ -12,6 +12,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { HrMeetingPanel } from "@/components/erp/requests/HrMeetingPanel";
 import { HrStaffRequestInbox } from "@/components/erp/requests/HrStaffRequestInbox";
 import { ResignationProgress } from "@/components/erp/requests/ResignationProgress";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -33,6 +34,7 @@ import {
   useCreateHrMeeting,
   useCreateStaffRequest,
   useEligibility,
+  useHrMeetingAvailability,
   useHandoverAssets,
   useMyRequests,
   useResignations,
@@ -130,6 +132,17 @@ export function RequestsWorkspace() {
   );
   const [assetState, setAssetState] = useState<Record<string, { returned: boolean; notes: string }>>(
     {},
+  );
+  const meetingAvailability = useHrMeetingAvailability(
+    isStaff && resignOpen && resignStep === "meeting" ? userId : null,
+    meetingForm.meetingDate || null,
+  );
+  const meetingBusy = (meetingAvailability.data?.booked ?? []).some(
+    (slot) =>
+      Boolean(meetingForm.meetingTime) &&
+      Boolean(meetingForm.meetingEndTime) &&
+      meetingForm.meetingTime < slot.end &&
+      meetingForm.meetingEndTime > slot.start,
   );
 
   const teamRows = useMemo(
@@ -295,10 +308,17 @@ export function RequestsWorkspace() {
 
       {view === "HR" ? <HrStaffRequestInbox actorUserId={userId} actorRole={role} /> : null}
 
-      {(view === "HOD" || view === "COO" || view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI") && (
+      {(view === "HOD" ||
+        view === "COO" ||
+        view === "HR" ||
+        view === "ADMIN_LOGISTICS" ||
+        view === "DI" ||
+        (view === "EMPLOYEE" && teamRows.length > 0)) && (
         <section className="space-y-3">
           <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-            {view === "HOD" || view === "COO" ? "Team resignations" : "Offboarding queue"}
+            {view === "HOD" || view === "COO" || view === "EMPLOYEE"
+              ? "Team resignations"
+              : "Offboarding queue"}
           </h2>
           {resignations.isLoading ? (
             <div className="h-24 animate-pulse rounded-2xl bg-muted" />
@@ -311,7 +331,11 @@ export function RequestsWorkspace() {
               <div key={row.id} className="space-y-3">
                 <ResignationProgress row={row} userId={userId} />
                 <div className="flex flex-wrap gap-2">
-                  {(view === "HOD" || view === "COO") && row.workHandoverStatus === "PENDING" ? (
+                  {(view === "HOD" || view === "COO" || view === "EMPLOYEE") &&
+                  (row.status === "CONFIRMED" ||
+                    row.status === "COMPLETED" ||
+                    row.status === "RESIGNED") &&
+                  row.workHandoverStatus === "PENDING" ? (
                     <WriteButton
                       pending={work.isPending}
                       className="btn-primary h-9 rounded-lg px-3 text-xs font-medium"
@@ -331,7 +355,11 @@ export function RequestsWorkspace() {
                       Start work handover
                     </WriteButton>
                   ) : null}
-                  {(view === "HOD" || view === "COO") && row.workHandoverStatus === "INITIATED" ? (
+                  {(view === "HOD" || view === "COO" || view === "EMPLOYEE") &&
+                  (row.status === "CONFIRMED" ||
+                    row.status === "COMPLETED" ||
+                    row.status === "RESIGNED") &&
+                  row.workHandoverStatus === "INITIATED" ? (
                     <WriteButton
                       pending={work.isPending}
                       className="btn-primary h-9 rounded-lg px-3 text-xs font-medium"
@@ -352,7 +380,9 @@ export function RequestsWorkspace() {
                     </WriteButton>
                   ) : null}
                   {view === "ADMIN_LOGISTICS" &&
-                  row.workHandoverStatus !== "PENDING" &&
+                  (row.status === "CONFIRMED" ||
+                    row.status === "COMPLETED" ||
+                    row.status === "RESIGNED") &&
                   row.adminHandoverStatus !== "COMPLETED" ? (
                     <WriteButton
                       className="btn-primary h-9 rounded-lg px-3 text-xs font-medium"
@@ -365,7 +395,9 @@ export function RequestsWorkspace() {
                     </WriteButton>
                   ) : null}
                   {view === "DI" &&
-                  row.adminHandoverStatus === "COMPLETED" &&
+                  (row.status === "CONFIRMED" ||
+                    row.status === "COMPLETED" ||
+                    row.status === "RESIGNED") &&
                   row.itHandoverStatus !== "COMPLETED" ? (
                     <WriteButton
                       className="btn-primary h-9 rounded-lg px-3 text-xs font-medium"
@@ -449,7 +481,7 @@ export function RequestsWorkspace() {
       </Dialog>
 
       <Dialog open={resignOpen} onOpenChange={setResignOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className={resignStep === "meeting" ? "sm:max-w-2xl" : "sm:max-w-lg"}>
           {resignStep === "choice" ? (
             <>
               <DialogHeader>
@@ -464,7 +496,13 @@ export function RequestsWorkspace() {
               <DialogFooter className={modalSheetFooterClass}>
                 <WriteButton
                   className="h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-medium dark:border-border sm:h-9 sm:w-auto"
-                  onClick={() => setResignStep("meeting")}
+                  onClick={() => {
+                    setMeetingForm((current) => ({
+                      ...current,
+                      meetingDate: current.meetingDate || eligibility.data?.today || "",
+                    }));
+                    setResignStep("meeting");
+                  }}
                 >
                   Meet with HR Manager
                 </WriteButton>
@@ -490,59 +528,30 @@ export function RequestsWorkspace() {
               <DialogHeader>
                 <DialogTitle>Meet with HR Manager</DialogTitle>
                 <DialogDescription>
-                  The meeting is booked in the Boardroom and added to your calendar, Sheran’s calendar, and the HR calendar.
+                  Pick a free Boardroom time. Booked slots stay unavailable so the meeting does not clash with other reservations.
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-3">
-                <Field label="Meeting date">
-                  <Input
-                    type="date"
-                    value={meetingForm.meetingDate}
-                    onChange={(event) =>
-                      setMeetingForm((current) => ({ ...current, meetingDate: event.target.value }))
-                    }
-                  />
-                </Field>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Start time">
-                    <Input
-                      type="time"
-                      value={meetingForm.meetingTime}
-                      onChange={(event) =>
-                        setMeetingForm((current) => ({ ...current, meetingTime: event.target.value }))
-                      }
-                    />
-                  </Field>
-                  <Field label="End time">
-                    <Input
-                      type="time"
-                      value={meetingForm.meetingEndTime}
-                      onChange={(event) =>
-                        setMeetingForm((current) => ({
-                          ...current,
-                          meetingEndTime: event.target.value,
-                        }))
-                      }
-                    />
-                  </Field>
-                </div>
-                <Field label="Reason for meeting">
-                  <Textarea
-                    value={meetingForm.reason}
-                    onChange={(event) =>
-                      setMeetingForm((current) => ({ ...current, reason: event.target.value }))
-                    }
-                  />
-                </Field>
-                <Field label="Meeting location">
-                  <Input value="Boardroom" readOnly />
-                </Field>
-              </div>
+              <HrMeetingPanel
+                actorUserId={userId}
+                departmentName={actor.user?.department?.name}
+                form={meetingForm}
+                onChange={setMeetingForm}
+              />
               <DialogFooter className={modalSheetFooterClass}>
                 <WriteButton
                   pending={meeting.isPending}
+                  disabled={
+                    meetingBusy ||
+                    !meetingForm.meetingDate ||
+                    !meetingForm.reason.trim() ||
+                    meetingForm.meetingEndTime <= meetingForm.meetingTime
+                  }
                   className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
                   onClick={async () => {
+                    if (meetingBusy) {
+                      toast.error("That Boardroom time is already booked");
+                      return;
+                    }
                     try {
                       await meeting.mutateAsync({ userId, ...meetingForm });
                       setResignOpen(false);

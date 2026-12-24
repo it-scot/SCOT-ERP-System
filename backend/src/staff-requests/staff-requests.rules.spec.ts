@@ -6,6 +6,7 @@ import {
   isHandoverTimeAllowed,
   progressPercent,
   remainingWorkingDays,
+  resignedAtAfterLastWorkingDay,
   serviceDurationParts,
 } from './staff-requests.rules';
 
@@ -56,6 +57,12 @@ describe('staff request rules', () => {
     expect(
       remainingWorkingDays('2026-12-24', '2026-12-29', [6, 7], holidays),
     ).toBe(3);
+  });
+
+  it('marks resigned one hour after the last working day ends', () => {
+    expect(
+      resignedAtAfterLastWorkingDay('2027-01-24').toISOString(),
+    ).toBe('2027-01-24T19:30:00.000Z');
   });
 
   it('moves resignation progress through the handover stages', () => {

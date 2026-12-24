@@ -56,6 +56,16 @@ export function colomboDateTime(dateKey: string, time: string): Date {
   return new Date(`${dateKey}T${time}:00+05:30`);
 }
 
+export function resignedAtAfterLastWorkingDay(
+  lastWorkingDay: Date | string,
+): Date {
+  const key =
+    typeof lastWorkingDay === 'string'
+      ? lastWorkingDay.slice(0, 10)
+      : colomboDateKey(lastWorkingDay);
+  return colomboDateTime(addCalendarDays(key, 1), '01:00');
+}
+
 export function serviceDurationParts(
   joinedAt: Date,
   asOf: Date = new Date(),

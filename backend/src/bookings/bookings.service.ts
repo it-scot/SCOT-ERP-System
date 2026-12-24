@@ -97,6 +97,7 @@ const bookingInclude = {
       lastName: true,
       employeeId: true,
       role: true,
+      department: { select: { id: true, name: true } },
     },
   },
   classroom: {
@@ -161,6 +162,16 @@ function classroomHasProjector(facilities: Array<{ name: string }>): boolean {
   return facilities.some(
     (facility) => facility.name === PROJECTOR_FACILITY_NAME,
   );
+}
+
+function withBookingDepartment<
+  T extends {
+    department: { id: string; name: string } | null;
+    user: { department?: { id: string; name: string } | null };
+  },
+>(row: T): T {
+  if (row.department || !row.user.department) return row;
+  return { ...row, department: row.user.department };
 }
 
 const REASON_LABELS: Record<BookingReasonType, string> = {
@@ -596,8 +607,8 @@ export class BookingsService {
     return { bookings };
   }
 
-  findMine(query: FindMyBookingsQueryDto) {
-    return this.prisma.booking.findMany({
+  async findMine(query: FindMyBookingsQueryDto) {
+    const rows = await this.prisma.booking.findMany({
       where: {
         OR: [
           { userId: query.userId },
@@ -607,6 +618,7 @@ export class BookingsService {
       include: bookingInclude,
       orderBy: { startDateTime: 'desc' },
     });
+    return rows.map(withBookingDepartment);
   }
 
   /**
@@ -640,7 +652,17 @@ export class BookingsService {
     }
     if (query.roomId) and.push({ classroomId: query.roomId });
     if (query.building) and.push({ classroom: { location: query.building } });
-    if (query.departmentId) and.push({ departmentId: query.departmentId });
+    if (query.departmentId) {
+      and.push({
+        OR: [
+          { departmentId: query.departmentId },
+          {
+            departmentId: null,
+            user: { departmentId: query.departmentId },
+          },
+        ],
+      });
+    }
     if (query.status === 'CANCELLED') {
       and.push({ status: BookingStatus.CANCELLED });
     } else if (query.status === 'CONFIRMED') {
@@ -675,7 +697,7 @@ export class BookingsService {
     ]);
 
     return {
-      items,
+      items: items.map(withBookingDepartment),
       total,
       page,
       limit,
@@ -725,6 +747,7 @@ export class BookingsService {
           seatCount: true,
           classroom: { select: { name: true, location: true } },
           department: { select: { name: true } },
+          user: { select: { department: { select: { name: true } } } },
           bookedFor: {
             select: {
               user: {
@@ -766,7 +789,8 @@ export class BookingsService {
           endDateTime: row.endDateTime,
           room: row.classroom?.name ?? '',
           building: row.classroom?.location ?? '',
-          department: row.department?.name ?? null,
+          department:
+            row.department?.name ?? row.user.department?.name ?? null,
           bookFor: row.bookedFor.map((entry) => formatPersonName(entry.user)),
           reason: publicReasonText(row.reasonType),
           seats: row.seatCount,
@@ -789,9 +813,9 @@ export class BookingsService {
     };
   }
 
-  findOnDate(query: { date: string; type?: BookingType }) {
+  async findOnDate(query: { date: string; type?: BookingType }) {
     const day = colomboDayBounds(query.date);
-    return this.prisma.booking.findMany({
+    const rows = await this.prisma.booking.findMany({
       where: {
         status: BookingStatus.CONFIRMED,
         ...(query.type ? { type: query.type } : {}),
@@ -801,10 +825,11 @@ export class BookingsService {
       include: bookingInclude,
       orderBy: [{ startDateTime: 'asc' }, { id: 'asc' }],
     });
+    return rows.map(withBookingDepartment);
   }
 
   /** Confirmed bookings overlapping an inclusive Asia/Colombo day range (for month calendar). */
-  findInRange(query: { from: string; to: string; type?: BookingType }) {
+  async findInRange(query: { from: string; to: string; type?: BookingType }) {
     const from = colomboDayBounds(query.from);
     const to = colomboDayBounds(query.to);
     if (from.start.getTime() > to.start.getTime()) {
@@ -814,7 +839,7 @@ export class BookingsService {
     if (to.end.getTime() - from.start.getTime() > maxSpanMs) {
       throw new BadRequestException('Date range cannot exceed 45 days');
     }
-    return this.prisma.booking.findMany({
+    const rows = await this.prisma.booking.findMany({
       where: {
         status: BookingStatus.CONFIRMED,
         ...(query.type ? { type: query.type } : {}),
@@ -824,6 +849,7 @@ export class BookingsService {
       include: bookingInclude,
       orderBy: [{ startDateTime: 'asc' }, { id: 'asc' }],
     });
+    return rows.map(withBookingDepartment);
   }
 
   async cancel(id: string, dto: CancelBookingDto) {
@@ -861,7 +887,7 @@ export class BookingsService {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const cancelled = await this.prisma.$transaction(async (tx) => {
         const updated = await tx.booking.update({
           where: { id, status: BookingStatus.CONFIRMED },
           data: {
@@ -887,6 +913,7 @@ export class BookingsService {
           include: bookingInclude,
         });
       });
+      return withBookingDepartment(cancelled);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -1448,10 +1475,11 @@ export class BookingsService {
       });
     }
 
-    return tx.booking.findMany({
+    const rows = await tx.booking.findMany({
       where: { id: { in: inserted.map((row) => row.id) } },
       include: bookingInclude,
       orderBy: { startDateTime: 'asc' },
     });
+    return rows.map(withBookingDepartment);
   }
 }

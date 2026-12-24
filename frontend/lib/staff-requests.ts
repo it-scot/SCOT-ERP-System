@@ -213,6 +213,20 @@ export function completeStaffRequest(id: string, actorUserId: string, actorRole:
   });
 }
 
+export type HrMeetingAvailability = {
+  date: string;
+  location: string;
+  booked: Array<{ start: string; end: string }>;
+  slots: Array<{ start: string; end: string; available: boolean }>;
+};
+
+export function fetchHrMeetingAvailability(actorUserId: string, date: string) {
+  return apiGet<HrMeetingAvailability>("/staff-requests/hr-meeting/availability", {
+    actorUserId,
+    date,
+  });
+}
+
 export function createHrMeeting(body: {
   userId: string;
   meetingDate: string;

@@ -86,8 +86,9 @@ export function ResignationProgress({
             </>
           ) : (
             <p className="font-sans text-sm text-slate-600 dark:text-slate-300">
-              The withdrawal window has closed. This resignation is now in the permanent offboarding
-              workflow.
+              The withdrawal window has closed. Your supervisor, Administration, and IT can now
+              complete the offboarding handovers. One hour after the last working day ends, the
+              profile is marked Resigned.
             </p>
           )}
         </div>

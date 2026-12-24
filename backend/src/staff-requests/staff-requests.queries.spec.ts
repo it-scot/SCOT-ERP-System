@@ -58,12 +58,34 @@ describe('staff request query shape', () => {
   it('books HR meetings with an end time for Sheran and the HR admin', () => {
     const meeting = source.slice(
       source.indexOf('async createHrMeeting'),
-      source.indexOf('async submitResignation'),
+      source.indexOf('async boardroomAvailability'),
     );
     expect(meeting).toContain('dto.meetingEndTime');
     expect(meeting).toContain('resolveHrAdmin');
+    expect(meeting).toContain('departmentId: employee.departmentId');
     expect(source).toContain('HR_ADMIN_EMAIL');
     expect(source).toContain('ensureHrAdminMeetingCalendar');
+  });
+
+  it('loads Boardroom availability with one classroom lookup and one day query', () => {
+    const availability = source.slice(
+      source.indexOf('async boardroomAvailability'),
+      source.indexOf('async submitResignation'),
+    );
+    expect(availability).toContain('requireActor');
+    expect(availability).toContain('classroom.findFirst');
+    expect(availability).toContain('booking.findMany');
+    expect(availability.match(/booking\.findMany/g)?.length).toBe(1);
+  });
+
+  it('syncs due resignations with slim person selects', () => {
+    const sync = source.slice(
+      source.indexOf('async syncDueResignations'),
+      source.indexOf('private async updateWorkHandover'),
+    );
+    expect(sync).toContain('listPersonSelect');
+    expect(sync).not.toContain('employeeSelect');
+    expect(sync).toContain('resignedAtAfterLastWorkingDay');
   });
 
   it('returns assigned assets with one batched write during handover', () => {

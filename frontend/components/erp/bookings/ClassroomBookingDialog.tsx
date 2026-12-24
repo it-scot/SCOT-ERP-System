@@ -285,10 +285,7 @@ function ClassroomBookingForm({
       map.set(user.id, {
         id: user.id,
         name: formatStaffCardName(user),
-        hint:
-          !restrictToDepartment
-            ? user.department?.name || user.employeeId || ""
-            : user.employeeId ?? user.department?.name ?? "",
+        hint: [user.department?.name, user.employeeId].filter(Boolean).join(" · "),
       });
     };
 

@@ -42,13 +42,13 @@ import {
   HR_MANAGER_EMAIL,
   INACTIVE_STATUSES,
   MEETING_DURATION_MINUTES,
-  RESIGN_AFTER_HANDOVER_MS,
   WITHDRAWAL_WORKING_DAYS,
   addWorkingDays,
   colomboDateKey,
   colomboDateTime,
   dateOnlyUtc,
   earliestLastWorkingDay,
+  resignedAtAfterLastWorkingDay,
   handoverSlots,
   hasCompletedOneYear,
   isHandoverTimeAllowed,
@@ -429,6 +429,7 @@ export class StaffRequestsService {
           startDateTime: start,
           endDateTime: end,
           seatCount: attendeeIds.length,
+          departmentId: employee.departmentId,
           reasonType: BookingReasonType.OTHER,
           reason: 'HR resignation discussion',
           specialNote: dto.reason.trim(),
@@ -484,6 +485,55 @@ export class StaffRequestsService {
       })),
     );
     return meeting;
+  }
+
+  async boardroomAvailability(actorUserId: string, date: string) {
+    await this.requireActor(actorUserId);
+    const day = date.slice(0, 10);
+    const classroom = await this.prisma.classroom.findFirst({
+      where: {
+        name: { equals: BOARDROOM_NAME, mode: 'insensitive' },
+        isActive: true,
+      },
+      select: { id: true, name: true },
+    });
+    if (!classroom) {
+      throw new BadRequestException(
+        'Boardroom is not available in the classroom catalog',
+      );
+    }
+    const start = colomboDateTime(day, '08:00');
+    const end = colomboDateTime(day, '18:00');
+    const bookedRows = await this.prisma.booking.findMany({
+      where: {
+        classroomId: classroom.id,
+        status: BookingStatus.CONFIRMED,
+        startDateTime: { lt: end },
+        endDateTime: { gt: start },
+      },
+      select: { startDateTime: true, endDateTime: true },
+      orderBy: { startDateTime: 'asc' },
+      take: 50,
+    });
+    const booked = bookedRows.map((row) => ({
+      start: colomboClock(row.startDateTime),
+      end: colomboClock(row.endDateTime),
+    }));
+    const slots: Array<{ start: string; end: string; available: boolean }> = [];
+    for (let minutes = 8 * 60; minutes < 18 * 60; minutes += 30) {
+      const slotStart = clockFromMinutes(minutes);
+      const slotEnd = clockFromMinutes(minutes + 30);
+      const slotStartAt = colomboDateTime(day, slotStart);
+      const available =
+        slotStartAt.getTime() > Date.now() &&
+        !bookedRows.some(
+          (row) =>
+            row.startDateTime < colomboDateTime(day, slotEnd) &&
+            row.endDateTime > slotStartAt,
+        );
+      slots.push({ start: slotStart, end: slotEnd, available });
+    }
+    return { date: day, location: classroom.name, booked, slots };
   }
 
   async submitResignation(dto: CreateResignationDto) {
@@ -709,6 +759,15 @@ export class StaffRequestsService {
       },
     });
     if (!resignation) throw new NotFoundException('Resignation not found');
+    if (
+      resignation.status !== ResignationStatus.CONFIRMED &&
+      resignation.status !== ResignationStatus.COMPLETED &&
+      resignation.status !== ResignationStatus.RESIGNED
+    ) {
+      throw new BadRequestException(
+        'Asset handover starts after the withdrawal period ends',
+      );
+    }
     const assignments = await this.prisma.assetAssignment.findMany({
       where: {
         userId: resignation.userId,
@@ -772,8 +831,9 @@ export class StaffRequestsService {
         select: {
           id: true,
           userId: true,
-          user: { select: employeeSelect },
+          user: { select: listPersonSelect },
         },
+        orderBy: { withdrawalDeadline: 'asc' },
         take: 50,
       }),
       this.prisma.resignationRequest.findMany({
@@ -782,19 +842,15 @@ export class StaffRequestsService {
             in: [ResignationStatus.CONFIRMED, ResignationStatus.COMPLETED],
           },
           resignedAppliedAt: null,
-          workHandoverStatus: HandoverStageStatus.COMPLETED,
-          adminHandoverStatus: HandoverStageStatus.COMPLETED,
-          itHandoverStatus: HandoverStageStatus.COMPLETED,
-          handoverAt: {
-            lte: new Date(now.getTime() - RESIGN_AFTER_HANDOVER_MS),
-          },
         },
         select: {
           id: true,
           userId: true,
           status: true,
-          user: { select: employeeSelect },
+          lastWorkingDay: true,
+          user: { select: listPersonSelect },
         },
+        orderBy: { lastWorkingDay: 'asc' },
         take: 50,
       }),
       this.officerIds(),
@@ -836,22 +892,29 @@ export class StaffRequestsService {
       );
     }
 
-    if (ready.length > 0) {
+    const due = ready.filter((row) => {
+      return (
+        resignedAtAfterLastWorkingDay(row.lastWorkingDay).getTime() <=
+        now.getTime()
+      );
+    });
+
+    if (due.length > 0) {
       const audiences = await this.audiencesFor(
-        ready.map((row) => row.user),
+        due.map((row) => row.user),
         officers,
       );
       await this.prisma.$transaction(async (tx) => {
         await tx.user.updateMany({
-          where: { id: { in: ready.map((row) => row.userId) } },
+          where: { id: { in: due.map((row) => row.userId) } },
           data: { status: EmploymentStatus.RESIGNED, resignedAt: now },
         });
         await tx.resignationRequest.updateMany({
-          where: { id: { in: ready.map((row) => row.id) } },
+          where: { id: { in: due.map((row) => row.id) } },
           data: { status: ResignationStatus.RESIGNED, resignedAppliedAt: now },
         });
         await tx.resignationAuditEvent.createMany({
-          data: ready.map((row) => ({
+          data: due.map((row) => ({
             resignationId: row.id,
             actorId: row.userId,
             action: 'MARKED_RESIGNED',
@@ -861,7 +924,7 @@ export class StaffRequestsService {
         });
       });
       await this.notifications.createMany(
-        ready.flatMap((row) =>
+        due.flatMap((row) =>
           (audiences.get(row.userId) ?? []).map((userId) => ({
             userId,
             type: NotificationType.RESIGNATION_COMPLETED,
@@ -885,7 +948,11 @@ export class StaffRequestsService {
       include: { user: { select: employeeSelect } },
     });
     if (!resignation) throw new NotFoundException('Resignation not found');
-    if (resignation.status !== ResignationStatus.CONFIRMED) {
+    if (
+      resignation.status !== ResignationStatus.CONFIRMED &&
+      resignation.status !== ResignationStatus.COMPLETED &&
+      resignation.status !== ResignationStatus.RESIGNED
+    ) {
       throw new BadRequestException(
         'Work handover starts after the withdrawal period ends',
       );
@@ -930,12 +997,23 @@ export class StaffRequestsService {
                 workHandoverStatus: HandoverStageStatus.INITIATED,
                 workHandoverInitiatedAt: new Date(),
                 workHandoverInitiatedById: actor.id,
-                adminHandoverStatus: HandoverStageStatus.INITIATED,
+                ...(resignation.adminHandoverStatus === HandoverStageStatus.PENDING
+                  ? { adminHandoverStatus: HandoverStageStatus.INITIATED }
+                  : {}),
               }
             : {
                 workHandoverStatus: HandoverStageStatus.COMPLETED,
                 workHandoverCompletedAt: new Date(),
                 workHandoverCompletedById: actor.id,
+                ...(resignation.adminHandoverStatus ===
+                  HandoverStageStatus.COMPLETED &&
+                resignation.itHandoverStatus === HandoverStageStatus.COMPLETED &&
+                resignation.status !== ResignationStatus.RESIGNED
+                  ? {
+                      status: ResignationStatus.COMPLETED,
+                      readyAt: new Date(),
+                    }
+                  : {}),
               },
       });
       await tx.resignationAuditEvent.create({
@@ -995,9 +1073,13 @@ export class StaffRequestsService {
       include: { user: { select: employeeSelect } },
     });
     if (!resignation) throw new NotFoundException('Resignation not found');
-    if (resignation.workHandoverStatus === HandoverStageStatus.PENDING) {
+    if (
+      resignation.status !== ResignationStatus.CONFIRMED &&
+      resignation.status !== ResignationStatus.COMPLETED &&
+      resignation.status !== ResignationStatus.RESIGNED
+    ) {
       throw new BadRequestException(
-        'Work handover must start before asset handover',
+        'Asset handover starts after the withdrawal period ends',
       );
     }
     if (
@@ -1008,13 +1090,11 @@ export class StaffRequestsService {
         'Administration handover is already completed',
       );
     }
-    if (category === AssetCategory.IT) {
-      if (resignation.adminHandoverStatus !== HandoverStageStatus.COMPLETED) {
-        throw new BadRequestException('Complete Administration handover first');
-      }
-      if (resignation.itHandoverStatus === HandoverStageStatus.COMPLETED) {
-        throw new ConflictException('IT handover is already completed');
-      }
+    if (
+      category === AssetCategory.IT &&
+      resignation.itHandoverStatus === HandoverStageStatus.COMPLETED
+    ) {
+      throw new ConflictException('IT handover is already completed');
     }
 
     const assignments = await this.prisma.assetAssignment.findMany({
@@ -1135,14 +1215,16 @@ export class StaffRequestsService {
                 adminHandoverStatus: HandoverStageStatus.COMPLETED,
                 adminHandoverCompletedAt: new Date(),
                 adminHandoverById: actor.id,
-                itHandoverStatus: HandoverStageStatus.INITIATED,
+                ...(resignation.itHandoverStatus === HandoverStageStatus.PENDING
+                  ? { itHandoverStatus: HandoverStageStatus.INITIATED }
+                  : {}),
               }
             : {
                 itHandoverStatus: HandoverStageStatus.COMPLETED,
                 itHandoverCompletedAt: new Date(),
                 itHandoverById: actor.id,
               }),
-          ...(allDone
+          ...(allDone && resignation.status !== ResignationStatus.RESIGNED
             ? { status: ResignationStatus.COMPLETED, readyAt: new Date() }
             : {}),
         },
@@ -1635,4 +1717,19 @@ function groupStaffRequestsByEmployee<
     groups.set(row.userId, { user, requests: [request] });
   }
   return [...groups.values()];
+}
+
+function clockFromMinutes(total: number) {
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function colomboClock(value: Date) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Colombo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(value);
 }

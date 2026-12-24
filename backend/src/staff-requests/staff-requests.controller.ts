@@ -20,6 +20,7 @@ import {
   HandoverActionDto,
 } from './dto/handover-action.dto';
 import { CreateHrMeetingDto } from './dto/create-hr-meeting.dto';
+import { HrMeetingAvailabilityQueryDto } from './dto/hr-meeting-availability-query.dto';
 import { CreateResignationDto } from './dto/create-resignation.dto';
 import { CreateStaffRequestDto } from './dto/create-staff-request.dto';
 import { WithdrawResignationDto } from './dto/withdraw-resignation.dto';
@@ -50,6 +51,14 @@ export class StaffRequestsController {
     return this.staffRequests.listStaffRequests(
       query.actorUserId,
       query.actorRole,
+    );
+  }
+
+  @Get('hr-meeting/availability')
+  hrMeetingAvailability(@Query() query: HrMeetingAvailabilityQueryDto) {
+    return this.staffRequests.boardroomAvailability(
+      query.actorUserId,
+      query.date,
     );
   }
 
