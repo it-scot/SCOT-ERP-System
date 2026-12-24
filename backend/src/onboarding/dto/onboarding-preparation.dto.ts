@@ -65,7 +65,9 @@ export class MarkOnboardingItReadyDto extends OnboardingActorDto {
   scotEmail!: string;
 
   @IsArray()
-  @ArrayMinSize(1, { message: 'Add at least one IT asset row before marking ready' })
+  @ArrayMinSize(1, {
+    message: 'Add at least one IT asset row before marking ready',
+  })
   @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => OnboardingPreparationItemDto)
@@ -74,7 +76,9 @@ export class MarkOnboardingItReadyDto extends OnboardingActorDto {
 
 export class MarkOnboardingAdminReadyDto extends OnboardingActorDto {
   @IsArray()
-  @ArrayMinSize(1, { message: 'Add at least one Admin asset row before marking ready' })
+  @ArrayMinSize(1, {
+    message: 'Add at least one Admin asset row before marking ready',
+  })
   @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => OnboardingPreparationItemDto)

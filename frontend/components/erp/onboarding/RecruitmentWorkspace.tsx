@@ -23,7 +23,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { WriteButton, useSubmitGuard } from "@/components/erp/WriteButton";
@@ -139,7 +139,11 @@ export function RecruitmentWorkspace() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState("ALL");
-  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("id"));
+  const urlSelectedId = searchParams.get("id");
+  const [manualSelectedId, setManualSelectedId] = useState<string | null>(null);
+  const [dismissedUrlId, setDismissedUrlId] = useState<string | null>(null);
+  const selectedId =
+    manualSelectedId ?? (urlSelectedId && urlSelectedId !== dismissedUrlId ? urlSelectedId : null);
   useAutoReadNotifications(
     actorUserId,
     selectedId ? { onboardingCandidateId: selectedId } : null,
@@ -155,6 +159,21 @@ export function RecruitmentWorkspace() {
   const [scotEmail, setScotEmail] = useState("");
   const [itRows, setItRows] = useState<PrepRow[]>([makePrepRow()]);
   const [adminRows, setAdminRows] = useState<PrepRow[]>([makePrepRow()]);
+
+  const openCandidate = (row: OnboardingCandidate) => {
+    setManualSelectedId(row.id);
+    setEditingJoiningDate(false);
+    setNextJoiningDate(row.joiningDate);
+    setScotEmail(row.scotEmail ?? "");
+    setItRows([makePrepRow()]);
+    setAdminRows([makePrepRow()]);
+  };
+
+  const closeCandidate = () => {
+    setManualSelectedId(null);
+    if (urlSelectedId) setDismissedUrlId(urlSelectedId);
+    setEditingJoiningDate(false);
+  };
 
   const listQuery = useOnboardingList(actorUserId, hasAccess ? view : null, {
     search: debouncedSearch || undefined,
@@ -195,23 +214,8 @@ export function RecruitmentWorkspace() {
       releaseAsset.isPending,
   );
 
-  useEffect(() => {
-    const id = searchParams.get("id");
-    if (id) setSelectedId(id);
-  }, [searchParams]);
-
-  const rows = listQuery.data ?? [];
-  const selected = detailQuery.data ?? rows.find((row) => row.id === selectedId) ?? null;
-
-  useEffect(() => {
-    setEditingJoiningDate(false);
-    setNextJoiningDate(selected?.joiningDate ?? "");
-    setScotEmail(selected?.scotEmail ?? "");
-    setItRows([makePrepRow()]);
-    setAdminRows([makePrepRow()]);
-  }, [selected?.id, selected?.joiningDate, selected?.scotEmail]);
-
-  const filtered = useMemo(() => rows, [rows]);
+  const filtered = useMemo(() => listQuery.data ?? [], [listQuery.data]);
+  const selected = detailQuery.data ?? filtered.find((row) => row.id === selectedId) ?? null;
   const todayColombo = colomboDateKey();
   const isJoiningDateToday = Boolean(selected && selected.joiningDate === todayColombo);
   const joiningDatePassed = Boolean(selected && selected.joiningDate < todayColombo);
@@ -450,7 +454,7 @@ export function RecruitmentWorkspace() {
                 <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedId(row.id)}
+                    onClick={() => openCandidate(row)}
                     className={cn(
                       "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-all hover:scale-[1.02] active:scale-[0.98]",
                       needsDiAction ||
@@ -483,7 +487,7 @@ export function RecruitmentWorkspace() {
         })}
       </div>
 
-      <Dialog open={Boolean(selectedId)} onOpenChange={(open) => !open && setSelectedId(null)}>
+      <Dialog open={Boolean(selectedId)} onOpenChange={(open) => !open && closeCandidate()}>
         <DialogContent
           className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
           onCloseAutoFocus={() => router.replace("/recruitment")}
@@ -572,7 +576,10 @@ export function RecruitmentWorkspace() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setEditingJoiningDate(true)}
+                          onClick={() => {
+                            setNextJoiningDate(selected.joiningDate);
+                            setEditingJoiningDate(true);
+                          }}
                           className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs"
                         >
                           <CalendarDays className="size-3.5" />
@@ -1146,7 +1153,7 @@ export function RecruitmentWorkspace() {
                     setExpectedEmail("");
                     setJoiningDate("");
                     setNotes("");
-                    setSelectedId(created.id);
+                    openCandidate(created);
                     if (created.token) await copyLink(created.token);
                   } catch {
                     // toast handled
@@ -1242,7 +1249,7 @@ export function RecruitmentWorkspace() {
                       actorUserId,
                     });
                     setCancelOpen(false);
-                    setSelectedId(null);
+                    closeCandidate();
                   } catch {
                     // toast handled
                   }
@@ -1286,7 +1293,7 @@ export function RecruitmentWorkspace() {
                       actorUserId,
                     });
                     setDeleteTarget(null);
-                    if (selectedId === targetId) setSelectedId(null);
+                    if (selectedId === targetId) closeCandidate();
                   } catch {
                     // toast handled
                   }
@@ -1346,7 +1353,13 @@ function AssetRowsBuilder({
       </div>
 
       <div className="space-y-2">
-        {rows.map((row, idx) => (
+        {rows.map((row, idx) => {
+          const pickedByOtherRows = new Set(
+            rows
+              .filter((other) => other.key !== row.key && other.assetId)
+              .map((other) => other.assetId),
+          );
+          return (
           <div
             key={row.key}
             className="grid gap-2 rounded-xl border border-slate-200/80 bg-muted/25 p-3 dark:border-border sm:grid-cols-12"
@@ -1379,7 +1392,11 @@ function AssetRowsBuilder({
                       Custom / manual entry (type below)
                     </SelectItem>
                     {catalogAssets.map((asset) => (
-                      <SelectItem key={asset.id} value={asset.id}>
+                      <SelectItem
+                        key={asset.id}
+                        value={asset.id}
+                        disabled={pickedByOtherRows.has(asset.id)}
+                      >
                         {asset.assetCode} · {asset.name}
                         {asset.serialNumber ? ` (SN: ${asset.serialNumber})` : ""}
                       </SelectItem>
@@ -1426,7 +1443,8 @@ function AssetRowsBuilder({
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

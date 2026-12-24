@@ -32,7 +32,9 @@ export class UpdateHolidayDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(160)
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   name?: string;
 
   @IsOptional()
@@ -50,7 +52,7 @@ export class UpdateHolidayDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
-  @Transform(({ value }) => {
+  @Transform(({ value }: { value: unknown }) => {
     if (value === null) return null;
     if (typeof value !== 'string') return value;
     const trimmed = value.trim();

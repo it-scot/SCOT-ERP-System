@@ -948,8 +948,7 @@ export class BookingsService {
           endDateTime: row.endDateTime,
           room: row.classroom?.name ?? '',
           building: row.classroom?.location ?? '',
-          department:
-            row.department?.name ?? row.user.department?.name ?? null,
+          department: row.department?.name ?? row.user.department?.name ?? null,
           bookFor: row.bookedFor.map((entry) => formatPersonName(entry.user)),
           reason: publicReasonText(row.reasonType),
           seats: row.seatCount,

@@ -200,7 +200,10 @@ export class AttendanceNotesService {
       where: { id: actor.id },
       select: { status: true },
     });
-    if (userStatus && INACTIVE_EMPLOYMENT_STATUSES.includes(userStatus.status)) {
+    if (
+      userStatus &&
+      INACTIVE_EMPLOYMENT_STATUSES.includes(userStatus.status)
+    ) {
       throw new ForbiddenException(
         'Inactive accounts cannot apply for off-day work',
       );

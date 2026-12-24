@@ -167,7 +167,9 @@ const ticketDetailSelect = {
       status: true,
       repairType: true,
       faultDescription: true,
-      asset: { select: { id: true, assetCode: true, name: true, category: true } },
+      asset: {
+        select: { id: true, assetCode: true, name: true, category: true },
+      },
     },
   },
   procurementRequests: {
@@ -1048,7 +1050,9 @@ export class TicketsService {
     },
   >(ticket: T) {
     const { assignees, feedback, ...rest } = ticket;
-    const latest = Array.isArray(feedback) ? (feedback[0] ?? null) : feedback;
+    const latest: unknown = Array.isArray(feedback)
+      ? ((feedback as unknown[])[0] ?? null)
+      : feedback;
     return {
       ...rest,
       assignees: assignees.map((row) => row.user),
@@ -1076,7 +1080,10 @@ export class TicketsService {
       actorId,
     );
     return tickets.map((ticket) => {
-      const { messages, ...rest } = this.flattenAssignees(ticket);
+      const flattened = this.flattenAssignees(ticket);
+      const rest = Object.fromEntries(
+        Object.entries(flattened).filter(([key]) => key !== 'messages'),
+      ) as Omit<typeof flattened, 'messages'>;
       const queueNumber = ticket.queueNumber ?? null;
       const ticketsAhead =
         queueNumber == null ? null : Math.max(0, queueNumber - 1);
@@ -1127,10 +1134,9 @@ export class TicketsService {
             (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
           )
         : ticket.messages;
-    const { readStates: _readStates, ...safe } =
-      decorated as typeof decorated & {
-        readStates?: unknown;
-      };
+    const safe = Object.fromEntries(
+      Object.entries(decorated).filter(([key]) => key !== 'readStates'),
+    ) as Omit<typeof decorated, 'readStates'>;
     return {
       ...safe,
       messages: chronological,

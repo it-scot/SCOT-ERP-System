@@ -25,10 +25,14 @@ export class UploadStaffRequestDocumentDto {
   @IsEnum(Role)
   actorRole?: Role;
 
-  @Transform(({ value, obj }) =>
-    typeof value === 'string'
-      ? withDocumentDataUrlMime(value, String(obj.fileName ?? ''))
-      : value,
+  @Transform(
+    ({ value, obj }: { value: unknown; obj?: Record<string, unknown> }) =>
+      typeof value === 'string'
+        ? withDocumentDataUrlMime(
+            value,
+            typeof obj?.fileName === 'string' ? obj.fileName : '',
+          )
+        : value,
   )
   @IsString()
   @IsNotEmpty()

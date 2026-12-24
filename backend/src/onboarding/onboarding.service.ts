@@ -558,7 +558,7 @@ export class OnboardingService {
         status: AssetStatus;
       }
     >();
-    let toHoldIds: string[] = [];
+    const toHoldIds: string[] = [];
 
     if (requestedAssetIds.length > 0) {
       const [assets, activeAssignments, activeHolds] = await Promise.all([
@@ -603,7 +603,9 @@ export class OnboardingService {
       for (const assetId of requestedAssetIds) {
         const asset = assetMap.get(assetId);
         if (!asset) {
-          throw new NotFoundException('One of the selected assets was not found');
+          throw new NotFoundException(
+            'One of the selected assets was not found',
+          );
         }
         if (asset.category !== category) {
           throw new BadRequestException(
@@ -613,7 +615,10 @@ export class OnboardingService {
           );
         }
         if (alreadyHeldHereSet.has(asset.id)) continue;
-        if (asset.status !== AssetStatus.AVAILABLE || assignedSet.has(asset.id)) {
+        if (
+          asset.status !== AssetStatus.AVAILABLE ||
+          assignedSet.has(asset.id)
+        ) {
           throw new BadRequestException(
             `${asset.assetCode} is not available to reserve`,
           );
@@ -756,8 +761,7 @@ export class OnboardingService {
         undefined,
       landline:
         dto.personalInfo?.landline?.trim() || profile.landline || undefined,
-      personalMobile1:
-        dto.personalInfo?.personalMobile1?.trim() || mergedPhone,
+      personalMobile1: dto.personalInfo?.personalMobile1?.trim() || mergedPhone,
       personalMobile2:
         dto.personalInfo?.personalMobile2?.trim() ||
         profile.personalMobile2 ||
@@ -1072,7 +1076,7 @@ export class OnboardingService {
         ...(nextProfile.personalEmail
           ? { expectedEmail: nextProfile.personalEmail }
           : {}),
-        profileData: nextProfile as Prisma.InputJsonValue,
+        profileData: nextProfile,
       },
     });
     return this.buildPublicInvite(updated);
@@ -1495,7 +1499,9 @@ export class OnboardingService {
     return candidate;
   }
 
-  private readProfileData(raw: Prisma.JsonValue | null | undefined): OnboardingProfileData {
+  private readProfileData(
+    raw: Prisma.JsonValue | null | undefined,
+  ): OnboardingProfileData {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
     const record = raw as Record<string, unknown>;
     const pick = (key: string) =>
@@ -1553,8 +1559,7 @@ export class OnboardingService {
       const name = typeof row.name === 'string' ? row.name.trim() : '';
       if (!name) continue;
       const qtyRaw = Number(row.quantity);
-      const quantity =
-        Number.isInteger(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+      const quantity = Number.isInteger(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
       items.push({
         ...(typeof row.assetId === 'string' && row.assetId.trim()
           ? { assetId: row.assetId.trim() }
@@ -1647,7 +1652,12 @@ export class OnboardingService {
     return {
       ...this.serializeList({
         ...row,
-        documents: row.documents.map(({ fileUrl: _fileUrl, ...meta }) => meta),
+        documents: row.documents.map((doc) => ({
+          id: doc.id,
+          kind: doc.kind,
+          fileName: doc.fileName,
+          createdAt: doc.createdAt,
+        })),
       }),
       token: includeToken ? row.token : undefined,
       documents: row.documents,

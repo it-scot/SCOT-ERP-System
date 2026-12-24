@@ -28,35 +28,28 @@ export function useTabNotificationBells(
   options?: TabBellOptions,
 ) {
   const query = useNotifications(userId);
-  const [seen, setSeen] = useState<Record<string, string[]>>({});
+  const [seenStore, setSeenStore] = useState<{
+    userId: string | null;
+    map: Record<string, string[]>;
+  }>(() => ({
+    userId,
+    map: userId ? readSeenTabNotifications(userId) : {},
+  }));
   const hasTeam = options?.hasTeam;
   const isFinanceHod = options?.isFinanceHod;
 
-  useEffect(() => {
-    if (!userId) {
-      setSeen({});
-      return;
-    }
-    setSeen(readSeenTabNotifications(userId));
-  }, [userId]);
-
-  useEffect(() => {
-    if (!userId || !query.data) return;
+  const seen = useMemo(() => {
+    if (!userId) return {};
+    const base =
+      seenStore.userId === userId
+        ? seenStore.map
+        : readSeenTabNotifications(userId);
+    if (!query.data) return base;
     const unreadIds = new Set(
       query.data.items.filter((item) => !item.isRead).map((item) => item.id),
     );
-    setSeen((current) => {
-      const pruned = pruneSeenTabNotifications(current, unreadIds);
-      const changed =
-        Object.keys(pruned).length !== Object.keys(current).length ||
-        Object.entries(current).some(
-          ([tab, ids]) => (pruned[tab]?.length ?? 0) !== ids.length,
-        );
-      if (!changed) return current;
-      writeSeenTabNotifications(userId, pruned);
-      return pruned;
-    });
-  }, [query.data, userId]);
+    return pruneSeenTabNotifications(base, unreadIds);
+  }, [query.data, seenStore, userId]);
 
   const counts = useMemo(() => {
     const next: Record<string, number> = {};
@@ -89,6 +82,11 @@ export function useTabNotificationBells(
     (tab: string) => {
       if (!userId) return;
       const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
+      const unreadIds = new Set(
+        (query.data?.items ?? [])
+          .filter((item) => !item.isRead)
+          .map((item) => item.id),
+      );
       const ids = (query.data?.items ?? [])
         .filter(
           (item) =>
@@ -96,11 +94,16 @@ export function useTabNotificationBells(
         )
         .map((item) => item.id);
       if (ids.length === 0) return;
-      setSeen((current) => {
-        const merged = Array.from(new Set([...(current[tab] ?? []), ...ids]));
-        const next = { ...current, [tab]: merged };
+      setSeenStore((current) => {
+        const base =
+          current.userId === userId
+            ? current.map
+            : readSeenTabNotifications(userId);
+        const pruned = pruneSeenTabNotifications(base, unreadIds);
+        const merged = Array.from(new Set([...(pruned[tab] ?? []), ...ids]));
+        const next = { ...pruned, [tab]: merged };
         writeSeenTabNotifications(userId, next);
-        return next;
+        return { userId, map: next };
       });
     },
     [hasTeam, isFinanceHod, query.data?.items, userId, view],

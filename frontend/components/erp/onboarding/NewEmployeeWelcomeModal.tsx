@@ -11,7 +11,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -52,17 +52,15 @@ export function NewEmployeeWelcomeModal({
   const reduceMotion = useReducedMotion();
   const userQuery = useUser(enabled && userId ? userId : null);
   const user = userQuery.data;
-  const [open, setOpen] = useState(false);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
-  useEffect(() => {
-    if (!enabled || !user?.id || !user.onboardingEnrolled) {
-      setOpen(false);
-      return;
-    }
-    if (!hasSeenWelcome(user.id)) {
-      setOpen(true);
-    }
-  }, [enabled, user?.id, user?.onboardingEnrolled]);
+  const open = Boolean(
+    enabled &&
+      user?.id &&
+      user.onboardingEnrolled &&
+      !dismissedIds.includes(user.id) &&
+      !hasSeenWelcome(user.id),
+  );
 
   if (!user || !user.onboardingEnrolled || !open) return null;
 
@@ -76,7 +74,7 @@ export function NewEmployeeWelcomeModal({
 
   const dismiss = () => {
     markWelcomeSeen(user.id);
-    setOpen(false);
+    setDismissedIds((prev) => (prev.includes(user.id) ? prev : [...prev, user.id]));
   };
 
   return (
