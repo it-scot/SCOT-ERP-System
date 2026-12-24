@@ -264,7 +264,7 @@ export function UploadSettings() {
                 Document limit (MB)
               </Label>
               <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-                CVs, letters, and the leave policy PDF. PDF, DOC, or DOCX where applicable.
+                CVs and letters. PDF, DOC, or DOCX where applicable.
               </p>
               <Input
                 id="doc-limit"

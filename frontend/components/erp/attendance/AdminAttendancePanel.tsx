@@ -9,7 +9,6 @@ import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
 import { OffDayWorkPanel } from "@/components/erp/attendance/OffDayWorkPanel";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
-import { LeavePolicyDownloadButton } from "@/components/erp/attendance/LeavePolicyCard";
 import { SummaryStrip } from "@/components/erp/attendance/SummaryStrip";
 import {
   Select,
@@ -238,12 +237,6 @@ export function AdminAttendancePanel({
                   : ""}
               </span>
             )}
-            <LeavePolicyDownloadButton
-              pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}
-              fileName={settingsQuery.data?.leavePolicyFileName}
-              loading={settingsQuery.isLoading}
-              variant="muted"
-            />
             <button
               type="button"
               disabled={exportingExcel || dataLoading}

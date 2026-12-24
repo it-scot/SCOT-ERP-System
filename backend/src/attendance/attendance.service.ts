@@ -191,6 +191,9 @@ export class AttendanceService {
         });
 
         const withMeta = await this.notes.attachMeta(records);
+        const latestFirst = [...withMeta].sort(
+          (a, b) => b.date.getTime() - a.date.getTime(),
+        );
 
         return {
           source: 'BIOMETRIC' as AttendanceSource,
@@ -198,7 +201,7 @@ export class AttendanceService {
           user,
           year,
           month,
-          records: withMeta,
+          records: latestFirst,
           summary: summarize(records),
           dailyTrend: records.map((row) => ({
             date: row.date,
@@ -226,7 +229,7 @@ export class AttendanceService {
     const [records, yearBuckets] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { userId, date: { gte: start, lt: end } },
-        orderBy: { date: 'asc' },
+        orderBy: { date: 'desc' },
       }),
       this.prisma.$queryRaw<YearAttendanceBucket[]>`
         SELECT
@@ -258,7 +261,7 @@ export class AttendanceService {
       month,
       records: enriched,
       summary: summarize(enriched),
-      dailyTrend: enriched.map((row) => ({
+      dailyTrend: [...enriched].reverse().map((row) => ({
         date: row.date,
         status: row.status,
         late: row.status === AttendanceStatus.LATE ? 1 : 0,
@@ -496,6 +499,11 @@ export class AttendanceService {
         }
 
         const withMeta = await this.notes.attachMeta(records);
+        const latestFirst = [...withMeta].sort((a, b) => {
+          const cmp = b.date.getTime() - a.date.getTime();
+          if (cmp !== 0) return cmp;
+          return a.user.fullName.localeCompare(b.user.fullName);
+        });
 
         return {
           source: 'BIOMETRIC' as AttendanceSource,
@@ -503,7 +511,7 @@ export class AttendanceService {
           year,
           month,
           staff,
-          records: withMeta,
+          records: latestFirst,
           summary: summarize(records),
         };
       }

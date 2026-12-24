@@ -88,6 +88,13 @@ export function AttendanceTable({
         const right = staffName(b);
         return sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
       }
+      if (sortKey === "date") {
+        const left = a.date.slice(0, 10);
+        const right = b.date.slice(0, 10);
+        const cmp = sortDir === "asc" ? left.localeCompare(right) : right.localeCompare(left);
+        if (cmp !== 0) return cmp;
+        return staffName(a).localeCompare(staffName(b));
+      }
       const left = sortKey === "status" ? a.status : a[sortKey];
       const right = sortKey === "status" ? b.status : b[sortKey];
       if (typeof left === "string" && typeof right === "string") {
@@ -99,6 +106,12 @@ export function AttendanceTable({
     });
     return copy;
   }, [records, sortDir, sortKey]);
+
+  useEffect(() => {
+    if (!highlightDate) {
+      setPage(1);
+    }
+  }, [records, highlightDate]);
 
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);

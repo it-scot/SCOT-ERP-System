@@ -4,7 +4,7 @@ import { AttendanceWorkspace } from "@/components/erp/attendance/AttendanceWorks
 
 export const metadata: Metadata = {
   title: "Attendance",
-  description: "View monthly attendance, overtime, leave balances, and campus leave policy.",
+  description: "View monthly attendance, overtime, and leave balances.",
 };
 
 export default function AttendancePage() {

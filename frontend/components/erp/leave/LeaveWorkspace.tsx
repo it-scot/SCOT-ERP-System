@@ -1,7 +1,6 @@
 "use client";
 
-import { CalendarPlus, FileText } from "lucide-react";
-import Link from "next/link";
+import { CalendarPlus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
@@ -19,10 +18,8 @@ import {
   useMyLeaveRequests,
   useSyncLeaveBalancesOnStatusChange,
 } from "@/hooks/use-leave";
-import { usePolicies } from "@/hooks/use-policies";
 import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import type { LeaveRequest } from "@/lib/leave";
-import { policyHref } from "@/lib/policies";
 
 export function LeaveWorkspace() {
   const router = useRouter();
@@ -41,22 +38,12 @@ export function LeaveWorkspace() {
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
   const annualPlanQuery = useMyAnnualLeavePlan(userId);
-  const policiesQuery = usePolicies(userId, actor.user?.role ?? null, {
-    status: "APPROVED",
-  });
   const requests = requestsQuery.data ?? [];
   useSyncLeaveBalancesOnStatusChange(userId, requestsQuery.data);
   const selected = useMemo(
     () => requests.find((row) => row.id === selectedId) ?? null,
     [requests, selectedId],
   );
-  const leavePolicyHref = useMemo(() => {
-    const approved = policiesQuery.data ?? [];
-    const match = approved.find(
-      (row) => row.type?.name?.trim().toLowerCase() === "leave policy",
-    );
-    return match ? policyHref(match.id) : "/policies";
-  }, [policiesQuery.data]);
 
   useEffect(() => {
     if (!ready) return;
@@ -90,23 +77,14 @@ export function LeaveWorkspace() {
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <PageHeader eyebrow={actor.workspace.eyebrow} title="My Leaves">
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={leavePolicyHref}
-            className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-sm font-medium transition-transform hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <FileText className="size-4" />
-            Leave Policy
-          </Link>
-          <button
-            type="button"
-            onClick={openApply}
-            className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-          >
-            <CalendarPlus className="size-4" />
-            Apply leave
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={openApply}
+          className="btn-primary flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+        >
+          <CalendarPlus className="size-4" />
+          Apply leave
+        </button>
       </PageHeader>
 
       <LeaveBalanceStrip data={balancesQuery.data} loading={balancesQuery.isLoading} />

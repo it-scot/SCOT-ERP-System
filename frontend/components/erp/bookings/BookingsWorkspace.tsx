@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
+  Download,
   Eraser,
   ArrowLeft,
   Link2,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { ClassroomBookingDialog } from "@/components/erp/bookings/ClassroomBookingDialog";
 import {
@@ -65,6 +67,8 @@ import {
   classroomSeatLabel,
   colomboDateKey,
   extraSeatsNote,
+  fetchBookingsInRange,
+  fetchBookingsOnDate,
   formatDateHeading,
   formatMinutes,
   formatMonthHeading,
@@ -76,6 +80,10 @@ import {
   type ClassroomSummary,
   type FacilitySummary,
 } from "@/lib/bookings";
+import {
+  downloadClassroomBookingsPdf,
+  downloadFacilityBookingsPdf,
+} from "@/lib/booking-report-pdf";
 import { formatStaffCardName } from "@/lib/users";
 import { canAccessBookings, canManageBookingOps } from "@/lib/dashboard-view";
 import { bookingBlockedDateSet } from "@/lib/managed-holidays";
@@ -159,6 +167,12 @@ export function BookingsWorkspace() {
   const [cancelReason, setCancelReason] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
+  const [exportingClassroomPdf, setExportingClassroomPdf] = useState(false);
+  const [facilityPdfOpen, setFacilityPdfOpen] = useState(false);
+  const [facilityPdfId, setFacilityPdfId] = useState("ALL");
+  const [facilityPdfFrom, setFacilityPdfFrom] = useState(() => colomboDateKey());
+  const [facilityPdfTo, setFacilityPdfTo] = useState(() => colomboDateKey());
+  const [exportingFacilityPdf, setExportingFacilityPdf] = useState(false);
   const [facilityMode, setFacilityMode] = useState<FacilityMode>("choose");
   /** When opening link flow from a booking detail, keep that classroom booking selected. */
   const [linkPrefill, setLinkPrefill] = useState<BookingRecord | null>(null);
@@ -367,6 +381,91 @@ export function BookingsWorkspace() {
     }
   };
 
+  const handleDownloadClassroomPdf = async () => {
+    setExportingClassroomPdf(true);
+    try {
+      const rows =
+        !showMonth && classroomDay.data
+          ? classroomDay.data
+          : await fetchBookingsOnDate(date, "CLASSROOM");
+      const filtered = userFilter
+        ? rows.filter(
+            (b) =>
+              b.userId === userFilter ||
+              (b.bookedFor ?? []).some((entry) => entry.user.id === userFilter),
+          )
+        : rows;
+      const filterLabel = userFilter
+        ? userOptions.find((u) => u.id === userFilter)?.name ?? null
+        : null;
+      await downloadClassroomBookingsPdf({
+        date,
+        bookings: filtered,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
+        userFilterLabel: filterLabel,
+      });
+      toast.success("Classroom bookings PDF downloaded");
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Could not generate classroom bookings PDF",
+      );
+    } finally {
+      setExportingClassroomPdf(false);
+    }
+  };
+
+  const openFacilityPdfModal = () => {
+    setFacilityPdfFrom(date);
+    setFacilityPdfTo(date);
+    setFacilityPdfOpen(true);
+  };
+
+  const handleDownloadFacilityPdf = async () => {
+    if (!facilityPdfFrom || !facilityPdfTo) {
+      toast.error("Select both start and end dates");
+      return;
+    }
+    if (facilityPdfFrom > facilityPdfTo) {
+      toast.error("Start date must be on or before end date");
+      return;
+    }
+    setExportingFacilityPdf(true);
+    try {
+      const rows = await fetchBookingsInRange(facilityPdfFrom, facilityPdfTo, "FACILITY");
+      const filtered =
+        facilityPdfId === "ALL"
+          ? rows
+          : rows.filter((b) => b.facilityTypeId === facilityPdfId);
+      const facilityLabel =
+        facilityPdfId === "ALL"
+          ? "All facilities"
+          : facilities.find((f) => f.id === facilityPdfId)?.name ?? "Facility";
+      await downloadFacilityBookingsPdf({
+        from: facilityPdfFrom,
+        to: facilityPdfTo,
+        facilityLabel,
+        bookings: filtered,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
+      });
+      toast.success("Facility bookings PDF downloaded");
+      setFacilityPdfOpen(false);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Could not generate facility bookings PDF",
+      );
+    } finally {
+      setExportingFacilityPdf(false);
+    }
+  };
+
   return (
     <>
     <div className="mx-auto flex min-h-[calc(100dvh-7rem)] max-w-7xl flex-col lg:min-h-[calc(100dvh-8rem)]">
@@ -528,14 +627,36 @@ export function BookingsWorkspace() {
               <TabsTrigger value="classrooms">Classrooms</TabsTrigger>
               <TabsTrigger value="facilities">Facilities</TabsTrigger>
             </TabsList>
-            <button
-              type="button"
-              onClick={() => setGuideOpen(true)}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <CircleHelp className="size-3.5" />
-              How to book
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {tab === "classrooms" ? (
+                <button
+                  type="button"
+                  disabled={exportingClassroomPdf}
+                  onClick={() => void handleDownloadClassroomPdf()}
+                  className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                >
+                  <Download className="size-3.5" />
+                  {exportingClassroomPdf ? "Preparing PDF…" : "Download PDF"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openFacilityPdfModal}
+                  className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <Download className="size-3.5" />
+                  Download Facility PDF
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGuideOpen(true)}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-600 transition-transform hover:scale-[1.02] hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <CircleHelp className="size-3.5" />
+                How to book
+              </button>
+            </div>
           </div>
 
           <TabsContent value="classrooms" className="mt-3 flex flex-col">
@@ -785,6 +906,100 @@ export function BookingsWorkspace() {
         </Tabs>
       </section>
     </div>
+
+      <Dialog
+        open={facilityPdfOpen}
+        onOpenChange={(open) => {
+          if (!exportingFacilityPdf) setFacilityPdfOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Download Facility Bookings PDF</DialogTitle>
+            <DialogDescription>
+              Filter by facility and choose a date range (up to 95 days) to download the report.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+              Facility
+              <select
+                value={facilityPdfId}
+                onChange={(event) => setFacilityPdfId(event.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="ALL">All facilities</option>
+                {facilities.map((facility) => (
+                  <option key={facility.id} value={facility.id}>
+                    {facility.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                From date
+                <input
+                  type="date"
+                  value={facilityPdfFrom}
+                  onChange={(event) => setFacilityPdfFrom(event.target.value)}
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                To date
+                <input
+                  type="date"
+                  value={facilityPdfTo}
+                  onChange={(event) => setFacilityPdfTo(event.target.value)}
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFacilityPdfFrom(date);
+                  setFacilityPdfTo(date);
+                }}
+                className="btn-outline h-8 cursor-pointer rounded-lg px-2.5 text-xs"
+              >
+                Selected day
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFacilityPdfFrom(monthStartKey(date));
+                  setFacilityPdfTo(monthEndKey(date));
+                }}
+                className="btn-outline h-8 cursor-pointer rounded-lg px-2.5 text-xs"
+              >
+                Full month
+              </button>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <button
+              type="button"
+              disabled={exportingFacilityPdf}
+              onClick={() => setFacilityPdfOpen(false)}
+              className="btn-outline h-10 w-full cursor-pointer rounded-lg px-4 text-sm sm:w-auto"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={exportingFacilityPdf}
+              onClick={() => void handleDownloadFacilityPdf()}
+              className="btn-primary inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium sm:w-auto disabled:opacity-50"
+            >
+              <Download className="size-4" />
+              {exportingFacilityPdf ? "Preparing PDF…" : "Download PDF"}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <BookingDetailDialog
         booking={cancelTarget ? null : focus}

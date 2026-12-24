@@ -144,6 +144,26 @@ const bookingInclude = {
     },
     orderBy: { facilityType: { name: 'asc' as const } },
   },
+  linkedClassroomBooking: {
+    select: {
+      id: true,
+      classroom: { select: { id: true, name: true, location: true } },
+      department: { select: { id: true, name: true } },
+      bookedFor: {
+        select: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+        orderBy: { user: { fullName: 'asc' as const } },
+      },
+    },
+  },
   department: { select: { id: true, name: true } },
   bookedFor: {
     select: {
@@ -941,9 +961,9 @@ export class BookingsService {
     if (from.start.getTime() > to.start.getTime()) {
       throw new BadRequestException('from must be on or before to');
     }
-    const maxSpanMs = 45 * 24 * 60 * 60 * 1000;
+    const maxSpanMs = 95 * 24 * 60 * 60 * 1000;
     if (to.end.getTime() - from.start.getTime() > maxSpanMs) {
-      throw new BadRequestException('Date range cannot exceed 45 days');
+      throw new BadRequestException('Date range cannot exceed 95 days');
     }
     const rows = await this.prisma.booking.findMany({
       where: {

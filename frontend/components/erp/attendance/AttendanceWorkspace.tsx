@@ -11,7 +11,6 @@ import { AttendanceTable } from "@/components/erp/attendance/AttendanceTable";
 import { OffDayWorkPanel } from "@/components/erp/attendance/OffDayWorkPanel";
 import { LeaveBalanceCards } from "@/components/erp/attendance/LeaveBalanceCards";
 import { LeaveBalancesPanel } from "@/components/erp/attendance/LeaveBalancesPanel";
-import { LeavePolicyDownloadButton } from "@/components/erp/attendance/LeavePolicyCard";
 import { SummaryStrip } from "@/components/erp/attendance/SummaryStrip";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import {
@@ -24,7 +23,6 @@ import {
 import { useAttendance } from "@/hooks/use-attendance";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useLeaveBalances } from "@/hooks/use-leave";
-import { useSettings } from "@/hooks/use-settings";
 import { formatClock, MONTH_LABELS } from "@/lib/attendance";
 import { canAccessEmployeeSelfService, isAdminDashboard } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
@@ -73,7 +71,6 @@ export function AttendanceWorkspace() {
 
   const attendanceQuery = useAttendance(userId, year, month);
   const leaveQuery = useLeaveBalances(userId, year);
-  const settingsQuery = useSettings();
 
   if (!ready) return <AttendanceSkeleton />;
 
@@ -94,11 +91,6 @@ export function AttendanceWorkspace() {
                   : ""}
               </span>
             )}
-            <LeavePolicyDownloadButton
-              pdfUrl={settingsQuery.data?.leavePolicyPdfUrl}
-              fileName={settingsQuery.data?.leavePolicyFileName}
-              loading={settingsQuery.isLoading}
-            />
             <Select value={String(year)} onValueChange={(value) => setYear(Number(value))}>
               <SelectTrigger className="w-[110px] bg-white/80 dark:bg-card">
                 <SelectValue />

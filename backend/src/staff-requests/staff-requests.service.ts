@@ -302,7 +302,12 @@ export class StaffRequestsService {
     const actor = await this.requireActor(actorUserId);
     const targetUserId = userId?.trim() || actorUserId;
     const role = actorRole ?? actor.role;
-    if (targetUserId !== actor.id && role !== Role.HR && actor.role !== Role.HR) {
+    const canViewAll =
+      role === Role.HR ||
+      actor.role === Role.HR ||
+      (actor.role === Role.DI &&
+        actor.email?.trim().toLowerCase() === 'it@scot.lk');
+    if (targetUserId !== actor.id && !canViewAll) {
       throw new ForbiddenException('You can only view your own request documents');
     }
     return this.prisma.staffRequestDocument.findMany({
@@ -337,7 +342,12 @@ export class StaffRequestsService {
     });
     if (!file) throw new NotFoundException('Document not found');
     const role = actorRole ?? actor.role;
-    if (file.userId !== actor.id && role !== Role.HR && actor.role !== Role.HR) {
+    const canViewAll =
+      role === Role.HR ||
+      actor.role === Role.HR ||
+      (actor.role === Role.DI &&
+        actor.email?.trim().toLowerCase() === 'it@scot.lk');
+    if (file.userId !== actor.id && !canViewAll) {
       throw new ForbiddenException('You cannot download this document');
     }
     return file;
@@ -1741,6 +1751,7 @@ export class StaffRequestsService {
       where: { id: userId },
       select: {
         role: true,
+        email: true,
         status: true,
         staffType: true,
         departmentId: true,

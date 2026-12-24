@@ -118,6 +118,19 @@ export type BookingRecord = {
     quantity: number;
     facilityType: { id: string; name: string } | null;
   }>;
+  linkedClassroomBooking?: {
+    id: string;
+    classroom: { id: string; name: string; location: string } | null;
+    department: { id: string; name: string } | null;
+    bookedFor?: Array<{
+      user: {
+        id: string;
+        fullName: string;
+        firstName?: string | null;
+        lastName?: string | null;
+      };
+    }>;
+  } | null;
   user: {
     id: string;
     fullName: string;

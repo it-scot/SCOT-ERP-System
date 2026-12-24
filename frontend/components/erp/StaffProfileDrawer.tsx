@@ -319,7 +319,10 @@ export function StaffProfileDrawer({
                     }
                   />
 
-                  {view === "HR" && actor.user?.id ? (
+                  {(view === "HR" ||
+                    (view === "DI" &&
+                      actor.user?.email?.trim().toLowerCase() === "it@scot.lk")) &&
+                  actor.user?.id ? (
                     <RequestDocuments
                       userId={profile.id}
                       actorId={actor.user.id}
@@ -327,14 +330,17 @@ export function StaffProfileDrawer({
                     />
                   ) : null}
 
-                  {view === "HR" && actor.user?.id && (
-                    <SalarySlips
-                      user={profile}
-                      actorId={actor.user.id}
-                      actorRole={actor.user.role}
-                      canUpload
-                    />
-                  )}
+                  {(view === "HR" ||
+                    (view === "DI" &&
+                      actor.user?.email?.trim().toLowerCase() === "it@scot.lk")) &&
+                    actor.user?.id && (
+                      <SalarySlips
+                        user={profile}
+                        actorId={actor.user.id}
+                        actorRole={actor.user.role}
+                        canUpload={view === "HR"}
+                      />
+                    )}
                 </>
               )}
             </>

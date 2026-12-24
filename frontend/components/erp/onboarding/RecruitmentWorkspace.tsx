@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   Copy,
   FileText,
@@ -143,11 +144,12 @@ export function RecruitmentWorkspace() {
 
   const copyLink = async (token?: string) => {
     if (!token) return;
-    try {
-      await navigator.clipboard.writeText(onboardingLink(token));
+    const url = onboardingLink(token);
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
       toast.success("Onboarding link copied");
-    } catch {
-      toast.error("Could not copy the link");
+    } else {
+      toast.error("Could not copy the link automatically — copy it from the link box below");
     }
   };
 
@@ -275,14 +277,23 @@ export function RecruitmentWorkspace() {
               </div>
 
               {isHr && selected.token && selected.status !== "CANCELLED" && selected.status !== "ENROLLED" && (
-                <button
-                  type="button"
-                  onClick={() => void copyLink(selected.token)}
-                  className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm"
-                >
-                  <Copy className="size-3.5" />
-                  Copy onboarding link
-                </button>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Input
+                    readOnly
+                    value={onboardingLink(selected.token)}
+                    onFocus={(event) => event.currentTarget.select()}
+                    aria-label="Onboarding link"
+                    className="h-9 flex-1 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void copyLink(selected.token)}
+                    className="btn-outline inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm"
+                  >
+                    <Copy className="size-3.5" />
+                    Copy onboarding link
+                  </button>
+                </div>
               )}
 
               <div>
