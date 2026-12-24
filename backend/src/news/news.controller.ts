@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { CreateNewsDto } from './dto/create-news.dto';
 import { DeleteNewsQueryDto } from './dto/delete-news-query.dto';
 import { FindNewsQueryDto } from './dto/find-news-query.dto';
@@ -17,6 +19,7 @@ import { UpdateNewsDto } from './dto/update-news.dto';
 import { NewsService } from './news.service';
 
 @Controller('news')
+@UseGuards(InternalWriteGuard)
 export class NewsController {
   constructor(private readonly news: NewsService) {}
 

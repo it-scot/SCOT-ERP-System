@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Patch, Put } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Put, UseGuards } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { UpdateBookingLeadTimesDto } from './dto/update-booking-lead-times.dto';
 import { UpdateRoleLimitsDto } from './dto/update-role-limits.dto';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { SettingsService } from './settings.service';
 
 @Controller('settings')
+@UseGuards(InternalWriteGuard)
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 

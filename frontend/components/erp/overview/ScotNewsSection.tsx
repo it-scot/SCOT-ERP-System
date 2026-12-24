@@ -190,7 +190,9 @@ export function ScotNewsSection() {
   };
 
   const publisherHint = useMemo(() => {
-    if (!canPublish) return "Announcements from HR, Digital Infrastructure, and Admin.";
+    if (!canPublish) {
+      return "Announcements from HR, Digital Infrastructure, Admin, and Marketing HOD.";
+    }
     return "You can publish campus news for every dashboard.";
   }, [canPublish]);
 
@@ -273,7 +275,9 @@ export function ScotNewsSection() {
                     <h3 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
                       {item.title}
                     </h3>
-                    {canPublish ? (
+                    {canPublish &&
+                    (item.createdById === actor.user?.id ||
+                      item.publisherRole === actor.user?.role) ? (
                       <div className="flex shrink-0 gap-1">
                         <button
                           type="button"

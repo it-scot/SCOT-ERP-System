@@ -15,15 +15,23 @@ import {
   CampusCalendarEventKind,
   EmploymentStatus,
   HandoverStageStatus,
+  LeaveStatus,
+  ManagedHolidayType,
   NotificationType,
   Prisma,
   ResignationStatus,
   Role,
   StaffRequestStatus,
   StaffRequestType,
+  StaffType,
 } from '@prisma/client';
+import { DEFAULT_CLASSROOM_LEAD_TIME_HOURS } from '../bookings/facility-catalog';
+import { cleanupExitedUsers } from '../common/exit-cleanup';
+import { holidayAudiencesForStaffType } from '../common/holiday-audience';
 import { formatPersonName, personNameSelect } from '../common/person-name';
 import { assertUpload, withDocumentDataUrlMime } from '../files/file-policy';
+import { HolidaysService } from '../holidays/holidays.service';
+import { isStatutoryHoliday } from '../hr/holidays';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -71,6 +79,7 @@ const listPersonSelect = {
   joinedAt: true,
   status: true,
   role: true,
+  staffType: true,
   supervisorId: true,
   departmentId: true,
   department: { select: { id: true, name: true } },
@@ -105,10 +114,13 @@ const resignationDetailInclude = {
 
 @Injectable()
 export class StaffRequestsService {
+  private hrAdminCalendarSynced = false;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
+    private readonly holidays: HolidaysService,
   ) {}
 
   async eligibility(userId: string) {
@@ -129,7 +141,7 @@ export class StaffRequestsService {
 
   async listMine(userId: string) {
     await this.requireActiveStaff(userId);
-    const [requests, resignation] = await Promise.all([
+    const [requests, resignation, hrMeetings] = await Promise.all([
       this.prisma.staffRequest.findMany({
         where: { userId },
         select: {
@@ -155,11 +167,25 @@ export class StaffRequestsService {
         include: resignationListInclude,
         orderBy: { submittedAt: 'desc' },
       }),
+      this.prisma.hrMeetingRequest.findMany({
+        where: { userId, cancelledAt: null },
+        select: {
+          id: true,
+          meetingAt: true,
+          meetingEndAt: true,
+          reason: true,
+          location: true,
+          bookingId: true,
+          createdAt: true,
+        },
+        orderBy: { meetingAt: 'desc' },
+        take: 20,
+      }),
     ]);
     const serialized = resignation
       ? (await this.serializeResignations([resignation]))[0]
       : null;
-    return { requests, resignation: serialized };
+    return { requests, resignation: serialized, hrMeetings };
   }
 
   async createStaffRequest(dto: CreateStaffRequestDto) {
@@ -365,14 +391,9 @@ export class StaffRequestsService {
     if (dto.meetingEndTime > '18:00') {
       throw new BadRequestException('HR meetings must end by 18:00');
     }
-    const start = colomboDateTime(
-      dto.meetingDate.slice(0, 10),
-      dto.meetingTime,
-    );
-    const end = colomboDateTime(
-      dto.meetingDate.slice(0, 10),
-      dto.meetingEndTime,
-    );
+    const day = dto.meetingDate.slice(0, 10);
+    const start = colomboDateTime(day, dto.meetingTime);
+    const end = colomboDateTime(day, dto.meetingEndTime);
     if (
       Number.isNaN(start.getTime()) ||
       Number.isNaN(end.getTime()) ||
@@ -380,7 +401,7 @@ export class StaffRequestsService {
     ) {
       throw new BadRequestException('Choose a future meeting date and time');
     }
-    const [employee, hrUser, hrAdmin, classroom] = await Promise.all([
+    const [employee, hrUser, hrAdmin, classroom, settings] = await Promise.all([
       this.requireActiveStaff(dto.userId),
       this.resolveHrManager(),
       this.resolveHrAdmin(),
@@ -391,12 +412,37 @@ export class StaffRequestsService {
         },
         select: { id: true, name: true },
       }),
+      this.prisma.systemSettings.findUnique({
+        where: { id: 'default' },
+        select: { classroomLeadTimeHours: true },
+      }),
     ]);
     if (!classroom) {
       throw new BadRequestException(
         'Boardroom is not available in the classroom catalog',
       );
     }
+
+    // Enforce campus holidays & booking-closed days (including statutory holidays)
+    const holiday = await this.holidays.findHolidayForDate(day, {
+      staffType: employee.staffType,
+      includeAllHolidays: true,
+    });
+    if (holiday) {
+      throw new BadRequestException(
+        `HR meetings cannot be booked on ${day} (${holiday.name}). Choose a working day.`,
+      );
+    }
+
+    // Enforce classroom lead-time setting
+    const leadHours =
+      settings?.classroomLeadTimeHours ?? DEFAULT_CLASSROOM_LEAD_TIME_HOURS;
+    if (leadHours > 0 && start.getTime() < Date.now() + leadHours * 3_600_000) {
+      throw new BadRequestException(
+        `${classroom.name} must be booked at least ${leadHours} hour${leadHours === 1 ? '' : 's'} in advance`,
+      );
+    }
+
     const attendeeIds = [
       ...new Set(
         [employee.id, hrUser.id, hrAdmin?.id].filter(
@@ -404,6 +450,28 @@ export class StaffRequestsService {
         ),
       ),
     ];
+
+    // Block if any participant is on approved full-day leave on that date
+    const dayDate = dateOnlyUtc(day);
+    const leaveConflict = await this.prisma.leaveRequest.findFirst({
+      where: {
+        userId: { in: attendeeIds },
+        status: LeaveStatus.APPROVED,
+        isHalfDay: false,
+        shortLeaveDuration: null,
+        startDate: { lte: dayDate },
+        endDate: { gte: dayDate },
+      },
+      select: {
+        userId: true,
+        user: { select: personNameSelect },
+      },
+    });
+    if (leaveConflict) {
+      throw new ConflictException(
+        `${formatPersonName(leaveConflict.user)} is on approved leave on ${day}. Choose another date.`,
+      );
+    }
 
     const meeting = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM classrooms WHERE id = ${classroom.id} FOR UPDATE`;
@@ -421,6 +489,35 @@ export class StaffRequestsService {
           'The Boardroom is already booked for that time',
         );
       }
+      const attendeeBusy = await tx.booking.findFirst({
+        where: {
+          status: BookingStatus.CONFIRMED,
+          startDateTime: { lt: end },
+          endDateTime: { gt: start },
+          OR: [
+            { userId: { in: attendeeIds } },
+            { bookedFor: { some: { userId: { in: attendeeIds } } } },
+          ],
+        },
+        select: {
+          userId: true,
+          user: { select: personNameSelect },
+          bookedFor: {
+            where: { userId: { in: attendeeIds } },
+            select: { user: { select: personNameSelect } },
+          },
+        },
+      });
+      if (attendeeBusy) {
+        const who =
+          attendeeBusy.bookedFor[0]?.user ??
+          (attendeeIds.includes(attendeeBusy.userId)
+            ? attendeeBusy.user
+            : null);
+        throw new ConflictException(
+          `${who ? formatPersonName(who) : 'A participant'} already has another booking during that time`,
+        );
+      }
       const booking = await tx.booking.create({
         data: {
           type: BookingType.CLASSROOM,
@@ -431,8 +528,8 @@ export class StaffRequestsService {
           seatCount: attendeeIds.length,
           departmentId: employee.departmentId,
           reasonType: BookingReasonType.OTHER,
-          reason: 'HR resignation discussion',
-          specialNote: dto.reason.trim(),
+          reason: 'HR Meeting',
+          specialNote: null,
           bookedFor: {
             create: attendeeIds.map((userId) => ({ userId })),
           },
@@ -488,52 +585,180 @@ export class StaffRequestsService {
   }
 
   async boardroomAvailability(actorUserId: string, date: string) {
-    await this.requireActor(actorUserId);
+    const actor = await this.requireActor(actorUserId);
     const day = date.slice(0, 10);
-    const classroom = await this.prisma.classroom.findFirst({
-      where: {
-        name: { equals: BOARDROOM_NAME, mode: 'insensitive' },
-        isActive: true,
-      },
-      select: { id: true, name: true },
-    });
+    const [classroom, settings, hrUser, hrAdmin] = await Promise.all([
+      this.prisma.classroom.findFirst({
+        where: {
+          name: { equals: BOARDROOM_NAME, mode: 'insensitive' },
+          isActive: true,
+        },
+        select: { id: true, name: true },
+      }),
+      this.prisma.systemSettings.findUnique({
+        where: { id: 'default' },
+        select: { classroomLeadTimeHours: true },
+      }),
+      this.resolveHrManager().catch(() => null),
+      this.resolveHrAdmin().catch(() => null),
+    ]);
     if (!classroom) {
       throw new BadRequestException(
         'Boardroom is not available in the classroom catalog',
       );
     }
+
+    const attendeeIds = [
+      ...new Set(
+        [actor.id, hrUser?.id, hrAdmin?.id].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    ];
     const start = colomboDateTime(day, '08:00');
     const end = colomboDateTime(day, '18:00');
-    const bookedRows = await this.prisma.booking.findMany({
-      where: {
-        classroomId: classroom.id,
-        status: BookingStatus.CONFIRMED,
-        startDateTime: { lt: end },
-        endDateTime: { gt: start },
-      },
-      select: { startDateTime: true, endDateTime: true },
-      orderBy: { startDateTime: 'asc' },
-      take: 50,
-    });
-    const booked = bookedRows.map((row) => ({
-      start: colomboClock(row.startDateTime),
-      end: colomboClock(row.endDateTime),
-    }));
+    const dayDate = dateOnlyUtc(day);
+    const [holiday, leaveConflict, bookedRows] = await Promise.all([
+      this.holidays.findHolidayForDate(day, {
+        staffType: actor.staffType,
+        includeAllHolidays: true,
+      }),
+      this.prisma.leaveRequest.findFirst({
+        where: {
+          userId: { in: attendeeIds },
+          status: LeaveStatus.APPROVED,
+          isHalfDay: false,
+          shortLeaveDuration: null,
+          startDate: { lte: dayDate },
+          endDate: { gte: dayDate },
+        },
+        select: { user: { select: personNameSelect } },
+      }),
+      this.prisma.booking.findMany({
+        where: {
+          status: BookingStatus.CONFIRMED,
+          startDateTime: { lt: end },
+          endDateTime: { gt: start },
+          OR: [
+            { classroomId: classroom.id },
+            { userId: { in: attendeeIds } },
+            { bookedFor: { some: { userId: { in: attendeeIds } } } },
+          ],
+        },
+        select: { startDateTime: true, endDateTime: true, classroomId: true },
+        orderBy: { startDateTime: 'asc' },
+        take: 100,
+      }),
+    ]);
+
+    const blockedReason = holiday
+      ? `${day} is a campus holiday (${holiday.name}). HR meetings cannot be booked on holidays.`
+      : leaveConflict
+        ? `${formatPersonName(leaveConflict.user)} is on approved leave on ${day}. Choose another date.`
+        : null;
+
+    const leadHours =
+      settings?.classroomLeadTimeHours ?? DEFAULT_CLASSROOM_LEAD_TIME_HOURS;
+    const minStartMs = Date.now() + leadHours * 3_600_000;
+
+    const booked = bookedRows
+      .filter((row) => row.classroomId === classroom.id)
+      .map((row) => ({
+        start: colomboClock(row.startDateTime),
+        end: colomboClock(row.endDateTime),
+      }));
     const slots: Array<{ start: string; end: string; available: boolean }> = [];
     for (let minutes = 8 * 60; minutes < 18 * 60; minutes += 30) {
       const slotStart = clockFromMinutes(minutes);
       const slotEnd = clockFromMinutes(minutes + 30);
       const slotStartAt = colomboDateTime(day, slotStart);
+      const slotEndAt = colomboDateTime(day, slotEnd);
       const available =
-        slotStartAt.getTime() > Date.now() &&
+        !blockedReason &&
+        slotStartAt.getTime() > minStartMs &&
         !bookedRows.some(
-          (row) =>
-            row.startDateTime < colomboDateTime(day, slotEnd) &&
-            row.endDateTime > slotStartAt,
+          (row) => row.startDateTime < slotEndAt && row.endDateTime > slotStartAt,
         );
       slots.push({ start: slotStart, end: slotEnd, available });
     }
-    return { date: day, location: classroom.name, booked, slots };
+    return {
+      date: day,
+      location: classroom.name,
+      blockedReason,
+      holidayName: holiday?.name ?? null,
+      booked,
+      slots,
+    };
+  }
+
+  async cancelHrMeeting(id: string, dto: WithdrawResignationDto) {
+    const actor = await this.requireActor(dto.userId);
+    const meeting = await this.prisma.hrMeetingRequest.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        hrUserId: true,
+        bookingId: true,
+        meetingAt: true,
+        cancelledAt: true,
+      },
+    });
+    if (!meeting) throw new NotFoundException('HR meeting not found');
+    if (meeting.cancelledAt) {
+      throw new BadRequestException('This HR meeting is already cancelled');
+    }
+    const isAllowed =
+      meeting.userId === actor.id ||
+      meeting.hrUserId === actor.id ||
+      actor.role === Role.HR;
+    if (!isAllowed) {
+      throw new ForbiddenException('You cannot cancel this HR meeting');
+    }
+    const reason = dto.reason?.trim() || 'Cancelled by participant';
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.hrMeetingRequest.update({
+        where: { id },
+        data: { cancelledAt: now },
+      });
+      if (meeting.bookingId) {
+        await tx.booking.updateMany({
+          where: { id: meeting.bookingId, status: BookingStatus.CONFIRMED },
+          data: { status: BookingStatus.CANCELLED, cancelledReason: reason },
+        });
+      }
+      await tx.campusCalendarEvent.updateMany({
+        where: {
+          OR: [
+            { meetingId: id },
+            ...(meeting.bookingId ? [{ bookingId: meeting.bookingId }] : []),
+          ],
+          cancelledAt: null,
+        },
+        data: { cancelledAt: now, cancelReason: reason },
+      });
+    });
+
+    const hrAdmin = await this.resolveHrAdmin();
+    const notifyIds = [
+      ...new Set(
+        [meeting.userId, meeting.hrUserId, hrAdmin?.id].filter(
+          (uid): uid is string => Boolean(uid) && uid !== actor.id,
+        ),
+      ),
+    ];
+    if (notifyIds.length > 0) {
+      await this.notifications.createMany(
+        notifyIds.map((userId) => ({
+          userId,
+          type: NotificationType.HR_MEETING_CANCELLED,
+          title: 'HR meeting cancelled',
+          message: `${formatPersonName(actor)} cancelled the Boardroom HR meeting on ${colomboDateKey(meeting.meetingAt)}.`,
+        })),
+      );
+    }
+    return { ok: true };
   }
 
   async submitResignation(dto: CreateResignationDto) {
@@ -575,6 +800,7 @@ export class StaffRequestsService {
     const holidays = await this.holidayKeys(
       colomboDateKey(),
       addWorkingDays(colomboDateKey(), 20, offDays, new Set()),
+      employee.staffType,
     );
     const withdrawalDeadlineKey = addWorkingDays(
       colomboDateKey(),
@@ -822,7 +1048,7 @@ export class StaffRequestsService {
 
   async syncDueResignations() {
     const now = new Date();
-    const [open, ready, officers] = await Promise.all([
+    const [open, ready] = await Promise.all([
       this.prisma.resignationRequest.findMany({
         where: {
           status: ResignationStatus.WITHDRAWAL_OPEN,
@@ -853,8 +1079,17 @@ export class StaffRequestsService {
         orderBy: { lastWorkingDay: 'asc' },
         take: 50,
       }),
-      this.officerIds(),
     ]);
+
+    const due = ready.filter((row) => {
+      return (
+        resignedAtAfterLastWorkingDay(row.lastWorkingDay).getTime() <=
+        now.getTime()
+      );
+    });
+
+    if (open.length === 0 && due.length === 0) return;
+    const officers = await this.officerIds();
 
     if (open.length > 0) {
       const audiences = await this.audiencesFor(
@@ -892,23 +1127,31 @@ export class StaffRequestsService {
       );
     }
 
-    const due = ready.filter((row) => {
-      return (
-        resignedAtAfterLastWorkingDay(row.lastWorkingDay).getTime() <=
-        now.getTime()
-      );
-    });
-
     if (due.length > 0) {
       const audiences = await this.audiencesFor(
         due.map((row) => row.user),
         officers,
       );
+      const usersByLastDay = new Map<string, { date: Date; ids: string[] }>();
+      for (const row of due) {
+        const key = row.lastWorkingDay.toISOString().slice(0, 10);
+        const bucket = usersByLastDay.get(key) ?? {
+          date: row.lastWorkingDay,
+          ids: [],
+        };
+        bucket.ids.push(row.userId);
+        usersByLastDay.set(key, bucket);
+      }
       await this.prisma.$transaction(async (tx) => {
-        await tx.user.updateMany({
-          where: { id: { in: due.map((row) => row.userId) } },
-          data: { status: EmploymentStatus.RESIGNED, resignedAt: now },
-        });
+        for (const bucket of usersByLastDay.values()) {
+          await tx.user.updateMany({
+            where: { id: { in: bucket.ids } },
+            data: {
+              status: EmploymentStatus.RESIGNED,
+              resignedAt: bucket.date,
+            },
+          });
+        }
         await tx.resignationRequest.updateMany({
           where: { id: { in: due.map((row) => row.id) } },
           data: { status: ResignationStatus.RESIGNED, resignedAppliedAt: now },
@@ -922,6 +1165,14 @@ export class StaffRequestsService {
             nextStatus: ResignationStatus.RESIGNED,
           })),
         });
+        await cleanupExitedUsers(
+          tx,
+          due.map((row) => ({
+            id: row.userId,
+            departmentId: row.user.departmentId,
+          })),
+          { now, reason: 'Employee resigned' },
+        );
       });
       await this.notifications.createMany(
         due.flatMap((row) =>
@@ -1176,12 +1427,16 @@ export class StaffRequestsService {
             row.asset.status !== AssetStatus.RETIRED &&
             row.asset.status !== AssetStatus.UNDER_REPAIR,
         );
+        const stockDept = await this.stockDepartmentId(tx, category);
         if (freed.length > 0) {
           await tx.asset.updateMany({
             where: {
               id: { in: [...new Set(freed.map((row) => row.assetId))] },
             },
-            data: { status: AssetStatus.AVAILABLE },
+            data: {
+              status: AssetStatus.AVAILABLE,
+              ...(stockDept ? { currentDepartmentId: stockDept } : {}),
+            },
           });
         }
         await tx.assetMovement.createMany({
@@ -1190,6 +1445,11 @@ export class StaffRequestsService {
             type: AssetMovementType.RETURNED,
             description: `Returned ${assignment.asset.assetCode} during offboarding`,
             actorId: actor.id,
+            metadata: {
+              userId: resignation.userId,
+              assignmentId: assignment.id,
+              resignationId: id,
+            },
           })),
         });
       }
@@ -1482,6 +1742,7 @@ export class StaffRequestsService {
       select: {
         role: true,
         status: true,
+        staffType: true,
         departmentId: true,
         isSystemAdmin: true,
         ...personNameSelect,
@@ -1535,8 +1796,9 @@ export class StaffRequestsService {
     });
   }
 
-  /** Existing meetings were stored only for the employee and Sheran. Copy them onto the HR admin calendar. */
+  /** Existing meetings were stored only for the employee and Sheran. Copy them onto the HR admin calendar once per server run. */
   private async ensureHrAdminMeetingCalendar(actorUserId: string) {
+    if (this.hrAdminCalendarSynced) return;
     const admin = await this.resolveHrAdmin();
     if (!admin || admin.id !== actorUserId) return;
     const missing = await this.prisma.hrMeetingRequest.findMany({
@@ -1562,7 +1824,10 @@ export class StaffRequestsService {
       },
       take: 100,
     });
-    if (missing.length === 0) return;
+    if (missing.length === 0) {
+      this.hrAdminCalendarSynced = true;
+      return;
+    }
     await this.prisma.$transaction(async (tx) => {
       await tx.campusCalendarEvent.createMany({
         data: missing.map((meeting) => ({
@@ -1674,14 +1939,52 @@ export class StaffRequestsService {
     return user.shift?.offDays?.length ? user.shift.offDays : [6, 7];
   }
 
-  private async holidayKeys(from: string, to: string) {
+  private async stockDepartmentId(
+    db: Prisma.TransactionClient,
+    category: AssetCategory,
+  ) {
+    const code = category === AssetCategory.IT ? 'DI' : 'ADM-LOG';
+    const nameMatch =
+      category === AssetCategory.IT ? 'Digital Infrastructure' : 'Admin';
+    const dept = await db.department.findFirst({
+      where: {
+        OR: [
+          { code },
+          { name: { contains: nameMatch, mode: 'insensitive' } },
+        ],
+      },
+      select: { id: true },
+    });
+    return dept?.id ?? null;
+  }
+
+  private async holidayKeys(
+    from: string,
+    to: string,
+    staffType?: StaffType | null,
+  ) {
     const rows = await this.prisma.managedHoliday.findMany({
       where: {
         date: { gte: dateOnlyUtc(from), lte: dateOnlyUtc(to) },
+        type: { not: ManagedHolidayType.EVENT },
+        ...(staffType
+          ? { audience: { in: holidayAudiencesForStaffType(staffType) } }
+          : {}),
       },
       select: { date: true },
     });
-    return new Set(rows.map((row) => row.date.toISOString().slice(0, 10)));
+    const keys = new Set(rows.map((row) => row.date.toISOString().slice(0, 10)));
+    const cursor = dateOnlyUtc(from);
+    const limit = dateOnlyUtc(to);
+    let guard = 0;
+    while (cursor <= limit && guard < 400) {
+      if (isStatutoryHoliday(cursor)) {
+        keys.add(cursor.toISOString().slice(0, 10));
+      }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+      guard += 1;
+    }
+    return keys;
   }
 }
 

@@ -47,6 +47,14 @@ import { NotificationBell } from "@/components/erp/notifications/NotificationBel
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { useTabNotificationBells } from "@/hooks/use-tab-notification-bells";
 import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
   canAccessBookings,
   canAccessRecruitment,
   canAccessEmployeeSelfService,
@@ -55,7 +63,7 @@ import {
   canManageClassrooms,
   canSeeEvaluation,
   canSeeRequests,
-  isAdminDashboard,
+  hasSettingsSections,
   isStaffDashboard,
   type DashboardView,
 } from "@/lib/dashboard-view";
@@ -190,6 +198,7 @@ function navFor(
       myLeaves,
       myTasks,
       ...(options?.hasTeam ? [leaveApprovals] : []),
+      ...(options?.isFinanceHod ? [procurement] : []),
       staff,
       helpdesk,
       bookings,
@@ -467,6 +476,7 @@ function StaffShell({ children }: { children: ReactNode }) {
   const { toggle: toggleTheme } = useTheme();
   const path = usePathname();
   const router = useRouter();
+  const [searchOpen, setSearchOpen] = useState(false);
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
   const staffDashboard = isStaffDashboard(view);
@@ -474,19 +484,21 @@ function StaffShell({ children }: { children: ReactNode }) {
     view === "EMPLOYEE" || view === "HOD" || view === "COO";
   const hodPending = useHodPendingLeaves(
     canSuperviseLeaves ? actor.user?.id ?? null : null,
+    { refetchInterval: false, staleTime: 60_000 },
   );
   const hasTeam = (hodPending.data?.subordinateCount ?? 0) > 0;
   const isFinanceHod =
-    view === "HOD" &&
-    (actor.user?.department?.name ?? "").toLowerCase() === "finance";
+    (view === "HOD" &&
+      (actor.user?.department?.name ?? "").toLowerCase() === "finance") ||
+    actor.user?.role === "CFO";
   const { counts: tabCounts } = useTabNotificationBells(actor.user?.id ?? null, view, path);
   const nav = navFor(view, { hasTeam, isFinanceHod });
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        document.getElementById("global-search")?.focus();
+        setSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", h);
@@ -516,7 +528,10 @@ function StaffShell({ children }: { children: ReactNode }) {
     ) {
       router.replace("/");
     }
-    if (path === "/settings" && !isAdminDashboard(view)) {
+    if (path === "/settings" && !hasSettingsSections(view)) {
+      router.replace("/");
+    }
+    if (path.startsWith("/attendance") && view === "ADMIN_LOGISTICS") {
       router.replace("/");
     }
     if ((path === "/work-log" || path.startsWith("/assets")) && view !== "DI") {
@@ -541,12 +556,20 @@ function StaffShell({ children }: { children: ReactNode }) {
       }
     }
     if (path.startsWith("/procurement")) {
-      const financeHod =
-        view === "HOD" &&
-        (actor.user?.department?.name ?? "").toLowerCase() === "finance";
-      // DI / COO / Admin are allowed briefly so ProcurementWorkspace can redirect to /approvals.
-      if (view !== "DI" && view !== "COO" && view !== "ADMIN_LOGISTICS" && !financeHod) {
-        router.replace("/");
+      // Wait for actor profile before redirecting Finance HOD or CFO on direct page loads.
+      if (
+        view !== "DI" &&
+        view !== "COO" &&
+        view !== "ADMIN_LOGISTICS" &&
+        Boolean(actor.user)
+      ) {
+        const financeAccess =
+          (view === "HOD" &&
+            (actor.user?.department?.name ?? "").toLowerCase() === "finance") ||
+          actor.user?.role === "CFO";
+        if (!financeAccess) {
+          router.replace("/");
+        }
       }
     }
     if (path === "/admin" || path.startsWith("/admin/")) {
@@ -581,7 +604,7 @@ function StaffShell({ children }: { children: ReactNode }) {
     if (path.startsWith("/classrooms") && !canManageClassrooms(view)) {
       router.replace("/");
     }
-  }, [actor.user?.department?.name, path, ready, router, view]);
+  }, [actor.user, path, ready, router, view]);
 
   return (
     <div className="flex min-h-screen w-full">
@@ -652,16 +675,77 @@ function StaffShell({ children }: { children: ReactNode }) {
             <Menu className="size-5" />
           </button>
           <div className="relative min-w-0 max-w-md flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
+            <button
               id="global-search"
-              placeholder="Search employees, assets, tickets…"
-              className="h-9 w-full rounded-lg border bg-muted/60 pr-16 pl-9 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
-            />
-            <kbd className="absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border bg-muted/60 pr-16 pl-3 text-left text-sm text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <Search className="size-4 shrink-0" />
+              <span className="truncate">Jump to any module or workspace…</span>
+            </button>
+            <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
               Ctrl K
             </kbd>
           </div>
+          <CommandDialog open={searchOpen} onOpenChange={setSearchOpen}>
+            <CommandInput placeholder="Type a module name (e.g. Bookings, Requests, Leaves, Assets)…" />
+            <CommandList>
+              <CommandEmpty>No matching module found.</CommandEmpty>
+              <CommandGroup heading="Navigation">
+                {nav.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <CommandItem
+                      key={item.to}
+                      value={`${item.label} ${item.to}`}
+                      onSelect={() => {
+                        setSearchOpen(false);
+                        router.push(item.to);
+                      }}
+                    >
+                      <Icon className="mr-2 size-4" />
+                      <span>{item.label}</span>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+              {canAccessEmployeeSelfService(view) ? (
+                <CommandGroup heading="Quick Actions">
+                  <CommandItem
+                    value="Apply for leave"
+                    onSelect={() => {
+                      setSearchOpen(false);
+                      router.push("/leaves?apply=1");
+                    }}
+                  >
+                    <CalendarCheck className="mr-2 size-4" />
+                    <span>Apply for leave</span>
+                  </CommandItem>
+                  <CommandItem
+                    value="Open IT support ticket"
+                    onSelect={() => {
+                      setSearchOpen(false);
+                      router.push("/helpdesk");
+                    }}
+                  >
+                    <LifeBuoy className="mr-2 size-4" />
+                    <span>Raise IT helpdesk ticket</span>
+                  </CommandItem>
+                  <CommandItem
+                    value="Submit letter request or resignation"
+                    onSelect={() => {
+                      setSearchOpen(false);
+                      router.push("/requests");
+                    }}
+                  >
+                    <Inbox className="mr-2 size-4" />
+                    <span>Submit letter request / HR meeting / resignation</span>
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
+            </CommandList>
+          </CommandDialog>
           <div className="ml-auto flex items-center gap-3">
             <button
               onClick={toggleTheme}

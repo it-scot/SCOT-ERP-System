@@ -56,6 +56,8 @@ export function ProcurementWorkspace({
   const isFinanceHod =
     view === "HOD" &&
     (actor.user?.department?.name ?? "").toLowerCase() === "finance";
+  const isCfo = actor.user?.role === "CFO";
+  const canViewFinanceProcurement = isFinanceHod || isCfo;
 
   // DI page is IT-only; Admin / COO / Finance see both categories.
   const procurementQuery = useProcurement(isDi ? { category: "IT" } : undefined);
@@ -99,13 +101,15 @@ export function ProcurementWorkspace({
       router.replace(`/approvals?${params.toString()}`);
       return;
     }
-    if (!isFinanceHod) router.replace("/");
-  }, [embedded, isAdmin, isCoo, isDi, isFinanceHod, ready, router, searchParams]);
+    // Wait until actor profile finishes loading so Finance HOD / CFO aren't bounced on reload.
+    if (!actor.user) return;
+    if (!canViewFinanceProcurement) router.replace("/");
+  }, [actor.user, canViewFinanceProcurement, embedded, isAdmin, isCoo, isDi, ready, router, searchParams]);
 
   if (!ready || !actorUserId) return null;
   if (embedded && !isCoo && !isAdmin && !isDi) return null;
   if (!embedded && (isCoo || isAdmin || isDi)) return null;
-  if (!embedded && !isFinanceHod) return null;
+  if (!embedded && !canViewFinanceProcurement) return null;
 
   let panel: ReactNode = null;
 

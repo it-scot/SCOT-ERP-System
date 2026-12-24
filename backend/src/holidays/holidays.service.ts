@@ -9,10 +9,16 @@ import {
   ManagedHolidayType,
   Prisma,
   Role,
+  StaffType,
 } from '@prisma/client';
 import { colomboDayBounds } from '../bookings/booking-rules';
+import {
+  enumerateColomboDateKeys,
+  holidayAudiencesForStaffType,
+  isTimeOffHolidayType,
+} from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
-import { statutoryHolidaysForYear } from '../hr/holidays';
+import { findStatutoryHoliday, statutoryHolidaysForYear } from '../hr/holidays';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateHolidayDto,
@@ -68,16 +74,24 @@ export class HolidaysService {
     return rows.map((row) => this.serialize(row));
   }
 
-  /** Dates in range where booking is closed by an HR holiday. */
-  async bookingBlockedDates(from: string, to: string): Promise<string[]> {
+  /** Dates in range where booking is closed by an HR holiday (respecting audience). */
+  async bookingBlockedDates(
+    from: string,
+    to: string,
+    staffType?: StaffType | null,
+  ): Promise<string[]> {
     if (from > to) {
       throw new BadRequestException('from must be on or before to');
     }
     colomboDayBounds(from);
     colomboDayBounds(to);
+    const audiences = staffType
+      ? holidayAudiencesForStaffType(staffType)
+      : undefined;
     const rows = await this.prisma.managedHoliday.findMany({
       where: {
         disableBooking: true,
+        ...(audiences ? { audience: { in: audiences } } : {}),
         date: {
           gte: this.dateOnly(from),
           lte: this.dateOnly(to),
@@ -88,6 +102,57 @@ export class HolidaysService {
       orderBy: { date: 'asc' },
     });
     return rows.map((row) => this.dateKey(row.date));
+  }
+
+  /**
+   * Returns holiday details if `dateKey` blocks campus/HR operations:
+   * - any ManagedHoliday matching `staffType` with `disableBooking: true`
+   * - any non-EVENT ManagedHoliday matching `staffType` (when `blockAllHolidays` is true)
+   * - any Sri Lanka statutory holiday (when `blockAllHolidays` is true)
+   */
+  async findHolidayForDate(
+    dateKey: string,
+    options?: { staffType?: StaffType | null; includeAllHolidays?: boolean },
+  ): Promise<{ name: string; disableBooking: boolean; type: string } | null> {
+    const audiences = holidayAudiencesForStaffType(options?.staffType);
+    const rows = await this.prisma.managedHoliday.findMany({
+      where: {
+        date: this.dateOnly(dateKey),
+        audience: { in: audiences },
+      },
+      select: { name: true, type: true, disableBooking: true },
+      orderBy: [{ disableBooking: 'desc' }, { name: 'asc' }],
+    });
+
+    const bookingClosed = rows.find((row) => row.disableBooking);
+    if (bookingClosed) {
+      return {
+        name: bookingClosed.name,
+        disableBooking: true,
+        type: bookingClosed.type,
+      };
+    }
+
+    if (options?.includeAllHolidays) {
+      const timeOff = rows.find((row) => isTimeOffHolidayType(row.type));
+      if (timeOff) {
+        return {
+          name: timeOff.name,
+          disableBooking: false,
+          type: timeOff.type,
+        };
+      }
+      const statutory = findStatutoryHoliday(this.dateOnly(dateKey));
+      if (statutory) {
+        return {
+          name: statutory.name,
+          disableBooking: false,
+          type: 'STATUTORY',
+        };
+      }
+    }
+
+    return null;
   }
 
   /** Sync Sri Lanka public & Poya holidays for `year` into managed_holidays, skipping existing dates. */
@@ -133,14 +198,38 @@ export class HolidaysService {
     };
   }
 
-  async assertSlotsBookable(starts: Date[]) {
+  async assertSlotsBookable(starts: Date[], staffType?: StaffType | null) {
     if (starts.length === 0) return;
     const keys = [
       ...new Set(starts.map((start) => this.instantDateKey(start))),
     ].sort();
     const from = keys[0];
     const to = keys[keys.length - 1];
-    const blocked = new Set(await this.bookingBlockedDates(from, to));
+    const blocked = new Set(
+      await this.bookingBlockedDates(from, to, staffType),
+    );
+    const hit = keys.find((key) => blocked.has(key));
+    if (!hit) return;
+    throw new BadRequestException(
+      `Bookings are closed on ${hit} (campus holiday). Choose another day.`,
+    );
+  }
+
+  /** Checks every calendar day touched by `[slot.start, slot.end)` against booking-closed holidays. */
+  async assertRangesBookable(
+    slots: Array<{ start: Date; end: Date }>,
+    staffType?: StaffType | null,
+  ) {
+    if (slots.length === 0) return;
+    const keys = [
+      ...new Set(
+        slots.flatMap((slot) => enumerateColomboDateKeys(slot.start, slot.end)),
+      ),
+    ].sort();
+    if (keys.length === 0) return;
+    const blocked = new Set(
+      await this.bookingBlockedDates(keys[0], keys[keys.length - 1], staffType),
+    );
     const hit = keys.find((key) => blocked.has(key));
     if (!hit) return;
     throw new BadRequestException(
@@ -258,10 +347,14 @@ export class HolidaysService {
   private async requireOwned(id: string, actorUserId: string) {
     const row = await this.prisma.managedHoliday.findUnique({
       where: { id },
-      select: { id: true, createdById: true },
+      select: { id: true, createdById: true, type: true },
     });
     if (!row) throw new NotFoundException('Holiday not found');
-    if (row.createdById !== actorUserId) {
+    // Allow any HR user to edit/delete synced public/statutory holidays as well as their own rows.
+    const isSyncedHoliday =
+      row.type === ManagedHolidayType.PUBLIC_HOLIDAY ||
+      row.type === ManagedHolidayType.STATUTORY;
+    if (row.createdById !== actorUserId && !isSyncedHoliday) {
       throw new ForbiddenException(
         'You can only edit or delete holidays you added',
       );

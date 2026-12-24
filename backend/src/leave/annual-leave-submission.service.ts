@@ -6,10 +6,17 @@ import {
 } from '@nestjs/common';
 import {
   AnnualLeaveSubmissionStatus,
+  ManagedHolidayType,
   NotificationType,
   Prisma,
   Role,
+  StaffType,
 } from '@prisma/client';
+import {
+  INACTIVE_EMPLOYMENT_STATUSES,
+  activeResignationLastDays,
+} from '../common/exit-cleanup';
+import { holidayAudiencesForStaffType } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
 import { ACTIVE_EMPLOYMENT_STATUSES } from '../common/role-limits';
 import { annualEntitlement } from '../hr/leave-entitlement';
@@ -81,11 +88,20 @@ export class AnnualLeaveSubmissionService {
     return actor;
   }
 
-  private async loadManagedHolidaysForYear(year: number) {
+  private async loadManagedHolidaysForYear(
+    year: number,
+    staffType?: StaffType | null,
+  ) {
     const start = parseDateOnly(`${year}-01-01`);
     const end = parseDateOnly(`${year}-12-31`);
     const rows = await this.prisma.managedHoliday.findMany({
-      where: { date: { gte: start, lte: end } },
+      where: {
+        date: { gte: start, lte: end },
+        type: { not: ManagedHolidayType.EVENT },
+        ...(staffType
+          ? { audience: { in: holidayAudiencesForStaffType(staffType) } }
+          : {}),
+      },
       select: { date: true, name: true, type: true },
     });
     const keys = new Set<string>();
@@ -96,9 +112,7 @@ export class AnnualLeaveSubmissionService {
       keys.add(key);
       namesByDate[key] = row.name;
       kindsByDate[key] =
-        row.type === 'COMPANY_DECLARED' || row.type === 'EVENT'
-          ? 'company'
-          : 'public';
+        row.type === 'COMPANY_DECLARED' ? 'company' : 'public';
     }
     return { keys, namesByDate, kindsByDate };
   }
@@ -255,7 +269,7 @@ export class AnnualLeaveSubmissionService {
         where: { userId_targetYear: { userId, targetYear: year } },
         include: submissionInclude,
       }),
-      this.loadManagedHolidaysForYear(year),
+      this.loadManagedHolidaysForYear(year, user.staffType),
     ]);
 
     const entitledDays = user.joinedAt
@@ -308,13 +322,29 @@ export class AnnualLeaveSubmissionService {
         firstName: true,
         lastName: true,
         joinedAt: true,
+        status: true,
         staffType: true,
         isSystemAdmin: true,
         workSchedules: { select: { dayOfWeek: true, isWorking: true } },
       },
     });
-    if (!user || user.isSystemAdmin) {
-      throw new NotFoundException('Staff member not found');
+    if (
+      !user ||
+      user.isSystemAdmin ||
+      (user.status && INACTIVE_EMPLOYMENT_STATUSES.includes(user.status))
+    ) {
+      throw new NotFoundException('Active staff member not found');
+    }
+
+    const lastDays = await activeResignationLastDays(this.prisma, [user.id]);
+    const lastDay = lastDays.get(user.id);
+    if (lastDay) {
+      const pastDate = dto.dates.find((d) => d > lastDay);
+      if (pastDate) {
+        throw new BadRequestException(
+          `Annual leave dates cannot be scheduled after your last working day (${lastDay}).`,
+        );
+      }
     }
 
     const window = await this.prisma.annualLeaveWindow.findUnique({
@@ -353,7 +383,10 @@ export class AnnualLeaveSubmissionService {
       );
     }
 
-    const managed = await this.loadManagedHolidaysForYear(dto.targetYear);
+    const managed = await this.loadManagedHolidaysForYear(
+      dto.targetYear,
+      user.staffType,
+    );
     const check = validateAnnualLeaveDates({
       targetYear: dto.targetYear,
       dates: dto.dates,

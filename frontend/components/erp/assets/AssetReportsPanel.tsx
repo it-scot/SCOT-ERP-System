@@ -102,7 +102,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const assetsQuery = useAssets({ category: scope });
   const assignmentsQuery = useAssetAssignments();
   const repairsQuery = useAssetRepairs(undefined, { enabled: !isAdmin });
-  const procurementQuery = useProcurement();
+  const procurementQuery = useProcurement({ category: scope });
 
   const assets = assetsQuery.data ?? [];
   const selectedAsset = useMemo(

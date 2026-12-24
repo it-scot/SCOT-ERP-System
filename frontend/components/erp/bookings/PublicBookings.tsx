@@ -199,6 +199,19 @@ export function PublicBookings() {
             </div>
           </div>
 
+          {(data?.holidays ?? []).length > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <span className="font-semibold">Campus Holiday:</span>
+              <span>
+                {(data?.holidays ?? [])
+                  .map((h) =>
+                    h.disableBooking ? `${h.name} (Bookings closed)` : h.name,
+                  )
+                  .join(" · ")}
+              </span>
+            </div>
+          ) : null}
+
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {formatDateHeading(shownDate)}

@@ -346,9 +346,16 @@ export type PublicBooking = {
   status: "CONFIRMED" | "COMPLETED" | "CANCELLED";
 };
 
+export type PublicHolidayNotice = {
+  name: string;
+  type: string;
+  disableBooking: boolean;
+};
+
 export type PublicBookingsResponse = {
   date: string;
   buildings: string[];
+  holidays?: PublicHolidayNotice[];
   items: PublicBooking[];
 };
 

@@ -8,7 +8,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AssignInterDeptRequestDto } from './dto/assign-inter-dept-request.dto';
 import { CancelInterDeptRequestDto } from './dto/cancel-inter-dept-request.dto';
 import { CreateInterDeptRequestDto } from './dto/create-inter-dept-request.dto';
@@ -22,6 +24,7 @@ import { UpdateAssignmentStatusDto } from './dto/update-assignment-status.dto';
 import { InterDeptRequestsService } from './inter-dept-requests.service';
 
 @Controller('inter-dept-requests')
+@UseGuards(InternalWriteGuard)
 export class InterDeptRequestsController {
   constructor(private readonly requests: InterDeptRequestsService) {}
 

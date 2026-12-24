@@ -25,6 +25,7 @@ export function SearchableStaffSelect({
   allowClear = false,
   clearLabel = "No supervisor (auto-link)",
   excludeUserIds,
+  includeInactive = false,
 }: {
   staff: UserListItem[];
   value: string;
@@ -37,13 +38,17 @@ export function SearchableStaffSelect({
   allowClear?: boolean;
   clearLabel?: string;
   excludeUserIds?: string[];
+  includeInactive?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const excluded = useMemo(() => new Set(excludeUserIds ?? []), [excludeUserIds]);
   const activeStaff = useMemo(
     () =>
-      staff.filter((user) => !isInactiveStaff(user) && !excluded.has(user.id)),
-    [staff, excluded],
+      staff.filter(
+        (user) =>
+          (includeInactive || !isInactiveStaff(user)) && !excluded.has(user.id),
+      ),
+    [staff, excluded, includeInactive],
   );
   const selected = activeStaff.find((user) => user.id === value) ?? null;
 

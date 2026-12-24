@@ -349,6 +349,7 @@ export function AssetDocumentDialog({
                   onChange={setUserId}
                   loading={usersQuery.isLoading}
                   disabled={Boolean(draft)}
+                  includeInactive={kind !== "HANDOVER"}
                   placeholder="Search employee…"
                 />
               </div>

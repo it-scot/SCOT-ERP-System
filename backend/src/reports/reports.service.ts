@@ -243,11 +243,26 @@ export class ReportsService {
   }
 
   private async staffPerformance(from: Date, toExclusive: Date) {
-    // Only DI-role technicians (same people who work the helpdesk queue)
+    // Include DI-role admins AND active technicians in the Digital Infrastructure department
     const staff = await this.prisma.user.findMany({
       where: {
-        role: Role.DI,
         status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+        OR: [
+          { role: Role.DI },
+          {
+            department: {
+              OR: [
+                { code: 'DI' },
+                {
+                  name: {
+                    contains: 'Digital Infrastructure',
+                    mode: 'insensitive',
+                  },
+                },
+              ],
+            },
+          },
+        ],
       },
       select: {
         id: true,

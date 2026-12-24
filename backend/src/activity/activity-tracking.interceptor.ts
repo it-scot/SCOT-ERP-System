@@ -26,6 +26,8 @@ export class ActivityTrackingInterceptor implements NestInterceptor {
       method?: string;
       originalUrl?: string;
       url?: string;
+      headers?: Record<string, string | string[] | undefined>;
+      actor?: { id?: string };
       body?: unknown;
       query?: unknown;
     }>();
@@ -34,8 +36,21 @@ export class ActivityTrackingInterceptor implements NestInterceptor {
     if (!WRITE_METHODS.has(method) || this.shouldSkip(url)) {
       return next.handle();
     }
+    const headerActor = request.headers?.['x-actor-user-id'];
+    const headerActorId = Array.isArray(headerActor)
+      ? headerActor[0]?.trim()
+      : typeof headerActor === 'string'
+        ? headerActor.trim()
+        : undefined;
+    const verifiedHeaderId =
+      headerActorId && /^[A-Za-z0-9_-]{1,64}$/.test(headerActorId)
+        ? headerActorId
+        : undefined;
     const actorUserId =
-      this.readActorId(request.body) ?? this.readActorId(request.query);
+      request.actor?.id ??
+      verifiedHeaderId ??
+      this.readActorId(request.body) ??
+      this.readActorId(request.query);
     if (!actorUserId) return next.handle();
     return next.handle().pipe(
       tap({

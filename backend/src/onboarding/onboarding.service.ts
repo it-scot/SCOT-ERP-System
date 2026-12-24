@@ -638,7 +638,30 @@ export class OnboardingService {
         asset: { select: { id: true, assetCode: true, status: true } },
       },
     });
+    const holdAssetIds = holds.map((hold) => hold.assetId);
+    const existingActiveRows =
+      holdAssetIds.length > 0
+        ? await db.assetAssignment.findMany({
+            where: { assetId: { in: holdAssetIds }, returnedAt: null },
+            select: { assetId: true },
+          })
+        : [];
+    const existingActiveSet = new Set(
+      existingActiveRows.map((row) => row.assetId),
+    );
+    const now = new Date();
+    const skippedHoldIds: string[] = [];
+    const convertedAssetIds: string[] = [];
+    const movements: Prisma.AssetMovementCreateManyInput[] = [];
+
     for (const hold of holds) {
+      if (
+        hold.asset.status === AssetStatus.RETIRED ||
+        existingActiveSet.has(hold.assetId)
+      ) {
+        skippedHoldIds.push(hold.id);
+        continue;
+      }
       const assignment = await db.assetAssignment.create({
         data: {
           assetId: hold.assetId,
@@ -648,29 +671,44 @@ export class OnboardingService {
         },
         select: { id: true },
       });
-      await db.asset.update({
-        where: { id: hold.assetId },
+      if (hold.asset.status !== AssetStatus.UNDER_REPAIR) {
+        convertedAssetIds.push(hold.assetId);
+      } else {
+        await db.asset.update({
+          where: { id: hold.assetId },
+          data: { currentDepartmentId: departmentId },
+        });
+      }
+      await db.onboardingAssetHold.update({
+        where: { id: hold.id },
+        data: { convertedAt: now, assignmentId: assignment.id },
+      });
+      movements.push({
+        assetId: hold.assetId,
+        type: AssetMovementType.ASSIGNED,
+        description: `Assigned held ${hold.asset.assetCode} after enrollment`,
+        actorId: actorUserId,
+        metadata: { onboardingCandidateId: candidateId, userId },
+      });
+    }
+
+    if (skippedHoldIds.length > 0) {
+      await db.onboardingAssetHold.updateMany({
+        where: { id: { in: skippedHoldIds } },
+        data: { releasedAt: now },
+      });
+    }
+    if (convertedAssetIds.length > 0) {
+      await db.asset.updateMany({
+        where: { id: { in: convertedAssetIds } },
         data: {
-          status:
-            hold.asset.status === AssetStatus.UNDER_REPAIR
-              ? AssetStatus.UNDER_REPAIR
-              : AssetStatus.ASSIGNED,
+          status: AssetStatus.ASSIGNED,
           currentDepartmentId: departmentId,
         },
       });
-      await db.onboardingAssetHold.update({
-        where: { id: hold.id },
-        data: { convertedAt: new Date(), assignmentId: assignment.id },
-      });
-      await db.assetMovement.create({
-        data: {
-          assetId: hold.assetId,
-          type: AssetMovementType.ASSIGNED,
-          description: `Assigned held ${hold.asset.assetCode} after enrollment`,
-          actorId: actorUserId,
-          metadata: { onboardingCandidateId: candidateId, userId },
-        },
-      });
+    }
+    if (movements.length > 0) {
+      await db.assetMovement.createMany({ data: movements });
     }
   }
 

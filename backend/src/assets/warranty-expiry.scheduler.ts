@@ -4,7 +4,12 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { EmploymentStatus, NotificationType, Role } from '@prisma/client';
+import {
+  AssetCategory,
+  EmploymentStatus,
+  NotificationType,
+  Role,
+} from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -80,6 +85,7 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
         id: true,
         assetCode: true,
         name: true,
+        category: true,
         warrantyEndDate: true,
         warrantyVendor: true,
       },
@@ -88,9 +94,9 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
 
     if (assets.length === 0) return;
 
-    const diUsers = await this.prisma.user.findMany({
+    const managers = await this.prisma.user.findMany({
       where: {
-        role: Role.DI,
+        role: { in: [Role.DI, Role.ADMIN_LOGISTICS] },
         status: {
           notIn: [
             EmploymentStatus.RESIGNED,
@@ -99,11 +105,18 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
           ],
         },
       },
-      select: { id: true },
+      select: { id: true, role: true },
     });
-    if (diUsers.length === 0) return;
+    const diUsers = managers.filter((u) => u.role === Role.DI);
+    const adminUsers = managers.filter((u) => u.role === Role.ADMIN_LOGISTICS);
+    if (diUsers.length === 0 && adminUsers.length === 0) return;
 
+    const notifiedAssetIds: string[] = [];
     const notices = assets.flatMap((asset) => {
+      const targets =
+        asset.category === AssetCategory.IT ? diUsers : adminUsers;
+      if (targets.length === 0) return [];
+      notifiedAssetIds.push(asset.id);
       const end = asset.warrantyEndDate
         ? asset.warrantyEndDate.toISOString().slice(0, 10)
         : todayIso;
@@ -118,8 +131,8 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
       const message = `${asset.assetCode} (${asset.name}) warranty ends in ${daysLeft} day${
         daysLeft === 1 ? '' : 's'
       }${asset.warrantyVendor ? ` · ${asset.warrantyVendor}` : ''}.`;
-      return diUsers.map((di) => ({
-        userId: di.id,
+      return targets.map((recipient) => ({
+        userId: recipient.id,
         type: NotificationType.ASSET_WARRANTY_EXPIRING,
         title: 'Manufacturer warranty expiring soon',
         message,
@@ -127,14 +140,15 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
       }));
     });
 
+    if (notices.length === 0) return;
     await this.notifications.createMany(notices);
     await this.prisma.asset.updateMany({
-      where: { id: { in: assets.map((asset) => asset.id) } },
+      where: { id: { in: notifiedAssetIds } },
       data: { warrantyExpiryNotifiedAt: new Date() },
     });
 
     this.logger.log(
-      `Notified DI about ${assets.length} warranty expiry(s) within 30 days`,
+      `Notified DI/Admin about ${notifiedAssetIds.length} warranty expiry(s) within 30 days`,
     );
   }
 }

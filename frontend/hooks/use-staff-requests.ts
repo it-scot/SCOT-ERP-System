@@ -62,7 +62,8 @@ export function useMyRequests(userId: string | null) {
     queryKey: staffRequestKeys.mine(userId ?? ""),
     queryFn: () => fetchMyRequests(userId!),
     enabled: Boolean(userId),
-    refetchInterval: 12_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -71,7 +72,8 @@ export function useStaffRequestInbox(userId: string | null, role: Role | null) {
     queryKey: staffRequestKeys.inbox(userId ?? ""),
     queryFn: () => fetchStaffRequestInbox(userId!, role!),
     enabled: Boolean(userId) && role === "HR",
-    refetchInterval: 12_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -80,7 +82,8 @@ export function useResignations(userId: string | null, role: Role | null) {
     queryKey: staffRequestKeys.resignations(userId ?? "", role ?? ""),
     queryFn: () => fetchResignations(userId!, role!),
     enabled: Boolean(userId) && Boolean(role),
-    refetchInterval: 12_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -102,7 +105,7 @@ export function useCampusCalendar(userId: string | null, from: string, to: strin
     queryKey: staffRequestKeys.calendar(userId ?? "", from, to),
     queryFn: () => fetchCampusCalendar(userId!, from, to),
     enabled: Boolean(userId),
-    refetchInterval: 20_000,
+    staleTime: 60_000,
   });
 }
 

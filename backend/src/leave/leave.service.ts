@@ -300,6 +300,28 @@ export class LeaveService {
         data: { entitled: casual },
       }),
     ]);
+
+    // Keep next-year balances in sync if they already exist (e.g. from early planning/submissions)
+    const nextYear = year + 1;
+    const hasNextYear = await this.prisma.leaveBalance.findFirst({
+      where: { userId, year: nextYear },
+      select: { id: true },
+    });
+    if (hasNextYear) {
+      const nextAnnual = annualEntitlement(join, nextYear);
+      const nextCasual = casualEntitlement(join, nextYear, asOf, {
+        probationEndDate: resolved.probationEndDate,
+        status: resolved.status,
+      });
+      await this.prisma.leaveBalance.updateMany({
+        where: { userId, year: nextYear, leaveType: LeaveType.ANNUAL },
+        data: { entitled: nextAnnual },
+      });
+      await this.prisma.leaveBalance.updateMany({
+        where: { userId, year: nextYear, leaveType: LeaveType.CASUAL },
+        data: { entitled: nextCasual },
+      });
+    }
   }
 
   async ensureCompOffBalance(userId: string, year = new Date().getFullYear()) {

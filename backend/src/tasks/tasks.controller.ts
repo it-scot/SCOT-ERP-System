@@ -8,7 +8,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AddTaskAttachmentsDto } from './dto/add-task-attachments.dto';
 import { CancelTaskDto } from './dto/cancel-task.dto';
 import { CreateTaskCommentDto } from './dto/create-task-comment.dto';
@@ -24,6 +26,7 @@ import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 import { TasksService } from './tasks.service';
 
 @Controller('tasks')
+@UseGuards(InternalWriteGuard)
 export class TasksController {
   constructor(private readonly tasks: TasksService) {}
 

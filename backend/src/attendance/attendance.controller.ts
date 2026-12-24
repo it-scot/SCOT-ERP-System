@@ -6,7 +6,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { AttendanceNotesService } from './attendance-notes.service';
 import { AttendanceService } from './attendance.service';
 import {
@@ -24,6 +26,7 @@ import {
 } from './dto/off-day-work.dto';
 
 @Controller('attendance')
+@UseGuards(InternalWriteGuard)
 export class AttendanceController {
   constructor(
     private readonly attendanceService: AttendanceService,

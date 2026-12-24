@@ -13,6 +13,7 @@ import {
   Role,
   TaskPriority,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
 import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -179,7 +180,7 @@ export class InterDeptRequestsService {
     const hod = await this.requireHod(hodUserId);
     const rows = await this.prisma.interDeptRequest.findMany({
       where: {
-        fromHodId: hod.id,
+        fromDepartmentId: hod.departmentId!,
         ...(status ? { status: status as InterDeptRequestStatus } : {}),
       },
       omit: requestListOmit,
@@ -193,7 +194,7 @@ export class InterDeptRequestsService {
     const hod = await this.requireHod(hodUserId);
     const rows = await this.prisma.interDeptRequest.findMany({
       where: {
-        toHodId: hod.id,
+        toDepartmentId: hod.departmentId!,
         ...(status ? { status: status as InterDeptRequestStatus } : {}),
       },
       omit: requestListOmit,
@@ -229,7 +230,7 @@ export class InterDeptRequestsService {
   async assign(id: string, dto: AssignInterDeptRequestDto) {
     const hod = await this.requireHod(dto.actorUserId);
     const request = await this.requireRequest(id);
-    if (request.toHodId !== hod.id) {
+    if (request.toDepartmentId !== hod.departmentId) {
       throw new ForbiddenException(
         'Only the receiving HOD can assign this request',
       );
@@ -398,8 +399,13 @@ export class InterDeptRequestsService {
     });
 
     if (dto.status === InterDeptAssignmentStatus.COMPLETED) {
+      const activeToHodId =
+        (await findActiveDepartmentHodId(
+          this.prisma,
+          updated.toDepartmentId,
+        )) ?? updated.toHodId;
       await this.notifications.create({
-        userId: updated.toHodId,
+        userId: activeToHodId,
         type: NotificationType.INTER_DEPT_COMPLETED,
         title: allCompleted
           ? 'Request ready to deliver'
@@ -417,7 +423,7 @@ export class InterDeptRequestsService {
   async deliver(id: string, dto: DeliverInterDeptRequestDto) {
     const hod = await this.requireHod(dto.actorUserId);
     const request = await this.requireRequest(id);
-    if (request.toHodId !== hod.id) {
+    if (request.toDepartmentId !== hod.departmentId) {
       throw new ForbiddenException(
         'Only the receiving HOD can deliver results',
       );
@@ -444,8 +450,13 @@ export class InterDeptRequestsService {
       include: requestInclude,
     });
 
+    const activeFromHodId =
+      (await findActiveDepartmentHodId(
+        this.prisma,
+        updated.fromDepartmentId,
+      )) ?? updated.fromHodId;
     await this.notifications.create({
-      userId: updated.fromHodId,
+      userId: activeFromHodId,
       type: NotificationType.INTER_DEPT_DELIVERED,
       title: 'Request result delivered',
       message: `${formatPersonName(hod)} delivered results for “${updated.title}”.`,
@@ -458,7 +469,7 @@ export class InterDeptRequestsService {
   async cancel(id: string, dto: CancelInterDeptRequestDto) {
     const hod = await this.requireHod(dto.actorUserId);
     const request = await this.requireRequest(id);
-    if (request.fromHodId !== hod.id) {
+    if (request.fromDepartmentId !== hod.departmentId) {
       throw new ForbiddenException(
         'Only the requesting HOD can cancel this request',
       );
@@ -479,8 +490,11 @@ export class InterDeptRequestsService {
       include: requestInclude,
     });
 
+    const activeToHodId =
+      (await findActiveDepartmentHodId(this.prisma, updated.toDepartmentId)) ??
+      updated.toHodId;
     await this.notifications.create({
-      userId: updated.toHodId,
+      userId: activeToHodId,
       type: NotificationType.INTER_DEPT_CANCELLED,
       title: 'Inter-department request cancelled',
       message: `${formatPersonName(hod)} cancelled “${updated.title}”.`,
@@ -499,6 +513,7 @@ export class InterDeptRequestsService {
         firstName: true,
         lastName: true,
         role: true,
+        status: true,
         departmentId: true,
         department: { select: departmentSelect },
       },
@@ -511,6 +526,9 @@ export class InterDeptRequestsService {
 
   private async requireHod(userId: string) {
     const user = await this.requireUser(userId);
+    if (INACTIVE_STATUSES.includes(user.status)) {
+      throw new BadRequestException('Selected HOD account is inactive');
+    }
     if (user.role !== Role.HOD) {
       throw new ForbiddenException(
         'Only an HOD can manage inter-department requests',
@@ -537,12 +555,19 @@ export class InterDeptRequestsService {
     request: {
       fromHodId: string;
       toHodId: string;
+      fromDepartmentId: string;
+      toDepartmentId: string;
       assignments: Array<{ assignedToId: string }>;
     },
-    actor: { id: string; role: Role },
+    actor: { id: string; role: Role; departmentId: string | null },
   ) {
     const isParty =
-      request.fromHodId === actor.id || request.toHodId === actor.id;
+      request.fromHodId === actor.id ||
+      request.toHodId === actor.id ||
+      (actor.role === Role.HOD &&
+        Boolean(actor.departmentId) &&
+        (request.fromDepartmentId === actor.departmentId ||
+          request.toDepartmentId === actor.departmentId));
     const isAssignee = request.assignments.some(
       (row) => row.assignedToId === actor.id,
     );

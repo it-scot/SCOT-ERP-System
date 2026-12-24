@@ -45,7 +45,12 @@ function bookingsForDay(bookings: BookingRecord[], date: string, userFilter: str
   return bookings
     .filter((booking) => {
       if (booking.status !== "CONFIRMED") return false;
-      if (userFilter && booking.userId !== userFilter) return false;
+      if (userFilter) {
+        const matchesUser =
+          booking.userId === userFilter ||
+          (booking.bookedFor ?? []).some((entry) => entry.user.id === userFilter);
+        if (!matchesUser) return false;
+      }
       return Boolean(bookingWindowOnDate(booking, date));
     })
     .sort((a, b) => a.startDateTime.localeCompare(b.startDateTime));

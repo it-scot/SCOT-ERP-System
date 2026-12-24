@@ -8,13 +8,16 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { CreateLetterDto } from './dto/create-letter.dto';
 import { DeleteLetterQueryDto } from './dto/delete-letter-query.dto';
 import { FindLettersQueryDto } from './dto/find-letters-query.dto';
 import { LetterService } from './letter.service';
 
 @Controller('letters')
+@UseGuards(InternalWriteGuard)
 export class LetterController {
   constructor(private readonly letterService: LetterService) {}
 

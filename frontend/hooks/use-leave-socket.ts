@@ -80,8 +80,9 @@ export function bindLeaveRealtime(socket: Socket, queryClient: QueryClient, user
         refreshLeave(queryClient);
         return;
       }
-      if (payload.userId !== userId && payload.supervisorId !== userId) return;
-      patchLeaveViews(queryClient, payload);
+      if (payload.userId === userId || payload.supervisorId === userId) {
+        patchLeaveViews(queryClient, payload);
+      }
       refreshLeave(queryClient);
     } catch {
       refreshLeave(queryClient);

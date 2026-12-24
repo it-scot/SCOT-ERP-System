@@ -6,20 +6,28 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  EmploymentStatus,
   Gender,
   HalfDayPeriod,
   LeaveStatus,
   LeaveType,
+  ManagedHolidayType,
   MaritalStatus,
   NotificationType,
   Prisma,
   Role,
   ShortLeaveDuration,
+  StaffType,
 } from '@prisma/client';
 import {
   findActiveDepartmentHodId,
   reportsToDepartmentHod,
 } from '../common/department-hod';
+import {
+  INACTIVE_EMPLOYMENT_STATUSES,
+  activeResignationLastDays,
+} from '../common/exit-cleanup';
+import { holidayAudiencesForStaffType } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
 import { assertTicketAttachment } from '../files/file-policy';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
@@ -114,6 +122,8 @@ type Applicant = Prisma.UserGetPayload<{
   select: {
     id: true;
     role: true;
+    status: true;
+    isSystemAdmin: true;
     gender: true;
     maritalStatus: true;
     staffType: true;
@@ -152,11 +162,31 @@ export class LeaveRequestsService {
       });
     }
     const applicant = await this.loadApplicant(dto.userId);
+    if (
+      applicant.isSystemAdmin === true ||
+      (applicant.status &&
+        INACTIVE_EMPLOYMENT_STATUSES.includes(applicant.status))
+    ) {
+      throw new ForbiddenException(
+        'Inactive or system accounts cannot apply for leave',
+      );
+    }
     const managedHolidayKeys = await this.loadManagedHolidayKeysForRange(
       dto.startDate,
       dto.endDate ?? dto.startDate,
+      applicant.staffType,
     );
     const parsed = this.parseCreateInput(dto, applicant, managedHolidayKeys);
+
+    const lastDays = await activeResignationLastDays(this.prisma, [
+      applicant.id,
+    ]);
+    const lastDay = lastDays.get(applicant.id);
+    if (lastDay && utcDateKey(parsed.endDate) > lastDay) {
+      throw new BadRequestException(
+        `Leave cannot extend past your last working day (${lastDay}).`,
+      );
+    }
 
     await this.assertCreateRules(applicant, parsed);
     // Heal missing employee → department HOD link so the queue + notify work.
@@ -491,9 +521,16 @@ export class LeaveRequestsService {
     start: Date,
     end: Date,
     client: PrismaService | TxClient = this.prisma,
+    staffType?: StaffType | null,
   ): Promise<Set<string>> {
     const rows = await client.managedHoliday.findMany({
-      where: { date: { gte: start, lte: end } },
+      where: {
+        date: { gte: start, lte: end },
+        type: { not: ManagedHolidayType.EVENT },
+        ...(staffType
+          ? { audience: { in: holidayAudiencesForStaffType(staffType) } }
+          : {}),
+      },
       select: { date: true },
     });
     return new Set(rows.map((row) => utcDateKey(row.date)));
@@ -502,12 +539,18 @@ export class LeaveRequestsService {
   private async loadManagedHolidayKeysForRange(
     startIso: string,
     endIso: string,
+    staffType?: StaffType | null,
   ): Promise<Set<string>> {
     try {
       const start = parseDateOnly(startIso, 'startDate');
       const end = parseDateOnly(endIso, 'endDate');
       if (end.getTime() < start.getTime()) return new Set();
-      return await this.loadManagedHolidayKeys(start, end);
+      return await this.loadManagedHolidayKeys(
+        start,
+        end,
+        this.prisma,
+        staffType,
+      );
     } catch {
       return new Set();
     }
@@ -959,6 +1002,7 @@ export class LeaveRequestsService {
       row.startDate,
       row.endDate,
       tx,
+      applicant.staffType,
     );
     const hoursByYear = billedHoursByYear({
       type: row.type,
@@ -980,6 +1024,30 @@ export class LeaveRequestsService {
         applicant.joinedAt,
         year,
       );
+
+      const existingBalance = await tx.leaveBalance.findUnique({
+        where: {
+          userId_year_leaveType: {
+            userId: row.userId,
+            year,
+            leaveType: bucket,
+          },
+        },
+        select: { entitled: true, used: true },
+      });
+      if (!existingBalance) {
+        throw new BadRequestException(
+          `Applicant is no longer eligible for ${LEAVE_TYPE_LABELS[row.type]} in ${year}`,
+        );
+      }
+      if (
+        bucket !== LeaveType.NO_PAY &&
+        round4(existingBalance.used + days) > round4(existingBalance.entitled)
+      ) {
+        throw new BadRequestException(
+          `Insufficient ${LEAVE_TYPE_LABELS[row.type]} balance in ${year} to approve this request`,
+        );
+      }
 
       await tx.leaveBalance.update({
         where: {
@@ -1063,7 +1131,13 @@ export class LeaveRequestsService {
   }
 
   private async requirePendingForSupervisor(id: string, actorUserId: string) {
-    await this.loadActor(actorUserId);
+    const actor = await this.loadActor(actorUserId);
+    if (
+      actor.status &&
+      INACTIVE_EMPLOYMENT_STATUSES.includes(actor.status)
+    ) {
+      throw new ForbiddenException('Inactive accounts cannot decide leave');
+    }
     const row = await this.prisma.leaveRequest.findUnique({
       where: { id },
       include: {
@@ -1071,6 +1145,7 @@ export class LeaveRequestsService {
           select: {
             id: true,
             role: true,
+            status: true,
             supervisorId: true,
             departmentId: true,
           },
@@ -1079,6 +1154,14 @@ export class LeaveRequestsService {
     });
     if (!row) {
       throw new NotFoundException(`Leave request ${id} not found`);
+    }
+    if (
+      row.user.status &&
+      INACTIVE_EMPLOYMENT_STATUSES.includes(row.user.status)
+    ) {
+      throw new BadRequestException(
+        'Cannot decide leave for an inactive staff member',
+      );
     }
     if (row.userId === actorUserId) {
       throw new ForbiddenException('You cannot approve your own leave');
@@ -1108,6 +1191,7 @@ export class LeaveRequestsService {
         firstName: true,
         lastName: true,
         role: true,
+        status: true,
         departmentId: true,
       },
     });
@@ -1310,6 +1394,8 @@ export class LeaveRequestsService {
       select: {
         id: true,
         role: true,
+        status: true,
+        isSystemAdmin: true,
         gender: true,
         maritalStatus: true,
         staffType: true,

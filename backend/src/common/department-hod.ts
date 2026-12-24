@@ -44,7 +44,14 @@ export async function linkUnassignedStaffToDepartmentHod(
       role: { notIn: [Role.HOD, Role.COO] },
       isSystemAdmin: false,
       status: { in: ACTIVE_EMPLOYMENT_STATUSES },
-      supervisorId: null,
+      OR: [
+        { supervisorId: null },
+        {
+          supervisor: {
+            status: { notIn: ACTIVE_EMPLOYMENT_STATUSES },
+          },
+        },
+      ],
     },
     data: { supervisorId: hodUserId },
   });

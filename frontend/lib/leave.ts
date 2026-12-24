@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { isSriLankaHoliday } from "@/lib/sri-lanka-holidays";
 import {
   formatStaffCardName,
   type Gender,
@@ -908,6 +909,7 @@ function isWorkingDate(
   managedHolidayKeys?: ReadonlySet<string>,
 ) {
   if (managedHolidayKeys?.has(dateKey)) return false;
+  if (isSriLankaHoliday(dateKey)) return false;
   const date = parseLocalDate(dateKey);
   const dayOfWeek = date.getDay() === 0 ? 7 : date.getDay();
   const scheduled = schedules?.find((row) => row.dayOfWeek === dayOfWeek);

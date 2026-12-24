@@ -6,13 +6,20 @@ import {
 } from '@nestjs/common';
 import {
   AttendanceConcernKind,
+  LeaveStatus,
+  LeaveType,
+  ManagedHolidayType,
   NotificationType,
   OffDayWorkStatus,
   Prisma,
   Role,
 } from '@prisma/client';
 import { findActiveDepartmentHodId } from '../common/department-hod';
+import { INACTIVE_EMPLOYMENT_STATUSES } from '../common/exit-cleanup';
+import { holidayAudiencesForStaffType } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
+import { isStatutoryHoliday } from '../hr/holidays';
+import { isWeeklyHoliday } from '../hr/work-schedule.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -142,15 +149,21 @@ export class AttendanceNotesService {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
+        staffType: true,
         workSchedules: {
           select: { dayOfWeek: true, isWorking: true },
         },
       },
     });
     const date = this.dateOnly(dateKey);
+    const audiences = holidayAudiencesForStaffType(user?.staffType);
     const [holiday, request] = await Promise.all([
       this.prisma.managedHoliday.findFirst({
-        where: { date },
+        where: {
+          date,
+          type: { not: ManagedHolidayType.EVENT },
+          audience: { in: audiences },
+        },
         select: { id: true },
       }),
       this.prisma.offDayWorkRequest.findUnique({
@@ -160,8 +173,13 @@ export class AttendanceNotesService {
     ]);
     const dow = colomboDayOfWeek(dateKey);
     const schedule = user?.workSchedules.find((row) => row.dayOfWeek === dow);
-    const weeklyOff = schedule ? !schedule.isWorking : dow >= 6;
-    const isOffDay = weeklyOff || Boolean(holiday);
+    const weeklyOff = schedule
+      ? !schedule.isWorking
+      : user?.staffType
+        ? isWeeklyHoliday(user.staffType, dow)
+        : dow >= 6;
+    const isOffDay =
+      weeklyOff || Boolean(holiday) || Boolean(isStatutoryHoliday(date));
     return {
       isOffDay,
       offDayWorkApproved: request?.status === OffDayWorkStatus.APPROVED,
@@ -178,7 +196,32 @@ export class AttendanceNotesService {
         'System accounts cannot apply for off-day work',
       );
     }
+    const userStatus = await this.prisma.user.findUnique({
+      where: { id: actor.id },
+      select: { status: true },
+    });
+    if (userStatus && INACTIVE_EMPLOYMENT_STATUSES.includes(userStatus.status)) {
+      throw new ForbiddenException(
+        'Inactive accounts cannot apply for off-day work',
+      );
+    }
     const date = this.dateOnly(dto.date);
+    const leaveConflict = await this.prisma.leaveRequest.findFirst({
+      where: {
+        userId: actor.id,
+        status: LeaveStatus.APPROVED,
+        isHalfDay: false,
+        shortLeaveDuration: null,
+        startDate: { lte: date },
+        endDate: { gte: date },
+      },
+      select: { id: true },
+    });
+    if (leaveConflict) {
+      throw new BadRequestException(
+        'You have an approved full-day leave on that date',
+      );
+    }
     const flags = await this.todayFlags(actor.id, dto.date);
     if (!flags.isOffDay) {
       throw new BadRequestException('That date is a working day for you');
@@ -273,17 +316,45 @@ export class AttendanceNotesService {
         'Only the supervisor, HR, or DI can decide this request',
       );
     }
-    const updated = await this.prisma.offDayWorkRequest.update({
-      where: { id },
-      data: {
-        status:
-          status === 'APPROVED'
-            ? OffDayWorkStatus.APPROVED
-            : OffDayWorkStatus.REJECTED,
-        decidedById: actor.id,
-        decidedAt: new Date(),
-        decisionNote: dto.decisionNote?.trim() || null,
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.offDayWorkRequest.update({
+        where: { id },
+        data: {
+          status:
+            status === 'APPROVED'
+              ? OffDayWorkStatus.APPROVED
+              : OffDayWorkStatus.REJECTED,
+          decidedById: actor.id,
+          decidedAt: new Date(),
+          decisionNote: dto.decisionNote?.trim() || null,
+        },
+      });
+      if (status === 'APPROVED') {
+        const year = row.date.getUTCFullYear();
+        await tx.compOffBalance.upsert({
+          where: { userId_year: { userId: row.userId, year } },
+          create: { userId: row.userId, year, earnedDays: 1, usedDays: 0 },
+          update: { earnedDays: { increment: 1 } },
+        });
+        await tx.leaveBalance.upsert({
+          where: {
+            userId_year_leaveType: {
+              userId: row.userId,
+              year,
+              leaveType: LeaveType.COMP_OFF,
+            },
+          },
+          create: {
+            userId: row.userId,
+            year,
+            leaveType: LeaveType.COMP_OFF,
+            entitled: 1,
+            used: 0,
+          },
+          update: { entitled: { increment: 1 } },
+        });
+      }
+      return saved;
     });
     await this.notifications.create({
       userId: row.userId,

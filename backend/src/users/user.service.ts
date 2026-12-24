@@ -36,6 +36,10 @@ import {
   syncAllDepartmentSupervisorLinks,
 } from '../common/department-hod';
 import {
+  INACTIVE_EMPLOYMENT_STATUSES,
+  cleanupExitedUsers,
+} from '../common/exit-cleanup';
+import {
   ACTIVE_EMPLOYMENT_STATUSES,
   isStaffLimitRole,
   roleLimitLabel,
@@ -932,9 +936,12 @@ export class UserService {
           id,
         )) ?? null;
     } else if (updateDto.supervisorId === undefined) {
-      if (nextRole === Role.HOD && !existing.supervisorId) {
+      if (
+        nextRole === Role.HOD &&
+        (existing.role !== Role.HOD || !existing.supervisorId)
+      ) {
         const cooId = await this.findActiveCooId();
-        if (cooId) updateDto.supervisorId = cooId;
+        if (cooId && cooId !== id) updateDto.supervisorId = cooId;
       } else if (
         reportsToDepartmentHod(nextRole) &&
         (departmentChanged || roleChanged || !existing.supervisorId)
@@ -944,8 +951,15 @@ export class UserService {
           nextDepartmentId,
           id,
         );
-        if (hodId) updateDto.supervisorId = hodId;
+        updateDto.supervisorId = hodId ?? (departmentChanged ? null : undefined);
       }
+    }
+
+    const becomingExited =
+      INACTIVE_EMPLOYMENT_STATUSES.includes(nextStatus) &&
+      !INACTIVE_EMPLOYMENT_STATUSES.includes(existing.status);
+    if (becomingExited && updateDto.resignedAt === undefined && !existing.resignedAt) {
+      updateDto.resignedAt = new Date().toISOString().slice(0, 10);
     }
 
     try {
@@ -954,6 +968,53 @@ export class UserService {
         data: this.toUpdateData(updateDto),
         select: detailSelect,
       });
+
+      // Keep Asset.currentDepartmentId aligned when a staff member changes department
+      if (departmentChanged && updated.departmentId) {
+        const activeAssignments = await this.prisma.assetAssignment.findMany({
+          where: { userId: id, returnedAt: null },
+          select: { assetId: true },
+        });
+        if (activeAssignments.length > 0) {
+          await this.prisma.asset.updateMany({
+            where: {
+              id: { in: activeAssignments.map((a) => a.assetId) },
+            },
+            data: { currentDepartmentId: updated.departmentId },
+          });
+        }
+      }
+
+      // If an HOD leaves their role or department, reassign their former direct reports
+      if (
+        existing.role === Role.HOD &&
+        existing.departmentId &&
+        (updated.role !== Role.HOD || departmentChanged)
+      ) {
+        const nextDeptHodId = await findActiveDepartmentHodId(
+          this.prisma,
+          existing.departmentId,
+          id,
+        );
+        await this.prisma.user.updateMany({
+          where: {
+            supervisorId: id,
+            departmentId: existing.departmentId,
+            status: { in: ACTIVE_EMPLOYMENT_STATUSES },
+          },
+          data: { supervisorId: nextDeptHodId ?? null },
+        });
+      }
+
+      if (becomingExited) {
+        await this.prisma.$transaction(async (tx) => {
+          await cleanupExitedUsers(
+            tx,
+            [{ id, departmentId: existing.departmentId }],
+            { reason: `Staff status changed to ${nextStatus}` },
+          );
+        });
+      }
 
       const shiftChanged =
         updateDto.shiftId !== undefined &&
@@ -1034,10 +1095,21 @@ export class UserService {
       );
     }
 
-    return this.prisma.user.update({
-      where: { id },
-      data: { status },
-      select: listSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id },
+        data: {
+          status,
+          resignedAt: existing.resignedAt ?? new Date(),
+        },
+        select: listSelect,
+      });
+      await cleanupExitedUsers(
+        tx,
+        [{ id, departmentId: existing.departmentId }],
+        { reason: `Staff marked ${status}` },
+      );
+      return updated;
     });
   }
 
@@ -1072,7 +1144,7 @@ export class UserService {
 
     await this.settings.assertRoleCapacity(existing.role, id);
 
-    return this.prisma.user.update({
+    const reactivated = await this.prisma.user.update({
       where: { id },
       data: {
         status,
@@ -1080,6 +1152,21 @@ export class UserService {
       },
       select: detailSelect,
     });
+
+    await this.leave.syncEntitlements(
+      id,
+      reactivated.joinedAt,
+      undefined,
+      undefined,
+      {
+        gender: reactivated.gender,
+        maritalStatus: reactivated.maritalStatus,
+        status: reactivated.status,
+        probationEndDate: reactivated.probationEndDate,
+      },
+    );
+
+    return reactivated;
   }
 
   private assertNotSystemAdminStaff(email: string, role?: Role) {
@@ -1529,10 +1616,15 @@ export class UserService {
       }
       const supervisor = await this.prisma.user.findUnique({
         where: { id: dto.supervisorId },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!supervisor) {
         throw new BadRequestException('Supervisor not found');
+      }
+      if (INACTIVE_EMPLOYMENT_STATUSES.includes(supervisor.status)) {
+        throw new BadRequestException(
+          'An inactive staff member cannot be assigned as a supervisor',
+        );
       }
     }
 
