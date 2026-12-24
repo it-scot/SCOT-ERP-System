@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Fingerprint,
   LifeBuoy,
+  Inbox,
   Palmtree,
   ScrollText,
   UserPlus,
@@ -51,6 +52,14 @@ const TILES: Array<{
     icon: Users,
     iconClass: "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
     wash: "from-blue-500/10",
+  },
+  {
+    href: "/requests",
+    title: "Requests",
+    text: "Letter requests grouped by employee",
+    icon: Inbox,
+    iconClass: "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+    wash: "from-amber-500/10",
   },
   {
     href: "/attendance",

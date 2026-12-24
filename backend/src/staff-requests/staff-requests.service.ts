@@ -23,8 +23,10 @@ import {
   StaffRequestType,
 } from '@prisma/client';
 import { formatPersonName, personNameSelect } from '../common/person-name';
+import { assertUpload } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import {
   ConfirmAssetHandoverDto,
   HandoverActionDto,
@@ -32,6 +34,7 @@ import {
 import { CreateHrMeetingDto } from './dto/create-hr-meeting.dto';
 import { CreateResignationDto } from './dto/create-resignation.dto';
 import { CreateStaffRequestDto } from './dto/create-staff-request.dto';
+import { UploadStaffRequestDocumentDto } from './dto/upload-staff-request-document.dto';
 import { WithdrawResignationDto } from './dto/withdraw-resignation.dto';
 import {
   BOARDROOM_NAME,
@@ -78,6 +81,14 @@ const employeeSelect = {
   workSchedules: { select: { dayOfWeek: true, isWorking: true } },
 } satisfies Prisma.UserSelect;
 
+const staffRequestDocumentMeta = {
+  id: true,
+  requestId: true,
+  userId: true,
+  fileName: true,
+  createdAt: true,
+} satisfies Prisma.StaffRequestDocumentSelect;
+
 const resignationListInclude = {
   user: { select: employeeSelect },
   handoverItems: { orderBy: { assetCode: 'asc' as const } },
@@ -96,6 +107,7 @@ export class StaffRequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async eligibility(userId: string) {
@@ -129,6 +141,10 @@ export class StaffRequestsService {
           additionalInfo: true,
           status: true,
           createdAt: true,
+          documents: {
+            select: staffRequestDocumentMeta,
+            orderBy: { createdAt: 'desc' },
+          },
         },
         orderBy: { createdAt: 'desc' },
         take: 50,
@@ -183,7 +199,7 @@ export class StaffRequestsService {
     if (actor.role !== Role.HR && actorRole !== Role.HR) {
       throw new ForbiddenException('Only HR can review staff letter requests');
     }
-    return this.prisma.staffRequest.findMany({
+    const rows = await this.prisma.staffRequest.findMany({
       select: {
         id: true,
         userId: true,
@@ -195,10 +211,109 @@ export class StaffRequestsService {
         status: true,
         createdAt: true,
         user: { select: listPersonSelect },
+        documents: {
+          select: staffRequestDocumentMeta,
+          orderBy: { createdAt: 'desc' },
+        },
       },
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 200,
+    });
+    return groupStaffRequestsByEmployee(rows);
+  }
+
+  async uploadStaffRequestDocument(
+    id: string,
+    dto: UploadStaffRequestDocumentDto,
+  ) {
+    const actor = await this.requireActor(dto.actorUserId);
+    if (actor.role !== Role.HR && dto.actorRole !== Role.HR) {
+      throw new ForbiddenException('Only HR can upload request documents');
+    }
+    const request = await this.prisma.staffRequest.findUnique({
+      where: { id },
+      select: { id: true, userId: true, type: true, subject: true, status: true },
+    });
+    if (!request) throw new NotFoundException('Request not found');
+
+    const limits = await this.settings.get();
+    const fileUrl = dto.fileUrl.trim();
+    const fileName = dto.fileName.trim();
+    await assertUpload({
+      kind: 'document',
+      fileName,
+      dataUrl: fileUrl,
+      maxSizeMB: limits.maxDocumentSizeMB,
+    });
+
+    const created = await this.prisma.staffRequestDocument.create({
+      data: {
+        requestId: request.id,
+        userId: request.userId,
+        uploadedById: actor.id,
+        fileName,
+        fileUrl,
+      },
+      select: staffRequestDocumentMeta,
+    });
+
+    await this.notifications.create({
+      userId: request.userId,
+      type: NotificationType.STAFF_REQUEST_COMPLETED,
+      title: 'Request document ready',
+      message: `HR uploaded ${fileName} for your ${labelRequestType(request.type)} request.`,
+      staffRequestId: request.id,
+    });
+    return created;
+  }
+
+  async listStaffRequestFiles(
+    actorUserId: string,
+    actorRole: Role | undefined,
+    userId?: string,
+  ) {
+    const actor = await this.requireActor(actorUserId);
+    const targetUserId = userId?.trim() || actorUserId;
+    const role = actorRole ?? actor.role;
+    if (targetUserId !== actor.id && role !== Role.HR && actor.role !== Role.HR) {
+      throw new ForbiddenException('You can only view your own request documents');
+    }
+    return this.prisma.staffRequestDocument.findMany({
+      where: { userId: targetUserId },
+      select: {
+        ...staffRequestDocumentMeta,
+        request: {
+          select: {
+            id: true,
+            type: true,
+            subject: true,
+            status: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
       take: 100,
     });
+  }
+
+  async getStaffRequestFile(id: string, actorUserId: string, actorRole?: Role) {
+    const actor = await this.requireActor(actorUserId);
+    const file = await this.prisma.staffRequestDocument.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        fileName: true,
+        fileUrl: true,
+      },
+    });
+    if (!file) throw new NotFoundException('Document not found');
+    const role = actorRole ?? actor.role;
+    if (file.userId !== actor.id && role !== Role.HR && actor.role !== Role.HR) {
+      throw new ForbiddenException('You cannot download this document');
+    }
+    return file;
   }
 
   async completeStaffRequest(id: string, actorUserId: string) {
@@ -1384,4 +1499,29 @@ function labelRequestType(type: StaffRequestType) {
   if (type === StaffRequestType.SALARY_CONFIRMATION)
     return 'salary confirmation';
   return 'custom';
+}
+
+function groupStaffRequestsByEmployee<
+  T extends {
+    userId: string;
+    user: Prisma.UserGetPayload<{ select: typeof listPersonSelect }>;
+  },
+>(rows: T[]) {
+  const groups = new Map<
+    string,
+    {
+      user: T['user'];
+      requests: Array<Omit<T, 'user'>>;
+    }
+  >();
+  for (const row of rows) {
+    const { user, ...request } = row;
+    const existing = groups.get(row.userId);
+    if (existing) {
+      existing.requests.push(request);
+      continue;
+    }
+    groups.set(row.userId, { user, requests: [request] });
+  }
+  return [...groups.values()];
 }

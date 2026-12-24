@@ -39,6 +39,22 @@ describe('staff request query shape', () => {
     expect(source).toContain('include: resignationDetailInclude');
   });
 
+  it('lists HR request documents without file blobs', () => {
+    const inbox = source.slice(
+      source.indexOf('async listStaffRequests'),
+      source.indexOf('async uploadStaffRequestDocument'),
+    );
+    const files = source.slice(
+      source.indexOf('async listStaffRequestFiles'),
+      source.indexOf('async getStaffRequestFile'),
+    );
+    expect(inbox).toContain('staffRequestDocumentMeta');
+    expect(inbox).not.toContain('fileUrl: true');
+    expect(files).toContain('staffRequestDocumentMeta');
+    expect(files).not.toContain('fileUrl: true');
+    expect(source).toContain('groupStaffRequestsByEmployee');
+  });
+
   it('returns assigned assets with one batched write during handover', () => {
     const handover = source.slice(
       source.indexOf('private async confirmAssetHandover'),

@@ -19,6 +19,24 @@ export type ResignationStatus =
   | "RESIGNED";
 export type HandoverStageStatus = "PENDING" | "INITIATED" | "COMPLETED";
 
+export type StaffRequestDocumentMeta = {
+  id: string;
+  requestId: string;
+  userId: string;
+  fileName: string;
+  createdAt: string;
+};
+
+export type StaffRequestFile = StaffRequestDocumentMeta & {
+  request: {
+    id: string;
+    type: StaffRequestType;
+    subject: string;
+    status: StaffRequestStatus;
+    createdAt: string;
+  };
+};
+
 export type StaffRequestRecord = {
   id: string;
   userId: string;
@@ -30,6 +48,12 @@ export type StaffRequestRecord = {
   status: StaffRequestStatus;
   createdAt: string;
   user?: ResignationPerson;
+  documents?: StaffRequestDocumentMeta[];
+};
+
+export type StaffRequestInboxGroup = {
+  user: ResignationPerson;
+  requests: StaffRequestRecord[];
 };
 
 export type ResignationPerson = {
@@ -153,7 +177,33 @@ export function createStaffRequest(body: {
 }
 
 export function fetchStaffRequestInbox(actorUserId: string, actorRole: Role) {
-  return apiGet<StaffRequestRecord[]>("/staff-requests/inbox", { actorUserId, actorRole });
+  return apiGet<StaffRequestInboxGroup[]>("/staff-requests/inbox", { actorUserId, actorRole });
+}
+
+export function fetchStaffRequestFiles(
+  actorUserId: string,
+  actorRole: Role,
+  userId?: string,
+) {
+  return apiGet<StaffRequestFile[]>("/staff-requests/files", {
+    actorUserId,
+    actorRole,
+    ...(userId ? { userId } : {}),
+  });
+}
+
+export function fetchStaffRequestFile(id: string, actorUserId: string, actorRole: Role) {
+  return apiGet<StaffRequestDocumentMeta & { fileUrl: string }>(
+    `/staff-requests/files/${id}`,
+    { actorUserId, actorRole },
+  );
+}
+
+export function uploadStaffRequestDocument(
+  id: string,
+  body: { actorUserId: string; actorRole: Role; fileUrl: string; fileName: string },
+) {
+  return apiPost<StaffRequestDocumentMeta>(`/staff-requests/${id}/documents`, body);
 }
 
 export function completeStaffRequest(id: string, actorUserId: string, actorRole: Role) {

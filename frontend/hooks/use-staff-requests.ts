@@ -12,9 +12,12 @@ import {
   fetchHandoverAssets,
   fetchMyRequests,
   fetchResignations,
+  fetchStaffRequestFile,
+  fetchStaffRequestFiles,
   fetchStaffRequestInbox,
   initiateWorkHandover,
   submitResignation,
+  uploadStaffRequestDocument,
   withdrawResignation,
   type StaffRequestType,
 } from "@/lib/staff-requests";
@@ -26,6 +29,7 @@ export const staffRequestKeys = {
   eligibility: (userId: string) => ["staff-requests", "eligibility", userId] as const,
   mine: (userId: string) => ["staff-requests", "mine", userId] as const,
   inbox: (userId: string) => ["staff-requests", "inbox", userId] as const,
+  files: (userId: string) => ["staff-requests", "files", userId] as const,
   resignations: (userId: string, role: string) =>
     ["staff-requests", "resignations", userId, role] as const,
   assets: (id: string, kind: string) => ["staff-requests", "assets", id, kind] as const,
@@ -108,6 +112,44 @@ export function useCreateStaffRequest() {
     },
     onError: fail,
   });
+}
+
+export function useStaffRequestFiles(
+  userId: string | null,
+  actorId: string | null,
+  actorRole: Role | null,
+) {
+  return useQuery({
+    queryKey: staffRequestKeys.files(userId ?? ""),
+    queryFn: () => fetchStaffRequestFiles(actorId!, actorRole!, userId!),
+    enabled: Boolean(userId) && Boolean(actorId) && Boolean(actorRole),
+  });
+}
+
+export function useUploadStaffRequestDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      id: string;
+      actorUserId: string;
+      actorRole: Role;
+      fileUrl: string;
+      fileName: string;
+    }) => uploadStaffRequestDocument(input.id, input),
+    onSuccess: () => {
+      toast.success("Document uploaded");
+      invalidate(queryClient);
+    },
+    onError: fail,
+  });
+}
+
+export async function downloadStaffRequestFile(
+  id: string,
+  actorUserId: string,
+  actorRole: Role,
+) {
+  return fetchStaffRequestFile(id, actorUserId, actorRole);
 }
 
 export function useCompleteStaffRequest() {

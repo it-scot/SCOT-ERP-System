@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { formatProfileDate, type UserDetail } from "@/lib/users";
 import { useSettings } from "@/hooks/use-settings";
 import { OnboardingDocuments } from "@/components/erp/profile/OnboardingDocuments";
+import { RequestDocuments } from "@/components/erp/profile/RequestDocuments";
 import { SalarySlips } from "@/components/erp/profile/SalarySlips";
 
 export function ProfileFiles({
@@ -121,6 +122,7 @@ export function ProfileFiles({
         </div>
       )}
       <OnboardingDocuments documents={user.employeeDocuments} />
+      <RequestDocuments userId={user.id} actorId={user.id} actorRole={user.role} />
     </motion.section>
     <SalarySlips user={user} actorId={user.id} actorRole={user.role} />
     </div>

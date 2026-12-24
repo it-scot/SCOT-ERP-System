@@ -13,6 +13,8 @@ import { AssetCategory } from '@prisma/client';
 import { ActorQueryDto } from './dto/actor-query.dto';
 import { CalendarQueryDto } from './dto/calendar-query.dto';
 import { CompleteStaffRequestDto } from './dto/complete-staff-request.dto';
+import { StaffRequestFilesQueryDto } from './dto/staff-request-files-query.dto';
+import { UploadStaffRequestDocumentDto } from './dto/upload-staff-request-document.dto';
 import {
   ConfirmAssetHandoverDto,
   HandoverActionDto,
@@ -51,9 +53,36 @@ export class StaffRequestsController {
     );
   }
 
+  @Get('files')
+  files(@Query() query: StaffRequestFilesQueryDto) {
+    return this.staffRequests.listStaffRequestFiles(
+      query.actorUserId,
+      query.actorRole,
+      query.userId,
+    );
+  }
+
+  @Get('files/:id')
+  file(@Param('id') id: string, @Query() query: ActorQueryDto) {
+    return this.staffRequests.getStaffRequestFile(
+      id,
+      query.actorUserId,
+      query.actorRole,
+    );
+  }
+
   @Patch(':id/complete')
   complete(@Param('id') id: string, @Body() dto: CompleteStaffRequestDto) {
     return this.staffRequests.completeStaffRequest(id, dto.actorUserId);
+  }
+
+  @Post(':id/documents')
+  @HttpCode(HttpStatus.CREATED)
+  uploadDocument(
+    @Param('id') id: string,
+    @Body() dto: UploadStaffRequestDocumentDto,
+  ) {
+    return this.staffRequests.uploadStaffRequestDocument(id, dto);
   }
 
   @Post('hr-meeting')

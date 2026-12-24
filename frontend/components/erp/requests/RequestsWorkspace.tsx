@@ -12,6 +12,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { HrStaffRequestInbox } from "@/components/erp/requests/HrStaffRequestInbox";
 import { ResignationProgress } from "@/components/erp/requests/ResignationProgress";
 import { WriteButton } from "@/components/erp/WriteButton";
 import {
@@ -27,7 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
-  useCompleteStaffRequest,
+  downloadStaffRequestFile,
   useConfirmHandover,
   useCreateHrMeeting,
   useCreateStaffRequest,
@@ -35,10 +36,10 @@ import {
   useHandoverAssets,
   useMyRequests,
   useResignations,
-  useStaffRequestInbox,
   useSubmitResignation,
   useWorkHandover,
 } from "@/hooks/use-staff-requests";
+import { downloadFromUrl } from "@/lib/profile";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import {
   REQUEST_TYPE_LABELS,
@@ -46,7 +47,6 @@ import {
   type ResignationRecord,
   type StaffRequestType,
 } from "@/lib/staff-requests";
-import { formatStaffCardName } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
 const LETTER_TYPES: Array<{
@@ -90,10 +90,8 @@ export function RequestsWorkspace() {
 
   const eligibility = useEligibility(isStaff ? userId : null);
   const mine = useMyRequests(isStaff ? userId : null);
-  const inbox = useStaffRequestInbox(userId, role);
   const resignations = useResignations(userId, role);
   const createRequest = useCreateStaffRequest();
-  const completeRequest = useCompleteStaffRequest();
   const meeting = useCreateHrMeeting();
   const resign = useSubmitResignation();
   const work = useWorkHandover();
@@ -142,7 +140,9 @@ export function RequestsWorkspace() {
     <div className="space-y-6">
       <PageHeader eyebrow="People" title="Requests">
         <p className="max-w-xl font-sans text-xs text-slate-500 dark:text-slate-400">
-          Submit employment letters, meet HR, or follow a resignation through offboarding.
+          {view === "HR"
+            ? "Review letter requests grouped by employee, upload the completed file, and follow offboarding."
+            : "Submit employment letters, meet HR, or follow a resignation through offboarding."}
         </p>
       </PageHeader>
 
@@ -229,16 +229,57 @@ export function RequestsWorkspace() {
             ) : (
               <ul className="mt-3 divide-y divide-slate-200/80 dark:divide-border">
                 {mine.data?.requests.map((row) => (
-                  <li key={row.id} className="flex items-center justify-between gap-3 py-2.5">
-                    <div>
-                      <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                        {REQUEST_TYPE_LABELS[row.type]}
-                      </p>
-                      <p className="font-sans text-xs text-slate-500">{row.subject}</p>
+                  <li key={row.id} className="space-y-2 py-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                          {REQUEST_TYPE_LABELS[row.type]}
+                        </p>
+                        <p className="font-sans text-xs text-slate-500">{row.subject}</p>
+                      </div>
+                      <span
+                        className={
+                          row.status === "COMPLETED"
+                            ? "rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+                            : "rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                        }
+                      >
+                        {row.status === "COMPLETED" ? "Completed" : "Pending"}
+                      </span>
                     </div>
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                      {row.status === "COMPLETED" ? "Completed" : "Pending"}
-                    </span>
+                    {(row.documents?.length ?? 0) > 0 ? (
+                      <ul className="space-y-1">
+                        {row.documents?.map((file) => (
+                          <li key={file.id}>
+                            <button
+                              type="button"
+                              className="font-sans text-xs font-medium text-[#224c94] underline-offset-2 hover:underline dark:text-primary"
+                              onClick={() => {
+                                void (async () => {
+                                  try {
+                                    const downloaded = await downloadStaffRequestFile(
+                                      file.id,
+                                      userId,
+                                      role,
+                                    );
+                                    downloadFromUrl(downloaded.fileUrl, downloaded.fileName);
+                                    toast.success("Download started");
+                                  } catch (error) {
+                                    toast.error(
+                                      error instanceof Error
+                                        ? error.message
+                                        : "Could not download document",
+                                    );
+                                  }
+                                })();
+                              }}
+                            >
+                              Download {file.fileName}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -247,54 +288,7 @@ export function RequestsWorkspace() {
         </>
       ) : null}
 
-      {view === "HR" ? (
-        <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 dark:border-border dark:bg-card/90">
-          <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-            Letter request inbox
-          </h2>
-          {inbox.isLoading ? (
-            <div className="mt-3 h-20 animate-pulse rounded-xl bg-muted" />
-          ) : (inbox.data?.length ?? 0) === 0 ? (
-            <p className="mt-3 text-sm text-slate-500">No letter requests.</p>
-          ) : (
-            <ul className="mt-3 space-y-3">
-              {inbox.data?.map((row) => (
-                <li
-                  key={row.id}
-                  className="rounded-xl border border-slate-200/80 p-3 dark:border-border"
-                >
-                  <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {row.user ? formatStaffCardName(row.user) : "Staff"} · {REQUEST_TYPE_LABELS[row.type]}
-                  </p>
-                  <p className="font-sans text-xs text-slate-500">
-                    To {row.addressedTo} · {row.subject}
-                  </p>
-                  <p className="mt-1 font-sans text-sm text-slate-700 dark:text-slate-200">{row.purpose}</p>
-                  {row.status === "PENDING" ? (
-                    <WriteButton
-                      pending={completeRequest.isPending}
-                      className="btn-primary mt-3 h-9 rounded-lg px-3 text-xs font-medium"
-                      onClick={async () => {
-                        try {
-                          await completeRequest.mutateAsync({
-                            id: row.id,
-                            actorUserId: userId,
-                            actorRole: role,
-                          });
-                        } catch {
-                          // toast already shown
-                        }
-                      }}
-                    >
-                      Mark completed
-                    </WriteButton>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
+      {view === "HR" ? <HrStaffRequestInbox actorUserId={userId} actorRole={role} /> : null}
 
       {(view === "HOD" || view === "COO" || view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI") && (
         <section className="space-y-3">

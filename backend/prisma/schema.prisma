@@ -553,6 +553,8 @@ model User {
   reviewedAnnualLeaveSubmissions AnnualLeaveSubmission[] @relation("AnnualLeaveSubmissionReviewer")
   staffRequests                 StaffRequest[]        @relation("StaffRequestOwner")
   staffRequestsCompleted        StaffRequest[]        @relation("StaffRequestCompleter")
+  staffRequestDocuments         StaffRequestDocument[] @relation("StaffRequestDocumentOwner")
+  staffRequestDocumentsUploaded StaffRequestDocument[] @relation("StaffRequestDocumentUploader")
   resignationRequests           ResignationRequest[]  @relation("ResignationOwner")
   resignationWorkInitiated      ResignationRequest[]  @relation("ResignationWorkInitiator")
   resignationWorkCompleted      ResignationRequest[]  @relation("ResignationWorkCompleter")
@@ -1781,10 +1783,30 @@ model StaffRequest {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   notifications   Notification[]
+  documents       StaffRequestDocument[]
 
   @@index([userId, createdAt])
   @@index([status, type, createdAt])
   @@map("staff_requests")
+}
+
+/// Completed letter or file HR uploaded against one staff request.
+model StaffRequestDocument {
+  id           String       @id @default(cuid())
+  request      StaffRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId    String
+  user         User         @relation("StaffRequestDocumentOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  uploadedBy   User         @relation("StaffRequestDocumentUploader", fields: [uploadedById], references: [id])
+  uploadedById String
+  fileName     String
+  fileUrl      String       @db.Text
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([requestId, createdAt])
+  @@map("staff_request_documents")
 }
 
 /// One resignation / offboarding record shared by Employee, HOD, HR, Admin, and DI.
