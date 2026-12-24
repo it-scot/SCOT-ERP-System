@@ -11,7 +11,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -50,16 +50,22 @@ export function NewEmployeeWelcomeModal({
 }) {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  const userQuery = useUser(enabled && userId ? userId : null);
-  const user = userQuery.data;
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const alreadySeen = Boolean(
+    userId && (dismissedIds.includes(userId) || hasSeenWelcome(userId)),
+  );
+  const userQuery = useUser(enabled && userId && !alreadySeen ? userId : null);
+  const user = userQuery.data;
+
+  // Existing staff who were not onboarded via the portal never need to re-check on future loads.
+  useEffect(() => {
+    if (user?.id && !user.onboardingEnrolled) {
+      markWelcomeSeen(user.id);
+    }
+  }, [user]);
 
   const open = Boolean(
-    enabled &&
-      user?.id &&
-      user.onboardingEnrolled &&
-      !dismissedIds.includes(user.id) &&
-      !hasSeenWelcome(user.id),
+    enabled && user?.id && user.onboardingEnrolled && !alreadySeen,
   );
 
   if (!user || !user.onboardingEnrolled || !open) return null;
