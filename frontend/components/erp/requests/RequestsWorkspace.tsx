@@ -14,12 +14,14 @@ import {
   FileCheck2,
   FileText,
   Handshake,
+  HeartHandshake,
   Inbox,
   Loader2,
   Lock,
   LogOut,
   Paperclip,
   Search,
+  ShieldCheck,
   Sparkles,
   Stamp,
   X,
@@ -920,46 +922,135 @@ export function RequestsWorkspace() {
       </Dialog>
 
       <Dialog open={resignOpen} onOpenChange={setResignOpen}>
-        <DialogContent className={resignStep === "meeting" ? "sm:max-w-2xl" : "sm:max-w-lg"}>
+        <DialogContent
+          className={cn(
+            resignStep === "choice"
+              ? "overflow-hidden p-0 sm:max-w-xl"
+              : resignStep === "meeting"
+                ? "max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+                : "max-h-[90vh] overflow-y-auto sm:max-w-lg",
+          )}
+        >
           {resignStep === "choice" ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Before you resign</DialogTitle>
-                <DialogDescription>
-                  We truly value you as a member of our organization. Before proceeding with your
-                  resignation, we would like to understand your decision. Is there any concern or
-                  issue that we could help you resolve? We would appreciate the opportunity to
-                  discuss it with you.
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter className={modalSheetFooterClass}>
-                <WriteButton
-                  className="h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-medium dark:border-border sm:h-9 sm:w-auto"
-                  onClick={() => {
-                    setMeetingForm((current) => ({
-                      ...current,
-                      meetingDate: current.meetingDate || eligibility.data?.today || "",
-                    }));
-                    setResignStep("meeting");
-                  }}
-                >
-                  Meet with HR Manager
-                </WriteButton>
-                <WriteButton
-                  className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
-                  onClick={() => {
-                    setResignForm((current) => ({
-                      ...current,
-                      lastWorkingDay: eligibility.data?.earliestLastWorkingDay ?? "",
-                      handoverDate: eligibility.data?.earliestLastWorkingDay ?? "",
-                    }));
-                    setResignStep("form");
-                  }}
-                >
-                  Proceed with resignation
-                </WriteButton>
-              </DialogFooter>
-            </>
+            <div>
+              {/* Warm SCOT Branded Header */}
+              <div className="relative overflow-hidden bg-gradient-to-br from-[#071b3c] via-[#13326b] to-[#224c94] px-6 py-6 text-white">
+                <div className="flex items-start gap-4 pr-6">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/12 text-[#f4b700] ring-1 ring-white/20 backdrop-blur-sm">
+                    <HeartHandshake className="size-6" />
+                  </span>
+                  <div>
+                    <p className="text-[11px] font-semibold tracking-[0.16em] text-[#f4b700] uppercase">
+                      SCOT Campus · People Care
+                    </p>
+                    <DialogTitle className="mt-1 font-sans text-xl font-bold text-white">
+                      Before you resign
+                    </DialogTitle>
+                    <DialogDescription className="mt-2 font-sans text-xs leading-relaxed text-blue-100 sm:text-sm">
+                      We truly value you as a member of our organization. Before proceeding with
+                      your resignation, we would like to understand your decision. Is there any
+                      concern or issue that we could help you resolve? We would appreciate the
+                      opportunity to discuss it with you.
+                    </DialogDescription>
+                  </div>
+                </div>
+              </div>
+
+              {/* Body & Action Choices */}
+              <div className="space-y-4 p-6">
+                <div className="grid gap-2 rounded-xl border border-slate-200/80 bg-muted/35 p-3 text-[11px] text-slate-600 sm:grid-cols-3 dark:border-border dark:text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 shrink-0 text-steel dark:text-primary" />
+                    <span>Confidential HR chat</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Clock3 className="size-4 shrink-0 text-steel dark:text-primary" />
+                    <span>5-day withdrawal window</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="size-4 shrink-0 text-steel dark:text-primary" />
+                    <span>
+                      Earliest exit:{" "}
+                      <strong className="text-slate-800 dark:text-slate-100">
+                        {eligibility.data?.earliestLastWorkingDay ?? "1 month"}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMeetingForm((current) => ({
+                        ...current,
+                        meetingDate: current.meetingDate || eligibility.data?.today || "",
+                      }));
+                      setResignStep("meeting");
+                    }}
+                    className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl border-2 border-navy/80 bg-navy/[0.04] p-4 text-left shadow-xs transition-all hover:border-navy hover:bg-navy/[0.08] hover:shadow-md dark:border-gold/70 dark:bg-gold/10 dark:hover:border-gold dark:hover:bg-gold/15"
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-navy text-white shadow-sm dark:bg-gold dark:text-navy">
+                        <CalendarClock className="size-5" />
+                      </span>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                            Meet with HR Manager
+                          </span>
+                          <span className="rounded-full bg-gold/30 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-900 uppercase dark:bg-gold/25 dark:text-gold">
+                            Recommended
+                          </span>
+                        </div>
+                        <p className="mt-1 font-sans text-xs text-slate-600 dark:text-slate-300">
+                          Book a private Boardroom meeting to talk through your concerns or explore solutions first.
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="size-4 shrink-0 text-navy transition-transform group-hover:translate-x-0.5 dark:text-gold" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResignForm((current) => ({
+                        ...current,
+                        lastWorkingDay: eligibility.data?.earliestLastWorkingDay ?? "",
+                        handoverDate: eligibility.data?.earliestLastWorkingDay ?? "",
+                      }));
+                      setResignStep("form");
+                    }}
+                    className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl border border-rose-200/90 bg-white p-4 text-left transition-all hover:border-rose-300 hover:bg-rose-50/50 dark:border-rose-900/60 dark:bg-card dark:hover:border-rose-800 dark:hover:bg-rose-950/25"
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                        <LogOut className="size-5" />
+                      </span>
+                      <div>
+                        <span className="block font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                          Proceed with resignation
+                        </span>
+                        <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+                          Continue to the formal resignation &amp; asset handover form.
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="size-4 shrink-0 text-rose-500 transition-transform group-hover:translate-x-0.5" />
+                  </button>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setResignOpen(false)}
+                    className="btn-outline h-9 cursor-pointer rounded-lg px-4 text-xs font-medium"
+                  >
+                    Cancel &amp; stay
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : null}
 
           {resignStep === "meeting" ? (
@@ -976,7 +1067,14 @@ export function RequestsWorkspace() {
                 form={meetingForm}
                 onChange={setMeetingForm}
               />
-              <DialogFooter className={modalSheetFooterClass}>
+              <DialogFooter className={cn(modalSheetFooterClass, "sm:justify-between")}>
+                <button
+                  type="button"
+                  onClick={() => setResignStep("choice")}
+                  className="btn-outline h-10 w-full cursor-pointer rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto sm:rounded-lg"
+                >
+                  Back
+                </button>
                 <WriteButton
                   pending={meeting.isPending}
                   disabled={
@@ -1062,7 +1160,14 @@ export function RequestsWorkspace() {
                   </select>
                 </Field>
               </div>
-              <DialogFooter className={modalSheetFooterClass}>
+              <DialogFooter className={cn(modalSheetFooterClass, "sm:justify-between")}>
+                <button
+                  type="button"
+                  onClick={() => setResignStep("choice")}
+                  className="btn-outline h-10 w-full cursor-pointer rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto sm:rounded-lg"
+                >
+                  Back
+                </button>
                 <WriteButton
                   pending={resign.isPending}
                   className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
