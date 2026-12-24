@@ -49,6 +49,8 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - name: Validate & generate Prisma schema
+        env:
+          DATABASE_URL: postgresql://ci:password@127.0.0.1:5432/ci?schema=public
         run: |
           npx prisma validate
           npx prisma generate

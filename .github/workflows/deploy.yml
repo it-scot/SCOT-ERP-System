@@ -106,14 +106,14 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.target_sha }}
 
-      - name: Require public API URL variable
+      - name: Resolve public API URL
+        id: api
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
         run: |
-          if [ -z "$NEXT_PUBLIC_API_URL" ]; then
-            echo "::error::Add repository variable NEXT_PUBLIC_API_URL (for example http://35.244.59.111/api)"
-            exit 1
-          fi
+          api_url="${NEXT_PUBLIC_API_URL:-http://35.244.59.111/api}"
+          echo "url=${api_url}" >> "$GITHUB_OUTPUT"
+          echo "Using NEXT_PUBLIC_API_URL=${api_url}"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -149,7 +149,7 @@ jobs:
             org.opencontainers.image.revision=${{ needs.prepare.outputs.target_sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
-            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_API_URL=${{ steps.api.outputs.url }}
             NEXT_PUBLIC_INTERNAL_API_SECRET=${{ secrets.INTERNAL_API_SECRET }}
           cache-from: type=gha,scope=frontend-prod
           cache-to: type=gha,scope=frontend-prod,mode=max
