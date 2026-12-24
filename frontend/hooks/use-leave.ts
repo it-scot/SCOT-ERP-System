@@ -290,8 +290,8 @@ export function useMyLeaveRequests(userId: string | null, year?: number) {
     queryKey: leaveKeys.mine(userId ?? "", year),
     queryFn: () => fetchMyLeaveRequests(userId!, year),
     enabled: Boolean(userId),
-    staleTime: 0,
-    refetchInterval: 25_000,
+    staleTime: 20_000,
+    refetchInterval: 120_000,
   });
 }
 
@@ -300,13 +300,13 @@ export function useLeaveRequest(id: string | null, userId: string | null) {
     queryKey: leaveKeys.detail(id ?? "", userId ?? ""),
     queryFn: () => fetchLeaveRequest(id!, userId!),
     enabled: Boolean(id && userId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       return status === "PENDING_SUPERVISOR" ||
         status === "PENDING_HOD" ||
         status === "PENDING_HR"
-        ? 20_000
+        ? 120_000
         : false;
     },
   });
@@ -337,9 +337,9 @@ export function useHodPendingLeaves(
     queryKey: leaveKeys.pendingHod(hodUserId ?? ""),
     queryFn: () => fetchHodPendingLeaves(hodUserId!),
     enabled: Boolean(hodUserId),
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime ?? 20_000,
     refetchInterval:
-      options?.refetchInterval !== undefined ? options.refetchInterval : 25_000,
+      options?.refetchInterval !== undefined ? options.refetchInterval : 120_000,
   });
 }
 
@@ -351,8 +351,8 @@ export function useHrPendingLeaves(
     queryKey: leaveKeys.pendingHr(actorUserId ?? "", filters?.departmentId, filters?.type),
     queryFn: () => fetchHrPendingLeaves(actorUserId!, filters),
     enabled: Boolean(actorUserId),
-    staleTime: 0,
-    refetchInterval: 25_000,
+    staleTime: 20_000,
+    refetchInterval: 120_000,
   });
 }
 

@@ -22,7 +22,7 @@ import {
   type UpdateTaskPayload,
 } from "@/lib/tasks";
 
-export const TASK_POLL_MS = 25_000;
+export const TASK_POLL_MS = 120_000;
 
 export const taskKeys = {
   all: ["tasks"] as const,
@@ -70,7 +70,7 @@ export function useMyTasks(userId: string | null, filters?: TaskFilters) {
     queryKey: taskKeys.mine(userId ?? "", filters),
     queryFn: () => fetchMyTasks(userId!, filters),
     enabled: Boolean(userId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: TASK_POLL_MS,
   });
 }
@@ -80,7 +80,7 @@ export function useTeamTasks(hodUserId: string | null, filters?: TaskFilters) {
     queryKey: taskKeys.team(hodUserId ?? "", filters),
     queryFn: () => fetchTeamTasks(hodUserId!, filters),
     enabled: Boolean(hodUserId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: TASK_POLL_MS,
   });
 }
@@ -90,7 +90,7 @@ export function useTaskSummary(hodUserId: string | null, year?: number, month?: 
     queryKey: taskKeys.summary(hodUserId ?? "", year, month),
     queryFn: () => fetchTaskSummary(hodUserId!, year, month),
     enabled: Boolean(hodUserId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: TASK_POLL_MS,
   });
 }
@@ -100,7 +100,7 @@ export function useTask(id: string | null, actorUserId: string | null) {
     queryKey: taskKeys.detail(id ?? "", actorUserId ?? ""),
     queryFn: () => fetchTask(id!, actorUserId!),
     enabled: Boolean(id && actorUserId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: TASK_POLL_MS,
   });
 }

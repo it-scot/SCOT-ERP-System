@@ -39,6 +39,26 @@ const INACTIVE_STATUSES = new Set<EmploymentStatus>([
   EmploymentStatus.TERMINATED,
   EmploymentStatus.DISMISSED,
 ]);
+const ACTOR_CACHE_TTL_MS = 30_000;
+const ACTOR_CACHE_MAX_ENTRIES = 500;
+const actorCacheByPrisma = new WeakMap<
+  object,
+  Map<string, { actor: VerifiedActor; expiresAt: number }>
+>();
+
+function getActorCache(prisma: object) {
+  let cache = actorCacheByPrisma.get(prisma);
+  if (!cache) {
+    cache = new Map();
+    actorCacheByPrisma.set(prisma, cache);
+  }
+  return cache;
+}
+
+/** Evict a user from the short-lived actor guard cache when role/status changes. */
+export function invalidateActorGuardCache(prisma: object, userId: string) {
+  actorCacheByPrisma.get(prisma)?.delete(userId);
+}
 
 export function verifySharedSecretHeader(provided: string | undefined): void {
   let expected: string | null = null;
@@ -93,11 +113,26 @@ export class InternalAccessGuard implements CanActivate {
       throw new UnauthorizedException('Missing actor identity header');
     }
 
-    const actor = await this.prisma.user.findUnique({
-      where: { id: actorUserId },
-      select: { id: true, role: true, status: true },
-    });
+    const cache = getActorCache(this.prisma);
+    const now = Date.now();
+    const cached = cache.get(actorUserId);
+    let actor: VerifiedActor | null =
+      cached && cached.expiresAt > now ? cached.actor : null;
+
+    if (!actor) {
+      actor = await this.prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: { id: true, role: true, status: true },
+      });
+      if (actor && !INACTIVE_STATUSES.has(actor.status)) {
+        if (cache.size >= ACTOR_CACHE_MAX_ENTRIES) {
+          cache.clear();
+        }
+        cache.set(actorUserId, { actor, expiresAt: now + ACTOR_CACHE_TTL_MS });
+      }
+    }
     if (!actor || INACTIVE_STATUSES.has(actor.status)) {
+      cache.delete(actorUserId);
       throw new UnauthorizedException('Invalid or inactive actor');
     }
 

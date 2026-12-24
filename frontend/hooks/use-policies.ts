@@ -62,7 +62,7 @@ export function usePolicies(
         typeId: filters?.typeId,
       }),
     enabled: Boolean(actorUserId && actorRole),
-    refetchInterval: 30_000,
+    staleTime: 60_000,
   });
 }
 
@@ -89,7 +89,7 @@ export function usePoliciesPage(
         limit: filters.limit,
       }),
     enabled: Boolean(actorUserId && actorRole),
-    refetchInterval: 30_000,
+    staleTime: 60_000,
     placeholderData: (previous) => previous,
   });
 }
@@ -102,7 +102,7 @@ export function usePendingPolicies(
     queryKey: policyKeys.pending(actorUserId ?? ""),
     queryFn: () => fetchPendingPolicies(actorUserId!, actorRole!),
     enabled: Boolean(actorUserId && actorRole === "COO"),
-    refetchInterval: 30_000,
+    staleTime: 60_000,
   });
 }
 

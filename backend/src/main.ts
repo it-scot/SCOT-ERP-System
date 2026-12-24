@@ -23,6 +23,12 @@ async function bootstrap() {
     logger: nestLogLevels(env.logLevel),
   });
 
+  // Trust Caddy reverse proxy so req.ip reflects the real client IP (not Caddy's Docker bridge IP).
+  const httpApp = app.getHttpAdapter().getInstance() as {
+    set?: (name: string, value: unknown) => void;
+  };
+  httpApp.set?.('trust proxy', 1);
+
   app.useWebSocketAdapter(new IoAdapter(app));
   app.use(
     helmet({
@@ -67,7 +73,13 @@ async function bootstrap() {
   );
 
   app.enableShutdownHooks();
-  await app.listen(env.port, '0.0.0.0');
+  const server = (await app.listen(env.port, '0.0.0.0')) as {
+    keepAliveTimeout?: number;
+    headersTimeout?: number;
+  };
+  // Keep Node keep-alive timeout above Caddy's 60s upstream idle timeout to prevent 502 races under burst load.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   logger.log(`API listening on port ${env.port}`);
 }
 

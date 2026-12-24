@@ -7,16 +7,24 @@ type PgPoolConfig = {
   max?: number;
   idleTimeoutMillis?: number;
   connectionTimeoutMillis?: number;
+  statement_timeout?: number;
   ssl?: {
     rejectUnauthorized: boolean;
     ca?: string;
   };
 };
 
+function readPoolMax(fallback: number): number {
+  const raw = Number(process.env.DB_POOL_MAX);
+  if (Number.isInteger(raw) && raw >= 5 && raw <= 40) return raw;
+  return fallback;
+}
+
 const POOL_LIMITS = {
-  max: 15,
+  max: 25,
   idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 15_000,
+  statement_timeout: 15_000,
 } as const;
 
 type ParsedDatabaseUrl = {
@@ -158,6 +166,7 @@ export function pgPoolConfigForDatabase(
   return {
     ...base,
     database: trimmed,
+    max: 5,
   };
 }
 
@@ -180,6 +189,7 @@ export function pgPoolConfig(connectionString: string): PgPoolConfig {
     password: parsed.password,
     database: parsed.database,
     ...POOL_LIMITS,
+    max: readPoolMax(POOL_LIMITS.max),
   };
 
   const sslmode = parsed.sslmode;

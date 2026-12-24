@@ -49,6 +49,7 @@ import {
   isSystemAdminRole,
   SYSTEM_ADMIN_EMAILS,
 } from '../common/system-admins';
+import { invalidateActorGuardCache } from '../common/guards/internal-access.guard';
 import {
   normalizeStaffIdInput,
   staffIdMatchesStatus,
@@ -961,14 +962,19 @@ export class UserService {
           nextDepartmentId,
           id,
         );
-        updateDto.supervisorId = hodId ?? (departmentChanged ? null : undefined);
+        updateDto.supervisorId =
+          hodId ?? (departmentChanged ? null : undefined);
       }
     }
 
     const becomingExited =
       INACTIVE_EMPLOYMENT_STATUSES.includes(nextStatus) &&
       !INACTIVE_EMPLOYMENT_STATUSES.includes(existing.status);
-    if (becomingExited && updateDto.resignedAt === undefined && !existing.resignedAt) {
+    if (
+      becomingExited &&
+      updateDto.resignedAt === undefined &&
+      !existing.resignedAt
+    ) {
       updateDto.resignedAt = new Date().toISOString().slice(0, 10);
     }
 
@@ -978,6 +984,7 @@ export class UserService {
         data: this.toUpdateData(updateDto),
         select: detailSelect,
       });
+      invalidateActorGuardCache(this.prisma, id);
 
       // Keep Asset.currentDepartmentId aligned when a staff member changes department
       if (departmentChanged && updated.departmentId) {
@@ -1105,7 +1112,7 @@ export class UserService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const removed = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.user.update({
         where: { id },
         data: {
@@ -1121,6 +1128,8 @@ export class UserService {
       );
       return updated;
     });
+    invalidateActorGuardCache(this.prisma, id);
+    return removed;
   }
 
   /** Restore a soft-deleted staff member (HR / DI). Role limits still apply. */
@@ -1162,6 +1171,7 @@ export class UserService {
       },
       select: detailSelect,
     });
+    invalidateActorGuardCache(this.prisma, id);
 
     await this.leave.syncEntitlements(
       id,

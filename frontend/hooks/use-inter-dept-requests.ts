@@ -18,7 +18,7 @@ import {
 } from "@/lib/inter-dept-requests";
 import type { TaskAttachment } from "@/lib/tasks";
 
-export const INTER_DEPT_POLL_MS = 25_000;
+export const INTER_DEPT_POLL_MS = 120_000;
 
 export const interDeptKeys = {
   all: ["inter-dept-requests"] as const,
@@ -51,7 +51,7 @@ export function useOutgoingInterDeptRequests(hodUserId: string | null, status?: 
     queryKey: interDeptKeys.outgoing(hodUserId ?? "", status),
     queryFn: () => fetchOutgoingInterDeptRequests(hodUserId!, status),
     enabled: Boolean(hodUserId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: INTER_DEPT_POLL_MS,
   });
 }
@@ -61,7 +61,7 @@ export function useIncomingInterDeptRequests(hodUserId: string | null, status?: 
     queryKey: interDeptKeys.incoming(hodUserId ?? "", status),
     queryFn: () => fetchIncomingInterDeptRequests(hodUserId!, status),
     enabled: Boolean(hodUserId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: INTER_DEPT_POLL_MS,
   });
 }
@@ -71,7 +71,7 @@ export function useMyInterDeptAssignments(userId: string | null) {
     queryKey: interDeptKeys.mine(userId ?? ""),
     queryFn: () => fetchMyInterDeptAssignments(userId!),
     enabled: Boolean(userId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: INTER_DEPT_POLL_MS,
   });
 }
@@ -81,7 +81,7 @@ export function useInterDeptRequest(id: string | null, actorUserId: string | nul
     queryKey: interDeptKeys.detail(id ?? "", actorUserId ?? ""),
     queryFn: () => fetchInterDeptRequest(id!, actorUserId!),
     enabled: Boolean(id && actorUserId),
-    staleTime: 0,
+    staleTime: 20_000,
     refetchInterval: INTER_DEPT_POLL_MS,
   });
 }
