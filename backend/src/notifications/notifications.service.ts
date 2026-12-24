@@ -256,11 +256,14 @@ export class NotificationsService {
       resignationRequestId?: string | null;
     }>,
     db: NotificationClient = this.prisma,
+    options?: { skipEntityCheck?: boolean },
   ) {
     const pending = items.filter((item) => item.userId.trim());
     if (pending.length === 0) return [];
 
-    const kept = await this.keepLinkedNotifications(pending, db);
+    const kept = options?.skipEntityCheck
+      ? pending
+      : await this.keepLinkedNotifications(pending, db);
     if (kept.length === 0) return [];
 
     const rows = await db.notification.createManyAndReturn({

@@ -265,6 +265,19 @@ export function fetchOnboardingDetail(id: string, actorRole: Role, actorUserId: 
   return apiGet<OnboardingCandidate>(`/onboarding/${id}`, { actorRole, actorUserId });
 }
 
+export function fetchOnboardingDocument(
+  candidateId: string,
+  documentId: string,
+  actorRole: Role,
+  actorUserId: string,
+) {
+  return apiGet<OnboardingDocument & { fileUrl: string }>(
+    `/onboarding/${candidateId}/documents/${documentId}`,
+    { actorRole, actorUserId },
+    { actorUserId },
+  );
+}
+
 export function createOnboardingInvite(payload: {
   expectedName?: string;
   expectedEmail?: string;

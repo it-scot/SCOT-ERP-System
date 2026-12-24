@@ -83,18 +83,21 @@ export function HodRequirementsDialog({
   const isLate =
     kind === "it" ? Boolean(candidate?.hodItLate) : Boolean(candidate?.hodAdminLate);
 
-  const handleConfirmSubmit = () => {
+  const handleConfirmSubmit = async () => {
     if (selected.length === 0) {
       toast.error(
         `Select or add at least one ${kind === "it" ? "IT asset / software" : "Admin item"}`,
       );
       return;
     }
-    void onSubmit(selected).then(() => {
+    try {
+      await onSubmit(selected);
       setSelected([]);
       setCustomItems([]);
       setDraft("");
-    });
+    } catch {
+      // toast handled by mutation onError
+    }
   };
 
   const Icon = kind === "it" ? Laptop : Package;

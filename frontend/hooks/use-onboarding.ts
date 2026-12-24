@@ -36,8 +36,32 @@ export const onboardingKeys = {
   public: (token: string) => ["onboarding", "public", token] as const,
 };
 
-function invalidateOnboarding(queryClient: ReturnType<typeof useQueryClient>) {
-  void queryClient.invalidateQueries({ queryKey: onboardingKeys.all });
+function syncOnboardingCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  row: OnboardingCandidate,
+) {
+  queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+  queryClient.setQueriesData<OnboardingCandidate[]>(
+    { queryKey: ["onboarding", "list"] },
+    (current) => {
+      if (!current) return current;
+      const exists = current.some((item) => item.id === row.id);
+      return exists
+        ? current.map((item) => (item.id === row.id ? { ...item, ...row } : item))
+        : [row, ...current];
+    },
+  );
+}
+
+function removeOnboardingFromCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  id: string,
+) {
+  queryClient.removeQueries({ queryKey: onboardingKeys.detail(id), exact: true });
+  queryClient.setQueriesData<OnboardingCandidate[]>(
+    { queryKey: ["onboarding", "list"] },
+    (current) => (current ? current.filter((item) => item.id !== id) : current),
+  );
 }
 
 export function useOnboardingList(
@@ -74,8 +98,8 @@ export function useCreateOnboardingInvite() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: createOnboardingInvite,
-    onSuccess: () => {
-      invalidateOnboarding(queryClient);
+    onSuccess: (created: OnboardingCandidate) => {
+      syncOnboardingCache(queryClient, created);
       toast.success("Onboarding link created");
     },
     onError: (error) => {
@@ -110,8 +134,7 @@ export function useConfirmOnboarding() {
         actorUserId,
       }),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
-      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      syncOnboardingCache(queryClient, row);
       toast.success("Application confirmed and sent to department HOD");
     },
     onError: (error) => {
@@ -135,8 +158,7 @@ export function useSubmitHodItRequirements() {
       actorUserId: string;
     }) => submitHodItRequirements(id, { items, actorRole, actorUserId }),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
-      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      syncOnboardingCache(queryClient, row);
       toast.success("Required IT assets & software submitted to Digital Infrastructure");
     },
     onError: (error) => {
@@ -164,8 +186,7 @@ export function useSubmitHodAdminRequirements() {
       actorUserId: string;
     }) => submitHodAdminRequirements(id, { items, actorRole, actorUserId }),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
-      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      syncOnboardingCache(queryClient, row);
       toast.success("Required Admin items submitted to Admin & Logistics");
     },
     onError: (error) => {
@@ -190,8 +211,8 @@ export function useCancelOnboarding() {
       actorRole: Role;
       actorUserId: string;
     }) => cancelOnboarding(id, actorRole, actorUserId),
-    onSuccess: () => {
-      invalidateOnboarding(queryClient);
+    onSuccess: (row: OnboardingCandidate) => {
+      syncOnboardingCache(queryClient, row);
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
       toast.success("Invitation cancelled");
     },
@@ -213,8 +234,8 @@ export function useDeleteOnboarding() {
       actorRole: Role;
       actorUserId: string;
     }) => deleteOnboarding(id, actorRole, actorUserId),
-    onSuccess: () => {
-      invalidateOnboarding(queryClient);
+    onSuccess: (_result, variables) => {
+      removeOnboardingFromCache(queryClient, variables.id);
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
       void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
       toast.success("Onboarding record permanently deleted");
@@ -240,8 +261,7 @@ export function useUpdateOnboardingJoiningDate() {
       actorUserId: string;
     }) => updateOnboardingJoiningDate(id, joiningDate, actorRole, actorUserId),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
-      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      syncOnboardingCache(queryClient, row);
       toast.success("Joining date updated");
     },
     onError: (error) => {
@@ -278,9 +298,8 @@ export function useMarkOnboardingItReady() {
         actorUserId,
       }),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
+      syncOnboardingCache(queryClient, row);
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
-      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
       toast.success("IT assets & SCOT email marked ready — Admin notified");
     },
     onError: (error) => {
@@ -316,9 +335,8 @@ export function useMarkOnboardingAdminReady() {
         actorUserId,
       }),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
+      syncOnboardingCache(queryClient, row);
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
-      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
       toast.success("Admin assets marked ready — ready for joining date");
     },
     onError: (error) => {
@@ -341,8 +359,10 @@ export function useEnrollOnboarding() {
       id: string;
       payload: CreateStaffPayload & { actorUserId: string };
     }) => enrollOnboarding(id, payload),
-    onSuccess: () => {
-      invalidateOnboarding(queryClient);
+    onSuccess: (result) => {
+      if (result?.candidate) {
+        syncOnboardingCache(queryClient, result.candidate);
+      }
       void queryClient.invalidateQueries({ queryKey: userKeys.all });
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
       toast.success("Employee enrolled");
@@ -370,9 +390,8 @@ export function useAssignOnboardingAsset() {
       actorUserId: string;
     }) => assignOnboardingAsset(id, { assetId, notes, actorRole, actorUserId }),
     onSuccess: (row: OnboardingCandidate) => {
-      invalidateOnboarding(queryClient);
+      syncOnboardingCache(queryClient, row);
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
-      void queryClient.setQueryData(onboardingKeys.detail(row.id), row);
       toast.success("IT asset held for this joiner");
     },
     onError: (error) => {
@@ -395,8 +414,8 @@ export function useReleaseOnboardingAsset() {
       actorRole: Role;
       actorUserId: string;
     }) => releaseOnboardingAsset(id, holdId, actorRole, actorUserId),
-    onSuccess: () => {
-      invalidateOnboarding(queryClient);
+    onSuccess: (row: OnboardingCandidate) => {
+      syncOnboardingCache(queryClient, row);
       void queryClient.invalidateQueries({ queryKey: assetKeys.all });
       toast.success("Asset hold released");
     },

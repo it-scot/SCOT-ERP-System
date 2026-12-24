@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -29,7 +30,9 @@ export function useSubmitGuard(externalPending = false): SubmitGuard {
   const lockUntil = useRef(0);
   const busyRef = useRef(false);
   const externalRef = useRef(externalPending);
-  externalRef.current = externalPending;
+  useEffect(() => {
+    externalRef.current = externalPending;
+  }, [externalPending]);
   const [localPending, setLocalPending] = useState(false);
 
   const run = useCallback(async (action: () => Promise<unknown> | unknown) => {
@@ -46,10 +49,6 @@ export function useSubmitGuard(externalPending = false): SubmitGuard {
     } catch {
       // Mutations toast from onError. Callers that catch keep the screen open.
     } finally {
-      const remaining = lockUntil.current - Date.now();
-      if (remaining > 0) {
-        await new Promise((resolve) => setTimeout(resolve, remaining));
-      }
       busyRef.current = false;
       setLocalPending(false);
     }

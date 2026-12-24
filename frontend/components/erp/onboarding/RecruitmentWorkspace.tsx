@@ -18,6 +18,7 @@ import {
   Landmark,
   Laptop,
   Link2,
+  Loader2,
   Lock,
   LogOut,
   Mail,
@@ -29,11 +30,11 @@ import {
   UserRound,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
-import { WriteButton, useSubmitGuard } from "@/components/erp/WriteButton";
+import { WriteButton } from "@/components/erp/WriteButton";
 import { HodRequirementsDialog } from "@/components/erp/onboarding/HodRequirementsDialog";
 import { OffboardingPanel } from "@/components/erp/onboarding/OffboardingPanel";
 import { OnboardingTimeline } from "@/components/erp/onboarding/OnboardingTimeline";
@@ -96,6 +97,7 @@ import {
   DOCUMENT_KIND_LABELS,
   ONBOARDING_DESIGNATION_PRESETS,
   ONBOARDING_STATUS_LABELS,
+  fetchOnboardingDocument,
   onboardingLink,
   type OnboardingCandidate,
   type OnboardingPreparationItem,
@@ -206,6 +208,10 @@ export function RecruitmentWorkspace() {
   const [deleteTarget, setDeleteTarget] = useState<OnboardingCandidate | null>(null);
   const [editingJoiningDate, setEditingJoiningDate] = useState(false);
   const [nextJoiningDate, setNextJoiningDate] = useState("");
+  const [loadingDocKey, setLoadingDocKey] = useState<string | null>(null);
+  const docFileCacheRef = useRef<Map<string, { fileName: string; fileUrl: string }>>(
+    new Map(),
+  );
 
   // HOD requirement popup state
   const [hodReqTarget, setHodReqTarget] = useState<{
@@ -285,19 +291,6 @@ export function RecruitmentWorkspace() {
         Boolean(selected?.hodAdminSubmittedAt) &&
         !selected?.adminReadyAt,
     },
-  );
-
-  const inviteGuard = useSubmitGuard(createInvite.isPending);
-  const actionGuard = useSubmitGuard(
-    confirm.isPending ||
-      cancel.isPending ||
-      deleteRecord.isPending ||
-      updateJoiningDate.isPending ||
-      submitHodIt.isPending ||
-      submitHodAdmin.isPending ||
-      markItReady.isPending ||
-      markAdminReady.isPending ||
-      releaseAsset.isPending,
   );
 
   const activeDepartments = useMemo(
@@ -461,6 +454,42 @@ export function RecruitmentWorkspace() {
       toast.error(
         "Could not copy the link automatically — copy it from the link box below",
       );
+    }
+  };
+
+  const handleOpenDocument = async (
+    candidateId: string,
+    docId: string,
+    fileName: string,
+    mode: "view" | "download",
+  ) => {
+    if (!actorUserId) return;
+    const key = `${docId}:${mode}`;
+    if (loadingDocKey === key) return;
+    setLoadingDocKey(key);
+    try {
+      let cached = docFileCacheRef.current.get(docId);
+      if (!cached) {
+        const fetched = await fetchOnboardingDocument(
+          candidateId,
+          docId,
+          view,
+          actorUserId,
+        );
+        cached = { fileName: fetched.fileName, fileUrl: fetched.fileUrl };
+        docFileCacheRef.current.set(docId, cached);
+      }
+      if (mode === "view") {
+        openFileInNewTab(cached.fileUrl, cached.fileName || fileName);
+      } else {
+        downloadFromUrl(cached.fileUrl, cached.fileName || fileName);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not load document",
+      );
+    } finally {
+      setLoadingDocKey((current) => (current === key ? null : current));
     }
   };
 
@@ -897,21 +926,19 @@ export function RecruitmentWorkspace() {
                             type="button"
                             pending={updateJoiningDate.isPending}
                             disabled={!nextJoiningDate}
-                            onClick={() => {
+                            onClick={async () => {
                               if (!actorUserId || !nextJoiningDate) return;
-                              void actionGuard.run(async () => {
-                                try {
-                                  await updateJoiningDate.mutateAsync({
-                                    id: selected.id,
-                                    joiningDate: nextJoiningDate,
-                                    actorRole: "HR",
-                                    actorUserId,
-                                  });
-                                  setEditingJoiningDate(false);
-                                } catch {
-                                  // toast handled
-                                }
-                              });
+                              try {
+                                await updateJoiningDate.mutateAsync({
+                                  id: selected.id,
+                                  joiningDate: nextJoiningDate,
+                                  actorRole: "HR",
+                                  actorUserId,
+                                });
+                                setEditingJoiningDate(false);
+                              } catch {
+                                // toast handled
+                              }
                             }}
                             className="btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs"
                           >
@@ -978,21 +1005,19 @@ export function RecruitmentWorkspace() {
                   departments={activeDepartments}
                   designationOptions={designationOptions}
                   pending={confirm.isPending}
-                  onConfirm={(payload) => {
-                    void actionGuard.run(async () => {
-                      try {
-                        await confirm.mutateAsync({
-                          id: selected.id,
-                          employeeId: payload.employeeId,
-                          departmentId: payload.departmentId,
-                          designation: payload.designation,
-                          actorRole: "HR",
-                          actorUserId,
-                        });
-                      } catch {
-                        // toast handled
-                      }
-                    });
+                  onConfirm={async (payload) => {
+                    try {
+                      await confirm.mutateAsync({
+                        id: selected.id,
+                        employeeId: payload.employeeId,
+                        departmentId: payload.departmentId,
+                        designation: payload.designation,
+                        actorRole: "HR",
+                        actorUserId,
+                      });
+                    } catch {
+                      // toast handled
+                    }
                   }}
                 />
               )}
@@ -1163,20 +1188,18 @@ export function RecruitmentWorkspace() {
                       hodRequestedItems={selected.hodItRequestedItems ?? []}
                       catalogAssets={itAssetsQuery.data ?? []}
                       pending={markItReady.isPending}
-                      onSubmit={(payload) => {
-                        void actionGuard.run(async () => {
-                          try {
-                            await markItReady.mutateAsync({
-                              id: selected.id,
-                              scotEmail: payload.scotEmail,
-                              items: payload.items,
-                              actorRole: "DI",
-                              actorUserId,
-                            });
-                          } catch {
-                            // toast handled
-                          }
-                        });
+                      onSubmit={async (payload) => {
+                        try {
+                          await markItReady.mutateAsync({
+                            id: selected.id,
+                            scotEmail: payload.scotEmail,
+                            items: payload.items,
+                            actorRole: "DI",
+                            actorUserId,
+                          });
+                        } catch {
+                          // toast handled
+                        }
                       }}
                     />
                   ) : (
@@ -1236,19 +1259,17 @@ export function RecruitmentWorkspace() {
                       hodRequestedItems={selected.hodAdminRequestedItems ?? []}
                       catalogAssets={nonItAssetsQuery.data ?? []}
                       pending={markAdminReady.isPending}
-                      onSubmit={(items) => {
-                        void actionGuard.run(async () => {
-                          try {
-                            await markAdminReady.mutateAsync({
-                              id: selected.id,
-                              items,
-                              actorRole: "ADMIN_LOGISTICS",
-                              actorUserId,
-                            });
-                          } catch {
-                            // toast handled
-                          }
-                        });
+                      onSubmit={async (items) => {
+                        try {
+                          await markAdminReady.mutateAsync({
+                            id: selected.id,
+                            items,
+                            actorRole: "ADMIN_LOGISTICS",
+                            actorUserId,
+                          });
+                        } catch {
+                          // toast handled
+                        }
                       }}
                     />
                   ) : (
@@ -1473,30 +1494,48 @@ export function RecruitmentWorkspace() {
                               {doc.fileName}
                             </p>
                           </div>
-                          {doc.fileUrl && (
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openFileInNewTab(doc.fileUrl!, doc.fileName)
-                                }
-                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs"
-                              >
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={loadingDocKey === `${doc.id}:view`}
+                              onClick={() =>
+                                void handleOpenDocument(
+                                  selected.id,
+                                  doc.id,
+                                  doc.fileName,
+                                  "view",
+                                )
+                              }
+                              className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs disabled:opacity-60"
+                            >
+                              {loadingDocKey === `${doc.id}:view` ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
                                 <Eye className="size-3.5" />
-                                View
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadFromUrl(doc.fileUrl!, doc.fileName)
-                                }
-                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs"
-                              >
+                              )}
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loadingDocKey === `${doc.id}:download`}
+                              onClick={() =>
+                                void handleOpenDocument(
+                                  selected.id,
+                                  doc.id,
+                                  doc.fileName,
+                                  "download",
+                                )
+                              }
+                              className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs disabled:opacity-60"
+                            >
+                              {loadingDocKey === `${doc.id}:download` ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
                                 <Download className="size-3.5" />
-                                Download
-                              </button>
-                            </div>
-                          )}
+                              )}
+                              Download
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -1534,20 +1573,18 @@ export function RecruitmentWorkspace() {
                               <WriteButton
                                 type="button"
                                 pending={releaseAsset.isPending}
-                                onClick={() => {
+                                onClick={async () => {
                                   if (!actorUserId) return;
-                                  void actionGuard.run(async () => {
-                                    try {
-                                      await releaseAsset.mutateAsync({
-                                        id: selected.id,
-                                        holdId: hold.id,
-                                        actorRole: view,
-                                        actorUserId,
-                                      });
-                                    } catch {
-                                      // toast handled
-                                    }
-                                  });
+                                  try {
+                                    await releaseAsset.mutateAsync({
+                                      id: selected.id,
+                                      holdId: hold.id,
+                                      actorRole: view,
+                                      actorUserId,
+                                    });
+                                  } catch {
+                                    // toast handled
+                                  }
                                 }}
                                 className="btn-outline h-8 rounded-lg px-2 text-xs"
                               >
@@ -1804,8 +1841,8 @@ export function RecruitmentWorkspace() {
           <DialogFooter>
             <WriteButton
               type="button"
-              pending={inviteGuard.pending}
-              onClick={() => {
+              pending={createInvite.isPending}
+              onClick={async () => {
                 if (!actorUserId) return;
                 if (!inviteDepartmentId) {
                   toast.error("Please select a department");
@@ -1825,25 +1862,23 @@ export function RecruitmentWorkspace() {
                   );
                   return;
                 }
-                void inviteGuard.run(async () => {
-                  try {
-                    const created = await createInvite.mutateAsync({
-                      expectedName: expectedName.trim() || undefined,
-                      expectedEmail: expectedEmail.trim() || undefined,
-                      joiningDate,
-                      departmentId: inviteDepartmentId,
-                      designation: resolvedDesignation,
-                      notes: notes.trim() || undefined,
-                      actorRole: "HR",
-                      actorUserId,
-                    });
-                    setInviteOpen(false);
-                    openCandidate(created);
-                    if (created.token) await copyLink(created.token);
-                  } catch {
-                    // toast handled
-                  }
-                });
+                try {
+                  const created = await createInvite.mutateAsync({
+                    expectedName: expectedName.trim() || undefined,
+                    expectedEmail: expectedEmail.trim() || undefined,
+                    joiningDate,
+                    departmentId: inviteDepartmentId,
+                    designation: resolvedDesignation,
+                    notes: notes.trim() || undefined,
+                    actorRole: "HR",
+                    actorUserId,
+                  });
+                  setInviteOpen(false);
+                  openCandidate(created);
+                  if (created.token) await copyLink(created.token);
+                } catch {
+                  // toast handled
+                }
               }}
               className="btn-primary h-10 w-full rounded-lg px-4 text-sm sm:w-auto"
             >
@@ -1929,8 +1964,8 @@ export function RecruitmentWorkspace() {
             <AlertDialogCancel>Keep invitation</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (!selected || !actorUserId) return;
-                void actionGuard.run(async () => {
+                if (!selected || !actorUserId || cancel.isPending) return;
+                void (async () => {
                   try {
                     await cancel.mutateAsync({
                       id: selected.id,
@@ -1942,7 +1977,7 @@ export function RecruitmentWorkspace() {
                   } catch {
                     // toast handled
                   }
-                });
+                })();
               }}
             >
               Cancel invitation
@@ -1972,9 +2007,9 @@ export function RecruitmentWorkspace() {
             <AlertDialogAction
               className="bg-rose-600 text-white hover:bg-rose-700"
               onClick={() => {
-                if (!deleteTarget || !actorUserId) return;
+                if (!deleteTarget || !actorUserId || deleteRecord.isPending) return;
                 const targetId = deleteTarget.id;
-                void actionGuard.run(async () => {
+                void (async () => {
                   try {
                     await deleteRecord.mutateAsync({
                       id: targetId,
@@ -1986,7 +2021,7 @@ export function RecruitmentWorkspace() {
                   } catch {
                     // toast handled
                   }
-                });
+                })();
               }}
             >
               Delete permanently
@@ -2015,7 +2050,7 @@ function HrConfirmSection({
     employeeId: string;
     departmentId?: string;
     designation?: string;
-  }) => void;
+  }) => Promise<void>;
 }) {
   const [typedEmployeeId, setTypedEmployeeId] = useState<string | null>(
     candidate.employeeId ?? null,
@@ -2032,7 +2067,7 @@ function HrConfirmSection({
   const needsDepartment = !candidate.departmentId;
   const needsDesignation = !candidate.designation;
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     const cleanedId = employeeIdValue.trim().toUpperCase();
     if (!/^(\d+|T\d+)$/.test(cleanedId)) {
       toast.error(
@@ -2054,7 +2089,7 @@ function HrConfirmSection({
       toast.error("Select or enter a designation before confirming");
       return;
     }
-    onConfirm({
+    await onConfirm({
       employeeId: cleanedId,
       departmentId: resolvedDept,
       designation: resolvedDesignation,
@@ -2187,14 +2222,14 @@ function DiPreparationSection({
       serialNumber?: string;
       quantity: number;
     }>;
-  }) => void;
+  }) => Promise<void>;
 }) {
   const [scotEmail, setScotEmail] = useState(initialEmail);
   const [rows, setRows] = useState<PrepRow[]>(() =>
     buildRowsFromRequested(hodRequestedItems),
   );
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const cleanedEmail = scotEmail.trim().toLowerCase();
     if (!cleanedEmail || !/^[^\s@]+@scot\.lk$/i.test(cleanedEmail)) {
       toast.error("Enter a valid official @scot.lk email address");
@@ -2214,7 +2249,7 @@ function DiPreparationSection({
       toast.error("Tick at least one IT asset row before clicking Mark IT Ready");
       return;
     }
-    onSubmit({ scotEmail: cleanedEmail, items });
+    await onSubmit({ scotEmail: cleanedEmail, items });
   };
 
   return (
@@ -2273,13 +2308,13 @@ function AdminPreparationSection({
       serialNumber?: string;
       quantity: number;
     }>,
-  ) => void;
+  ) => Promise<void>;
 }) {
   const [rows, setRows] = useState<PrepRow[]>(() =>
     buildRowsFromRequested(hodRequestedItems),
   );
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const items = rows
       .filter((row) => row.checked && row.name.trim())
       .map((row) => ({
@@ -2296,7 +2331,7 @@ function AdminPreparationSection({
       );
       return;
     }
-    onSubmit(items);
+    await onSubmit(items);
   };
 
   return (

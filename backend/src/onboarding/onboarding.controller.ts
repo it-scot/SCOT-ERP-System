@@ -97,6 +97,20 @@ export class OnboardingController {
     return this.onboarding.findOne(id, query.actorUserId, query.actorRole);
   }
 
+  @Get(':id/documents/:documentId')
+  getDocument(
+    @Param('id') id: string,
+    @Param('documentId') documentId: string,
+    @Query() query: OnboardingActorQueryDto,
+  ) {
+    return this.onboarding.getDocument(
+      id,
+      documentId,
+      query.actorUserId,
+      query.actorRole,
+    );
+  }
+
   @Patch(':id/confirm')
   confirm(@Param('id') id: string, @Body() dto: ConfirmOnboardingDto) {
     return this.onboarding.confirm(id, dto);

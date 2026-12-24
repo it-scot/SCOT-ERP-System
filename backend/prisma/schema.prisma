@@ -1616,6 +1616,8 @@ model OnboardingCandidate {
   @@index([createdById])
   @@index([departmentId])
   @@index([hodUserId])
+  @@index([employeeId])
+  @@index([scotEmail])
   @@map("onboarding_candidates")
 }
 

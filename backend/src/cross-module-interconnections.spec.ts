@@ -569,13 +569,11 @@ describe('Cross-module interconnections', () => {
       const joiningKey = colomboDateKeyForInstant(tooSoon);
       const prisma = {
         user: {
-          findUnique: jest
-            .fn()
-            .mockResolvedValue({
-              id: 'hr-1',
-              role: Role.HR,
-              departmentId: null,
-            }),
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'hr-1',
+            role: Role.HR,
+            departmentId: null,
+          }),
         },
       };
       const service = new OnboardingService(
@@ -601,13 +599,11 @@ describe('Cross-module interconnections', () => {
       const joiningKey = colomboDateKeyForInstant(tomorrow);
       const prisma = {
         user: {
-          findUnique: jest
-            .fn()
-            .mockResolvedValue({
-              id: 'hr-1',
-              role: Role.HR,
-              departmentId: null,
-            }),
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'hr-1',
+            role: Role.HR,
+            departmentId: null,
+          }),
         },
         onboardingCandidate: {
           findUnique: jest.fn().mockResolvedValue({
@@ -648,7 +644,12 @@ describe('Cross-module interconnections', () => {
           findUnique: jest
             .fn()
             .mockImplementation(
-              ({ where: { id } }: { where: { id: string } }) => {
+              ({
+                where: { id },
+              }: {
+                where: { id?: string; email?: string };
+              }) => {
+                if (!id) return Promise.resolve(null);
                 if (id === 'admin-1') {
                   return Promise.resolve({
                     id: 'admin-1',
@@ -670,6 +671,7 @@ describe('Cross-module interconnections', () => {
                 });
               },
             ),
+          findMany: jest.fn().mockResolvedValue([]),
         },
         onboardingCandidate: {
           findUnique: jest.fn().mockResolvedValue({
@@ -681,6 +683,7 @@ describe('Cross-module interconnections', () => {
             adminReadyAt: null,
             joiningDate: new Date(`${todayKey}T00:00:00.000Z`),
           }),
+          findFirst: jest.fn().mockResolvedValue(null),
         },
       };
       const service = new OnboardingService(
@@ -787,22 +790,19 @@ describe('Cross-module interconnections', () => {
           ]),
         },
         onboardingCandidate: {
-          findUnique: jest
-            .fn()
-            .mockResolvedValueOnce({
-              id: 'cand-hod',
-              status: OnboardingStatus.CONFIRMED,
-              hodUserId: 'hod-1',
-              departmentId: 'dept-1',
-              hodItSubmittedAt: null,
-              confirmedAt: yesterday,
-              firstName: 'Amal',
-              lastName: 'Fernando',
-              fullName: 'Amal Fernando',
-              expectedName: 'Amal',
-            })
-            .mockResolvedValueOnce(detailRow),
-          update: jest.fn().mockResolvedValue({}),
+          findUnique: jest.fn().mockResolvedValueOnce({
+            id: 'cand-hod',
+            status: OnboardingStatus.CONFIRMED,
+            hodUserId: 'hod-1',
+            departmentId: 'dept-1',
+            hodItSubmittedAt: null,
+            confirmedAt: yesterday,
+            firstName: 'Amal',
+            lastName: 'Fernando',
+            fullName: 'Amal Fernando',
+            expectedName: 'Amal',
+          }),
+          update: jest.fn().mockResolvedValue(detailRow),
         },
       };
       const notifications = { createMany: jest.fn().mockResolvedValue([]) };
@@ -835,15 +835,12 @@ describe('Cross-module interconnections', () => {
             type: NotificationType.ONBOARDING_CONFIRMED,
           }),
         ]),
+        prisma,
+        { skipEntityCheck: true },
       );
     });
 
     it('records IT SCOT email + assets and notifies Admin & HR in one batched call', async () => {
-      const tx = {
-        onboardingCandidate: {
-          update: jest.fn().mockResolvedValue({}),
-        },
-      };
       const detailRow = {
         id: 'cand-it',
         token: 'c'.repeat(32),
@@ -898,6 +895,11 @@ describe('Cross-module interconnections', () => {
         documents: [],
         assetHolds: [],
       };
+      const tx = {
+        onboardingCandidate: {
+          update: jest.fn().mockResolvedValue(detailRow),
+        },
+      };
       const prisma = {
         user: {
           findUnique: jest
@@ -920,20 +922,17 @@ describe('Cross-module interconnections', () => {
           ]),
         },
         onboardingCandidate: {
-          findUnique: jest
-            .fn()
-            .mockResolvedValueOnce({
-              id: 'cand-it',
-              status: OnboardingStatus.CONFIRMED,
-              firstName: 'Kasun',
-              lastName: 'Perera',
-              fullName: 'Kasun Perera',
-              expectedName: 'Kasun',
-              hodItSubmittedAt: new Date(),
-              itReadyAt: null,
-              joiningDate: new Date('2027-02-01T00:00:00.000Z'),
-            })
-            .mockResolvedValueOnce(detailRow),
+          findUnique: jest.fn().mockResolvedValueOnce({
+            id: 'cand-it',
+            status: OnboardingStatus.CONFIRMED,
+            firstName: 'Kasun',
+            lastName: 'Perera',
+            fullName: 'Kasun Perera',
+            expectedName: 'Kasun',
+            hodItSubmittedAt: new Date(),
+            itReadyAt: null,
+            joiningDate: new Date('2027-02-01T00:00:00.000Z'),
+          }),
           findFirst: jest.fn().mockResolvedValue(null),
         },
         $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
@@ -968,6 +967,8 @@ describe('Cross-module interconnections', () => {
             type: NotificationType.ONBOARDING_ASSETS_READY,
           }),
         ]),
+        prisma,
+        { skipEntityCheck: true },
       );
     });
 

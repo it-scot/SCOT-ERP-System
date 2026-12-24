@@ -1219,11 +1219,13 @@ export class StaffRequestsService {
     dto: HandoverActionDto,
     next: 'INITIATED' | 'COMPLETED',
   ) {
-    const actor = await this.requireActor(dto.actorUserId);
-    const resignation = await this.prisma.resignationRequest.findUnique({
-      where: { id },
-      include: { user: { select: employeeSelect } },
-    });
+    const [actor, resignation] = await Promise.all([
+      this.requireActor(dto.actorUserId),
+      this.prisma.resignationRequest.findUnique({
+        where: { id },
+        include: { user: { select: employeeSelect } },
+      }),
+    ]);
     if (!resignation) throw new NotFoundException('Resignation not found');
     if (
       resignation.status !== ResignationStatus.CONFIRMED &&
@@ -1265,76 +1267,92 @@ export class StaffRequestsService {
       );
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.resignationRequest.update({
-        where: { id },
-        data:
-          next === 'INITIATED'
-            ? {
-                workHandoverStatus: HandoverStageStatus.INITIATED,
-                workHandoverInitiatedAt: new Date(),
-                workHandoverInitiatedById: actor.id,
-                ...(resignation.adminHandoverStatus ===
-                HandoverStageStatus.PENDING
-                  ? { adminHandoverStatus: HandoverStageStatus.INITIATED }
-                  : {}),
-              }
-            : {
-                workHandoverStatus: HandoverStageStatus.COMPLETED,
-                workHandoverCompletedAt: new Date(),
-                workHandoverCompletedById: actor.id,
-                ...(resignation.adminHandoverStatus ===
-                  HandoverStageStatus.COMPLETED &&
-                resignation.itHandoverStatus ===
-                  HandoverStageStatus.COMPLETED &&
-                resignation.status !== ResignationStatus.RESIGNED
-                  ? {
-                      status: ResignationStatus.COMPLETED,
-                      readyAt: new Date(),
-                    }
-                  : {}),
-              },
-      });
-      await tx.resignationAuditEvent.create({
-        data: {
-          resignationId: id,
-          actorId: actor.id,
-          action:
+    const [updated, audience] = await Promise.all([
+      this.prisma.$transaction(async (tx) => {
+        const nextRow = await tx.resignationRequest.update({
+          where: { id },
+          data:
             next === 'INITIATED'
-              ? 'WORK_HANDOVER_INITIATED'
-              : 'WORK_HANDOVER_COMPLETED',
-          previousStatus: resignation.workHandoverStatus,
-          nextStatus: next,
-        },
-      });
-    });
+              ? {
+                  workHandoverStatus: HandoverStageStatus.INITIATED,
+                  workHandoverInitiatedAt: new Date(),
+                  workHandoverInitiatedById: actor.id,
+                  ...(resignation.adminHandoverStatus ===
+                  HandoverStageStatus.PENDING
+                    ? { adminHandoverStatus: HandoverStageStatus.INITIATED }
+                    : {}),
+                }
+              : {
+                  workHandoverStatus: HandoverStageStatus.COMPLETED,
+                  workHandoverCompletedAt: new Date(),
+                  workHandoverCompletedById: actor.id,
+                  ...(resignation.adminHandoverStatus ===
+                    HandoverStageStatus.COMPLETED &&
+                  resignation.itHandoverStatus ===
+                    HandoverStageStatus.COMPLETED &&
+                  resignation.status !== ResignationStatus.RESIGNED
+                    ? {
+                        status: ResignationStatus.COMPLETED,
+                        readyAt: new Date(),
+                      }
+                    : {}),
+                },
+          include: resignationListInclude,
+        });
+        await tx.resignationAuditEvent.create({
+          data: {
+            resignationId: id,
+            actorId: actor.id,
+            action:
+              next === 'INITIATED'
+                ? 'WORK_HANDOVER_INITIATED'
+                : 'WORK_HANDOVER_COMPLETED',
+            previousStatus: resignation.workHandoverStatus,
+            nextStatus: next,
+          },
+        });
+        return nextRow;
+      }),
+      this.resignationAudienceWithRoles(resignation.user),
+    ]);
 
-    const recipients = await this.resignationAudience(resignation.user);
-    await this.notifications.createMany(
-      recipients.map((userId) => ({
-        userId,
-        type: NotificationType.RESIGNATION_WORK_HANDOVER,
-        title:
-          next === 'INITIATED'
-            ? 'Work handover started'
-            : 'Work handover completed',
-        message: `${formatPersonName(actor)} ${next === 'INITIATED' ? 'started' : 'completed'} work handover for ${formatPersonName(resignation.user)}.`,
-        resignationRequestId: id,
-      })),
-    );
+    const notices: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      resignationRequestId: string;
+    }> = audience.allIds.map((userId) => ({
+      userId,
+      type: NotificationType.RESIGNATION_WORK_HANDOVER,
+      title:
+        next === 'INITIATED'
+          ? 'Work handover started'
+          : 'Work handover completed',
+      message: `${formatPersonName(actor)} ${next === 'INITIATED' ? 'started' : 'completed'} work handover for ${formatPersonName(resignation.user)}.`,
+      resignationRequestId: id,
+    }));
     if (next === 'INITIATED') {
-      const adminIds = await this.roleUserIds(Role.ADMIN_LOGISTICS);
-      await this.notifications.createMany(
-        adminIds.map((userId) => ({
+      for (const userId of audience.adminIds) {
+        notices.push({
           userId,
           type: NotificationType.RESIGNATION_ADMIN_HANDOVER,
           title: 'Administration asset handover ready',
           message: `Collect Non-IT assets from ${formatPersonName(resignation.user)}.`,
           resignationRequestId: id,
-        })),
-      );
+        });
+      }
     }
-    return this.getResignation(id, actor.id, actor.role);
+
+    const [serialized] = await Promise.all([
+      this.serializeResignations([updated]),
+      notices.length > 0
+        ? this.notifications.createMany(notices, this.prisma, {
+            skipEntityCheck: true,
+          })
+        : Promise.resolve([]),
+    ]);
+    return serialized[0];
   }
 
   private async confirmAssetHandover(
@@ -1343,14 +1361,16 @@ export class StaffRequestsService {
     category: AssetCategory,
     requiredRole: Role,
   ) {
-    const actor = await this.requireActor(dto.actorUserId);
+    const [actor, resignation] = await Promise.all([
+      this.requireActor(dto.actorUserId),
+      this.prisma.resignationRequest.findUnique({
+        where: { id },
+        include: { user: { select: employeeSelect } },
+      }),
+    ]);
     if (actor.role !== requiredRole) {
       throw new ForbiddenException('You cannot confirm this handover stage');
     }
-    const resignation = await this.prisma.resignationRequest.findUnique({
-      where: { id },
-      include: { user: { select: employeeSelect } },
-    });
     if (!resignation) throw new NotFoundException('Resignation not found');
     if (
       resignation.status !== ResignationStatus.CONFIRMED &&
@@ -1376,27 +1396,30 @@ export class StaffRequestsService {
       throw new ConflictException('IT handover is already completed');
     }
 
-    const assignments = await this.prisma.assetAssignment.findMany({
-      where: {
-        userId: resignation.userId,
-        returnedAt: null,
-        asset: { category },
-      },
-      select: {
-        id: true,
-        assetId: true,
-        notes: true,
-        asset: {
-          select: {
-            id: true,
-            assetCode: true,
-            name: true,
-            category: true,
-            status: true,
+    const [assignments, audience] = await Promise.all([
+      this.prisma.assetAssignment.findMany({
+        where: {
+          userId: resignation.userId,
+          returnedAt: null,
+          asset: { category },
+        },
+        select: {
+          id: true,
+          assetId: true,
+          notes: true,
+          asset: {
+            select: {
+              id: true,
+              assetCode: true,
+              name: true,
+              category: true,
+              status: true,
+            },
           },
         },
-      },
-    });
+      }),
+      this.resignationAudienceWithRoles(resignation.user),
+    ]);
     const byId = new Map(assignments.map((row) => [row.id, row]));
     for (const item of dto.items) {
       if (!byId.has(item.assignmentId)) {
@@ -1416,7 +1439,7 @@ export class StaffRequestsService {
       );
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const confirmedAt = new Date();
       if (dto.items.length > 0) {
         await tx.resignationHandoverItem.createMany({
@@ -1444,10 +1467,13 @@ export class StaffRequestsService {
           data: { returnedAt: confirmedAt },
         });
         const assetIds = [...new Set(assignments.map((row) => row.assetId))];
-        const stillActive = await tx.assetAssignment.findMany({
-          where: { assetId: { in: assetIds }, returnedAt: null },
-          select: { assetId: true },
-        });
+        const [stillActive, stockDept] = await Promise.all([
+          tx.assetAssignment.findMany({
+            where: { assetId: { in: assetIds }, returnedAt: null },
+            select: { assetId: true },
+          }),
+          this.stockDepartmentId(tx, category),
+        ]);
         const stillAssigned = new Set(stillActive.map((row) => row.assetId));
         const freed = assignments.filter(
           (row) =>
@@ -1455,7 +1481,6 @@ export class StaffRequestsService {
             row.asset.status !== AssetStatus.RETIRED &&
             row.asset.status !== AssetStatus.UNDER_REPAIR,
         );
-        const stockDept = await this.stockDepartmentId(tx, category);
         if (freed.length > 0) {
           await tx.asset.updateMany({
             where: {
@@ -1495,7 +1520,7 @@ export class StaffRequestsService {
         adminDone === HandoverStageStatus.COMPLETED &&
         itDone === HandoverStageStatus.COMPLETED;
 
-      await tx.resignationRequest.update({
+      const nextRow = await tx.resignationRequest.update({
         where: { id },
         data: {
           ...(category === AssetCategory.NON_IT
@@ -1516,6 +1541,7 @@ export class StaffRequestsService {
             ? { status: ResignationStatus.COMPLETED, readyAt: new Date() }
             : {}),
         },
+        include: resignationListInclude,
       });
       await tx.resignationAuditEvent.create({
         data: {
@@ -1532,24 +1558,28 @@ export class StaffRequestsService {
           nextStatus: HandoverStageStatus.COMPLETED,
         },
       });
+      return nextRow;
     });
 
-    const recipients = await this.resignationAudience(resignation.user);
-    await this.notifications.createMany(
-      recipients.map((userId) => ({
-        userId,
-        type:
-          category === AssetCategory.NON_IT
-            ? NotificationType.RESIGNATION_ADMIN_HANDOVER
-            : NotificationType.RESIGNATION_IT_HANDOVER,
-        title:
-          category === AssetCategory.NON_IT
-            ? 'Administration handover completed'
-            : 'IT handover completed',
-        message: `${formatPersonName(actor)} confirmed asset handover for ${formatPersonName(resignation.user)}.`,
-        resignationRequestId: id,
-      })),
-    );
+    const notices: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      resignationRequestId: string;
+    }> = audience.allIds.map((userId) => ({
+      userId,
+      type:
+        category === AssetCategory.NON_IT
+          ? NotificationType.RESIGNATION_ADMIN_HANDOVER
+          : NotificationType.RESIGNATION_IT_HANDOVER,
+      title:
+        category === AssetCategory.NON_IT
+          ? 'Administration handover completed'
+          : 'IT handover completed',
+      message: `${formatPersonName(actor)} confirmed asset handover for ${formatPersonName(resignation.user)}.`,
+      resignationRequestId: id,
+    }));
 
     const adminDone =
       category === AssetCategory.NON_IT
@@ -1564,29 +1594,36 @@ export class StaffRequestsService {
       adminDone === HandoverStageStatus.COMPLETED &&
       itDone === HandoverStageStatus.COMPLETED
     ) {
-      await this.notifications.createMany(
-        recipients.map((userId) => ({
+      for (const userId of audience.allIds) {
+        notices.push({
           userId,
           type: NotificationType.RESIGNATION_READY,
           title: 'Offboarding ready for HR',
           message: `${formatPersonName(resignation.user)} should visit HR to complete final formalities.`,
           resignationRequestId: id,
-        })),
-      );
+        });
+      }
     } else if (category === AssetCategory.NON_IT) {
-      const diIds = await this.roleUserIds(Role.DI);
-      await this.notifications.createMany(
-        diIds.map((userId) => ({
+      for (const userId of audience.diIds) {
+        notices.push({
           userId,
           type: NotificationType.RESIGNATION_IT_HANDOVER,
           title: 'IT asset handover ready',
           message: `Collect IT assets from ${formatPersonName(resignation.user)}.`,
           resignationRequestId: id,
-        })),
-      );
+        });
+      }
     }
 
-    return this.getResignation(id, actor.id, actor.role);
+    const [serialized] = await Promise.all([
+      this.serializeResignations([updated]),
+      notices.length > 0
+        ? this.notifications.createMany(notices, this.prisma, {
+            skipEntityCheck: true,
+          })
+        : Promise.resolve([]),
+    ]);
+    return serialized[0];
   }
 
   private async serializeResignations<
@@ -1688,7 +1725,7 @@ export class StaffRequestsService {
     });
   }
 
-  private async resignationAudience(
+  private async resignationAudienceWithRoles(
     employee: {
       id: string;
       supervisorId: string | null;
@@ -1698,26 +1735,42 @@ export class StaffRequestsService {
   ) {
     const ids = new Set<string>([employee.id]);
     if (employee.supervisorId) ids.add(employee.supervisorId);
+    const orClauses: Prisma.UserWhereInput[] = [
+      { role: { in: [Role.HR, Role.DI, Role.ADMIN_LOGISTICS] } },
+    ];
     if (employee.departmentId) {
-      const hod = await db.user.findFirst({
-        where: {
-          departmentId: employee.departmentId,
-          role: Role.HOD,
-          status: { notIn: INACTIVE_STATUSES },
-        },
-        select: { id: true },
+      orClauses.push({
+        departmentId: employee.departmentId,
+        role: Role.HOD,
       });
-      if (hod) ids.add(hod.id);
     }
-    const officers = await db.user.findMany({
+    const staff = await db.user.findMany({
       where: {
-        role: { in: [Role.HR, Role.DI, Role.ADMIN_LOGISTICS] },
         status: { notIn: INACTIVE_STATUSES },
+        OR: orClauses,
       },
-      select: { id: true },
+      select: { id: true, role: true },
     });
-    for (const officer of officers) ids.add(officer.id);
-    return [...ids];
+    const adminIds: string[] = [];
+    const diIds: string[] = [];
+    for (const user of staff) {
+      ids.add(user.id);
+      if (user.role === Role.ADMIN_LOGISTICS) adminIds.push(user.id);
+      if (user.role === Role.DI) diIds.push(user.id);
+    }
+    return { allIds: [...ids], adminIds, diIds };
+  }
+
+  private async resignationAudience(
+    employee: {
+      id: string;
+      supervisorId: string | null;
+      departmentId: string | null;
+    },
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    const { allIds } = await this.resignationAudienceWithRoles(employee, db);
+    return allIds;
   }
 
   private resignationScope(

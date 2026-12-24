@@ -24,7 +24,9 @@ import {
 } from "@/lib/staff-requests";
 import type { Role } from "@/lib/users";
 import { ApiError } from "@/lib/api";
+import { assetKeys } from "@/hooks/use-assets";
 import { bookingKeys } from "@/hooks/use-bookings";
+import type { ResignationRecord } from "@/lib/staff-requests";
 
 export const staffRequestKeys = {
   all: ["staff-requests"] as const,
@@ -219,6 +221,30 @@ export function useWithdrawResignation() {
   });
 }
 
+function patchResignationInCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  updated: ResignationRecord | undefined,
+) {
+  if (!updated) {
+    invalidate(queryClient);
+    return;
+  }
+  queryClient.setQueriesData<ResignationRecord[]>(
+    { queryKey: ["staff-requests", "resignations"] },
+    (current) =>
+      current
+        ? current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row))
+        : current,
+  );
+  queryClient.setQueriesData<{ resignation?: ResignationRecord | null }>(
+    { queryKey: ["staff-requests", "mine"] },
+    (current) =>
+      current?.resignation?.id === updated.id
+        ? { ...current, resignation: { ...current.resignation, ...updated } }
+        : current,
+  );
+}
+
 export function useWorkHandover() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -231,9 +257,9 @@ export function useWorkHandover() {
       input.complete
         ? completeWorkHandover(input.id, input.actorUserId, input.actorRole)
         : initiateWorkHandover(input.id, input.actorUserId, input.actorRole),
-    onSuccess: (_data, input) => {
+    onSuccess: (updated, input) => {
       toast.success(input.complete ? "Work handover completed" : "Work handover started");
-      invalidate(queryClient);
+      patchResignationInCache(queryClient, updated);
     },
     onError: fail,
   });
@@ -252,13 +278,14 @@ export function useConfirmHandover() {
       input.kind === "admin"
         ? confirmAdminHandover(input.id, input.actorUserId, input.actorRole, input.items)
         : confirmItHandover(input.id, input.actorUserId, input.actorRole, input.items),
-    onSuccess: (_data, input) => {
+    onSuccess: (updated, input) => {
       toast.success(
         input.kind === "admin"
           ? "Administration handover confirmed"
           : "IT handover confirmed",
       );
-      invalidate(queryClient);
+      patchResignationInCache(queryClient, updated);
+      void queryClient.invalidateQueries({ queryKey: assetKeys.all });
     },
     onError: fail,
   });
