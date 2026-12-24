@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  Download,
   Eye,
   FileBadge,
   FileCheck2,
@@ -16,17 +15,15 @@ import {
   Handshake,
   HeartHandshake,
   Inbox,
-  Loader2,
   Lock,
   LogOut,
-  Paperclip,
   Search,
   ShieldCheck,
   Sparkles,
   Stamp,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
@@ -48,7 +45,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
-  downloadStaffRequestFile,
   useCreateHrMeeting,
   useCreateStaffRequest,
   useEligibility,
@@ -58,7 +54,6 @@ import {
   useSubmitResignation,
   useWorkHandover,
 } from "@/hooks/use-staff-requests";
-import { downloadFromUrl, openFileInNewTab } from "@/lib/profile";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import {
   REQUEST_TYPE_LABELS,
@@ -154,13 +149,9 @@ export function RequestsWorkspace() {
     handoverTime: "10:00",
   });
   const [mySearch, setMySearch] = useState("");
-  const [myFilter, setMyFilter] = useState<"ALL" | "PENDING" | "COMPLETED" | "DOCS">("ALL");
+  const [myFilter, setMyFilter] = useState<"ALL" | "PENDING" | "COMPLETED">("ALL");
   const [myPage, setMyPage] = useState(1);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
-  const [loadingFileKey, setLoadingFileKey] = useState<string | null>(null);
-  const fileCacheRef = useRef<Map<string, { fileName: string; fileUrl: string }>>(
-    new Map(),
-  );
   const meetingAvailability = useHrMeetingAvailability(
     isStaff && resignOpen && resignStep === "meeting" ? userId : null,
     meetingForm.meetingDate || null,
@@ -199,14 +190,12 @@ export function RequestsWorkspace() {
     return myRequests.filter((row) => {
       if (myFilter === "PENDING" && row.status !== "PENDING") return false;
       if (myFilter === "COMPLETED" && row.status !== "COMPLETED") return false;
-      if (myFilter === "DOCS" && (row.documents?.length ?? 0) === 0) return false;
       if (!q) return true;
       return [
         REQUEST_TYPE_LABELS[row.type],
         row.subject,
         row.addressedTo,
         row.purpose,
-        ...(row.documents ?? []).map((doc) => doc.fileName),
       ]
         .join(" ")
         .toLowerCase()
@@ -249,43 +238,13 @@ export function RequestsWorkspace() {
     return <div className="h-40 animate-pulse rounded-2xl bg-muted" />;
   }
 
-  const handleOpenHrDocument = async (
-    fileId: string,
-    fallbackName: string,
-    mode: "view" | "download",
-  ) => {
-    const key = `${fileId}:${mode}`;
-    if (loadingFileKey === key) return;
-    setLoadingFileKey(key);
-    try {
-      let cached = fileCacheRef.current.get(fileId);
-      if (!cached) {
-        const fetched = await downloadStaffRequestFile(fileId, userId, role);
-        cached = { fileName: fetched.fileName, fileUrl: fetched.fileUrl };
-        fileCacheRef.current.set(fileId, cached);
-      }
-      if (mode === "view") {
-        openFileInNewTab(cached.fileUrl, cached.fileName || fallbackName);
-      } else {
-        downloadFromUrl(cached.fileUrl, cached.fileName || fallbackName);
-        toast.success("Download started");
-      }
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not open document",
-      );
-    } finally {
-      setLoadingFileKey((current) => (current === key ? null : current));
-    }
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="People" title="Requests">
         <p className="max-w-xl font-sans text-xs text-slate-500 dark:text-slate-400">
           {view === "HR"
             ? "Review employee letter requests, upload completed signed letters, and track campus offboarding."
-            : "Request official HR letters, preview & download signed HR documents, or schedule an HR discussion."}
+            : "Submit official HR letter requests, book an HR discussion, or follow resignation progress."}
         </p>
       </PageHeader>
 
@@ -336,18 +295,25 @@ export function RequestsWorkspace() {
                 setMyPage(1);
               }}
             />
-            <StaffRequestKpi
-              label="HR Documents Ready"
-              value={myStats.docsCount}
-              sub="Signed letters available to view"
-              icon={FileCheck2}
-              tone="steel"
-              active={myFilter === "DOCS"}
-              onClick={() => {
-                setMyFilter("DOCS");
-                setMyPage(1);
-              }}
-            />
+            <Link
+              href="/profile?tab=files"
+              className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-3.5 text-left shadow-sm transition-all hover:border-steel/50 hover:shadow-md dark:border-border dark:bg-card/90 dark:hover:border-gold/50"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Profile → Files
+                </p>
+                <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {myStats.docsCount}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] font-medium text-steel dark:text-gold">
+                  Open HR issued files →
+                </p>
+              </div>
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-steel dark:bg-blue-950/50 dark:text-primary">
+                <FileCheck2 className="size-5" />
+              </span>
+            </Link>
           </section>
 
           {/* Quick Request Launchpad */}
@@ -466,21 +432,42 @@ export function RequestsWorkspace() {
             </div>
           ) : null}
 
-          {/* Redesigned My Letter Requests & HR Uploaded Documents */}
+          {/* Redesigned My Letter Requests */}
           <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="font-sans text-base font-bold text-slate-900 dark:text-slate-100">
-                  My Letter Requests &amp; HR Documents
+                  My Letter Requests
                 </h2>
                 <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Track every letter request and preview or download signed documents uploaded by HR.
+                  Track your submitted letter requests. All HR-issued documents are delivered to your Profile → Files section.
                 </p>
               </div>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {filteredMyRequests.length} of {myRequests.length}
               </span>
             </div>
+
+            {/* Single top notice banner when HR has submitted document(s) — not repeated per row */}
+            {myStats.docsCount > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-3 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="flex items-center gap-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
+                  <FileCheck2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    HR submitted your document. Please check your{" "}
+                    <strong className="font-semibold">Profile → Files</strong>{" "}
+                    section to view or download it.
+                  </span>
+                </div>
+                <Link
+                  href="/profile?tab=files"
+                  className="btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
+                >
+                  Open Profile → Files
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </div>
+            )}
 
             {myRequests.length > 0 && (
               <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -492,7 +479,7 @@ export function RequestsWorkspace() {
                       setMySearch(event.target.value);
                       setMyPage(1);
                     }}
-                    placeholder="Search request type, subject, recipient, or file name…"
+                    placeholder="Search request type, subject, or recipient…"
                     className="h-9 pl-9 text-xs"
                   />
                 </div>
@@ -502,7 +489,6 @@ export function RequestsWorkspace() {
                       { key: "ALL", label: "All" },
                       { key: "PENDING", label: "Pending" },
                       { key: "COMPLETED", label: "Completed" },
-                      { key: "DOCS", label: "With Files" },
                     ] as const
                   ).map((pill) => (
                     <button
@@ -545,7 +531,7 @@ export function RequestsWorkspace() {
                 {Array.from({ length: 3 }).map((_, index) => (
                   <div
                     key={index}
-                    className="h-20 animate-pulse rounded-xl bg-muted"
+                    className="h-16 animate-pulse rounded-xl bg-muted"
                   />
                 ))}
               </div>
@@ -571,163 +557,65 @@ export function RequestsWorkspace() {
               </div>
             ) : (
               <>
-                <ul className="mt-4 space-y-3">
-                  {pagedMyRequests.map((row) => {
-                    const docs = row.documents ?? [];
-                    const hasDocs = docs.length > 0;
-                    return (
-                      <li
-                        key={row.id}
-                        className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white transition-all hover:border-steel/35 hover:shadow-sm dark:border-border dark:bg-card/80"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-                          <div className="flex min-w-0 flex-1 items-start gap-3">
+                <ul className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200/80 dark:divide-border dark:border-border">
+                  {pagedMyRequests.map((row) => (
+                    <li
+                      key={row.id}
+                      onClick={() => setSelectedRequestId(row.id)}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/50"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span
+                          className={cn(
+                            "grid size-9 shrink-0 place-items-center rounded-xl",
+                            row.status === "COMPLETED"
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                              : "bg-navy/8 text-steel dark:bg-primary/15 dark:text-primary",
+                          )}
+                        >
+                          {row.status === "COMPLETED" ? (
+                            <CheckCircle2 className="size-4" />
+                          ) : (
+                            <FileText className="size-4" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {REQUEST_TYPE_LABELS[row.type]}
+                            </p>
                             <span
                               className={cn(
-                                "grid size-10 shrink-0 place-items-center rounded-xl",
-                                row.status === "COMPLETED"
-                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-                                  : "bg-navy/8 text-steel dark:bg-primary/15 dark:text-primary",
+                                "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                                MY_STATUS_BADGE[row.status],
                               )}
                             >
-                              {hasDocs ? (
-                                <FileCheck2 className="size-5" />
-                              ) : (
-                                <FileText className="size-5" />
-                              )}
+                              {MY_STATUS_LABEL[row.status]}
                             </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-                                  {REQUEST_TYPE_LABELS[row.type]}
-                                </p>
-                                <span
-                                  className={cn(
-                                    "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-                                    MY_STATUS_BADGE[row.status],
-                                  )}
-                                >
-                                  {MY_STATUS_LABEL[row.status]}
-                                </span>
-                                {hasDocs && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-gold/15 dark:text-gold">
-                                    <Paperclip className="size-3" />
-                                    {docs.length} HR document
-                                    {docs.length === 1 ? "" : "s"} ready
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-1 truncate font-sans text-xs font-medium text-slate-700 dark:text-slate-200">
-                                {row.subject}
-                              </p>
-                              <p className="mt-0.5 font-sans text-[11px] text-slate-500 dark:text-slate-400">
-                                Addressed to{" "}
-                                <span className="font-medium text-slate-700 dark:text-slate-300">
-                                  {row.addressedTo}
-                                </span>{" "}
-                                · Submitted{" "}
-                                {new Date(row.createdAt).toLocaleString("en-LK", {
-                                  dateStyle: "medium",
-                                  timeStyle: "short",
-                                })}
-                              </p>
-                            </div>
                           </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRequestId(row.id)}
-                            className="btn-outline inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
-                          >
-                            <Eye className="size-3.5" />
-                            Details
-                          </button>
+                          <p className="mt-0.5 truncate font-sans text-xs text-slate-500 dark:text-slate-400">
+                            {row.subject} · To: {row.addressedTo} ·{" "}
+                            {new Date(row.createdAt).toLocaleDateString(
+                              "en-LK",
+                              { dateStyle: "medium" },
+                            )}
+                          </p>
                         </div>
+                      </div>
 
-                        {/* Attractive HR-Uploaded Document Attachment Strip */}
-                        {hasDocs && (
-                          <div className="border-t border-slate-100 bg-gradient-to-r from-emerald-50/60 via-slate-50/70 to-blue-50/50 px-4 py-3 dark:border-border dark:from-emerald-950/20 dark:via-muted/30 dark:to-blue-950/20">
-                            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                              <FileCheck2 className="size-3.5" />
-                              Signed HR Document{docs.length === 1 ? "" : "s"} Ready
-                            </p>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              {docs.map((file) => {
-                                const viewing =
-                                  loadingFileKey === `${file.id}:view`;
-                                const downloading =
-                                  loadingFileKey === `${file.id}:download`;
-                                return (
-                                  <div
-                                    key={file.id}
-                                    className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-white/95 p-2.5 shadow-xs transition-shadow hover:shadow-sm dark:border-emerald-900/60 dark:bg-card"
-                                  >
-                                    <div className="flex min-w-0 items-center gap-2.5">
-                                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-navy/8 text-steel dark:bg-gold/15 dark:text-gold">
-                                        <FileText className="size-4" />
-                                      </span>
-                                      <div className="min-w-0">
-                                        <p className="truncate font-sans text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                          {file.fileName}
-                                        </p>
-                                        <p className="font-sans text-[10px] text-slate-500 dark:text-slate-400">
-                                          Uploaded{" "}
-                                          {new Date(file.createdAt).toLocaleDateString(
-                                            "en-LK",
-                                            { dateStyle: "medium" },
-                                          )}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        disabled={viewing}
-                                        onClick={() =>
-                                          void handleOpenHrDocument(
-                                            file.id,
-                                            file.fileName,
-                                            "view",
-                                          )
-                                        }
-                                        className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold disabled:opacity-50"
-                                      >
-                                        {viewing ? (
-                                          <Loader2 className="size-3.5 animate-spin" />
-                                        ) : (
-                                          <Eye className="size-3.5" />
-                                        )}
-                                        View
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={downloading}
-                                        onClick={() =>
-                                          void handleOpenHrDocument(
-                                            file.id,
-                                            file.fileName,
-                                            "download",
-                                          )
-                                        }
-                                        className="btn-primary inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold disabled:opacity-50"
-                                      >
-                                        {downloading ? (
-                                          <Loader2 className="size-3.5 animate-spin" />
-                                        ) : (
-                                          <Download className="size-3.5" />
-                                        )}
-                                        Download
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedRequestId(row.id);
+                        }}
+                        className="btn-outline inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
+                      >
+                        <Eye className="size-3.5" />
+                        Details
+                      </button>
+                    </li>
+                  ))}
                 </ul>
 
                 {myPageCount > 1 && (
@@ -1241,88 +1129,26 @@ export function RequestsWorkspace() {
                   />
                 </dl>
 
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    HR Issued Documents ({selectedRequest.documents?.length ?? 0})
-                  </p>
-                  {(selectedRequest.documents?.length ?? 0) === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-border">
-                      HR has not uploaded a document for this request yet. You will receive an in-app notification as soon as it is ready.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {selectedRequest.documents?.map((file) => {
-                        const viewing = loadingFileKey === `${file.id}:view`;
-                        const downloading =
-                          loadingFileKey === `${file.id}:download`;
-                        return (
-                          <div
-                            key={file.id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-navy/10 text-steel dark:bg-gold/15 dark:text-gold">
-                                <FileCheck2 className="size-4" />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                  {file.fileName}
-                                </p>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  Uploaded{" "}
-                                  {new Date(file.createdAt).toLocaleString(
-                                    "en-LK",
-                                    { dateStyle: "medium", timeStyle: "short" },
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={viewing}
-                                onClick={() =>
-                                  void handleOpenHrDocument(
-                                    file.id,
-                                    file.fileName,
-                                    "view",
-                                  )
-                                }
-                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium disabled:opacity-50"
-                              >
-                                {viewing ? (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                ) : (
-                                  <Eye className="size-3.5" />
-                                )}
-                                View
-                              </button>
-                              <button
-                                type="button"
-                                disabled={downloading}
-                                onClick={() =>
-                                  void handleOpenHrDocument(
-                                    file.id,
-                                    file.fileName,
-                                    "download",
-                                  )
-                                }
-                                className="btn-primary inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold disabled:opacity-50"
-                              >
-                                {downloading ? (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                ) : (
-                                  <Download className="size-3.5" />
-                                )}
-                                Download
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                {selectedRequest.status === "COMPLETED" && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/25 dark:text-emerald-200">
+                    <span className="flex items-center gap-2">
+                      <FileCheck2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      {(selectedRequest.documents?.length ?? 0) > 0
+                        ? "HR submitted your document. Check your Profile → Files section."
+                        : "This request has been marked completed by HR."}
+                    </span>
+                    {(selectedRequest.documents?.length ?? 0) > 0 && (
+                      <Link
+                        href="/profile?tab=files"
+                        onClick={() => setSelectedRequestId(null)}
+                        className="btn-primary inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-semibold"
+                      >
+                        Profile → Files
+                        <ArrowRight className="size-3.5" />
+                      </Link>
+                    )}
+                  </div>
+                )}
               </div>
             </>
           )}

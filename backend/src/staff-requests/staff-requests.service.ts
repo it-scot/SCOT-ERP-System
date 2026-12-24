@@ -253,23 +253,34 @@ export class StaffRequestsService {
     id: string,
     dto: UploadStaffRequestDocumentDto,
   ) {
-    const actor = await this.requireActor(dto.actorUserId);
+    const [actor, request, limits] = await Promise.all([
+      this.requireActor(dto.actorUserId),
+      this.prisma.staffRequest.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          userId: true,
+          type: true,
+          subject: true,
+          status: true,
+          _count: { select: { documents: true } },
+        },
+      }),
+      this.settings.get(),
+    ]);
     if (actor.role !== Role.HR && dto.actorRole !== Role.HR) {
       throw new ForbiddenException('Only HR can upload request documents');
     }
-    const request = await this.prisma.staffRequest.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        userId: true,
-        type: true,
-        subject: true,
-        status: true,
-      },
-    });
     if (!request) throw new NotFoundException('Request not found');
+    if (
+      request.status !== StaffRequestStatus.PENDING ||
+      request._count.documents > 0
+    ) {
+      throw new ConflictException(
+        'A document has already been submitted and handed over for this request',
+      );
+    }
 
-    const limits = await this.settings.get();
     const fileName = dto.fileName.trim();
     const fileUrl = withDocumentDataUrlMime(dto.fileUrl.trim(), fileName);
     await assertUpload({
@@ -279,22 +290,34 @@ export class StaffRequestsService {
       maxSizeMB: limits.maxDocumentSizeMB,
     });
 
-    const created = await this.prisma.staffRequestDocument.create({
-      data: {
-        requestId: request.id,
-        userId: request.userId,
-        uploadedById: actor.id,
-        fileName,
-        fileUrl,
-      },
-      select: staffRequestDocumentMeta,
+    const now = new Date();
+    const created = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.staffRequestDocument.create({
+        data: {
+          requestId: request.id,
+          userId: request.userId,
+          uploadedById: actor.id,
+          fileName,
+          fileUrl,
+        },
+        select: staffRequestDocumentMeta,
+      });
+      await tx.staffRequest.update({
+        where: { id: request.id },
+        data: {
+          status: StaffRequestStatus.COMPLETED,
+          completedById: actor.id,
+          completedAt: now,
+        },
+      });
+      return doc;
     });
 
     await this.notifications.create({
       userId: request.userId,
       type: NotificationType.STAFF_REQUEST_COMPLETED,
-      title: 'Request document ready',
-      message: `HR uploaded ${fileName} for your ${labelRequestType(request.type)} request.`,
+      title: 'HR submitted your document',
+      message: `HR submitted your ${labelRequestType(request.type)} document. Please check your Profile → Files section.`,
       staffRequestId: request.id,
     });
     return created;

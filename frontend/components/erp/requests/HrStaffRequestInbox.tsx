@@ -345,7 +345,7 @@ export function HrStaffRequestInbox({
               Employee Letter Requests
             </h2>
             <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
-              Click any request to inspect full details, upload the signed letter, or mark it completed.
+              Upload the signed letter once to automatically hand it over to the employee&apos;s Profile → Files and mark the request completed.
             </p>
           </div>
           <p className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -490,7 +490,6 @@ export function HrStaffRequestInbox({
                     {pageRows.map((row) => {
                       const docCount = row.documents?.length ?? 0;
                       const isRowUploading = uploadingId === row.id;
-                      const isRowCompleting = completingId === row.id;
                       return (
                         <tr
                           key={row.id}
@@ -551,28 +550,23 @@ export function HrStaffRequestInbox({
                             onClick={(event) => event.stopPropagation()}
                           >
                             <div className="inline-flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                disabled={isRowUploading}
-                                onClick={() => triggerUpload(row.id)}
-                                title="Upload letter PDF/DOCX"
-                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium disabled:opacity-50"
-                              >
-                                {isRowUploading ? (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                ) : (
-                                  <Upload className="size-3.5" />
-                                )}
-                                Upload
-                              </button>
-                              {row.status === "PENDING" && (
-                                <WriteButton
-                                  pending={isRowCompleting}
-                                  className="btn-primary h-8 rounded-lg px-2.5 text-[11px] font-medium"
-                                  onClick={() => handleComplete(row.id)}
+                              {row.status === "PENDING" && docCount === 0 && (
+                                <button
+                                  type="button"
+                                  disabled={isRowUploading}
+                                  onClick={() => triggerUpload(row.id)}
+                                  title="Upload signed letter and mark completed"
+                                  className="btn-primary inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold disabled:opacity-50"
                                 >
-                                  Complete
-                                </WriteButton>
+                                  {isRowUploading ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <Upload className="size-3.5" />
+                                  )}
+                                  {isRowUploading
+                                    ? "Submitting…"
+                                    : "Upload & Complete"}
+                                </button>
                               )}
                               <button
                                 type="button"
@@ -632,23 +626,16 @@ export function HrStaffRequestInbox({
                         {docCount} file{docCount === 1 ? "" : "s"}
                       </span>
                       <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          disabled={uploadingId === row.id}
-                          onClick={() => triggerUpload(row.id)}
-                          className="btn-outline inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
-                        >
-                          <Upload className="size-3.5" />
-                          Upload
-                        </button>
-                        {row.status === "PENDING" && (
-                          <WriteButton
-                            pending={completingId === row.id}
-                            className="btn-primary h-8 rounded-lg px-2.5 text-xs font-medium"
-                            onClick={() => handleComplete(row.id)}
+                        {row.status === "PENDING" && docCount === 0 && (
+                          <button
+                            type="button"
+                            disabled={uploadingId === row.id}
+                            onClick={() => triggerUpload(row.id)}
+                            className="btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold disabled:opacity-50"
                           >
-                            Complete
-                          </WriteButton>
+                            <Upload className="size-3.5" />
+                            Upload &amp; Complete
+                          </button>
                         )}
                       </div>
                     </div>
@@ -793,30 +780,33 @@ export function HrStaffRequestInbox({
                 </div>
               </div>
 
-              <DialogFooter className="gap-2">
-                <button
-                  type="button"
-                  disabled={uploadingId === selected.id}
-                  onClick={() => triggerUpload(selected.id)}
-                  className="btn-outline inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium disabled:opacity-50"
-                >
-                  {uploadingId === selected.id ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Upload className="size-4" />
-                  )}
-                  {uploadingId === selected.id ? "Uploading…" : "Upload document"}
-                </button>
-                {selected.status === "PENDING" && (
-                  <WriteButton
-                    pending={completingId === selected.id}
-                    className="btn-primary h-10 rounded-lg px-4 text-sm font-semibold"
-                    onClick={() => handleComplete(selected.id)}
-                  >
-                    Mark completed
-                  </WriteButton>
+              {selected.status === "PENDING" &&
+                (selected.documents?.length ?? 0) === 0 && (
+                  <DialogFooter className="gap-2">
+                    <WriteButton
+                      pending={completingId === selected.id}
+                      className="btn-outline h-10 rounded-lg px-4 text-sm font-medium"
+                      onClick={() => handleComplete(selected.id)}
+                    >
+                      Complete without file
+                    </WriteButton>
+                    <button
+                      type="button"
+                      disabled={uploadingId === selected.id}
+                      onClick={() => triggerUpload(selected.id)}
+                      className="btn-primary inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
+                    >
+                      {uploadingId === selected.id ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Upload className="size-4" />
+                      )}
+                      {uploadingId === selected.id
+                        ? "Submitting…"
+                        : "Upload & Complete"}
+                    </button>
+                  </DialogFooter>
                 )}
-              </DialogFooter>
             </>
           )}
         </DialogContent>

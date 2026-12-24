@@ -361,6 +361,12 @@ export function staffRequestNotificationHref(
   view?: string | null,
 ) {
   if (
+    type === "STAFF_REQUEST_COMPLETED" &&
+    view !== "HR"
+  ) {
+    return "/profile?tab=files";
+  }
+  if (
     type === "HR_MEETING_REQUESTED" ||
     type === "HR_MEETING_CANCELLED" ||
     type === "RESIGNATION_WITHDRAWN"

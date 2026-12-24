@@ -160,7 +160,7 @@ export function useUploadStaffRequestDocument() {
         fileName,
       }),
     onSuccess: (created: StaffRequestDocumentMeta, variables) => {
-      toast.success("Document uploaded");
+      toast.success("Document submitted and handed over to employee's Profile → Files");
       queryClient.setQueriesData<StaffRequestInboxGroup[]>(
         { queryKey: ["staff-requests", "inbox"] },
         (current) =>
@@ -171,6 +171,7 @@ export function useUploadStaffRequestDocument() {
                   req.id === variables.id
                     ? {
                         ...req,
+                        status: "COMPLETED",
                         documents: [created, ...(req.documents ?? [])],
                       }
                     : req,
