@@ -16,6 +16,7 @@ import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { HrMeetingPanel } from "@/components/erp/requests/HrMeetingPanel";
 import { HrStaffRequestInbox } from "@/components/erp/requests/HrStaffRequestInbox";
+import { OffboardingPanel } from "@/components/erp/onboarding/OffboardingPanel";
 import { ResignationProgress } from "@/components/erp/requests/ResignationProgress";
 import { WriteButton } from "@/components/erp/WriteButton";
 import {
@@ -32,12 +33,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   downloadStaffRequestFile,
-  useConfirmHandover,
   useCreateHrMeeting,
   useCreateStaffRequest,
   useEligibility,
   useHrMeetingAvailability,
-  useHandoverAssets,
   useMyRequests,
   useResignations,
   useSubmitResignation,
@@ -48,7 +47,6 @@ import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import {
   REQUEST_TYPE_LABELS,
   formatServiceDuration,
-  type ResignationRecord,
   type StaffRequestType,
 } from "@/lib/staff-requests";
 import { cn } from "@/lib/utils";
@@ -99,7 +97,6 @@ export function RequestsWorkspace() {
   const meeting = useCreateHrMeeting();
   const resign = useSubmitResignation();
   const work = useWorkHandover();
-  const handover = useConfirmHandover();
 
   const [letterType, setLetterType] = useState<StaffRequestType | null>(null);
   const [letterForm, setLetterForm] = useState({
@@ -122,19 +119,6 @@ export function RequestsWorkspace() {
     handoverDate: "",
     handoverTime: "10:00",
   });
-  const [handoverTarget, setHandoverTarget] = useState<{
-    row: ResignationRecord;
-    kind: "admin" | "it";
-  } | null>(null);
-  const assetsQuery = useHandoverAssets(
-    handoverTarget?.row.id ?? null,
-    userId,
-    handoverTarget?.kind ?? "admin",
-    Boolean(handoverTarget),
-  );
-  const [assetState, setAssetState] = useState<Record<string, { returned: boolean; notes: string }>>(
-    {},
-  );
   const meetingAvailability = useHrMeetingAvailability(
     isStaff && resignOpen && resignStep === "meeting" ? userId : null,
     meetingForm.meetingDate || null,
@@ -333,29 +317,23 @@ export function RequestsWorkspace() {
         </section>
       )}
 
-      {(view === "HR" ||
-        view === "ADMIN_LOGISTICS" ||
-        view === "DI" ||
-        (view === "EMPLOYEE" && teamRows.length > 0)) && (
+      {(view === "HR" || view === "ADMIN_LOGISTICS" || view === "DI") && (
+        <OffboardingPanel />
+      )}
+
+      {view === "EMPLOYEE" && teamRows.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-            {view === "EMPLOYEE"
-              ? "Team resignations"
-              : "Offboarding queue"}
+            Team resignations
           </h2>
           {resignations.isLoading ? (
             <div className="h-24 animate-pulse rounded-2xl bg-muted" />
-          ) : teamRows.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-sm text-slate-500 dark:border-border">
-              No resignation records to show.
-            </p>
           ) : (
             teamRows.map((row) => (
               <div key={row.id} className="space-y-3">
                 <ResignationProgress row={row} userId={userId} />
                 <div className="flex flex-wrap gap-2">
-                  {view === "EMPLOYEE" &&
-                  (row.status === "CONFIRMED" ||
+                  {(row.status === "CONFIRMED" ||
                     row.status === "COMPLETED" ||
                     row.status === "RESIGNED") &&
                   row.workHandoverStatus === "PENDING" ? (
@@ -378,8 +356,7 @@ export function RequestsWorkspace() {
                       Start work handover
                     </WriteButton>
                   ) : null}
-                  {view === "EMPLOYEE" &&
-                  (row.status === "CONFIRMED" ||
+                  {(row.status === "CONFIRMED" ||
                     row.status === "COMPLETED" ||
                     row.status === "RESIGNED") &&
                   row.workHandoverStatus === "INITIATED" ? (
@@ -400,36 +377,6 @@ export function RequestsWorkspace() {
                       }}
                     >
                       Complete work handover
-                    </WriteButton>
-                  ) : null}
-                  {view === "ADMIN_LOGISTICS" &&
-                  (row.status === "CONFIRMED" ||
-                    row.status === "COMPLETED" ||
-                    row.status === "RESIGNED") &&
-                  row.adminHandoverStatus !== "COMPLETED" ? (
-                    <WriteButton
-                      className="btn-primary h-9 rounded-lg px-3 text-xs font-medium"
-                      onClick={() => {
-                        setAssetState({});
-                        setHandoverTarget({ row, kind: "admin" });
-                      }}
-                    >
-                      Administration asset handover
-                    </WriteButton>
-                  ) : null}
-                  {view === "DI" &&
-                  (row.status === "CONFIRMED" ||
-                    row.status === "COMPLETED" ||
-                    row.status === "RESIGNED") &&
-                  row.itHandoverStatus !== "COMPLETED" ? (
-                    <WriteButton
-                      className="btn-primary h-9 rounded-lg px-3 text-xs font-medium"
-                      onClick={() => {
-                        setAssetState({});
-                        setHandoverTarget({ row, kind: "it" });
-                      }}
-                    >
-                      IT asset handover
                     </WriteButton>
                   ) : null}
                 </div>
@@ -664,100 +611,6 @@ export function RequestsWorkspace() {
               </DialogFooter>
             </>
           ) : null}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={Boolean(handoverTarget)} onOpenChange={(open) => !open && setHandoverTarget(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {handoverTarget?.kind === "it" ? "IT asset handover" : "Administration asset handover"}
-            </DialogTitle>
-            <DialogDescription>
-              Confirm every assigned asset has been returned, then submit.
-            </DialogDescription>
-          </DialogHeader>
-          {assetsQuery.isLoading ? (
-            <div className="h-24 animate-pulse rounded-xl bg-muted" />
-          ) : (assetsQuery.data?.length ?? 0) === 0 ? (
-            <p className="text-sm text-slate-500">No assigned assets in this category.</p>
-          ) : (
-            <ul className="space-y-3">
-              {assetsQuery.data?.map((item) => {
-                const state = assetState[item.assignmentId] ?? { returned: false, notes: "" };
-                return (
-                  <li
-                    key={item.assignmentId}
-                    className="rounded-xl border border-slate-200/80 p-3 dark:border-border"
-                  >
-                    <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {item.asset.assetCode} · {item.asset.name}
-                    </p>
-                    <p className="font-sans text-xs text-slate-500">
-                      {item.asset.type} · {item.asset.brand} {item.asset.model}
-                    </p>
-                    <label className="mt-2 flex items-center gap-2 font-sans text-sm">
-                      <input
-                        type="checkbox"
-                        checked={state.returned}
-                        onChange={(event) =>
-                          setAssetState((current) => ({
-                            ...current,
-                            [item.assignmentId]: { ...state, returned: event.target.checked },
-                          }))
-                        }
-                      />
-                      Returned
-                    </label>
-                    <Textarea
-                      className="mt-2"
-                      placeholder="Notes"
-                      value={state.notes}
-                      onChange={(event) =>
-                        setAssetState((current) => ({
-                          ...current,
-                          [item.assignmentId]: { ...state, notes: event.target.value },
-                        }))
-                      }
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <DialogFooter className={modalSheetFooterClass}>
-            <WriteButton
-              pending={handover.isPending}
-              className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
-              onClick={async () => {
-                if (!handoverTarget) return;
-                const rows = assetsQuery.data ?? [];
-                const items = rows.map((item) => ({
-                  assignmentId: item.assignmentId,
-                  returned: assetState[item.assignmentId]?.returned ?? false,
-                  notes: assetState[item.assignmentId]?.notes,
-                }));
-                if (items.some((item) => !item.returned)) {
-                  toast.error("Mark every asset as returned");
-                  return;
-                }
-                try {
-                  await handover.mutateAsync({
-                    id: handoverTarget.row.id,
-                    actorUserId: userId,
-                    actorRole: role,
-                    kind: handoverTarget.kind,
-                    items,
-                  });
-                  setHandoverTarget(null);
-                } catch {
-                  // toast already shown
-                }
-              }}
-            >
-              Submit handover confirmation
-            </WriteButton>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

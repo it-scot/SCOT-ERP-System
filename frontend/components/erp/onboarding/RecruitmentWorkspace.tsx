@@ -8,7 +8,10 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
+  Clock3,
   Copy,
   Download,
   Eye,
@@ -28,6 +31,7 @@ import {
   Trash2,
   UserPlus,
   UserRound,
+  X,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -127,6 +131,7 @@ const STATUS_CLASS: Record<OnboardingStatus, string> = {
 };
 
 const OTHER_DESIGNATION_VALUE = "__OTHER__";
+const ONBOARDING_PAGE_SIZE = 15;
 
 type PrepRow = {
   key: string;
@@ -188,6 +193,8 @@ export function RecruitmentWorkspace() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState("ALL");
+  const [deptFilter, setDeptFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
 
   const urlSelectedId = searchParams.get("id");
   const [manualSelectedId, setManualSelectedId] = useState<string | null>(null);
@@ -325,16 +332,48 @@ export function RecruitmentWorkspace() {
     () => allRows.filter((row) => row.status !== "ENROLLED"),
     [allRows],
   );
+  const rowDepartments = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of allRows) {
+      if (row.department?.id && row.department.name) {
+        map.set(row.department.id, row.department.name);
+      }
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [allRows]);
   const filteredActiveOnboardingRows = useMemo(
     () =>
-      isHr && status !== "ALL"
-        ? activeOnboardingRows.filter((row) => row.status === status)
-        : activeOnboardingRows,
-    [activeOnboardingRows, isHr, status],
+      activeOnboardingRows.filter((row) => {
+        if (isHr && status !== "ALL" && row.status !== status) return false;
+        if (deptFilter !== "ALL" && row.departmentId !== deptFilter) return false;
+        return true;
+      }),
+    [activeOnboardingRows, deptFilter, isHr, status],
   );
   const historyRows = useMemo(
     () => allRows.filter((row) => row.status === "ENROLLED"),
     [allRows],
+  );
+  const filteredHistoryRows = useMemo(
+    () =>
+      deptFilter === "ALL"
+        ? historyRows
+        : historyRows.filter((row) => row.departmentId === deptFilter),
+    [deptFilter, historyRows],
+  );
+  const inPreparationCount = useMemo(
+    () =>
+      activeOnboardingRows.filter(
+        (row) =>
+          row.status === "CONFIRMED" &&
+          (!row.hodItSubmittedAt ||
+            !row.hodAdminSubmittedAt ||
+            !row.itReadyAt ||
+            !row.adminReadyAt),
+      ).length,
+    [activeOnboardingRows],
   );
 
   const urgentOnboardingCount = useMemo(() => {
@@ -495,7 +534,17 @@ export function RecruitmentWorkspace() {
 
   const selectedProfile = selected?.profileData ?? {};
   const visibleRows =
-    section === "history" ? historyRows : filteredActiveOnboardingRows;
+    section === "history" ? filteredHistoryRows : filteredActiveOnboardingRows;
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / ONBOARDING_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = visibleRows.slice(
+    (safePage - 1) * ONBOARDING_PAGE_SIZE,
+    safePage * ONBOARDING_PAGE_SIZE,
+  );
+  const hasOnboardingFilters =
+    Boolean(search.trim()) ||
+    (isHr && section === "onboarding" && status !== "ALL") ||
+    deptFilter !== "ALL";
 
   return (
     <div className="space-y-5">
@@ -588,276 +637,578 @@ export function RecruitmentWorkspace() {
         <OffboardingPanel />
       ) : (
         <>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search name, employee ID, designation, or email"
-                className="pl-9"
-              />
-            </div>
-            {isHr && section === "onboarding" && (
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="sm:w-48">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All active statuses</SelectItem>
-                  <SelectItem value="INVITED">Invited</SelectItem>
-                  <SelectItem value="SUBMITTED">Submitted</SelectItem>
-                  <SelectItem value="CONFIRMED">Confirmed</SelectItem>
-                  <SelectItem value="CANCELLED">Cancelled</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
+          {/* Onboarding KPI Summary Strip */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <OnboardingKpi
+              label="Active Onboarding"
+              value={activeOnboardingRows.length}
+              sub="Upcoming joiners in pipeline"
+              icon={UserPlus}
+              active={section === "onboarding" && status === "ALL"}
+              onClick={() => {
+                setSection("onboarding");
+                setStatus("ALL");
+                setPage(1);
+              }}
+            />
+            <OnboardingKpi
+              label="Action Required"
+              value={urgentOnboardingCount}
+              sub="Needs your immediate step"
+              icon={AlertTriangle}
+              tone="rose"
+              onClick={() => {
+                setSection("onboarding");
+                setPage(1);
+              }}
+            />
+            <OnboardingKpi
+              label="In Preparation"
+              value={inPreparationCount}
+              sub="Pending HOD / IT / Admin"
+              icon={Clock3}
+              tone="amber"
+              active={section === "onboarding" && status === "CONFIRMED"}
+              onClick={() => {
+                setSection("onboarding");
+                if (isHr) setStatus("CONFIRMED");
+                setPage(1);
+              }}
+            />
+            <OnboardingKpi
+              label="Enrolled History"
+              value={historyRows.length}
+              sub="Completed staff records"
+              icon={History}
+              tone="emerald"
+              active={section === "history"}
+              onClick={() => {
+                setSection("history");
+                setPage(1);
+              }}
+            />
           </div>
 
-          {listQuery.isLoading && (
-            <div className="grid gap-3">
-              {Array.from({ length: 3 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-44 animate-pulse rounded-2xl bg-white/70 dark:bg-card/70"
+          <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90 sm:p-5">
+            <div className="flex flex-col gap-2.5 lg:flex-row">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search name, employee ID, designation, or email…"
+                  className="h-9 pl-9 text-xs"
                 />
-              ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {isHr && section === "onboarding" && (
+                  <Select
+                    value={status}
+                    onValueChange={(value) => {
+                      setStatus(value);
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-9 w-44 text-xs">
+                      <SelectValue placeholder="Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All active statuses</SelectItem>
+                      <SelectItem value="INVITED">Invited</SelectItem>
+                      <SelectItem value="SUBMITTED">Submitted</SelectItem>
+                      <SelectItem value="CONFIRMED">Confirmed</SelectItem>
+                      <SelectItem value="CANCELLED">Cancelled</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+                {rowDepartments.length > 0 && (
+                  <Select
+                    value={deptFilter}
+                    onValueChange={(value) => {
+                      setDeptFilter(value);
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-9 w-44 text-xs">
+                      <SelectValue placeholder="Department" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All departments</SelectItem>
+                      {rowDepartments.map((dept) => (
+                        <SelectItem key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {hasOnboardingFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setStatus("ALL");
+                      setDeptFilter("ALL");
+                      setPage(1);
+                    }}
+                    className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
+                  >
+                    <X className="size-3.5" />
+                    Reset
+                  </button>
+                )}
+              </div>
             </div>
-          )}
-          {listQuery.isError && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
-              Could not load onboarding records.
-            </div>
-          )}
-          {!listQuery.isLoading && !listQuery.isError && visibleRows.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-12 text-center dark:border-slate-700 dark:bg-card/70">
-              <UserPlus className="mx-auto size-8 text-slate-400" />
-              <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-                {section === "history"
-                  ? "No enrolled onboarding history records yet"
-                  : isHr
-                    ? "No active onboarding records"
-                    : isHod
-                      ? "No upcoming new joiners in your department"
-                      : isDi
-                        ? "No upcoming employees waiting for IT preparation"
-                        : "No upcoming employees waiting for Admin assets"}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {section === "history"
-                  ? "Completed enrollments appear here permanently with their full IT, Admin, and HOD audit history."
-                  : isHr
-                    ? "Create an onboarding link (joining date 15+ days ahead) and send it to the new joiner."
-                    : isHod
-                      ? "Once HR confirms a new department joiner, they appear here so you can submit required IT & Admin items."
-                      : isDi
-                        ? "Confirmed candidates appear here after HOD submits required IT assets & software."
-                        : "Confirmed candidates appear here after IT marks Ready and HOD submits required Admin items."}
-              </p>
-            </div>
-          )}
 
-          <div className="grid gap-4">
-            {visibleRows.map((row) => {
-              const hodNeedsIt =
-                isHod && row.status === "CONFIRMED" && !row.hodItSubmittedAt;
-              const hodNeedsAdmin =
-                isHod && row.status === "CONFIRMED" && !row.hodAdminSubmittedAt;
-              const hodIsLatePending =
-                (hodNeedsIt && row.hodItLate) ||
-                (hodNeedsAdmin && row.hodAdminLate);
-              const needsDiAction =
-                isDi &&
-                row.status === "CONFIRMED" &&
-                Boolean(row.hodItSubmittedAt) &&
-                !row.itReadyAt;
-              const needsAdminAction =
-                isAdmin &&
-                row.status === "CONFIRMED" &&
-                Boolean(row.itReadyAt) &&
-                Boolean(row.hodAdminSubmittedAt) &&
-                !row.adminReadyAt;
-              const readyForEnrollment =
-                row.status === "CONFIRMED" &&
-                Boolean(row.hodItSubmittedAt) &&
-                Boolean(row.hodAdminSubmittedAt) &&
-                Boolean(row.itReadyAt) &&
-                Boolean(row.adminReadyAt);
-              const isCardUrgent =
-                hodNeedsIt ||
-                hodNeedsAdmin ||
-                needsDiAction ||
-                needsAdminAction ||
-                (isHr && row.status === "SUBMITTED") ||
-                (isHr && readyForEnrollment && row.joiningDate === todayColombo);
+            {listQuery.isLoading && (
+              <div className="mt-4 space-y-2">
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <div
+                    key={index}
+                    className="h-12 animate-pulse rounded-xl bg-muted"
+                  />
+                ))}
+              </div>
+            )}
+            {listQuery.isError && (
+              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                Could not load onboarding records.
+              </div>
+            )}
+            {!listQuery.isLoading &&
+              !listQuery.isError &&
+              visibleRows.length === 0 && (
+                <div className="mt-4 rounded-xl border border-dashed border-slate-300 px-6 py-12 text-center dark:border-slate-700">
+                  <UserPlus className="mx-auto size-8 text-slate-400" />
+                  <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {section === "history"
+                      ? "No enrolled onboarding history records yet"
+                      : isHr
+                        ? "No active onboarding records"
+                        : isHod
+                          ? "No upcoming new joiners in your department"
+                          : isDi
+                            ? "No upcoming employees waiting for IT preparation"
+                            : "No upcoming employees waiting for Admin assets"}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {section === "history"
+                      ? "Completed enrollments appear here permanently with their full IT, Admin, and HOD audit history."
+                      : isHr
+                        ? "Create an onboarding link (joining date 15+ days ahead) and send it to the new joiner."
+                        : isHod
+                          ? "Once HR confirms a new department joiner, they appear here so you can submit required IT & Admin items."
+                          : isDi
+                            ? "Confirmed candidates appear here after HOD submits required IT assets & software."
+                            : "Confirmed candidates appear here after IT marks Ready and HOD submits required Admin items."}
+                  </p>
+                </div>
+              )}
 
-              const actionLabel = needsDiAction
-                ? "Prepare IT assets"
-                : needsAdminAction
-                  ? "Prepare Admin assets"
-                  : row.status === "SUBMITTED" && isHr
-                    ? "Review & Confirm"
-                    : row.status === "ENROLLED"
-                      ? "View history"
-                      : "Review";
+            {!listQuery.isLoading &&
+              !listQuery.isError &&
+              visibleRows.length > 0 && (
+                <>
+                  {/* Desktop High-Density Table */}
+                  <div className="mt-4 hidden overflow-hidden rounded-xl border border-slate-200/80 dark:border-border md:block">
+                    <div className="overflow-x-auto">
+                      <table className="min-w-[920px] w-full text-left">
+                        <thead className="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
+                          <tr>
+                            <th className="px-3.5 py-2.5">Candidate</th>
+                            <th className="px-3.5 py-2.5">Department &amp; Role</th>
+                            <th className="px-3.5 py-2.5">Joining Date</th>
+                            <th className="px-3.5 py-2.5">Pipeline Progress</th>
+                            <th className="px-3.5 py-2.5">Status</th>
+                            <th className="px-3.5 py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-xs dark:divide-border/70">
+                          {pageRows.map((row) => {
+                            const hodNeedsIt =
+                              isHod &&
+                              row.status === "CONFIRMED" &&
+                              !row.hodItSubmittedAt;
+                            const hodNeedsAdmin =
+                              isHod &&
+                              row.status === "CONFIRMED" &&
+                              !row.hodAdminSubmittedAt;
+                            const hodIsLatePending =
+                              (hodNeedsIt && row.hodItLate) ||
+                              (hodNeedsAdmin && row.hodAdminLate);
+                            const needsDiAction =
+                              isDi &&
+                              row.status === "CONFIRMED" &&
+                              Boolean(row.hodItSubmittedAt) &&
+                              !row.itReadyAt;
+                            const needsAdminAction =
+                              isAdmin &&
+                              row.status === "CONFIRMED" &&
+                              Boolean(row.itReadyAt) &&
+                              Boolean(row.hodAdminSubmittedAt) &&
+                              !row.adminReadyAt;
+                            const readyForEnrollment =
+                              row.status === "CONFIRMED" &&
+                              Boolean(row.hodItSubmittedAt) &&
+                              Boolean(row.hodAdminSubmittedAt) &&
+                              Boolean(row.itReadyAt) &&
+                              Boolean(row.adminReadyAt);
+                            const isCardUrgent =
+                              hodNeedsIt ||
+                              hodNeedsAdmin ||
+                              needsDiAction ||
+                              needsAdminAction ||
+                              (isHr && row.status === "SUBMITTED") ||
+                              (isHr &&
+                                readyForEnrollment &&
+                                row.joiningDate === todayColombo);
 
-              return (
-                <motion.div
-                  key={row.id}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="space-y-4 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm transition-all hover:shadow-md dark:border-border dark:bg-card/90 sm:p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-sans text-base font-bold text-slate-900 dark:text-slate-100">
-                          {row.displayName}
-                        </p>
-                        <span
-                          className={cn(
-                            "rounded-full px-2.5 py-0.5 text-[11px] font-medium",
-                            STATUS_CLASS[row.status],
-                          )}
-                        >
-                          {ONBOARDING_STATUS_LABELS[row.status]}
-                        </span>
-                        {isCardUrgent && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
-                            <AlertTriangle className="size-3" />
-                            Urgent
-                          </span>
-                        )}
-                        {row.employeeId && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-muted/60 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-border dark:text-slate-200">
-                            <IdCard className="size-3" />
-                            ID {row.employeeId}
-                          </span>
-                        )}
-                        {row.scotEmail && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-navy/8 px-2.5 py-0.5 font-mono text-[11px] font-medium text-steel dark:bg-primary/15 dark:text-primary">
-                            <Mail className="size-3" />
-                            {row.scotEmail}
-                          </span>
-                        )}
-                        {isHr &&
-                          readyForEnrollment &&
-                          row.joiningDate === todayColombo && (
-                            <span className="rounded-full bg-gold/25 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-gold">
-                              Ready to enroll today
-                            </span>
-                          )}
-                      </div>
+                            const actionLabel = needsDiAction
+                              ? "Prepare IT"
+                              : needsAdminAction
+                                ? "Prepare Admin"
+                                : row.status === "SUBMITTED" && isHr
+                                  ? "Confirm"
+                                  : row.status === "ENROLLED"
+                                    ? "History"
+                                    : "Review";
 
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        Joining{" "}
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          {row.joiningDate}
-                        </span>
-                        {row.department?.name ? ` · ${row.department.name}` : ""}
-                        {row.designation ? ` · ${row.designation}` : ""}
-                        {row.profileData?.phone ? ` · ${row.profileData.phone}` : ""}
-                        {row.profileData?.personalEmail || row.expectedEmail
-                          ? ` · ${row.profileData?.personalEmail ?? row.expectedEmail}`
-                          : ""}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      {isHod && row.status === "CONFIRMED" && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={Boolean(row.hodItSubmittedAt)}
-                            onClick={() =>
-                              setHodReqTarget({ candidate: row, kind: "it" })
-                            }
-                            className={cn(
-                              "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all",
-                              row.hodItSubmittedAt
-                                ? "cursor-default border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                : "btn-primary cursor-pointer hover:scale-[1.02]",
-                            )}
-                          >
-                            {row.hodItSubmittedAt ? (
-                              <CheckCircle2 className="size-3.5" />
-                            ) : (
-                              <Laptop className="size-3.5" />
-                            )}
-                            {row.hodItSubmittedAt
-                              ? `IT Requested (${row.hodItRequestedItems.length})`
-                              : "Required IT Assets"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(row.hodAdminSubmittedAt)}
-                            onClick={() =>
-                              setHodReqTarget({ candidate: row, kind: "admin" })
-                            }
-                            className={cn(
-                              "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all",
-                              row.hodAdminSubmittedAt
-                                ? "cursor-default border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                : "btn-primary cursor-pointer hover:scale-[1.02]",
-                            )}
-                          >
-                            {row.hodAdminSubmittedAt ? (
-                              <CheckCircle2 className="size-3.5" />
-                            ) : (
-                              <Package className="size-3.5" />
-                            )}
-                            {row.hodAdminSubmittedAt
-                              ? `Admin Requested (${row.hodAdminRequestedItems.length})`
-                              : "Required Admin Items"}
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => openCandidate(row)}
-                        className={cn(
-                          "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-all hover:scale-[1.02] active:scale-[0.98]",
-                          needsDiAction ||
-                            needsAdminAction ||
-                            (row.status === "SUBMITTED" && isHr)
-                            ? "btn-primary"
-                            : "btn-outline",
-                        )}
-                      >
-                        <Eye className="size-3.5" />
-                        {actionLabel}
-                      </button>
-
-                      {isHr && row.status !== "ENROLLED" && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(row)}
-                          title="Delete full onboarding record"
-                          aria-label={`Delete ${row.displayName}`}
-                          className="grid size-9 cursor-pointer place-items-center rounded-lg border border-rose-200 text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      )}
+                            return (
+                              <tr
+                                key={row.id}
+                                onClick={() => openCandidate(row)}
+                                className="cursor-pointer transition-colors hover:bg-muted/50"
+                              >
+                                <td className="px-3.5 py-2.5 align-middle">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-semibold text-slate-900 dark:text-slate-100">
+                                      {row.displayName}
+                                    </p>
+                                    {isCardUrgent && (
+                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                                        Urgent
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                    {row.employeeId && (
+                                      <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                                        ID {row.employeeId}
+                                      </span>
+                                    )}
+                                    {row.scotEmail ? (
+                                      <span className="font-mono text-steel dark:text-primary">
+                                        {row.scotEmail}
+                                      </span>
+                                    ) : (
+                                      <span>
+                                        {row.profileData?.personalEmail ??
+                                          row.expectedEmail ??
+                                          "—"}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {hodIsLatePending && (
+                                    <p className="mt-1 inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                                      <AlertTriangle className="size-3 shrink-0" />
+                                      Late to submit required items — cannot guarantee, please submit
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-3.5 py-2.5 align-middle">
+                                  <p className="font-medium text-slate-800 dark:text-slate-100">
+                                    {row.department?.name ?? "—"}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                    {row.designation ?? "—"}
+                                  </p>
+                                </td>
+                                <td className="whitespace-nowrap px-3.5 py-2.5 align-middle">
+                                  <p className="font-semibold text-slate-800 dark:text-slate-100">
+                                    {row.joiningDate}
+                                  </p>
+                                  {isHr &&
+                                    readyForEnrollment &&
+                                    row.joiningDate === todayColombo && (
+                                      <span className="mt-0.5 inline-block rounded-full bg-gold/25 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-gold">
+                                        Enroll today
+                                      </span>
+                                    )}
+                                </td>
+                                <td className="px-3.5 py-2.5 align-middle">
+                                  <div className="flex items-center gap-2">
+                                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                                      <div
+                                        className={cn(
+                                          "h-full rounded-full",
+                                          row.status === "CANCELLED"
+                                            ? "bg-rose-400"
+                                            : "bg-emerald-500",
+                                        )}
+                                        style={{
+                                          width: `${row.progressPercent ?? 0}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                      {row.progressPercent ?? 0}%
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    <StageChip
+                                      label="HOD"
+                                      done={Boolean(
+                                        row.hodItSubmittedAt &&
+                                          row.hodAdminSubmittedAt,
+                                      )}
+                                      partial={Boolean(
+                                        row.hodItSubmittedAt ||
+                                          row.hodAdminSubmittedAt,
+                                      )}
+                                    />
+                                    <StageChip
+                                      label="IT"
+                                      done={Boolean(row.itReadyAt)}
+                                    />
+                                    <StageChip
+                                      label="Admin"
+                                      done={Boolean(row.adminReadyAt)}
+                                    />
+                                  </div>
+                                </td>
+                                <td className="whitespace-nowrap px-3.5 py-2.5 align-middle">
+                                  <span
+                                    className={cn(
+                                      "rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                                      STATUS_CLASS[row.status],
+                                    )}
+                                  >
+                                    {ONBOARDING_STATUS_LABELS[row.status]}
+                                  </span>
+                                </td>
+                                <td
+                                  className="whitespace-nowrap px-3.5 py-2.5 text-right align-middle"
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    {isHod && row.status === "CONFIRMED" && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(row.hodItSubmittedAt)}
+                                          onClick={() =>
+                                            setHodReqTarget({
+                                              candidate: row,
+                                              kind: "it",
+                                            })
+                                          }
+                                          className={cn(
+                                            "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold",
+                                            row.hodItSubmittedAt
+                                              ? "cursor-default border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                              : "btn-primary cursor-pointer",
+                                          )}
+                                        >
+                                          <Laptop className="size-3.5" />
+                                          {row.hodItSubmittedAt
+                                            ? `IT (${row.hodItRequestedItems.length})`
+                                            : "IT Items"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(
+                                            row.hodAdminSubmittedAt,
+                                          )}
+                                          onClick={() =>
+                                            setHodReqTarget({
+                                              candidate: row,
+                                              kind: "admin",
+                                            })
+                                          }
+                                          className={cn(
+                                            "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold",
+                                            row.hodAdminSubmittedAt
+                                              ? "cursor-default border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                              : "btn-primary cursor-pointer",
+                                          )}
+                                        >
+                                          <Package className="size-3.5" />
+                                          {row.hodAdminSubmittedAt
+                                            ? `Admin (${row.hodAdminRequestedItems.length})`
+                                            : "Admin Items"}
+                                        </button>
+                                      </>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => openCandidate(row)}
+                                      className={cn(
+                                        "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold",
+                                        needsDiAction ||
+                                          needsAdminAction ||
+                                          (row.status === "SUBMITTED" && isHr)
+                                          ? "btn-primary"
+                                          : "btn-outline",
+                                      )}
+                                    >
+                                      <Eye className="size-3.5" />
+                                      {actionLabel}
+                                    </button>
+                                    {isHr && row.status !== "ENROLLED" && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteTarget(row)}
+                                        title="Delete full onboarding record"
+                                        aria-label={`Delete ${row.displayName}`}
+                                        className="grid size-8 cursor-pointer place-items-center rounded-lg border border-rose-200 text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                      >
+                                        <Trash2 className="size-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
 
-                  {/* HOD Late Warning Banner */}
-                  {hodIsLatePending && (
-                    <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
-                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  {/* Mobile Compact Cards */}
+                  <div className="mt-4 space-y-2.5 md:hidden">
+                    {pageRows.map((row) => {
+                      const hodNeedsIt =
+                        isHod &&
+                        row.status === "CONFIRMED" &&
+                        !row.hodItSubmittedAt;
+                      const hodNeedsAdmin =
+                        isHod &&
+                        row.status === "CONFIRMED" &&
+                        !row.hodAdminSubmittedAt;
+                      const hodIsLatePending =
+                        (hodNeedsIt && row.hodItLate) ||
+                        (hodNeedsAdmin && row.hodAdminLate);
+                      return (
+                        <motion.div
+                          key={row.id}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          onClick={() => openCandidate(row)}
+                          className="cursor-pointer space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {row.displayName}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                Joining {row.joiningDate} ·{" "}
+                                {row.department?.name ?? "—"} ·{" "}
+                                {row.progressPercent ?? 0}%
+                              </p>
+                            </div>
+                            <span
+                              className={cn(
+                                "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                                STATUS_CLASS[row.status],
+                              )}
+                            >
+                              {ONBOARDING_STATUS_LABELS[row.status]}
+                            </span>
+                          </div>
+                          {hodIsLatePending && (
+                            <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-200">
+                              You are late to submit required items. Your required items cannot be guaranteed — however, please submit.
+                            </p>
+                          )}
+                          <div
+                            className="flex flex-wrap gap-1.5"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {isHod && row.status === "CONFIRMED" && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(row.hodItSubmittedAt)}
+                                  onClick={() =>
+                                    setHodReqTarget({
+                                      candidate: row,
+                                      kind: "it",
+                                    })
+                                  }
+                                  className="btn-primary h-8 rounded-lg px-2.5 text-xs font-semibold disabled:opacity-50"
+                                >
+                                  {row.hodItSubmittedAt
+                                    ? `IT (${row.hodItRequestedItems.length})`
+                                    : "Required IT"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(row.hodAdminSubmittedAt)}
+                                  onClick={() =>
+                                    setHodReqTarget({
+                                      candidate: row,
+                                      kind: "admin",
+                                    })
+                                  }
+                                  className="btn-primary h-8 rounded-lg px-2.5 text-xs font-semibold disabled:opacity-50"
+                                >
+                                  {row.hodAdminSubmittedAt
+                                    ? `Admin (${row.hodAdminRequestedItems.length})`
+                                    : "Required Admin"}
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openCandidate(row)}
+                              className="btn-outline h-8 rounded-lg px-2.5 text-xs font-medium"
+                            >
+                              Review
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Pagination */}
+                  {pageCount > 1 && (
+                    <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-border">
                       <span>
-                        You are late to submit required items. Your required items for
-                        that employee cannot be guaranteed — however, please submit.
+                        Page {safePage} of {pageCount} ({visibleRows.length}{" "}
+                        records)
                       </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={safePage <= 1}
+                          onClick={() => setPage((p) => Math.max(1, p - 1))}
+                          className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs disabled:opacity-40"
+                        >
+                          <ChevronLeft className="size-3.5" />
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={safePage >= pageCount}
+                          onClick={() =>
+                            setPage((p) => Math.min(pageCount, p + 1))
+                          }
+                          className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs disabled:opacity-40"
+                        >
+                          Next
+                          <ChevronRight className="size-3.5" />
+                        </button>
+                      </div>
                     </div>
                   )}
-
-                  <OnboardingTimeline row={row} />
-                </motion.div>
-              );
-            })}
+                </>
+              )}
           </div>
         </>
       )}
@@ -2603,6 +2954,85 @@ function PreparedStageSummary({
         </div>
       )}
     </div>
+  );
+}
+
+function OnboardingKpi({
+  label,
+  value,
+  sub,
+  icon: Icon,
+  tone = "navy",
+  active,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  sub: string;
+  icon: typeof UserPlus;
+  tone?: "navy" | "rose" | "amber" | "emerald";
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  const iconTone =
+    tone === "rose"
+      ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+      : tone === "amber"
+        ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+        : tone === "emerald"
+          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+          : "bg-navy/8 text-navy dark:bg-gold/15 dark:text-gold";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex cursor-pointer items-center justify-between gap-3 rounded-2xl border bg-white/90 p-3.5 text-left shadow-sm transition-all hover:shadow-md dark:bg-card/90",
+        active
+          ? "border-navy ring-1 ring-navy/25 dark:border-gold dark:ring-gold/30"
+          : "border-slate-200/80 dark:border-border",
+      )}
+    >
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          {label}
+        </p>
+        <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          {value}
+        </p>
+        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+          {sub}
+        </p>
+      </div>
+      <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", iconTone)}>
+        <Icon className="size-5" />
+      </span>
+    </button>
+  );
+}
+
+function StageChip({
+  label,
+  done,
+  partial,
+}: {
+  label: string;
+  done: boolean;
+  partial?: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        "rounded border px-1.5 py-0.5 text-[10px] font-medium",
+        done
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+          : partial
+            ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300"
+            : "border-slate-200 bg-slate-50 text-slate-500 dark:border-border dark:bg-muted dark:text-slate-400",
+      )}
+    >
+      {label}
+    </span>
   );
 }
 

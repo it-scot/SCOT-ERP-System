@@ -26,7 +26,12 @@ import type { Role } from "@/lib/users";
 import { ApiError } from "@/lib/api";
 import { assetKeys } from "@/hooks/use-assets";
 import { bookingKeys } from "@/hooks/use-bookings";
-import type { ResignationRecord } from "@/lib/staff-requests";
+import type {
+  ResignationRecord,
+  StaffRequestDocumentMeta,
+  StaffRequestInboxGroup,
+  StaffRequestRecord,
+} from "@/lib/staff-requests";
 
 export const staffRequestKeys = {
   all: ["staff-requests"] as const,
@@ -135,16 +140,47 @@ export function useStaffRequestFiles(
 export function useUploadStaffRequestDocument() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
+    mutationFn: ({
+      id,
+      actorUserId,
+      actorRole,
+      fileUrl,
+      fileName,
+    }: {
       id: string;
       actorUserId: string;
       actorRole: Role;
       fileUrl: string;
       fileName: string;
-    }) => uploadStaffRequestDocument(input.id, input),
-    onSuccess: () => {
+    }) =>
+      uploadStaffRequestDocument(id, {
+        actorUserId,
+        actorRole,
+        fileUrl,
+        fileName,
+      }),
+    onSuccess: (created: StaffRequestDocumentMeta, variables) => {
       toast.success("Document uploaded");
-      invalidate(queryClient);
+      queryClient.setQueriesData<StaffRequestInboxGroup[]>(
+        { queryKey: ["staff-requests", "inbox"] },
+        (current) =>
+          current
+            ? current.map((group) => ({
+                ...group,
+                requests: group.requests.map((req) =>
+                  req.id === variables.id
+                    ? {
+                        ...req,
+                        documents: [created, ...(req.documents ?? [])],
+                      }
+                    : req,
+                ),
+              }))
+            : current,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: ["staff-requests", "files"],
+      });
     },
     onError: fail,
   });
@@ -163,9 +199,22 @@ export function useCompleteStaffRequest() {
   return useMutation({
     mutationFn: (input: { id: string; actorUserId: string; actorRole: Role }) =>
       completeStaffRequest(input.id, input.actorUserId, input.actorRole),
-    onSuccess: () => {
+    onSuccess: (updated: StaffRequestRecord, variables) => {
       toast.success("Request marked completed");
-      invalidate(queryClient);
+      queryClient.setQueriesData<StaffRequestInboxGroup[]>(
+        { queryKey: ["staff-requests", "inbox"] },
+        (current) =>
+          current
+            ? current.map((group) => ({
+                ...group,
+                requests: group.requests.map((req) =>
+                  req.id === variables.id
+                    ? { ...req, status: updated?.status ?? "COMPLETED" }
+                    : req,
+                ),
+              }))
+            : current,
+      );
     },
     onError: fail,
   });

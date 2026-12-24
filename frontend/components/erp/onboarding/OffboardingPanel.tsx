@@ -1,7 +1,20 @@
 "use client";
 
-import { AlertTriangle, Handshake, Laptop, Package } from "lucide-react";
-import { useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Eye,
+  Handshake,
+  Laptop,
+  LogOut,
+  Package,
+  Search,
+  X,
+} from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { ResignationProgress } from "@/components/erp/requests/ResignationProgress";
@@ -14,6 +27,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
@@ -23,7 +44,28 @@ import {
   useWorkHandover,
 } from "@/hooks/use-staff-requests";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
-import type { ResignationRecord } from "@/lib/staff-requests";
+import {
+  RESIGNATION_STATUS_LABELS,
+  type HandoverStageStatus,
+  type ResignationRecord,
+  type ResignationStatus,
+} from "@/lib/staff-requests";
+import { formatStaffCardName } from "@/lib/users";
+import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 15;
+
+type OffboardingFilter = "ALL" | "ACTION_NEEDED" | ResignationStatus;
+
+function stageDot(status: HandoverStageStatus) {
+  if (status === "COMPLETED") {
+    return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900";
+  }
+  if (status === "INITIATED") {
+    return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900";
+  }
+  return "bg-slate-50 text-slate-500 border-slate-200 dark:bg-muted dark:text-slate-400 dark:border-border";
+}
 
 export function OffboardingPanel() {
   const { view } = useDashboardView();
@@ -33,6 +75,13 @@ export function OffboardingPanel() {
   const query = useResignations(userId, role);
   const work = useWorkHandover();
   const handover = useConfirmHandover();
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<OffboardingFilter>("ALL");
+  const [deptFilter, setDeptFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [busyWorkId, setBusyWorkId] = useState<string | null>(null);
 
   const [handoverTarget, setHandoverTarget] = useState<{
     row: ResignationRecord;
@@ -49,156 +98,655 @@ export function OffboardingPanel() {
     Boolean(handoverTarget),
   );
 
-  const rows = (query.data ?? []).filter(
-    (row) => row.status !== "WITHDRAWN" && row.userId !== userId,
-  );
   const isSupervisorView = view === "HOD" || view === "COO";
+
+  const rows = useMemo(
+    () =>
+      (query.data ?? []).filter(
+        (row) => row.status !== "WITHDRAWN" && row.userId !== userId,
+      ),
+    [query.data, userId],
+  );
+
+  const actionInfoFor = (row: ResignationRecord) => {
+    const isHandoverPhase =
+      row.status === "CONFIRMED" ||
+      row.status === "COMPLETED" ||
+      row.status === "RESIGNED";
+    const canStartWork =
+      isSupervisorView &&
+      isHandoverPhase &&
+      row.workHandoverStatus === "PENDING";
+    const canCompleteWork =
+      isSupervisorView &&
+      isHandoverPhase &&
+      row.workHandoverStatus === "INITIATED";
+    const canConfirmAdmin =
+      view === "ADMIN_LOGISTICS" &&
+      isHandoverPhase &&
+      row.adminHandoverStatus !== "COMPLETED";
+    const canConfirmIt =
+      view === "DI" &&
+      isHandoverPhase &&
+      row.itHandoverStatus !== "COMPLETED";
+    const needsMyAction =
+      canStartWork || canCompleteWork || canConfirmAdmin || canConfirmIt;
+    return {
+      canStartWork,
+      canCompleteWork,
+      canConfirmAdmin,
+      canConfirmIt,
+      needsMyAction,
+    };
+  };
+
+  const departments = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      if (row.user.department?.id && row.user.department.name) {
+        map.set(row.user.department.id, row.user.department.name);
+      }
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [rows]);
+
+  const stats = useMemo(() => {
+    let urgent = 0;
+    let inProgress = 0;
+    let readyOrResigned = 0;
+    for (const row of rows) {
+      const info = actionInfoFor(row);
+      if (info.needsMyAction) urgent += 1;
+      if (row.status === "CONFIRMED" || row.status === "WITHDRAWAL_OPEN") {
+        inProgress += 1;
+      }
+      if (row.status === "COMPLETED" || row.status === "RESIGNED") {
+        readyOrResigned += 1;
+      }
+    }
+    return { total: rows.length, urgent, inProgress, readyOrResigned };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, view]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows
+      .filter((row) => {
+        if (statusFilter === "ACTION_NEEDED") {
+          if (!actionInfoFor(row).needsMyAction) return false;
+        } else if (statusFilter !== "ALL" && row.status !== statusFilter) {
+          return false;
+        }
+        if (deptFilter !== "ALL" && row.user.department?.id !== deptFilter) {
+          return false;
+        }
+        if (!q) return true;
+        const haystack = [
+          formatStaffCardName(row.user),
+          row.user.employeeId ?? "",
+          row.user.department?.name ?? "",
+          row.user.designation ?? "",
+          RESIGNATION_STATUS_LABELS[row.status],
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort((a, b) => {
+        const aUrgent = actionInfoFor(a).needsMyAction ? 1 : 0;
+        const bUrgent = actionInfoFor(b).needsMyAction ? 1 : 0;
+        if (aUrgent !== bUrgent) return bUrgent - aUrgent;
+        return a.lastWorkingDay.localeCompare(b.lastWorkingDay);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deptFilter, rows, search, statusFilter, view]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  );
+
+  const selected = useMemo(
+    () => (selectedId ? rows.find((row) => row.id === selectedId) ?? null : null),
+    [rows, selectedId],
+  );
+
+  const hasFilters =
+    Boolean(search.trim()) || statusFilter !== "ALL" || deptFilter !== "ALL";
+
+  const resetFilters = () => {
+    setSearch("");
+    setStatusFilter("ALL");
+    setDeptFilter("ALL");
+    setPage(1);
+  };
+
+  const handleWorkHandover = async (id: string, complete: boolean) => {
+    if (!userId || !role) return;
+    setBusyWorkId(id);
+    try {
+      await work.mutateAsync({
+        id,
+        actorUserId: userId,
+        actorRole: role,
+        complete,
+      });
+    } catch {
+      // toast handled
+    } finally {
+      setBusyWorkId((current) => (current === id ? null : current));
+    }
+  };
 
   return (
     <section className="space-y-4">
-      <div>
-        <h2 className="font-sans text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          {isSupervisorView ? "Team Offboarding" : "Offboarding"}
-        </h2>
-        <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-          {isSupervisorView
-            ? "Manage work handovers and track exit progress for your department team."
-            : "Resignation records, notice remaining, and handover progress."}
-        </p>
+      {/* KPI Summary Strip */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <OffboardingKpi
+          label="Total Offboarding"
+          value={stats.total}
+          sub={isSupervisorView ? "Department team exits" : "Active campus exits"}
+          icon={LogOut}
+          active={statusFilter === "ALL"}
+          onClick={() => {
+            setStatusFilter("ALL");
+            setPage(1);
+          }}
+        />
+        <OffboardingKpi
+          label="Action Required"
+          value={stats.urgent}
+          sub="Needs your handover step"
+          icon={AlertTriangle}
+          tone="rose"
+          active={statusFilter === "ACTION_NEEDED"}
+          onClick={() => {
+            setStatusFilter("ACTION_NEEDED");
+            setPage(1);
+          }}
+        />
+        <OffboardingKpi
+          label="In Notice / Handover"
+          value={stats.inProgress}
+          sub="Withdrawal open or confirmed"
+          icon={Clock3}
+          tone="amber"
+          active={statusFilter === "CONFIRMED"}
+          onClick={() => {
+            setStatusFilter("CONFIRMED");
+            setPage(1);
+          }}
+        />
+        <OffboardingKpi
+          label="Ready / Resigned"
+          value={stats.readyOrResigned}
+          sub="All handovers completed"
+          icon={CheckCircle2}
+          tone="emerald"
+          active={statusFilter === "COMPLETED"}
+          onClick={() => {
+            setStatusFilter("COMPLETED");
+            setPage(1);
+          }}
+        />
       </div>
-      {query.isLoading ? (
-        <div className="h-24 animate-pulse rounded-2xl bg-muted" />
-      ) : query.isError ? (
-        <p className="text-sm text-rose-600">Could not load offboarding records.</p>
-      ) : rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-slate-200 p-5 text-sm text-slate-500 dark:border-border">
-          No active resignations.
-        </p>
-      ) : (
-        rows.map((row) => {
-          const isHandoverPhase =
-            row.status === "CONFIRMED" ||
-            row.status === "COMPLETED" ||
-            row.status === "RESIGNED";
-          const canStartWork =
-            isSupervisorView &&
-            isHandoverPhase &&
-            row.workHandoverStatus === "PENDING";
-          const canCompleteWork =
-            isSupervisorView &&
-            isHandoverPhase &&
-            row.workHandoverStatus === "INITIATED";
-          const canConfirmAdmin =
-            view === "ADMIN_LOGISTICS" &&
-            isHandoverPhase &&
-            row.adminHandoverStatus !== "COMPLETED";
-          const canConfirmIt =
-            view === "DI" &&
-            isHandoverPhase &&
-            row.itHandoverStatus !== "COMPLETED";
-          const urgentLabel =
-            canStartWork || canCompleteWork
-              ? "Urgent · Work handover action required"
-              : canConfirmAdmin
-                ? "Urgent · Administration asset handover required"
-                : canConfirmIt
-                  ? "Urgent · IT asset handover required"
-                  : null;
 
-          return (
-            <div key={row.id} className="space-y-2.5">
-              {urgentLabel && (
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold tracking-wide text-rose-700 uppercase dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
-                  <AlertTriangle className="size-3.5" />
-                  {urgentLabel}
-                </div>
-              )}
-              <ResignationProgress row={row} userId={userId ?? ""} />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                  Joined {row.user.joinedAt ? row.user.joinedAt.slice(0, 10) : "—"} · Notice stage{" "}
-                  {row.noticeStage.replaceAll("_", " ").toLowerCase()}
-                </p>
-                {userId &&
-                  role &&
-                  (canStartWork ||
-                    canCompleteWork ||
-                    canConfirmAdmin ||
-                    canConfirmIt) && (
-                    <div className="flex flex-wrap gap-2">
-                      {canStartWork && (
-                        <WriteButton
-                          pending={work.isPending}
-                          className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
-                          onClick={async () => {
-                            try {
-                              await work.mutateAsync({
-                                id: row.id,
-                                actorUserId: userId,
-                                actorRole: role,
-                              });
-                            } catch {
-                              // toast already shown
-                            }
-                          }}
+      {/* Scannable Queue Container */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-sans text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {isSupervisorView ? "Team Offboarding" : "Offboarding Queue"}
+            </h2>
+            <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+              {isSupervisorView
+                ? "Track notice periods and manage work handovers. Click any row for full exit timeline."
+                : "Resignation records, notice remaining, and handover clearances. Click any row for full details."}
+            </p>
+          </div>
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Showing {filtered.length} of {rows.length}
+          </span>
+        </div>
+
+        {/* Search & Filter Bar */}
+        <div className="mt-4 flex flex-col gap-2.5 lg:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search employee name, Staff ID, department, or designation…"
+              className="h-9 pl-9 text-xs"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => {
+                setStatusFilter(value as OffboardingFilter);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-9 w-44 text-xs">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All statuses</SelectItem>
+                <SelectItem value="ACTION_NEEDED">Action needed</SelectItem>
+                <SelectItem value="WITHDRAWAL_OPEN">Withdrawal open</SelectItem>
+                <SelectItem value="CONFIRMED">Permanent resignation</SelectItem>
+                <SelectItem value="COMPLETED">Ready for HR</SelectItem>
+                <SelectItem value="RESIGNED">Resigned</SelectItem>
+              </SelectContent>
+            </Select>
+
+            {departments.length > 0 && (
+              <Select
+                value={deptFilter}
+                onValueChange={(value) => {
+                  setDeptFilter(value);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-9 w-44 text-xs">
+                  <SelectValue placeholder="Department" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All departments</SelectItem>
+                  {departments.map((dept) => (
+                    <SelectItem key={dept.id} value={dept.id}>
+                      {dept.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
+              >
+                <X className="size-3.5" />
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {query.isLoading ? (
+          <div className="mt-4 space-y-2">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="h-12 animate-pulse rounded-xl bg-muted" />
+            ))}
+          </div>
+        ) : query.isError ? (
+          <p className="mt-4 text-sm text-rose-600">
+            Could not load offboarding records.
+          </p>
+        ) : filtered.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-slate-200 px-6 py-10 text-center dark:border-border">
+            <LogOut className="mx-auto size-7 text-slate-400" />
+            <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+              {hasFilters ? "No offboarding records match these filters" : "No active resignations"}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop Scannable Table */}
+            <div className="mt-4 hidden overflow-hidden rounded-xl border border-slate-200/80 dark:border-border md:block">
+              <div className="overflow-x-auto">
+                <table className="min-w-[860px] w-full text-left">
+                  <thead className="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Employee</th>
+                      <th className="px-3.5 py-2.5">Status</th>
+                      <th className="px-3.5 py-2.5">Last Working Day</th>
+                      <th className="px-3.5 py-2.5">Handover Clearances</th>
+                      <th className="px-3.5 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs dark:divide-border/70">
+                    {pageRows.map((row) => {
+                      const info = actionInfoFor(row);
+                      return (
+                        <tr
+                          key={row.id}
+                          onClick={() => setSelectedId(row.id)}
+                          className="cursor-pointer transition-colors hover:bg-muted/50"
                         >
-                          <Handshake className="size-3.5" />
+                          <td className="px-3.5 py-2.5 align-middle">
+                            <div className="flex items-center gap-2">
+                              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                                {formatStaffCardName(row.user)}
+                              </p>
+                              {info.needsMyAction && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                                  Urgent
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              {row.user.employeeId ? `ID ${row.user.employeeId}` : "No ID"}
+                              {row.user.department?.name
+                                ? ` · ${row.user.department.name}`
+                                : ""}
+                              {row.user.designation ? ` · ${row.user.designation}` : ""}
+                            </p>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 align-middle">
+                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                              {RESIGNATION_STATUS_LABELS[row.status]}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 align-middle">
+                            <p className="font-semibold text-slate-800 dark:text-slate-100">
+                              {row.lastWorkingDay}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {row.remainingNoticeDays} working day
+                              {row.remainingNoticeDays === 1 ? "" : "s"} left
+                            </p>
+                          </td>
+                          <td className="px-3.5 py-2.5 align-middle">
+                            <div className="flex items-center gap-2">
+                              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                                <div
+                                  className="h-full rounded-full bg-emerald-500"
+                                  style={{ width: `${row.progressPercent}%` }}
+                                />
+                              </div>
+                              <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                {row.progressPercent}%
+                              </span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span
+                                className={cn(
+                                  "rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                                  stageDot(row.workHandoverStatus),
+                                )}
+                              >
+                                Work
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                                  stageDot(row.adminHandoverStatus),
+                                )}
+                              >
+                                Admin
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                                  stageDot(row.itHandoverStatus),
+                                )}
+                              >
+                                IT
+                              </span>
+                            </div>
+                          </td>
+                          <td
+                            className="whitespace-nowrap px-3.5 py-2.5 text-right align-middle"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {info.canStartWork && (
+                                <WriteButton
+                                  pending={busyWorkId === row.id}
+                                  className="btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold"
+                                  onClick={() => handleWorkHandover(row.id, false)}
+                                >
+                                  <Handshake className="size-3.5" />
+                                  Start work
+                                </WriteButton>
+                              )}
+                              {info.canCompleteWork && (
+                                <WriteButton
+                                  pending={busyWorkId === row.id}
+                                  className="btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold"
+                                  onClick={() => handleWorkHandover(row.id, true)}
+                                >
+                                  <Handshake className="size-3.5" />
+                                  Complete work
+                                </WriteButton>
+                              )}
+                              {info.canConfirmAdmin && (
+                                <WriteButton
+                                  className="btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold"
+                                  onClick={() => {
+                                    setAssetState({});
+                                    setHandoverTarget({ row, kind: "admin" });
+                                  }}
+                                >
+                                  <Package className="size-3.5" />
+                                  Admin handover
+                                </WriteButton>
+                              )}
+                              {info.canConfirmIt && (
+                                <WriteButton
+                                  className="btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold"
+                                  onClick={() => {
+                                    setAssetState({});
+                                    setHandoverTarget({ row, kind: "it" });
+                                  }}
+                                >
+                                  <Laptop className="size-3.5" />
+                                  IT handover
+                                </WriteButton>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedId(row.id)}
+                                className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+                              >
+                                <Eye className="size-3.5" />
+                                Details
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Mobile Compact Cards */}
+            <ul className="mt-4 space-y-2.5 md:hidden">
+              {pageRows.map((row) => {
+                const info = actionInfoFor(row);
+                return (
+                  <li
+                    key={row.id}
+                    onClick={() => setSelectedId(row.id)}
+                    className="cursor-pointer rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {formatStaffCardName(row.user)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Last day {row.lastWorkingDay} · {row.progressPercent}% complete
+                        </p>
+                      </div>
+                      {info.needsMyAction && (
+                        <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                          Urgent
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="mt-2.5 flex flex-wrap gap-1.5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {info.canStartWork && (
+                        <WriteButton
+                          pending={busyWorkId === row.id}
+                          className="btn-primary h-8 rounded-lg px-2.5 text-xs font-semibold"
+                          onClick={() => handleWorkHandover(row.id, false)}
+                        >
                           Start work handover
                         </WriteButton>
                       )}
-                      {canCompleteWork && (
+                      {info.canCompleteWork && (
                         <WriteButton
-                          pending={work.isPending}
-                          className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
-                          onClick={async () => {
-                            try {
-                              await work.mutateAsync({
-                                id: row.id,
-                                actorUserId: userId,
-                                actorRole: role,
-                                complete: true,
-                              });
-                            } catch {
-                              // toast already shown
-                            }
-                          }}
+                          pending={busyWorkId === row.id}
+                          className="btn-primary h-8 rounded-lg px-2.5 text-xs font-semibold"
+                          onClick={() => handleWorkHandover(row.id, true)}
                         >
-                          <Handshake className="size-3.5" />
                           Complete work handover
                         </WriteButton>
                       )}
-                      {canConfirmAdmin && (
+                      {info.canConfirmAdmin && (
                         <WriteButton
-                          className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+                          className="btn-primary h-8 rounded-lg px-2.5 text-xs font-semibold"
                           onClick={() => {
                             setAssetState({});
                             setHandoverTarget({ row, kind: "admin" });
                           }}
                         >
-                          <Package className="size-3.5" />
-                          Administration asset handover
+                          Admin handover
                         </WriteButton>
                       )}
-                      {canConfirmIt && (
+                      {info.canConfirmIt && (
                         <WriteButton
-                          className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+                          className="btn-primary h-8 rounded-lg px-2.5 text-xs font-semibold"
                           onClick={() => {
                             setAssetState({});
                             setHandoverTarget({ row, kind: "it" });
                           }}
                         >
-                          <Laptop className="size-3.5" />
-                          IT asset handover
+                          IT handover
                         </WriteButton>
                       )}
                     </div>
-                  )}
-              </div>
-            </div>
-          );
-        })
-      )}
+                  </li>
+                );
+              })}
+            </ul>
 
+            {pageCount > 1 && (
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-border">
+                <span>
+                  Page {safePage} of {pageCount} ({filtered.length} records)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs disabled:opacity-40"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                    Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= pageCount}
+                    onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                    className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Offboarding Full Timeline Detail Dialog */}
+      <Dialog
+        open={Boolean(selected)}
+        onOpenChange={(open) => !open && setSelectedId(null)}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          {selected && (() => {
+            const info = actionInfoFor(selected);
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    Offboarding · {formatStaffCardName(selected.user)}
+                  </DialogTitle>
+                  <DialogDescription>
+                    Joined {selected.user.joinedAt ? selected.user.joinedAt.slice(0, 10) : "—"} · Notice stage{" "}
+                    {selected.noticeStage.replaceAll("_", " ").toLowerCase()}
+                  </DialogDescription>
+                </DialogHeader>
+                <ResignationProgress row={selected} userId={userId ?? ""} />
+                {(info.canStartWork ||
+                  info.canCompleteWork ||
+                  info.canConfirmAdmin ||
+                  info.canConfirmIt) && (
+                  <DialogFooter className="gap-2">
+                    {info.canStartWork && (
+                      <WriteButton
+                        pending={busyWorkId === selected.id}
+                        className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+                        onClick={() => handleWorkHandover(selected.id, false)}
+                      >
+                        <Handshake className="size-4" />
+                        Start work handover
+                      </WriteButton>
+                    )}
+                    {info.canCompleteWork && (
+                      <WriteButton
+                        pending={busyWorkId === selected.id}
+                        className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+                        onClick={() => handleWorkHandover(selected.id, true)}
+                      >
+                        <Handshake className="size-4" />
+                        Complete work handover
+                      </WriteButton>
+                    )}
+                    {info.canConfirmAdmin && (
+                      <WriteButton
+                        className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+                        onClick={() => {
+                          setAssetState({});
+                          setHandoverTarget({ row: selected, kind: "admin" });
+                        }}
+                      >
+                        <Package className="size-4" />
+                        Administration asset handover
+                      </WriteButton>
+                    )}
+                    {info.canConfirmIt && (
+                      <WriteButton
+                        className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
+                        onClick={() => {
+                          setAssetState({});
+                          setHandoverTarget({ row: selected, kind: "it" });
+                        }}
+                      >
+                        <Laptop className="size-4" />
+                        IT asset handover
+                      </WriteButton>
+                    )}
+                  </DialogFooter>
+                )}
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+
+      {/* Asset Handover Confirmation Dialog */}
       <Dialog
         open={Boolean(handoverTarget)}
         onOpenChange={(open) => !open && setHandoverTarget(null)}
@@ -309,5 +857,59 @@ export function OffboardingPanel() {
         </DialogContent>
       </Dialog>
     </section>
+  );
+}
+
+function OffboardingKpi({
+  label,
+  value,
+  sub,
+  icon: Icon,
+  tone = "navy",
+  active,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  sub: string;
+  icon: typeof LogOut;
+  tone?: "navy" | "rose" | "amber" | "emerald";
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  const iconTone =
+    tone === "rose"
+      ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+      : tone === "amber"
+        ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+        : tone === "emerald"
+          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+          : "bg-navy/8 text-navy dark:bg-gold/15 dark:text-gold";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex cursor-pointer items-center justify-between gap-3 rounded-2xl border bg-white/90 p-3.5 text-left shadow-sm transition-all hover:shadow-md dark:bg-card/90",
+        active
+          ? "border-navy ring-1 ring-navy/25 dark:border-gold dark:ring-gold/30"
+          : "border-slate-200/80 dark:border-border",
+      )}
+    >
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          {label}
+        </p>
+        <p className="mt-1 font-sans text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          {value}
+        </p>
+        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+          {sub}
+        </p>
+      </div>
+      <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", iconTone)}>
+        <Icon className="size-5" />
+      </span>
+    </button>
   );
 }
