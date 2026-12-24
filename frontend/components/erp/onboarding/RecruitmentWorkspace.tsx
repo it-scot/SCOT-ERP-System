@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { WriteButton, useSubmitGuard } from "@/components/erp/WriteButton";
+import { OffboardingPanel } from "@/components/erp/onboarding/OffboardingPanel";
 import { StaffFormDialog } from "@/components/erp/staff/StaffFormDialog";
 import {
   AlertDialog,
@@ -590,6 +591,7 @@ export function RecruitmentWorkspace() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <OffboardingPanel />
     </div>
   );
 }

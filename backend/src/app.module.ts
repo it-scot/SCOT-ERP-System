@@ -29,6 +29,7 @@ import { ShiftsModule } from './shifts/shifts.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { ActivityModule } from './activity/activity.module';
 import { NewsModule } from './news/news.module';
+import { StaffRequestsModule } from './staff-requests/staff-requests.module';
 import {
   isChatMessageRequest,
   isOnboardingPublicWrite,
@@ -132,6 +133,7 @@ import {
     OnboardingModule,
     ActivityModule,
     NewsModule,
+    StaffRequestsModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],
   providers: [

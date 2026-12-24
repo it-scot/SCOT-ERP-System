@@ -55,7 +55,18 @@ export type NotificationType =
   | "ANNUAL_LEAVE_SUBMISSION_OPENED"
   | "ANNUAL_LEAVE_SUBMISSION_SUBMITTED"
   | "ANNUAL_LEAVE_SUBMISSION_APPROVED"
-  | "ANNUAL_LEAVE_SUBMISSION_REJECTED";
+  | "ANNUAL_LEAVE_SUBMISSION_REJECTED"
+  | "STAFF_REQUEST_SUBMITTED"
+  | "STAFF_REQUEST_COMPLETED"
+  | "RESIGNATION_SUBMITTED"
+  | "HR_MEETING_REQUESTED"
+  | "RESIGNATION_WITHDRAWN"
+  | "RESIGNATION_CONFIRMED"
+  | "RESIGNATION_WORK_HANDOVER"
+  | "RESIGNATION_ADMIN_HANDOVER"
+  | "RESIGNATION_IT_HANDOVER"
+  | "RESIGNATION_READY"
+  | "RESIGNATION_COMPLETED";
 
 export type AppNotification = {
   id: string;
@@ -72,6 +83,8 @@ export type AppNotification = {
   assetId: string | null;
   policyDocumentId: string | null;
   onboardingCandidateId: string | null;
+  staffRequestId: string | null;
+  resignationRequestId: string | null;
   isRead: boolean;
   createdAt: string;
   ticket: {
@@ -307,6 +320,40 @@ export function isOnboardingNotification(type: NotificationType) {
 export function onboardingNotificationHref(candidateId: string | null | undefined) {
   if (!candidateId) return "/recruitment";
   return `/recruitment?id=${candidateId}`;
+}
+
+export function isStaffRequestNotification(type: NotificationType) {
+  return (
+    type === "STAFF_REQUEST_SUBMITTED" ||
+    type === "STAFF_REQUEST_COMPLETED" ||
+    type === "RESIGNATION_SUBMITTED" ||
+    type === "HR_MEETING_REQUESTED" ||
+    type === "RESIGNATION_WITHDRAWN" ||
+    type === "RESIGNATION_CONFIRMED" ||
+    type === "RESIGNATION_WORK_HANDOVER" ||
+    type === "RESIGNATION_ADMIN_HANDOVER" ||
+    type === "RESIGNATION_IT_HANDOVER" ||
+    type === "RESIGNATION_READY" ||
+    type === "RESIGNATION_COMPLETED"
+  );
+}
+
+export function staffRequestNotificationHref(
+  type: NotificationType,
+  view?: string | null,
+) {
+  if (
+    (type === "RESIGNATION_SUBMITTED" ||
+      type === "RESIGNATION_WITHDRAWN" ||
+      type === "RESIGNATION_CONFIRMED" ||
+      type === "RESIGNATION_READY" ||
+      type === "RESIGNATION_COMPLETED" ||
+      type === "HR_MEETING_REQUESTED") &&
+    (view === "HR" || view === "DI")
+  ) {
+    return "/recruitment";
+  }
+  return "/requests";
 }
 
 export function isAttendanceNotification(type: NotificationType) {

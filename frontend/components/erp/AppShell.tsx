@@ -135,6 +135,7 @@ function navFor(
       helpdesk,
       bookings,
       policies,
+      requests,
       evaluation,
       library,
       settings,
@@ -155,6 +156,7 @@ function navFor(
       manage,
       policies,
       staffAttendance,
+      requests,
       evaluation,
       library,
       settings,
@@ -173,6 +175,7 @@ function navFor(
       reports,
       helpdesk,
       policies,
+      requests,
       evaluation,
       library,
     ];
@@ -213,6 +216,7 @@ function navFor(
         myAssets,
         helpdesk,
         bookings,
+        requests,
       ],
       view,
     );

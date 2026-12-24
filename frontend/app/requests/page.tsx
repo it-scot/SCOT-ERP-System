@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { RequestsComingSoon } from "./RequestsComingSoon";
+import { RequestsWorkspace } from "@/components/erp/requests/RequestsWorkspace";
 
 export const metadata: Metadata = {
   title: "Requests",
-  description: "Staff requests are under development.",
+  description: "Employment letters, HR meetings, and resignation offboarding.",
 };
 
 export default function RequestsPage() {
-  return <RequestsComingSoon />;
+  return <RequestsWorkspace />;
 }

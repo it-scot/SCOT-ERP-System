@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { BookingDetailDialog } from "@/components/erp/bookings/BookingDetailView";
+import { OverviewCalendarEvents } from "@/components/erp/overview/OverviewCalendarEvents";
 import { BookingMonthCalendar } from "@/components/erp/bookings/BookingMonthCalendar";
 import { useMyBookings } from "@/hooks/use-bookings";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -183,6 +184,8 @@ export function OverviewBookingCalendar() {
           onOpenBooking={(booking) => setFocus(booking)}
         />
       </div>
+
+      <OverviewCalendarEvents monthDate={monthDate} />
 
       <BookingDetailDialog
         booking={focus}
