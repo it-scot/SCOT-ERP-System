@@ -19,6 +19,7 @@ import {
   Role,
   Title,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
 import { colomboDateKeyForInstant } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
 import {
@@ -33,11 +34,15 @@ import { UserService } from '../users/user.service';
 import { AssignOnboardingAssetDto } from './dto/assign-onboarding-asset.dto';
 import { CreateOnboardingInviteDto } from './dto/create-invite.dto';
 import { EnrollOnboardingDto } from './dto/enroll-onboarding.dto';
-import { FindOnboardingQueryDto } from './dto/onboarding-actor.dto';
+import {
+  ConfirmOnboardingDto,
+  FindOnboardingQueryDto,
+} from './dto/onboarding-actor.dto';
 import {
   MarkOnboardingAdminReadyDto,
   MarkOnboardingItReadyDto,
   OnboardingPreparationItemDto,
+  SubmitHodRequirementsDto,
 } from './dto/onboarding-preparation.dto';
 import {
   PublicOnboardingDocumentDto,
@@ -63,6 +68,26 @@ const listSelect = {
   expectedName: true,
   expectedEmail: true,
   joiningDate: true,
+  employeeId: true,
+  departmentId: true,
+  department: {
+    select: { id: true, name: true, code: true },
+  },
+  designation: true,
+  hodUserId: true,
+  hodUser: {
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+    },
+  },
+  hodItRequestedItems: true,
+  hodItSubmittedAt: true,
+  hodAdminRequestedItems: true,
+  hodAdminSubmittedAt: true,
   notes: true,
   firstName: true,
   lastName: true,
@@ -179,10 +204,12 @@ export class OnboardingService {
   ) {}
 
   async list(query: FindOnboardingQueryDto) {
-    await this.requireActor(query.actorUserId, query.actorRole, [
+    const actor = await this.requireActor(query.actorUserId, query.actorRole, [
       Role.HR,
       Role.DI,
       Role.ADMIN_LOGISTICS,
+      Role.HOD,
+      Role.COO,
     ]);
     const where: Prisma.OnboardingCandidateWhereInput = {};
     if (query.status && query.status !== 'ALL') {
@@ -201,6 +228,8 @@ export class OnboardingService {
         { expectedName: { contains: search, mode: 'insensitive' } },
         { expectedEmail: { contains: search, mode: 'insensitive' } },
         { scotEmail: { contains: search, mode: 'insensitive' } },
+        { employeeId: { contains: search, mode: 'insensitive' } },
+        { designation: { contains: search, mode: 'insensitive' } },
         { fullName: { contains: search, mode: 'insensitive' } },
         { firstName: { contains: search, mode: 'insensitive' } },
         { lastName: { contains: search, mode: 'insensitive' } },
@@ -220,6 +249,22 @@ export class OnboardingService {
             ? [query.status as OnboardingStatus]
             : [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED],
       };
+    } else if (query.actorRole === Role.HOD || query.actorRole === Role.COO) {
+      where.status = {
+        in:
+          query.status && query.status !== 'ALL'
+            ? [query.status as OnboardingStatus]
+            : [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED],
+      };
+      if (query.actorRole === Role.HOD) {
+        const hodFilters: Prisma.OnboardingCandidateWhereInput[] = [
+          { hodUserId: actor.id },
+        ];
+        if (actor.departmentId) {
+          hodFilters.push({ departmentId: actor.departmentId });
+        }
+        where.AND = [{ OR: hodFilters }];
+      }
     }
 
     const rows = await this.prisma.onboardingCandidate.findMany({
@@ -243,15 +288,21 @@ export class OnboardingService {
   }
 
   async findOne(id: string, actorUserId: string, actorRole: Role) {
-    await this.requireActor(actorUserId, actorRole, [
+    const actor = await this.requireActor(actorUserId, actorRole, [
       Role.HR,
       Role.DI,
       Role.ADMIN_LOGISTICS,
+      Role.HOD,
+      Role.COO,
     ]);
-    return this.loadDetail(id, actorRole);
+    return this.loadDetail(id, actorRole, actor);
   }
 
-  private async loadDetail(id: string, actorRole: Role) {
+  private async loadDetail(
+    id: string,
+    actorRole: Role,
+    actor?: { id: string; role: Role; departmentId: string | null },
+  ) {
     const row = await this.prisma.onboardingCandidate.findUnique({
       where: { id },
       select: {
@@ -284,18 +335,65 @@ export class OnboardingService {
         'This candidate is not ready for Administration setup',
       );
     }
-    return this.serializeDetail(row, actorRole === Role.HR);
+    if (actorRole === Role.HOD || actorRole === Role.COO) {
+      if (
+        row.status !== OnboardingStatus.CONFIRMED &&
+        row.status !== OnboardingStatus.ENROLLED
+      ) {
+        throw new ForbiddenException(
+          'This candidate has not been sent to HOD review yet',
+        );
+      }
+      if (
+        actorRole === Role.HOD &&
+        actor &&
+        row.hodUserId !== actor.id &&
+        (!actor.departmentId || row.departmentId !== actor.departmentId)
+      ) {
+        throw new ForbiddenException(
+          'You can only view onboarding records for your own department',
+        );
+      }
+    }
+    const includeDocuments = actorRole === Role.HR || actorRole === Role.DI;
+    return this.serializeDetail(
+      includeDocuments ? row : { ...row, documents: [] },
+      actorRole === Role.HR,
+    );
   }
 
   async createInvite(dto: CreateOnboardingInviteDto) {
     await this.requireActor(dto.actorUserId, dto.actorRole, [Role.HR]);
     const joiningDate = this.toDateOnly(dto.joiningDate);
+    const joiningKey = this.dateOnly(joiningDate);
+    const minJoiningKey = this.addDaysToDateKey(
+      colomboDateKeyForInstant(new Date()),
+      15,
+    );
+    if (joiningKey < minJoiningKey) {
+      throw new BadRequestException(
+        `Joining date must be at least 15 days from today (${minJoiningKey} or later).`,
+      );
+    }
+
+    const department = await this.prisma.department.findUnique({
+      where: { id: dto.departmentId },
+      select: { id: true, isActive: true },
+    });
+    if (!department || !department.isActive) {
+      throw new BadRequestException('Selected department was not found');
+    }
+    const hodUserId = await this.resolveDepartmentHodOrCoo(dto.departmentId);
+
     const created = await this.prisma.onboardingCandidate.create({
       data: {
         token: randomBytes(16).toString('hex'),
         expectedName: dto.expectedName?.trim() || null,
         expectedEmail: dto.expectedEmail?.trim().toLowerCase() || null,
         joiningDate,
+        departmentId: dto.departmentId,
+        designation: dto.designation.trim(),
+        hodUserId,
         notes: dto.notes?.trim() || null,
         createdById: dto.actorUserId,
       },
@@ -308,8 +406,8 @@ export class OnboardingService {
     return this.serializeList(created);
   }
 
-  async confirm(id: string, actorUserId: string, actorRole: Role) {
-    await this.requireActor(actorUserId, actorRole, [Role.HR]);
+  async confirm(id: string, dto: ConfirmOnboardingDto) {
+    await this.requireActor(dto.actorUserId, dto.actorRole, [Role.HR]);
     const candidate = await this.requireCandidate(id);
     if (candidate.status !== OnboardingStatus.SUBMITTED) {
       throw new BadRequestException(
@@ -317,24 +415,219 @@ export class OnboardingService {
       );
     }
     await this.assertComplete(candidate.id);
+
+    const employeeId = dto.employeeId.trim().toUpperCase();
+    const departmentId = dto.departmentId ?? candidate.departmentId;
+    const designation = dto.designation?.trim() || candidate.designation;
+    if (!departmentId) {
+      throw new BadRequestException('Department is required to confirm');
+    }
+    if (!designation) {
+      throw new BadRequestException('Designation is required to confirm');
+    }
+
+    const [existingUser, existingCandidate, resolvedHodId] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { employeeId },
+        select: { id: true },
+      }),
+      this.prisma.onboardingCandidate.findFirst({
+        where: {
+          employeeId,
+          id: { not: id },
+          status: { not: OnboardingStatus.CANCELLED },
+        },
+        select: { id: true },
+      }),
+      this.resolveDepartmentHodOrCoo(departmentId),
+    ]);
+    if (existingUser) {
+      throw new ConflictException(
+        `Employee ID ${employeeId} is already assigned to a staff member`,
+      );
+    }
+    if (existingCandidate) {
+      throw new ConflictException(
+        `Employee ID ${employeeId} is already reserved for another onboarding candidate`,
+      );
+    }
+
     const updated = await this.prisma.onboardingCandidate.update({
       where: { id },
       data: {
         status: OnboardingStatus.CONFIRMED,
         confirmedAt: new Date(),
-        confirmedById: actorUserId,
+        confirmedById: dto.actorUserId,
+        employeeId,
+        departmentId,
+        designation,
+        hodUserId: resolvedHodId,
       },
       select: { id: true, fullName: true, firstName: true, lastName: true },
     });
     const name = this.candidateName(updated);
-    await this.notifyRole(
-      Role.DI,
-      NotificationType.ONBOARDING_CONFIRMED,
-      'Onboarding confirmed',
-      `${name} is confirmed. IT assets can be prepared before joining.`,
-      id,
-    );
-    return this.loadDetail(id, actorRole);
+    const notices: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      onboardingCandidateId: string;
+    }> = [];
+
+    if (resolvedHodId) {
+      notices.push({
+        userId: resolvedHodId,
+        type: NotificationType.ONBOARDING_CONFIRMED,
+        title: 'URGENT · Onboarding requirements needed',
+        message: `HR confirmed ${name} (ID ${employeeId} · ${designation}). Please submit Required IT Assets & Required Admin Items today.`,
+        onboardingCandidateId: id,
+      });
+    }
+
+    const diUsers = await this.prisma.user.findMany({
+      where: { role: Role.DI, isSystemAdmin: true },
+      select: { id: true },
+    });
+    for (const di of diUsers) {
+      if (di.id === resolvedHodId) continue;
+      notices.push({
+        userId: di.id,
+        type: NotificationType.ONBOARDING_CONFIRMED,
+        title: 'Onboarding confirmed by HR',
+        message: `${name} (ID ${employeeId}) is confirmed. Waiting for HOD IT requirements.`,
+        onboardingCandidateId: id,
+      });
+    }
+
+    if (notices.length > 0) {
+      await this.notifications.createMany(notices);
+    }
+
+    return this.loadDetail(id, dto.actorRole);
+  }
+
+  async submitHodItRequirements(id: string, dto: SubmitHodRequirementsDto) {
+    const actor = await this.requireActor(dto.actorUserId, dto.actorRole, [
+      Role.HOD,
+      Role.COO,
+    ]);
+    const candidate = await this.requireCandidate(id);
+    this.assertHodCanManageCandidate(candidate, actor);
+    if (candidate.status !== OnboardingStatus.CONFIRMED) {
+      throw new BadRequestException(
+        'Candidate must be confirmed by HR before submitting requirements',
+      );
+    }
+    if (candidate.hodItSubmittedAt) {
+      throw new ConflictException(
+        'Required IT assets have already been submitted for this employee',
+      );
+    }
+
+    const items = [
+      ...new Set(dto.items.map((item) => item.trim()).filter(Boolean)),
+    ];
+    if (items.length === 0) {
+      throw new BadRequestException('Select or add at least one IT item');
+    }
+
+    await this.prisma.onboardingCandidate.update({
+      where: { id },
+      data: {
+        hodItRequestedItems: items,
+        hodItSubmittedAt: new Date(),
+      },
+    });
+
+    const name = this.candidateName(candidate);
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        role: { in: [Role.DI, Role.HR] },
+        isSystemAdmin: true,
+      },
+      select: { id: true, role: true },
+    });
+    if (recipients.length > 0) {
+      await this.notifications.createMany(
+        recipients.map((user) => ({
+          userId: user.id,
+          type: NotificationType.ONBOARDING_CONFIRMED,
+          title:
+            user.role === Role.DI
+              ? 'URGENT · HOD requested IT assets'
+              : 'HOD submitted IT asset requirements',
+          message:
+            user.role === Role.DI
+              ? `HOD requested ${items.length} IT item${items.length === 1 ? '' : 's'} for ${name}. Prepare items & @scot.lk email and mark IT Ready.`
+              : `HOD submitted ${items.length} required IT item${items.length === 1 ? '' : 's'} for ${name}.`,
+          onboardingCandidateId: id,
+        })),
+      );
+    }
+
+    return this.loadDetail(id, dto.actorRole, actor);
+  }
+
+  async submitHodAdminRequirements(id: string, dto: SubmitHodRequirementsDto) {
+    const actor = await this.requireActor(dto.actorUserId, dto.actorRole, [
+      Role.HOD,
+      Role.COO,
+    ]);
+    const candidate = await this.requireCandidate(id);
+    this.assertHodCanManageCandidate(candidate, actor);
+    if (candidate.status !== OnboardingStatus.CONFIRMED) {
+      throw new BadRequestException(
+        'Candidate must be confirmed by HR before submitting requirements',
+      );
+    }
+    if (candidate.hodAdminSubmittedAt) {
+      throw new ConflictException(
+        'Required Admin items have already been submitted for this employee',
+      );
+    }
+
+    const items = [
+      ...new Set(dto.items.map((item) => item.trim()).filter(Boolean)),
+    ];
+    if (items.length === 0) {
+      throw new BadRequestException('Select or add at least one Admin item');
+    }
+
+    await this.prisma.onboardingCandidate.update({
+      where: { id },
+      data: {
+        hodAdminRequestedItems: items,
+        hodAdminSubmittedAt: new Date(),
+      },
+    });
+
+    const name = this.candidateName(candidate);
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        role: { in: [Role.ADMIN_LOGISTICS, Role.HR] },
+        isSystemAdmin: true,
+      },
+      select: { id: true, role: true },
+    });
+    if (recipients.length > 0) {
+      await this.notifications.createMany(
+        recipients.map((user) => ({
+          userId: user.id,
+          type: NotificationType.ONBOARDING_CONFIRMED,
+          title:
+            user.role === Role.ADMIN_LOGISTICS
+              ? 'URGENT · HOD requested Admin assets'
+              : 'HOD submitted Admin item requirements',
+          message:
+            user.role === Role.ADMIN_LOGISTICS
+              ? `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. Prepare items once IT marks Ready.`
+              : `HOD submitted ${items.length} required Admin item${items.length === 1 ? '' : 's'} for ${name}.`,
+          onboardingCandidateId: id,
+        })),
+      );
+    }
+
+    return this.loadDetail(id, dto.actorRole, actor);
   }
 
   async cancel(id: string, actorUserId: string, actorRole: Role) {
@@ -405,6 +698,11 @@ export class OnboardingService {
     if (candidate.status !== OnboardingStatus.CONFIRMED) {
       throw new BadRequestException(
         'HR must confirm the application before IT preparation can be completed',
+      );
+    }
+    if (!candidate.hodItSubmittedAt) {
+      throw new BadRequestException(
+        'Waiting for the department HOD to submit required IT assets & software first',
       );
     }
     if (candidate.itReadyAt) {
@@ -498,6 +796,11 @@ export class OnboardingService {
     if (!candidate.itReadyAt) {
       throw new BadRequestException(
         'IT preparation must be completed before Admin assets can be marked ready',
+      );
+    }
+    if (!candidate.hodAdminSubmittedAt) {
+      throw new BadRequestException(
+        'Waiting for the department HOD to submit required Admin items first',
       );
     }
     if (candidate.adminReadyAt) {
@@ -706,6 +1009,11 @@ export class OnboardingService {
         'Confirm the application before enrolling this employee',
       );
     }
+    if (!candidate.hodItSubmittedAt || !candidate.hodAdminSubmittedAt) {
+      throw new BadRequestException(
+        'The department HOD must submit required IT and Admin items before enrolling',
+      );
+    }
     if (!candidate.itReadyAt) {
       throw new BadRequestException(
         'Digital Infrastructure must complete IT assets & SCOT email setup before enrolling',
@@ -795,6 +1103,9 @@ export class OnboardingService {
       ...dto,
       actorRole: Role.HR,
       email,
+      employeeId: dto.employeeId?.trim() || candidate.employeeId || undefined,
+      departmentId: dto.departmentId || candidate.departmentId || undefined,
+      designation: dto.designation?.trim() || candidate.designation || '',
       title: dto.title ?? profile.title,
       gender: dto.gender ?? profile.gender,
       maritalStatus: dto.maritalStatus ?? profile.maritalStatus,
@@ -1448,11 +1759,48 @@ export class OnboardingService {
     }
     const user = await this.prisma.user.findUnique({
       where: { id: actorUserId },
-      select: { id: true, role: true },
+      select: { id: true, role: true, departmentId: true },
     });
     if (!user || user.role !== actorRole) {
       throw new ForbiddenException('Actor does not match this role');
     }
+    return user;
+  }
+
+  private assertHodCanManageCandidate(
+    candidate: { hodUserId: string | null; departmentId: string | null },
+    actor: { id: string; role: Role; departmentId: string | null },
+  ) {
+    if (actor.role === Role.COO) return;
+    if (candidate.hodUserId === actor.id) return;
+    if (actor.departmentId && candidate.departmentId === actor.departmentId) {
+      return;
+    }
+    throw new ForbiddenException(
+      'Only the assigned department HOD or COO can submit requirements for this employee',
+    );
+  }
+
+  private async resolveDepartmentHodOrCoo(
+    departmentId: string,
+  ): Promise<string | null> {
+    const hodId = await findActiveDepartmentHodId(this.prisma, departmentId);
+    if (hodId) return hodId;
+    const coo = await this.prisma.user.findFirst({
+      where: {
+        role: Role.COO,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+      },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return coo?.id ?? null;
+  }
+
+  private addDaysToDateKey(dateKey: string, days: number): string {
+    const base = new Date(`${dateKey}T00:00:00.000Z`);
+    base.setUTCDate(base.getUTCDate() + days);
+    return base.toISOString().slice(0, 10);
   }
 
   private async requireCandidate(id: string) {
@@ -1577,8 +1925,30 @@ export class OnboardingService {
     return items;
   }
 
+  private readStringList(raw: Prisma.JsonValue | null | undefined): string[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  }
+
+  private isHodSubmissionLate(
+    confirmedAt: Date | null,
+    submittedAt: Date | null,
+  ): boolean {
+    if (!confirmedAt) return false;
+    const confirmedDay = colomboDateKeyForInstant(confirmedAt);
+    const compareDay = submittedAt
+      ? colomboDateKeyForInstant(submittedAt)
+      : colomboDateKeyForInstant(new Date());
+    return compareDay > confirmedDay;
+  }
+
   private progressPercentFor(row: {
     status: OnboardingStatus;
+    hodItSubmittedAt: Date | null;
+    hodAdminSubmittedAt: Date | null;
     itReadyAt: Date | null;
     adminReadyAt: Date | null;
   }) {
@@ -1586,10 +1956,12 @@ export class OnboardingService {
     if (row.status === OnboardingStatus.ENROLLED) return 100;
     if (row.status === OnboardingStatus.CONFIRMED) {
       if (row.itReadyAt && row.adminReadyAt) return 85;
-      if (row.itReadyAt) return 65;
-      return 40;
+      if (row.itReadyAt) return 70;
+      if (row.hodItSubmittedAt && row.hodAdminSubmittedAt) return 50;
+      if (row.hodItSubmittedAt || row.hodAdminSubmittedAt) return 42;
+      return 35;
     }
-    if (row.status === OnboardingStatus.SUBMITTED) return 25;
+    if (row.status === OnboardingStatus.SUBMITTED) return 20;
     return 10;
   }
 
@@ -1608,6 +1980,24 @@ export class OnboardingService {
       expectedName: row.expectedName,
       expectedEmail: row.expectedEmail,
       joiningDate: this.dateOnly(row.joiningDate),
+      employeeId: row.employeeId,
+      departmentId: row.departmentId,
+      department: row.department,
+      designation: row.designation,
+      hodUserId: row.hodUserId,
+      hodUser: row.hodUser,
+      hodItRequestedItems: this.readStringList(row.hodItRequestedItems),
+      hodItSubmittedAt: row.hodItSubmittedAt,
+      hodAdminRequestedItems: this.readStringList(row.hodAdminRequestedItems),
+      hodAdminSubmittedAt: row.hodAdminSubmittedAt,
+      hodItLate: this.isHodSubmissionLate(
+        row.confirmedAt,
+        row.hodItSubmittedAt,
+      ),
+      hodAdminLate: this.isHodSubmissionLate(
+        row.confirmedAt,
+        row.hodAdminSubmittedAt,
+      ),
       notes: row.notes,
       firstName: row.firstName,
       lastName: row.lastName,

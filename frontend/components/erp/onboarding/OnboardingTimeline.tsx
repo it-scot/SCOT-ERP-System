@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   FileCheck2,
   Laptop,
   Package,
@@ -16,17 +17,19 @@ import { cn } from "@/lib/utils";
 const STEPS: Array<{ key: string; label: string; icon: LucideIcon }> = [
   { key: "submitted", label: "Submitted", icon: FileCheck2 },
   { key: "confirmed", label: "HR confirmed", icon: ClipboardCheck },
-  { key: "it", label: "IT assets", icon: Laptop },
-  { key: "admin", label: "Admin assets", icon: Package },
+  { key: "hod", label: "HOD items", icon: ClipboardList },
+  { key: "it", label: "IT ready", icon: Laptop },
+  { key: "admin", label: "Admin ready", icon: Package },
   { key: "joining", label: "Joining ready", icon: CalendarCheck },
   { key: "enrolled", label: "Enrolled", icon: CheckCircle2 },
 ];
 
 function stepIndex(row: OnboardingCandidate) {
-  if (row.status === "ENROLLED") return 5;
+  if (row.status === "ENROLLED") return 6;
   if (row.status === "CONFIRMED") {
-    if (row.itReadyAt && row.adminReadyAt) return 4;
-    if (row.itReadyAt) return 3;
+    if (row.itReadyAt && row.adminReadyAt) return 5;
+    if (row.itReadyAt) return 4;
+    if (row.hodItSubmittedAt && row.hodAdminSubmittedAt) return 3;
     return 2;
   }
   if (row.status === "SUBMITTED") return 1;
@@ -60,14 +63,14 @@ export function OnboardingTimeline({ row }: { row: OnboardingCandidate }) {
 
       <div className="hidden sm:block">
         <div className="relative px-1 pt-1">
-          <div className="pointer-events-none absolute top-5 right-[8%] left-[8%] z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
+          <div className="pointer-events-none absolute top-5 right-[7%] left-[7%] z-0 h-1.5 -translate-y-1/2 rounded-full bg-slate-200 dark:bg-slate-700" />
           <motion.div
-            className="pointer-events-none absolute top-5 left-[8%] z-0 h-1.5 -translate-y-1/2 origin-left rounded-full bg-emerald-500"
+            className="pointer-events-none absolute top-5 left-[7%] z-0 h-1.5 -translate-y-1/2 origin-left rounded-full bg-emerald-500"
             initial={{ scaleX: 0 }}
             animate={{ scaleX: progress }}
-            style={{ width: "84%" }}
+            style={{ width: "86%" }}
           />
-          <ol className="relative z-10 grid grid-cols-6 gap-1">
+          <ol className="relative z-10 grid grid-cols-7 gap-1">
             {STEPS.map((step, index) => {
               const Icon = step.icon;
               const complete =

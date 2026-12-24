@@ -40,10 +40,16 @@ describe('Cross-module interconnections', () => {
         HolidayAudience.NON_ACADEMIC,
       ]);
       expect(
-        holidayMatchesStaffType(HolidayAudience.ACADEMIC, StaffType.NON_ACADEMIC),
+        holidayMatchesStaffType(
+          HolidayAudience.ACADEMIC,
+          StaffType.NON_ACADEMIC,
+        ),
       ).toBe(false);
       expect(
-        holidayMatchesStaffType(HolidayAudience.ALL_STAFF, StaffType.NON_ACADEMIC),
+        holidayMatchesStaffType(
+          HolidayAudience.ALL_STAFF,
+          StaffType.NON_ACADEMIC,
+        ),
       ).toBe(true);
       expect(isTimeOffHolidayType(ManagedHolidayType.EVENT)).toBe(false);
       expect(isTimeOffHolidayType(ManagedHolidayType.COMPANY_DECLARED)).toBe(
@@ -64,9 +70,11 @@ describe('Cross-module interconnections', () => {
     it('blocks multi-day bookings when an intermediate day is a booking-closed holiday', async () => {
       const prisma = {
         managedHoliday: {
-          findMany: jest.fn().mockResolvedValue([
-            { date: new Date('2026-12-29T00:00:00.000Z') },
-          ]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { date: new Date('2026-12-29T00:00:00.000Z') },
+            ]),
         },
       };
       const service = new HolidaysService(prisma as never);
@@ -118,7 +126,9 @@ describe('Cross-module interconnections', () => {
           }),
         },
         systemSettings: {
-          findUnique: jest.fn().mockResolvedValue({ classroomLeadTimeHours: 0 }),
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ classroomLeadTimeHours: 0 }),
         },
       };
       const holidays = {
@@ -177,7 +187,9 @@ describe('Cross-module interconnections', () => {
           }),
         },
         systemSettings: {
-          findUnique: jest.fn().mockResolvedValue({ classroomLeadTimeHours: 0 }),
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ classroomLeadTimeHours: 0 }),
         },
         leaveRequest: {
           findFirst: jest.fn().mockResolvedValue(null),
@@ -239,7 +251,9 @@ describe('Cross-module interconnections', () => {
           }),
         },
         systemSettings: {
-          findUnique: jest.fn().mockResolvedValue({ classroomLeadTimeHours: 0 }),
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ classroomLeadTimeHours: 0 }),
         },
         leaveRequest: {
           findFirst: jest.fn().mockResolvedValue({
@@ -550,6 +564,38 @@ describe('Cross-module interconnections', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('rejects onboarding invite creation when joining date is less than 15 days ahead', async () => {
+      const tooSoon = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+      const joiningKey = colomboDateKeyForInstant(tooSoon);
+      const prisma = {
+        user: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({
+              id: 'hr-1',
+              role: Role.HR,
+              departmentId: null,
+            }),
+        },
+      };
+      const service = new OnboardingService(
+        prisma as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+
+      await expect(
+        service.createInvite({
+          actorUserId: 'hr-1',
+          actorRole: Role.HR,
+          joiningDate: joiningKey,
+          departmentId: 'dept-1',
+          designation: 'Lecturer Grade 1',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('blocks HR enrollment before or after the joining date', async () => {
       const tomorrow = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
       const joiningKey = colomboDateKeyForInstant(tomorrow);
@@ -557,12 +603,18 @@ describe('Cross-module interconnections', () => {
         user: {
           findUnique: jest
             .fn()
-            .mockResolvedValue({ id: 'hr-1', role: Role.HR }),
+            .mockResolvedValue({
+              id: 'hr-1',
+              role: Role.HR,
+              departmentId: null,
+            }),
         },
         onboardingCandidate: {
           findUnique: jest.fn().mockResolvedValue({
             id: 'cand-2',
             status: OnboardingStatus.CONFIRMED,
+            hodItSubmittedAt: new Date(),
+            hodAdminSubmittedAt: new Date(),
             itReadyAt: new Date(),
             adminReadyAt: new Date(),
             joiningDate: new Date(`${joiningKey}T00:00:00.000Z`),
@@ -589,22 +641,42 @@ describe('Cross-module interconnections', () => {
       );
     });
 
-    it('enforces sequential IT Ready -> Admin Ready -> Enroll order', async () => {
+    it('enforces sequential HOD Requirements -> IT Ready -> Admin Ready -> Enroll order', async () => {
       const todayKey = colomboDateKeyForInstant(new Date());
       const prisma = {
         user: {
           findUnique: jest
             .fn()
-            .mockImplementation(({ where: { id } }: { where: { id: string } }) =>
-              id === 'admin-1'
-                ? Promise.resolve({ id: 'admin-1', role: Role.ADMIN_LOGISTICS })
-                : Promise.resolve({ id: 'hr-1', role: Role.HR }),
+            .mockImplementation(
+              ({ where: { id } }: { where: { id: string } }) => {
+                if (id === 'admin-1') {
+                  return Promise.resolve({
+                    id: 'admin-1',
+                    role: Role.ADMIN_LOGISTICS,
+                    departmentId: null,
+                  });
+                }
+                if (id === 'di-1') {
+                  return Promise.resolve({
+                    id: 'di-1',
+                    role: Role.DI,
+                    departmentId: null,
+                  });
+                }
+                return Promise.resolve({
+                  id: 'hr-1',
+                  role: Role.HR,
+                  departmentId: null,
+                });
+              },
             ),
         },
         onboardingCandidate: {
           findUnique: jest.fn().mockResolvedValue({
             id: 'cand-seq',
             status: OnboardingStatus.CONFIRMED,
+            hodItSubmittedAt: null,
+            hodAdminSubmittedAt: null,
             itReadyAt: null,
             adminReadyAt: null,
             joiningDate: new Date(`${todayKey}T00:00:00.000Z`),
@@ -618,16 +690,26 @@ describe('Cross-module interconnections', () => {
         {} as never,
       );
 
+      // DI cannot mark IT ready before HOD submits IT requirements
+      await expect(
+        service.markItReady('cand-seq', {
+          actorUserId: 'di-1',
+          actorRole: Role.DI,
+          scotEmail: 'new.staff@scot.lk',
+          items: [{ name: '4P cores Laptop', quantity: 1 }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
       // Admin cannot mark ready before IT finishes
       await expect(
         service.markAdminReady('cand-seq', {
           actorUserId: 'admin-1',
           actorRole: Role.ADMIN_LOGISTICS,
-          items: [{ name: 'Office Desk', quantity: 1 }],
+          items: [{ name: 'Table', quantity: 1 }],
         }),
       ).rejects.toThrow(BadRequestException);
 
-      // HR cannot enroll before IT & Admin finish
+      // HR cannot enroll before HOD, IT & Admin finish
       await expect(
         service.enroll('cand-seq', {
           actorUserId: 'hr-1',
@@ -635,6 +717,125 @@ describe('Cross-module interconnections', () => {
           email: 'new.staff@scot.lk',
         } as never),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('marks HOD submission late when submitted after HR confirmation day and notifies DI & HR', async () => {
+      const yesterday = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      const detailRow = {
+        id: 'cand-hod',
+        token: 'd'.repeat(32),
+        status: OnboardingStatus.CONFIRMED,
+        expectedName: 'Amal',
+        expectedEmail: 'amal@gmail.com',
+        joiningDate: new Date('2027-03-01T00:00:00.000Z'),
+        employeeId: '210',
+        departmentId: 'dept-1',
+        department: { id: 'dept-1', name: 'Engineering', code: 'ENG' },
+        designation: 'Lecturer Grade 1',
+        hodUserId: 'hod-1',
+        hodUser: {
+          id: 'hod-1',
+          fullName: 'Dr. Silva',
+          firstName: 'Dr.',
+          lastName: 'Silva',
+          email: 'hod@scot.lk',
+        },
+        hodItRequestedItems: ['4P cores Laptop', 'Wireless Mouse'],
+        hodItSubmittedAt: new Date(),
+        hodAdminRequestedItems: null,
+        hodAdminSubmittedAt: null,
+        notes: null,
+        firstName: 'Amal',
+        lastName: 'Fernando',
+        fullName: 'Amal Fernando',
+        dateOfBirth: new Date('1996-03-15T00:00:00.000Z'),
+        profileData: null,
+        scotEmail: null,
+        itReadyAt: null,
+        itReadyBy: null,
+        itPreparationItems: null,
+        adminReadyAt: null,
+        adminReadyBy: null,
+        adminPreparationItems: null,
+        submittedAt: yesterday,
+        confirmedAt: yesterday,
+        enrolledAt: null,
+        cancelledAt: null,
+        createdAt: yesterday,
+        updatedAt: new Date(),
+        enrolledUserId: null,
+        createdBy: {
+          id: 'hr-1',
+          fullName: 'HR',
+          firstName: 'HR',
+          lastName: null,
+        },
+        enrolledUser: null,
+        documents: [],
+        assetHolds: [],
+      };
+      const prisma = {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'hod-1',
+            role: Role.HOD,
+            departmentId: 'dept-1',
+          }),
+          findMany: jest.fn().mockResolvedValue([
+            { id: 'di-1', role: Role.DI },
+            { id: 'hr-1', role: Role.HR },
+          ]),
+        },
+        onboardingCandidate: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce({
+              id: 'cand-hod',
+              status: OnboardingStatus.CONFIRMED,
+              hodUserId: 'hod-1',
+              departmentId: 'dept-1',
+              hodItSubmittedAt: null,
+              confirmedAt: yesterday,
+              firstName: 'Amal',
+              lastName: 'Fernando',
+              fullName: 'Amal Fernando',
+              expectedName: 'Amal',
+            })
+            .mockResolvedValueOnce(detailRow),
+          update: jest.fn().mockResolvedValue({}),
+        },
+      };
+      const notifications = { createMany: jest.fn().mockResolvedValue([]) };
+      const service = new OnboardingService(
+        prisma as never,
+        {} as never,
+        notifications as never,
+        {} as never,
+      );
+
+      const res = await service.submitHodItRequirements('cand-hod', {
+        actorUserId: 'hod-1',
+        actorRole: Role.HOD,
+        items: ['4P cores Laptop', 'Wireless Mouse'],
+      });
+
+      expect(res.hodItLate).toBe(true);
+      expect(res.hodItRequestedItems).toEqual([
+        '4P cores Laptop',
+        'Wireless Mouse',
+      ]);
+      expect(notifications.createMany).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId: 'di-1',
+            type: NotificationType.ONBOARDING_CONFIRMED,
+          }),
+          expect.objectContaining({
+            userId: 'hr-1',
+            type: NotificationType.ONBOARDING_CONFIRMED,
+          }),
+        ]),
+      );
     });
 
     it('records IT SCOT email + assets and notifies Admin & HR in one batched call', async () => {
@@ -650,6 +851,16 @@ describe('Cross-module interconnections', () => {
         expectedName: 'Kasun',
         expectedEmail: 'kasun@gmail.com',
         joiningDate: new Date('2027-02-01T00:00:00.000Z'),
+        employeeId: '201',
+        departmentId: 'dept-1',
+        department: { id: 'dept-1', name: 'Engineering', code: 'ENG' },
+        designation: 'Lecturer Grade 2',
+        hodUserId: 'hod-1',
+        hodUser: null,
+        hodItRequestedItems: ['Dell Laptop'],
+        hodItSubmittedAt: new Date(),
+        hodAdminRequestedItems: ['Table'],
+        hodAdminSubmittedAt: new Date(),
         notes: null,
         firstName: 'Kasun',
         lastName: 'Perera',
@@ -658,8 +869,15 @@ describe('Cross-module interconnections', () => {
         profileData: null,
         scotEmail: 'kasun.p@scot.lk',
         itReadyAt: new Date(),
-        itReadyBy: { id: 'di-1', fullName: 'IT Admin', firstName: 'IT', lastName: 'Admin' },
-        itPreparationItems: [{ name: 'Dell Laptop', serialNumber: 'SN-100', quantity: 1 }],
+        itReadyBy: {
+          id: 'di-1',
+          fullName: 'IT Admin',
+          firstName: 'IT',
+          lastName: 'Admin',
+        },
+        itPreparationItems: [
+          { name: 'Dell Laptop', serialNumber: 'SN-100', quantity: 1 },
+        ],
         adminReadyAt: null,
         adminReadyBy: null,
         adminPreparationItems: null,
@@ -670,7 +888,12 @@ describe('Cross-module interconnections', () => {
         createdAt: new Date(),
         updatedAt: new Date(),
         enrolledUserId: null,
-        createdBy: { id: 'hr-1', fullName: 'HR', firstName: 'HR', lastName: null },
+        createdBy: {
+          id: 'hr-1',
+          fullName: 'HR',
+          firstName: 'HR',
+          lastName: null,
+        },
         enrolledUser: null,
         documents: [],
         assetHolds: [],
@@ -679,10 +902,18 @@ describe('Cross-module interconnections', () => {
         user: {
           findUnique: jest
             .fn()
-            .mockImplementation(({ where }: { where: { id?: string; email?: string } }) => {
-              if (where.id === 'di-1') return Promise.resolve({ id: 'di-1', role: Role.DI });
-              return Promise.resolve(null);
-            }),
+            .mockImplementation(
+              ({ where }: { where: { id?: string; email?: string } }) => {
+                if (where.id === 'di-1') {
+                  return Promise.resolve({
+                    id: 'di-1',
+                    role: Role.DI,
+                    departmentId: null,
+                  });
+                }
+                return Promise.resolve(null);
+              },
+            ),
           findMany: jest.fn().mockResolvedValue([
             { id: 'admin-1', role: Role.ADMIN_LOGISTICS },
             { id: 'hr-1', role: Role.HR },
@@ -698,6 +929,7 @@ describe('Cross-module interconnections', () => {
               lastName: 'Perera',
               fullName: 'Kasun Perera',
               expectedName: 'Kasun',
+              hodItSubmittedAt: new Date(),
               itReadyAt: null,
               joiningDate: new Date('2027-02-01T00:00:00.000Z'),
             })
@@ -724,7 +956,7 @@ describe('Cross-module interconnections', () => {
       });
 
       expect(res.scotEmail).toBe('kasun.p@scot.lk');
-      expect(res.progressPercent).toBe(65);
+      expect(res.progressPercent).toBe(70);
       expect(notifications.createMany).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({

@@ -19,6 +19,8 @@ import {
   markOnboardingItReady,
   releaseOnboardingAsset,
   savePublicOnboardingProfile,
+  submitHodAdminRequirements,
+  submitHodItRequirements,
   updateOnboardingJoiningDate,
   uploadPublicOnboardingDocument,
   type OnboardingCandidate,
@@ -87,19 +89,91 @@ export function useConfirmOnboarding() {
   return useMutation({
     mutationFn: ({
       id,
+      employeeId,
+      departmentId,
+      designation,
       actorRole,
       actorUserId,
     }: {
       id: string;
+      employeeId: string;
+      departmentId?: string;
+      designation?: string;
       actorRole: Role;
       actorUserId: string;
-    }) => confirmOnboarding(id, actorRole, actorUserId),
-    onSuccess: () => {
+    }) =>
+      confirmOnboarding(id, {
+        employeeId,
+        departmentId,
+        designation,
+        actorRole,
+        actorUserId,
+      }),
+    onSuccess: (row: OnboardingCandidate) => {
       invalidateOnboarding(queryClient);
-      toast.success("Application confirmed");
+      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("Application confirmed and sent to department HOD");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not confirm");
+    },
+  });
+}
+
+export function useSubmitHodItRequirements() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      items,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      items: string[];
+      actorRole: Role;
+      actorUserId: string;
+    }) => submitHodItRequirements(id, { items, actorRole, actorUserId }),
+    onSuccess: (row: OnboardingCandidate) => {
+      invalidateOnboarding(queryClient);
+      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("Required IT assets & software submitted to Digital Infrastructure");
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not submit required IT assets",
+      );
+    },
+  });
+}
+
+export function useSubmitHodAdminRequirements() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      items,
+      actorRole,
+      actorUserId,
+    }: {
+      id: string;
+      items: string[];
+      actorRole: Role;
+      actorUserId: string;
+    }) => submitHodAdminRequirements(id, { items, actorRole, actorUserId }),
+    onSuccess: (row: OnboardingCandidate) => {
+      invalidateOnboarding(queryClient);
+      queryClient.setQueryData(onboardingKeys.detail(row.id), row);
+      toast.success("Required Admin items submitted to Admin & Logistics");
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not submit required Admin items",
+      );
     },
   });
 }

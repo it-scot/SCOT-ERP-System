@@ -272,6 +272,8 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       if (role === "HR") setView("HR");
                       if (role === "DI") setView("DI");
                       if (role === "ADMIN_LOGISTICS") setView("ADMIN_LOGISTICS");
+                      if (role === "HOD") setView("HOD");
+                      if (role === "COO") setView("COO");
                       router.push(onboardingNotificationHref(item.onboardingCandidateId));
                       return;
                     }

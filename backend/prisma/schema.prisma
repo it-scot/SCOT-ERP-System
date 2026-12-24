@@ -420,6 +420,7 @@ model Department {
   interDeptRequestsFrom  InterDeptRequest[]      @relation("InterDeptFromDepartment")
   interDeptRequestsTo    InterDeptRequest[]      @relation("InterDeptToDepartment")
   bookings               Booking[]
+  onboardingCandidates   OnboardingCandidate[]
 
   @@map("departments")
 }
@@ -542,6 +543,7 @@ model User {
   managedHolidaysCreated        ManagedHoliday[]     @relation("ManagedHolidayCreator")
   onboardingInvitesCreated      OnboardingCandidate[] @relation("OnboardingCreator")
   onboardingConfirmed           OnboardingCandidate[] @relation("OnboardingConfirmer")
+  onboardingHodAssigned         OnboardingCandidate[] @relation("OnboardingHod")
   onboardingItPrepared          OnboardingCandidate[] @relation("OnboardingItPreparer")
   onboardingAdminPrepared       OnboardingCandidate[] @relation("OnboardingAdminPreparer")
   onboardingEnrolled            OnboardingCandidate?  @relation("OnboardingEnrolledUser")
@@ -1569,6 +1571,16 @@ model OnboardingCandidate {
   expectedName    String?
   expectedEmail   String?
   joiningDate     DateTime         @db.Date
+  employeeId      String?
+  department      Department?      @relation(fields: [departmentId], references: [id])
+  departmentId    String?
+  designation     String?
+  hodUser         User?            @relation("OnboardingHod", fields: [hodUserId], references: [id])
+  hodUserId       String?
+  hodItRequestedItems    Json?
+  hodItSubmittedAt       DateTime?
+  hodAdminRequestedItems Json?
+  hodAdminSubmittedAt    DateTime?
   notes           String?
   firstName       String?
   lastName        String?
@@ -1602,6 +1614,8 @@ model OnboardingCandidate {
 
   @@index([status, joiningDate])
   @@index([createdById])
+  @@index([departmentId])
+  @@index([hodUserId])
   @@map("onboarding_candidates")
 }
 

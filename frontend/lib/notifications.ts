@@ -370,9 +370,10 @@ export function staffRequestNotificationHref(
   if (
     (type === "RESIGNATION_SUBMITTED" ||
       type === "RESIGNATION_CONFIRMED" ||
+      type === "RESIGNATION_WORK_HANDOVER" ||
       type === "RESIGNATION_READY" ||
       type === "RESIGNATION_COMPLETED") &&
-    (view === "HR" || view === "DI")
+    (view === "HR" || view === "DI" || view === "HOD" || view === "COO")
   ) {
     return "/recruitment";
   }

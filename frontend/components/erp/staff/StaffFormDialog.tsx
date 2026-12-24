@@ -251,6 +251,9 @@ export function StaffFormDialog({
   createDescription?: string;
   submitLabel?: string;
   prefill?: {
+    employeeId?: string;
+    departmentId?: string;
+    designation?: string;
     email?: string;
     title?: Title;
     firstName?: string;
@@ -362,6 +365,9 @@ export function StaffFormDialog({
     if (!editing) {
       setForm({
         ...emptyForm,
+        employeeId: prefill?.employeeId ?? "",
+        departmentId: prefill?.departmentId ?? "",
+        designation: prefill?.designation ?? "",
         email: prefill?.email ?? "",
         title: prefill?.title ?? "",
         firstName: prefill?.firstName ?? "",
@@ -477,9 +483,9 @@ export function StaffFormDialog({
   }, [editing, open]);
 
   // Prefill / refresh next Staff ID on create when status (or suggestion) changes.
-  // Edit never auto-rewrites the loaded Staff ID.
+  // Edit (or explicit onboarding prefill) never auto-rewrites the loaded Staff ID.
   useEffect(() => {
-    if (!open || editing || !suggestedEmployeeId) return;
+    if (!open || editing || prefill?.employeeId || !suggestedEmployeeId) return;
     setForm((current) => {
       const currentId = current.employeeId.trim();
       const stillOnAuto =
@@ -490,7 +496,7 @@ export function StaffFormDialog({
       lastAutoStaffId.current = suggestedEmployeeId;
       return { ...current, employeeId: suggestedEmployeeId };
     });
-  }, [open, editing, suggestedEmployeeId, form.status]);
+  }, [open, editing, prefill?.employeeId, suggestedEmployeeId, form.status]);
 
   const set = (key: keyof typeof emptyForm, value: string) => {
     if (key === "status" && !editing) {

@@ -19,6 +19,7 @@ import { AssignOnboardingAssetDto } from './dto/assign-onboarding-asset.dto';
 import { CreateOnboardingInviteDto } from './dto/create-invite.dto';
 import { EnrollOnboardingDto } from './dto/enroll-onboarding.dto';
 import {
+  ConfirmOnboardingDto,
   FindOnboardingQueryDto,
   OnboardingActorDto,
   OnboardingActorQueryDto,
@@ -27,6 +28,7 @@ import {
 import {
   MarkOnboardingAdminReadyDto,
   MarkOnboardingItReadyDto,
+  SubmitHodRequirementsDto,
 } from './dto/onboarding-preparation.dto';
 import {
   PublicOnboardingDocumentDto,
@@ -96,8 +98,24 @@ export class OnboardingController {
   }
 
   @Patch(':id/confirm')
-  confirm(@Param('id') id: string, @Body() dto: OnboardingActorDto) {
-    return this.onboarding.confirm(id, dto.actorUserId, dto.actorRole);
+  confirm(@Param('id') id: string, @Body() dto: ConfirmOnboardingDto) {
+    return this.onboarding.confirm(id, dto);
+  }
+
+  @Patch(':id/hod-it-requirements')
+  submitHodItRequirements(
+    @Param('id') id: string,
+    @Body() dto: SubmitHodRequirementsDto,
+  ) {
+    return this.onboarding.submitHodItRequirements(id, dto);
+  }
+
+  @Patch(':id/hod-admin-requirements')
+  submitHodAdminRequirements(
+    @Param('id') id: string,
+    @Body() dto: SubmitHodRequirementsDto,
+  ) {
+    return this.onboarding.submitHodAdminRequirements(id, dto);
   }
 
   @Patch(':id/cancel')

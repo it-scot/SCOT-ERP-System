@@ -218,6 +218,7 @@ function navFor(
       [
         overview,
         approvals,
+        recruitment,
         policies,
         staff,
         profile,
@@ -241,6 +242,7 @@ function navFor(
     myLeaves,
     teamTasks,
     leaveApprovals,
+    recruitment,
     staff,
     helpdesk,
     bookings,

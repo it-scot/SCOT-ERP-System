@@ -84,3 +84,22 @@ export class MarkOnboardingAdminReadyDto extends OnboardingActorDto {
   @Type(() => OnboardingPreparationItemDto)
   items!: OnboardingPreparationItemDto[];
 }
+
+export class SubmitHodRequirementsDto extends OnboardingActorDto {
+  @IsArray()
+  @ArrayMinSize(1, {
+    message: 'Select or add at least one required item before submitting',
+  })
+  @ArrayMaxSize(30)
+  @Transform(({ value }: { value: unknown }) =>
+    Array.isArray(value)
+      ? value
+          .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
+          .filter(Boolean)
+      : value,
+  )
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(160, { each: true })
+  items!: string[];
+}

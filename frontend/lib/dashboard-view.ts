@@ -244,9 +244,15 @@ export function canManageCampusHolidays(view: DashboardView) {
   return view === "HR";
 }
 
-/** Onboarding/Offboarding — HR reviews/enrolls; DI prepares IT assets & SCOT email; Admin prepares Non-IT assets. */
+/** Onboarding/Offboarding — HR, DI, Admin & Logistics, HOD, and COO. */
 export function canAccessRecruitment(view: DashboardView) {
-  return view === "HR" || view === "DI" || view === "ADMIN_LOGISTICS";
+  return (
+    view === "HR" ||
+    view === "DI" ||
+    view === "ADMIN_LOGISTICS" ||
+    view === "HOD" ||
+    view === "COO"
+  );
 }
 
 /** Booking lead times — DI Settings only. */

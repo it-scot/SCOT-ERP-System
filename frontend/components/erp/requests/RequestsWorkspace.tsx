@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import {
+  ArrowRight,
   FileBadge,
   FileText,
   Handshake,
@@ -311,15 +313,33 @@ export function RequestsWorkspace() {
 
       {view === "HR" ? <HrStaffRequestInbox actorUserId={userId} actorRole={role} /> : null}
 
-      {(view === "HOD" ||
-        view === "COO" ||
-        view === "HR" ||
+      {(view === "HOD" || view === "COO") && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90">
+          <div>
+            <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+              Team Onboarding &amp; Offboarding
+            </h2>
+            <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+              Department onboarding asset requests and team resignation work handovers live in the Onboarding/Offboarding tab.
+            </p>
+          </div>
+          <Link
+            href="/recruitment"
+            className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+          >
+            Open Onboarding/Offboarding
+            <ArrowRight className="size-3.5" />
+          </Link>
+        </section>
+      )}
+
+      {(view === "HR" ||
         view === "ADMIN_LOGISTICS" ||
         view === "DI" ||
         (view === "EMPLOYEE" && teamRows.length > 0)) && (
         <section className="space-y-3">
           <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-            {view === "HOD" || view === "COO" || view === "EMPLOYEE"
+            {view === "EMPLOYEE"
               ? "Team resignations"
               : "Offboarding queue"}
           </h2>
@@ -334,7 +354,7 @@ export function RequestsWorkspace() {
               <div key={row.id} className="space-y-3">
                 <ResignationProgress row={row} userId={userId} />
                 <div className="flex flex-wrap gap-2">
-                  {(view === "HOD" || view === "COO" || view === "EMPLOYEE") &&
+                  {view === "EMPLOYEE" &&
                   (row.status === "CONFIRMED" ||
                     row.status === "COMPLETED" ||
                     row.status === "RESIGNED") &&
@@ -358,7 +378,7 @@ export function RequestsWorkspace() {
                       Start work handover
                     </WriteButton>
                   ) : null}
-                  {(view === "HOD" || view === "COO" || view === "EMPLOYEE") &&
+                  {view === "EMPLOYEE" &&
                   (row.status === "CONFIRMED" ||
                     row.status === "COMPLETED" ||
                     row.status === "RESIGNED") &&

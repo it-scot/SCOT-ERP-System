@@ -95,6 +95,28 @@ export type OnboardingCandidate = {
   expectedName: string | null;
   expectedEmail: string | null;
   joiningDate: string;
+  employeeId: string | null;
+  departmentId: string | null;
+  department?: {
+    id: string;
+    name: string;
+    code: string | null;
+  } | null;
+  designation: string | null;
+  hodUserId: string | null;
+  hodUser?: {
+    id: string;
+    fullName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email: string;
+  } | null;
+  hodItRequestedItems: string[];
+  hodItSubmittedAt: string | null;
+  hodAdminRequestedItems: string[];
+  hodAdminSubmittedAt: string | null;
+  hodItLate: boolean;
+  hodAdminLate: boolean;
   notes: string | null;
   firstName: string | null;
   lastName: string | null;
@@ -162,6 +184,29 @@ export type PublicOnboardingInvite = {
   open: boolean;
 };
 
+export const ONBOARDING_DESIGNATION_PRESETS = [
+  "Lecturer Grade 1",
+  "Lecturer Grade 2",
+  "Academic Coordinator",
+] as const;
+
+export const HOD_IT_PRESET_ITEMS = [
+  "2P cores Laptop",
+  "4P cores Laptop",
+  "Wireless Mouse",
+  "Headset",
+  "Monitor",
+  "Mobile Phone with charger",
+  "Headphone",
+] as const;
+
+export const HOD_ADMIN_PRESET_ITEMS = [
+  "Dialog SIM with Package",
+  "Table",
+  "Chair",
+  "Stationary items",
+] as const;
+
 export const ONBOARDING_STATUS_LABELS: Record<OnboardingStatus, string> = {
   INVITED: "Invited",
   SUBMITTED: "Submitted",
@@ -224,6 +269,8 @@ export function createOnboardingInvite(payload: {
   expectedName?: string;
   expectedEmail?: string;
   joiningDate: string;
+  departmentId: string;
+  designation: string;
   notes?: string;
   actorRole: Role;
   actorUserId: string;
@@ -231,8 +278,45 @@ export function createOnboardingInvite(payload: {
   return apiPost<OnboardingCandidate>("/onboarding/invites", payload);
 }
 
-export function confirmOnboarding(id: string, actorRole: Role, actorUserId: string) {
-  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/confirm`, { actorRole, actorUserId });
+export function confirmOnboarding(
+  id: string,
+  payload: {
+    employeeId: string;
+    departmentId?: string;
+    designation?: string;
+    actorRole: Role;
+    actorUserId: string;
+  },
+) {
+  return apiPatch<OnboardingCandidate>(`/onboarding/${id}/confirm`, payload);
+}
+
+export function submitHodItRequirements(
+  id: string,
+  payload: {
+    items: string[];
+    actorRole: Role;
+    actorUserId: string;
+  },
+) {
+  return apiPatch<OnboardingCandidate>(
+    `/onboarding/${id}/hod-it-requirements`,
+    payload,
+  );
+}
+
+export function submitHodAdminRequirements(
+  id: string,
+  payload: {
+    items: string[];
+    actorRole: Role;
+    actorUserId: string;
+  },
+) {
+  return apiPatch<OnboardingCandidate>(
+    `/onboarding/${id}/hod-admin-requirements`,
+    payload,
+  );
 }
 
 export function cancelOnboarding(id: string, actorRole: Role, actorUserId: string) {
