@@ -1,36 +1,119 @@
-name: Deploy
+name: CD (Deploy to Production)
 
 on:
+  # Automatically deploy main only after CI succeeds on a push to main.
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+  # Manual deploy or one-click rollback to any previously published commit SHA.
   workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: "Optional commit SHA already published in GHCR to roll back to (leave blank to build & deploy current ref)"
+        required: false
+        type: string
+      deploy_to_vm:
+        description: "Deploy images to the Linux VM after publishing"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    name: Resolve Release Target
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.conclusion == 'success')
+    outputs:
+      target_sha: ${{ steps.meta.outputs.target_sha }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
+      is_rollback: ${{ steps.meta.outputs.is_rollback }}
+      deploy_to_vm: ${{ steps.meta.outputs.deploy_to_vm }}
+      backend_image: ${{ steps.meta.outputs.backend_image }}
+      frontend_image: ${{ steps.meta.outputs.frontend_image }}
+      backend_latest: ${{ steps.meta.outputs.backend_latest }}
+      frontend_latest: ${{ steps.meta.outputs.frontend_latest }}
+    steps:
+      - name: Compute image tags and release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          GITHUB_SHA_VAL: ${{ github.sha }}
+          ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+          DEPLOY_TO_VM_INPUT: ${{ inputs.deploy_to_vm }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          owner="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          repo="$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]')"
+
+          rollback="$(echo "${ROLLBACK_SHA:-}" | tr '[:upper:]' '[:lower:]' | xargs)"
+          if [ -n "$rollback" ]; then
+            if ! [[ "$rollback" =~ ^[0-9a-f]{7,40}$ ]]; then
+              echo "::error::rollback_sha must be a valid git commit SHA (7-40 hex characters)."
+              exit 1
+            fi
+            target_sha="$rollback"
+            is_rollback="true"
+          elif [ "$EVENT_NAME" = "workflow_run" ]; then
+            target_sha="$WORKFLOW_RUN_SHA"
+            is_rollback="false"
+          else
+            target_sha="$GITHUB_SHA_VAL"
+            is_rollback="false"
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${DEPLOY_TO_VM_INPUT:-true}" = "false" ]; then
+            deploy_vm="false"
+          else
+            deploy_vm="true"
+          fi
+
+          short_sha="${target_sha:0:7}"
+          echo "target_sha=${target_sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "is_rollback=${is_rollback}" >> "$GITHUB_OUTPUT"
+          echo "deploy_to_vm=${deploy_vm}" >> "$GITHUB_OUTPUT"
+          echo "backend_image=ghcr.io/${owner}/${repo}/backend:${target_sha}" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=ghcr.io/${owner}/${repo}/frontend:${target_sha}" >> "$GITHUB_OUTPUT"
+          echo "backend_latest=ghcr.io/${owner}/${repo}/backend:latest" >> "$GITHUB_OUTPUT"
+          echo "frontend_latest=ghcr.io/${owner}/${repo}/frontend:latest" >> "$GITHUB_OUTPUT"
+
   publish:
+    name: Build & Push Images (GHCR)
+    needs: prepare
+    if: needs.prepare.outputs.is_rollback != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    outputs:
-      backend_image: ${{ steps.names.outputs.backend_image }}
-      frontend_image: ${{ steps.names.outputs.frontend_image }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
 
-      - name: Require the public API URL
+      - name: Require public API URL variable
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
         run: |
           if [ -z "$NEXT_PUBLIC_API_URL" ]; then
-            echo "::error::Add repository variable NEXT_PUBLIC_API_URL, for example http://YOUR_VM_IP/api"
+            echo "::error::Add repository variable NEXT_PUBLIC_API_URL (for example http://35.244.59.111/api)"
             exit 1
           fi
-
-      - name: Image names
-        id: names
-        run: |
-          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
-          repo="$(echo '${{ github.event.repository.name }}' | tr '[:upper:]' '[:lower:]')"
-          echo "backend_image=ghcr.io/${owner}/${repo}/backend:${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          echo "frontend_image=ghcr.io/${owner}/${repo}/frontend:${{ github.sha }}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -40,38 +123,100 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v7
+      - name: Build and push backend image
+        uses: docker/build-push-action@v7
         with:
           context: ./backend
           push: true
-          tags: ${{ steps.names.outputs.backend_image }}
+          tags: |
+            ${{ needs.prepare.outputs.backend_image }}
+            ${{ needs.prepare.outputs.backend_latest }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.target_sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
 
-      - uses: docker/build-push-action@v7
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           push: true
-          tags: ${{ steps.names.outputs.frontend_image }}
+          tags: |
+            ${{ needs.prepare.outputs.frontend_image }}
+            ${{ needs.prepare.outputs.frontend_latest }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.target_sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_INTERNAL_API_SECRET=${{ secrets.INTERNAL_API_SECRET }}
+          cache-from: type=gha,scope=frontend-prod
+          cache-to: type=gha,scope=frontend-prod,mode=max
+
+      - name: Scan published backend image with Trivy (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          scan-type: image
+          image-ref: ${{ needs.prepare.outputs.backend_image }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+          format: table
+
+      - name: Scan published frontend image with Trivy (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          scan-type: image
+          image-ref: ${{ needs.prepare.outputs.frontend_image }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+          format: table
 
   deploy:
-    needs: publish
+    name: Deploy & Verify on Linux VM
+    needs: [prepare, publish]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      needs.prepare.outputs.deploy_to_vm == 'true'
     runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL || 'http://35.244.59.111' }}
     permissions:
       contents: read
       packages: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.is_rollback == 'true' && github.sha || needs.prepare.outputs.target_sha }}
 
-      - name: Update the Linux VM
+      - name: Deploy release with health check and automatic rollback
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
           VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
           VM_PATH: ${{ secrets.VM_PATH }}
-          BACKEND_IMAGE: ${{ needs.publish.outputs.backend_image }}
-          FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend_image }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          TARGET_SHA: ${{ needs.prepare.outputs.target_sha }}
+          SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
+          IS_ROLLBACK: ${{ needs.prepare.outputs.is_rollback }}
+          BACKEND_IMAGE: ${{ needs.prepare.outputs.backend_image }}
+          FRONTEND_IMAGE: ${{ needs.prepare.outputs.frontend_image }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -80,7 +225,14 @@ jobs:
           trap cleanup EXIT
 
           if [ -z "$VM_HOST" ] || [ -z "$VM_USER" ] || [ -z "$VM_SSH_KEY" ]; then
-            echo "Images were published. Add secrets VM_HOST, VM_USER, and VM_SSH_KEY to update the VM."
+            echo "::warning::Images were published to GHCR, but VM deployment was skipped because VM_HOST, VM_USER, or VM_SSH_KEY secret is not configured."
+            {
+              echo "## CD Summary (Images Published — VM Secrets Pending)"
+              echo "- **Release SHA**: \`${TARGET_SHA}\`"
+              echo "- **Backend Image**: \`${BACKEND_IMAGE}\`"
+              echo "- **Frontend Image**: \`${FRONTEND_IMAGE}\`"
+              echo "- **Next Step**: Add GitHub secrets \`VM_HOST\`, \`VM_USER\`, and \`VM_SSH_KEY\` (see \`deploy/CICD_SETUP.md\`) to enable automatic VM deployment."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -96,16 +248,35 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -p "$port" "$VM_HOST" >> ~/.ssh/known_hosts
 
-          ssh_opts="-i ~/.ssh/deploy_key -p $port -o StrictHostKeyChecking=yes"
+          ssh_opts="-i ~/.ssh/deploy_key -p $port -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
+
+          # Sync production compose, Caddyfile, and deployment script to VM
           # shellcheck disable=SC2086
           ssh $ssh_opts "$VM_USER@$VM_HOST" "mkdir -p '$dest/deploy'"
-          # shellcheck disable=SC2086
-          scp -i ~/.ssh/deploy_key -P "$port" docker-compose.prod.yml "$VM_USER@$VM_HOST:$dest/docker-compose.prod.yml"
-          # shellcheck disable=SC2086
-          scp -i ~/.ssh/deploy_key -P "$port" deploy/Caddyfile "$VM_USER@$VM_HOST:$dest/deploy/Caddyfile"
-          printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nPULL_POLICY=always\n' "$BACKEND_IMAGE" "$FRONTEND_IMAGE" > images.env
-          # shellcheck disable=SC2086
-          scp -i ~/.ssh/deploy_key -P "$port" images.env "$VM_USER@$VM_HOST:$dest/images.env"
+          scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes docker-compose.prod.yml "$VM_USER@$VM_HOST:$dest/docker-compose.prod.yml"
+          scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes deploy/Caddyfile "$VM_USER@$VM_HOST:$dest/deploy/Caddyfile"
+          scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes deploy/deploy-vm.sh "$VM_USER@$VM_HOST:$dest/deploy/deploy-vm.sh"
 
+          printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nPULL_POLICY=always\nRELEASE_SHA=%s\n' \
+            "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$TARGET_SHA" > images.env
+          scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes images.env "$VM_USER@$VM_HOST:$dest/images.next.env"
+
+          # Execute atomic deploy + health verification + automatic rollback on the VM
           # shellcheck disable=SC2086
-          printf '%s' "$GHCR_TOKEN" | ssh $ssh_opts "$VM_USER@$VM_HOST" "docker login ghcr.io -u '$GHCR_USER' --password-stdin && cd '$dest' && if [ ! -f .env.production ]; then echo 'Create .env.production on the VM from env.production.example'; exit 1; fi && docker compose --env-file .env.production --env-file images.env -f docker-compose.prod.yml pull && docker compose --env-file .env.production --env-file images.env -f docker-compose.prod.yml up -d --remove-orphans && docker image prune -f; status=\$?; docker logout ghcr.io >/dev/null 2>&1 || true; exit \$status"
+          printf '%s' "$GHCR_TOKEN" | ssh $ssh_opts "$VM_USER@$VM_HOST" \
+            "sed -i 's/\r$//' '$dest/deploy/deploy-vm.sh' && chmod +x '$dest/deploy/deploy-vm.sh' && '$dest/deploy/deploy-vm.sh' '$dest' '$GHCR_USER'"
+
+          live_url="${PRODUCTION_URL:-http://${VM_HOST}}"
+          mode_label="Production Deploy"
+          if [ "$IS_ROLLBACK" = "true" ]; then
+            mode_label="Production Rollback"
+          fi
+          {
+            echo "## ${mode_label} Succeeded"
+            echo "- **Live URL**: ${live_url}"
+            echo "- **Release SHA**: \`${SHORT_SHA}\` (\`${TARGET_SHA}\`)"
+            echo "- **Backend Image**: \`${BACKEND_IMAGE}\`"
+            echo "- **Frontend Image**: \`${FRONTEND_IMAGE}\`"
+            echo "- **Health Verification**: Backend \`/api/health\` (DB up) and Frontend \`/\` verified healthy."
+            echo "- **Rollback**: Run **CD (Deploy to Production)** manually with \`rollback_sha\` set to any previous published SHA."
+          } >> "$GITHUB_STEP_SUMMARY"

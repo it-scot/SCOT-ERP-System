@@ -8,8 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  # Keep main branch runs running to completion so automatic CD triggers cleanly.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   secrets:
+    name: Secrets & Gitleaks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -29,6 +35,7 @@ jobs:
           gitleaks detect --source . --config .gitleaks.toml --redact --no-banner
 
   backend:
+    name: Backend Test & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,7 +48,10 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: npx prisma generate
+      - name: Validate & generate Prisma schema
+        run: |
+          npx prisma validate
+          npx prisma generate
       - name: Unit and integration tests
         run: npm test -- --ci --watchman=false
       - name: Production build
@@ -51,6 +61,7 @@ jobs:
         run: node scripts/npm-audit.mjs backend
 
   frontend:
+    name: Frontend Test & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,6 +74,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
       - name: Unit tests
         run: node --experimental-strip-types --test lib/public-routes.test.ts lib/staff-requests.test.ts
       - name: Production build
@@ -74,12 +87,17 @@ jobs:
         run: node scripts/npm-audit.mjs frontend
 
   lint:
+    name: ESLint (Advisory)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
       - run: npm ci
         working-directory: backend
       - run: npm ci
@@ -94,6 +112,7 @@ jobs:
         run: npm run lint
 
   licenses:
+    name: Production Licenses
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -103,13 +122,29 @@ jobs:
       - run: node scripts/check-licenses.mjs
 
   containers:
+    name: Docker Build & Trivy Scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build images
-        run: |
-          docker build -t scot-erp-backend:ci ./backend
-          docker build -t scot-erp-frontend:ci --build-arg NEXT_PUBLIC_API_URL=http://127.0.0.1/api ./frontend
+      - uses: docker/setup-buildx-action@v4
+      - name: Build backend image (cached)
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          load: true
+          tags: scot-erp-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - name: Build frontend image (cached)
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          load: true
+          tags: scot-erp-frontend:ci
+          build-args: |
+            NEXT_PUBLIC_API_URL=http://127.0.0.1/api
+          cache-from: type=gha,scope=frontend-ci
+          cache-to: type=gha,scope=frontend-ci,mode=max
       - name: Scan backend image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -130,3 +165,35 @@ jobs:
           trivyignores: .trivyignore
           exit-code: "1"
           format: table
+
+  ci-gate:
+    name: All Checks Passed
+    runs-on: ubuntu-latest
+    needs: [secrets, backend, frontend, licenses, containers]
+    if: always()
+    steps:
+      - name: Verify required jobs
+        env:
+          SECRETS_RESULT: ${{ needs.secrets.result }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          LICENSES_RESULT: ${{ needs.licenses.result }}
+          CONTAINERS_RESULT: ${{ needs.containers.result }}
+        run: |
+          {
+            echo "## CI Summary"
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Secrets & Gitleaks | \`${SECRETS_RESULT}\` |"
+            echo "| Backend Test & Build | \`${BACKEND_RESULT}\` |"
+            echo "| Frontend Test & Build | \`${FRONTEND_RESULT}\` |"
+            echo "| Production Licenses | \`${LICENSES_RESULT}\` |"
+            echo "| Docker Build & Trivy Scan | \`${CONTAINERS_RESULT}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for result in "$SECRETS_RESULT" "$BACKEND_RESULT" "$FRONTEND_RESULT" "$LICENSES_RESULT" "$CONTAINERS_RESULT"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::One or more required CI checks failed."
+              exit 1
+            fi
+          done
