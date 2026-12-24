@@ -211,6 +211,12 @@ jobs:
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
           VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
           VM_PATH: ${{ secrets.VM_PATH }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET }}
+          ATTENDANCE_DB_NAME: ${{ vars.ATTENDANCE_DB_NAME }}
+          SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+          CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
           TARGET_SHA: ${{ needs.prepare.outputs.target_sha }}
           SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
@@ -221,7 +227,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          cleanup() { rm -f ~/.ssh/deploy_key images.env; }
+          cleanup() { rm -f ~/.ssh/deploy_key images.env .env.production.bootstrap; }
           trap cleanup EXIT
 
           if [ -z "$VM_HOST" ] || [ -z "$VM_USER" ] || [ -z "$VM_SSH_KEY" ]; then
@@ -240,6 +246,8 @@ jobs:
             [ -n "$line" ] && echo "::add-mask::$line"
           done <<< "$VM_SSH_KEY"
           echo "::add-mask::$GHCR_TOKEN"
+          [ -n "${DATABASE_URL:-}" ] && echo "::add-mask::$DATABASE_URL"
+          [ -n "${INTERNAL_API_SECRET:-}" ] && echo "::add-mask::$INTERNAL_API_SECRET"
 
           port="${VM_SSH_PORT:-22}"
           dest="${VM_PATH:-/opt/scot-erp}"
@@ -256,6 +264,30 @@ jobs:
           scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes docker-compose.prod.yml "$VM_USER@$VM_HOST:$dest/docker-compose.prod.yml"
           scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes deploy/Caddyfile "$VM_USER@$VM_HOST:$dest/deploy/Caddyfile"
           scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes deploy/deploy-vm.sh "$VM_USER@$VM_HOST:$dest/deploy/deploy-vm.sh"
+
+          # If .env.production does not yet exist on the VM and DATABASE_URL secret is set, bootstrap it safely (chmod 600)
+          if [ -n "${DATABASE_URL:-}" ]; then
+            # shellcheck disable=SC2086
+            if ! ssh $ssh_opts "$VM_USER@$VM_HOST" "test -f '$dest/.env.production'"; then
+              umask 077
+              {
+                printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
+                printf 'ATTENDANCE_DB_NAME=%s\n' "${ATTENDANCE_DB_NAME:-biosecurity-boot}"
+                printf 'SITE_ADDRESS=%s\n' "${SITE_ADDRESS:-:80}"
+                printf 'CORS_ORIGINS=%s\n' "${CORS_ORIGINS:-http://35.244.59.111}"
+                printf 'NEXT_PUBLIC_API_URL=%s\n' "${NEXT_PUBLIC_API_URL:-http://35.244.59.111/api}"
+                printf 'BODY_SIZE_LIMIT=12mb\n'
+                printf 'MAX_IMPORT_FILE_SIZE_MB=2\n'
+                if [ -n "${INTERNAL_API_SECRET:-}" ]; then
+                  printf 'INTERNAL_API_SECRET=%s\n' "$INTERNAL_API_SECRET"
+                fi
+              } > .env.production.bootstrap
+              scp -i ~/.ssh/deploy_key -P "$port" -o StrictHostKeyChecking=yes .env.production.bootstrap "$VM_USER@$VM_HOST:$dest/.env.production"
+              # shellcheck disable=SC2086
+              ssh $ssh_opts "$VM_USER@$VM_HOST" "chmod 600 '$dest/.env.production'"
+              echo "Bootstrapped missing .env.production on VM from GitHub Secrets & Variables."
+            fi
+          fi
 
           printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nPULL_POLICY=always\nRELEASE_SHA=%s\n' \
             "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$TARGET_SHA" > images.env

@@ -34,6 +34,9 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | **Yes** | `http://35.244.59.111/api` (or `https://erp.scot.lk/api`) |
 | `PRODUCTION_URL` | Optional | `http://35.244.59.111` (shown on the GitHub `production` environment link) |
+| `ATTENDANCE_DB_NAME` | Optional | `biosecurity-boot` (biometric attendance DB on the same Cloud SQL server) |
+| `CORS_ORIGINS` | Optional | `http://35.244.59.111` |
+| `SITE_ADDRESS` | Optional | `:80` (or domain name for automatic HTTPS via Caddy) |
 
 ### Repository Secrets (`secrets`)
 | Name | Required | Description |
@@ -41,9 +44,10 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 | `VM_HOST` | **Yes** | Public IP or hostname of the Linux VM (e.g. `35.244.59.111`) |
 | `VM_USER` | **Yes** | SSH user on the VM with Docker access (e.g. `ubuntu` or `deploy`) |
 | `VM_SSH_KEY` | **Yes** | Private SSH key matching `~/.ssh/authorized_keys` on the VM |
+| `DATABASE_URL` | Optional | Encrypted Cloud SQL URL (`sslmode=require`, special characters URL-encoded). Used to bootstrap `/opt/scot-erp/.env.production` automatically if missing on a fresh VM (existing `.env.production` on the VM is never overwritten). |
 | `VM_SSH_PORT` | Optional | SSH port (defaults to `22`) |
 | `VM_PATH` | Optional | Deployment folder on the VM (defaults to `/opt/scot-erp`) |
-| `INTERNAL_API_SECRET` | Optional | Shared secret passed to frontend build arg if enabled in `.env.production` |
+| `INTERNAL_API_SECRET` | Optional | Shared secret passed to backend & frontend build arg if enabled |
 
 > Note: `GITHUB_TOKEN` is automatically provided by GitHub Actions with `packages: write` in the publish job and `packages: read` in the deploy job to push/pull images on `ghcr.io`.
 
