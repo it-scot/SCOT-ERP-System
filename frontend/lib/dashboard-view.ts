@@ -121,7 +121,23 @@ export const EMPLOYEE_SWITCHER_PROFILES: EmployeeSwitcherProfile[] = [
     employeeId: "405",
     department: "Marketing",
   },
+  {
+    key: "librarian-harshani",
+    label: "Librarian · Harshani (Emp 147)",
+    shortLabel: "Harshani · Library",
+    email: "harshani@scot.lk",
+    employeeId: "147",
+    department: "Library",
+  },
 ];
+
+/** Harshani (Employee No 147) is the Campus Librarian with access to Manage Library. */
+export function isLibrarianUser(
+  user?: { employeeId?: string | null; email?: string | null } | null,
+): boolean {
+  const emp = (user?.employeeId ?? "").trim().replace(/^0+/, "");
+  return emp === "147";
+}
 
 export function findEmployeeSwitcherProfile(user?: {
   email?: string | null;

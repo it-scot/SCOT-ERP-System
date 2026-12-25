@@ -215,6 +215,7 @@ jobs:
           INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET }}
           ATTENDANCE_DB_NAME: ${{ vars.ATTENDANCE_DB_NAME }}
           ASSETS_DB_NAME: ${{ vars.ASSETS_DB_NAME }}
+          LIBRARY_DB_NAME: ${{ vars.LIBRARY_DB_NAME }}
           SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
@@ -275,6 +276,7 @@ jobs:
                 printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
                 printf 'ATTENDANCE_DB_NAME=%s\n' "${ATTENDANCE_DB_NAME:-biosecurity-boot}"
                 printf 'ASSETS_DB_NAME=%s\n' "${ASSETS_DB_NAME:-scot-assets}"
+                printf 'LIBRARY_DB_NAME=%s\n' "${LIBRARY_DB_NAME:-scot-library}"
                 printf 'SITE_ADDRESS=%s\n' "${SITE_ADDRESS:-:80}"
                 printf 'CORS_ORIGINS=%s\n' "${CORS_ORIGINS:-http://35.244.59.111}"
                 printf 'NEXT_PUBLIC_API_URL=%s\n' "${NEXT_PUBLIC_API_URL:-http://35.244.59.111/api}"

@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Bell, CheckCheck, Inbox } from "lucide-react";
+import { Bell, BookOpen, CheckCheck, Inbox } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -29,9 +29,11 @@ import {
   isLeaveNotification,
   isLeaveApprovalsNotification,
   isLeaveHrInfoNotification,
+  isLibraryNotification,
   isOnboardingNotification,
   isPolicyNotification,
   isStaffRequestNotification,
+  libraryNotificationHref,
   onboardingNotificationHref,
   staffRequestNotificationHref,
   isProcurementNotification,
@@ -232,6 +234,10 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                       router.push("/bookings");
                       return;
                     }
+                    if (isLibraryNotification(item.type)) {
+                      router.push(libraryNotificationHref(item.type));
+                      return;
+                    }
                     if (isAssetWarrantyNotification(item.type)) {
                       const role = actor.user?.role ?? null;
                       if (role === "ADMIN_LOGISTICS") {
@@ -299,9 +305,24 @@ export function NotificationBell({ userId }: { userId: string | null }) {
                     !item.isRead && "bg-amber-50/70 dark:bg-amber-950/20",
                   )}
                 >
-                  <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                    {item.title}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {item.title}
+                    </p>
+                    {item.type === "LIBRARY_BOOK_DUE_REMINDER" && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200">
+                        <Bell className="size-2.5" />
+                        Due Tomorrow
+                      </span>
+                    )}
+                    {isLibraryNotification(item.type) &&
+                      item.type !== "LIBRARY_BOOK_DUE_REMINDER" && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                          <BookOpen className="size-2.5" />
+                          Library
+                        </span>
+                      )}
+                  </div>
                   <p className="mt-0.5 font-sans text-xs text-slate-600 dark:text-slate-300">
                     {item.message}
                   </p>

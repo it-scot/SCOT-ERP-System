@@ -1,0 +1,588 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  AlertTriangle,
+  Bell,
+  BookMarked,
+  BookOpen,
+  BookOpenCheck,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Search,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { PageHeader } from "@/components/erp/AppShell";
+import { BookCover } from "@/components/erp/library/BookCover";
+import { BookDetailDialog } from "@/components/erp/library/BookDetailDialog";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
+import { WriteButton } from "@/components/erp/WriteButton";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import {
+  useCancelLibraryRequest,
+  useLibraryBooks,
+  useMyLibraryBooks,
+} from "@/hooks/use-library";
+import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
+import { isLibrarianUser } from "@/lib/dashboard-view";
+import {
+  formatLibraryDate,
+  type LibraryBook,
+  type LibraryLoan,
+} from "@/lib/library";
+import { cn } from "@/lib/utils";
+
+type EmployeeTab = "browse" | "my-books";
+
+export function EmployeeLibraryWorkspace() {
+  const searchParams = useSearchParams();
+  const initialTab =
+    searchParams.get("tab") === "my-books" ? "my-books" : "browse";
+  const [pickedTab, setPickedTab] = useState<EmployeeTab | null>(null);
+  const tab = pickedTab ?? initialTab;
+
+  const actor = useDashboardActor();
+  const { view } = useDashboardView();
+  const isLibrarian = isLibrarianUser(actor.user);
+  const subTabCounts = useSubTabNotificationCounts(actor.user?.id ?? null, view);
+
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("ALL");
+  const [selectedBook, setSelectedBook] = useState<LibraryBook | null>(null);
+
+  const booksQuery = useLibraryBooks(
+    { search, category },
+    Boolean(actor.user?.id),
+  );
+  const myBooksQuery = useMyLibraryBooks(Boolean(actor.user?.id));
+  const cancelRequest = useCancelLibraryRequest();
+
+  const books = booksQuery.data?.books ?? [];
+  const categories = booksQuery.data?.categories ?? [];
+  const myLoans = useMemo(
+    () => myBooksQuery.data?.items ?? [],
+    [myBooksQuery.data?.items],
+  );
+
+  const activeBorrowed = useMemo(
+    () => myLoans.filter((l) => l.status === "ISSUED"),
+    [myLoans],
+  );
+  const pendingRequests = useMemo(
+    () => myLoans.filter((l) => l.status === "REQUESTED"),
+    [myLoans],
+  );
+  const completedHistory = useMemo(
+    () =>
+      myLoans.filter(
+        (l) =>
+          l.status === "RETURNED" ||
+          l.status === "REJECTED" ||
+          l.status === "CANCELLED",
+      ),
+    [myLoans],
+  );
+  const dueSoonCount = myBooksQuery.data?.summary.dueSoon ?? 0;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader eyebrow="Campus Library" title="Library">
+        <div className="flex flex-wrap items-center gap-2">
+          {isLibrarian && (
+            <Link
+              href="/library/manage"
+              className="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+            >
+              <BookOpenCheck className="size-3.5" />
+              Manage Library
+            </Link>
+          )}
+        </div>
+      </PageHeader>
+
+      {/* Summary KPIs */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiCard
+          icon={BookOpen}
+          label="Library Books"
+          value={booksQuery.data?.summary.totalTitles ?? 0}
+          hint={`${booksQuery.data?.summary.availableCopies ?? 0} copies available`}
+          tone="bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+        />
+        <KpiCard
+          icon={BookMarked}
+          label="My Borrowed"
+          value={activeBorrowed.length}
+          hint={
+            activeBorrowed.length === 1 ? "1 book in hand" : `${activeBorrowed.length} books in hand`
+          }
+          tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+        />
+        <KpiCard
+          icon={Clock}
+          label="Pending Requests"
+          value={pendingRequests.length}
+          hint="Awaiting librarian handover"
+          tone="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
+        />
+        <KpiCard
+          icon={Bell}
+          label="Return Reminders"
+          value={dueSoonCount}
+          hint={dueSoonCount > 0 ? "Due tomorrow / overdue" : "All on schedule"}
+          tone={
+            dueSoonCount > 0
+              ? "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+              : "bg-slate-100 text-slate-600 dark:bg-muted dark:text-slate-300"
+          }
+          highlight={dueSoonCount > 0}
+        />
+      </div>
+
+      {/* Main Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 dark:border-border">
+        <button
+          type="button"
+          onClick={() => setPickedTab("browse")}
+          className={cn(
+            "inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all",
+            tab === "browse"
+              ? "bg-navy text-white shadow-sm dark:bg-gold dark:text-navy"
+              : "bg-card text-slate-600 ring-1 ring-slate-200 hover:bg-muted dark:text-slate-300 dark:ring-border",
+          )}
+        >
+          <BookOpen className="size-3.5" />
+          Browse Books
+          <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+            {books.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPickedTab("my-books")}
+          className={cn(
+            "inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all",
+            tab === "my-books"
+              ? "bg-navy text-white shadow-sm dark:bg-gold dark:text-navy"
+              : "bg-card text-slate-600 ring-1 ring-slate-200 hover:bg-muted dark:text-slate-300 dark:ring-border",
+          )}
+        >
+          <BookMarked className="size-3.5" />
+          My Books
+          <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+            {activeBorrowed.length + pendingRequests.length}
+          </span>
+          {(subTabCounts["library:my-books"] ?? 0) > 0 && (
+            <TabNotificationBell count={subTabCounts["library:my-books"] ?? 0} />
+          )}
+        </button>
+      </div>
+
+      {tab === "browse" ? (
+        <section className="space-y-4">
+          {/* Search & Category Bar */}
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1 sm:max-w-md">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by title, author, code, ISBN, or topic…"
+                className="h-10 w-full rounded-xl border border-input bg-card pr-3 pl-9 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              aria-label="Filter by category"
+              className="h-10 w-full rounded-xl border border-input bg-card px-3 text-xs font-medium outline-none focus:ring-2 focus:ring-ring sm:w-52"
+            >
+              <option value="ALL">All Categories</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {booksQuery.isLoading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="h-80 animate-pulse rounded-2xl bg-muted" />
+              ))}
+            </div>
+          ) : booksQuery.isError ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-8 text-center text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+              Could not load the library catalog right now.
+            </div>
+          ) : books.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
+              <BookOpen className="mx-auto size-10 text-slate-400" />
+              <p className="mt-3 font-sans text-sm font-semibold text-slate-800 dark:text-slate-100">
+                No books found
+              </p>
+              <p className="mt-1 font-sans text-xs text-slate-500">
+                {search || category !== "ALL"
+                  ? "Try clearing your search or category filter."
+                  : "Books added by the Librarian will appear here."}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {books.map((book) => (
+                <article
+                  key={book.id}
+                  onClick={() => setSelectedBook(book)}
+                  className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 p-3.5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-steel/40 hover:shadow-md dark:border-border dark:bg-card/90"
+                >
+                  <div className="relative">
+                    <BookCover
+                      title={book.title}
+                      author={book.author}
+                      category={book.category}
+                      coverImageUrl={book.coverImageUrl}
+                      size="card"
+                    />
+                    <span
+                      className={cn(
+                        "absolute top-2.5 right-2.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold shadow-sm backdrop-blur-sm",
+                        book.availableQty > 0
+                          ? "bg-emerald-600/90 text-white"
+                          : "bg-rose-600/90 text-white",
+                      )}
+                    >
+                      {book.availableQty > 0
+                        ? `${book.availableQty} Available`
+                        : "Out of Stock"}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex min-w-0 flex-1 flex-col">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span className="truncate font-mono">{book.bookCode}</span>
+                      <span className="truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
+                        {book.category}
+                      </span>
+                    </div>
+                    <h3 className="mt-1.5 line-clamp-2 font-sans text-sm font-bold text-slate-900 group-hover:text-steel dark:text-slate-100 dark:group-hover:text-primary">
+                      {book.title}
+                    </h3>
+                    <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
+                      by {book.author}
+                    </p>
+                    {book.description && (
+                      <p className="mt-2 line-clamp-2 font-sans text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                        {book.description}
+                      </p>
+                    )}
+
+                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-border/60">
+                      <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] text-slate-500">
+                        {book.shelfLocation ? (
+                          <>
+                            <MapPin className="size-3 shrink-0" />
+                            <span className="truncate">{book.shelfLocation}</span>
+                          </>
+                        ) : (
+                          <span>
+                            {book.availableQty}/{book.totalQty} copies
+                          </span>
+                        )}
+                      </span>
+                      {book.myActiveLoanStatus === "ISSUED" ? (
+                        <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                          Borrowed
+                        </span>
+                      ) : book.myActiveLoanStatus === "REQUESTED" ? (
+                        <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          Requested
+                        </span>
+                      ) : (
+                        <span className="shrink-0 font-sans text-xs font-semibold text-steel group-hover:underline dark:text-primary">
+                          View &amp; Request →
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="space-y-6">
+          {myBooksQuery.isLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />
+              ))}
+            </div>
+          ) : myLoans.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
+              <BookMarked className="mx-auto size-10 text-slate-400" />
+              <p className="mt-3 font-sans text-sm font-semibold text-slate-800 dark:text-slate-100">
+                No books borrowed or requested yet
+              </p>
+              <p className="mt-1 font-sans text-xs text-slate-500">
+                Browse the Library catalog and send a borrow request for any available book.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPickedTab("browse")}
+                className="btn-primary mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold"
+              >
+                <BookOpen className="size-3.5" />
+                Browse Catalog
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Active Handed-Over Books */}
+              {activeBorrowed.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="font-sans text-xs font-bold tracking-wider text-slate-500 uppercase">
+                    Currently Borrowed ({activeBorrowed.length})
+                  </h2>
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    {activeBorrowed.map((loan) => (
+                      <MyActiveLoanCard key={loan.id} loan={loan} />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Pending Requests */}
+              {pendingRequests.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="font-sans text-xs font-bold tracking-wider text-slate-500 uppercase">
+                    Pending Requests ({pendingRequests.length})
+                  </h2>
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    {pendingRequests.map((loan) => (
+                      <div
+                        key={loan.id}
+                        className="flex flex-col gap-3 rounded-2xl border border-indigo-200/80 bg-white/90 p-4 shadow-sm sm:flex-row sm:items-center dark:border-indigo-900/60 dark:bg-card/90"
+                      >
+                        <BookCover
+                          title={loan.book.title}
+                          coverImageUrl={loan.book.coverImageUrl}
+                          size="thumb"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[11px] text-slate-500">
+                              {loan.loanNo} · {loan.book.bookCode}
+                            </span>
+                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              Awaiting Handover
+                            </span>
+                          </div>
+                          <p className="mt-1 truncate font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {loan.book.title}
+                          </p>
+                          <p className="truncate font-sans text-xs text-slate-500">
+                            Requested {formatLibraryDate(loan.requestedAt)}
+                          </p>
+                        </div>
+                        <WriteButton
+                          type="button"
+                          pending={cancelRequest.isPending}
+                          onClick={() => cancelRequest.mutate(loan.id)}
+                          className="btn-outline inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-xs font-medium"
+                        >
+                          <XCircle className="size-3.5" />
+                          Cancel
+                        </WriteButton>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Completed / Returned History (intentionally styled dull / muted) */}
+              {completedHistory.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="font-sans text-xs font-bold tracking-wider text-slate-400 uppercase">
+                    Completed &amp; Past Records ({completedHistory.length})
+                  </h2>
+                  <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                    {completedHistory.map((loan) => (
+                      <div
+                        key={loan.id}
+                        className="flex items-start gap-3 rounded-2xl border border-slate-200/70 bg-slate-100/75 p-3.5 opacity-70 transition-opacity hover:opacity-90 dark:border-border/60 dark:bg-muted/35"
+                      >
+                        <BookCover
+                          title={loan.book.title}
+                          coverImageUrl={loan.book.coverImageUrl}
+                          size="thumb"
+                          dull
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] text-slate-500">
+                              {loan.loanNo} · {loan.book.bookCode}
+                            </span>
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                loan.status === "RETURNED"
+                                  ? "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                  : "bg-slate-200/80 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400",
+                              )}
+                            >
+                              <CheckCircle2 className="size-3" />
+                              {loan.status === "RETURNED"
+                                ? "Returned · Complete"
+                                : loan.status === "REJECTED"
+                                  ? "Declined"
+                                  : "Cancelled"}
+                            </span>
+                          </div>
+                          <p className="mt-1 truncate font-sans text-sm font-semibold text-slate-600 dark:text-slate-300">
+                            {loan.book.title}
+                          </p>
+                          <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
+                            {loan.status === "RETURNED"
+                              ? `Borrowed ${formatLibraryDate(loan.handoverDate)} → Returned ${formatLibraryDate(loan.returnedDate)}`
+                              : loan.rejectionReason
+                                ? `Note: ${loan.rejectionReason}`
+                                : `Updated ${formatLibraryDate(loan.rejectedAt ?? loan.requestedAt)}`}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      <BookDetailDialog book={selectedBook} onClose={() => setSelectedBook(null)} />
+    </div>
+  );
+}
+
+function MyActiveLoanCard({ loan }: { loan: LibraryLoan }) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-3 rounded-2xl border bg-white/95 p-4 shadow-sm sm:flex-row sm:items-start dark:bg-card/95",
+        loan.isOverdue
+          ? "border-rose-300 ring-1 ring-rose-200 dark:border-rose-800 dark:ring-rose-900/50"
+          : loan.isDueTomorrow || loan.isDueToday
+            ? "border-amber-300 ring-1 ring-amber-200 dark:border-amber-700 dark:ring-amber-900/50"
+            : "border-slate-200/80 dark:border-border",
+      )}
+    >
+      <BookCover
+        title={loan.book.title}
+        coverImageUrl={loan.book.coverImageUrl}
+        size="thumb"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[11px] text-slate-500">
+            {loan.loanNo} · {loan.book.bookCode}
+          </span>
+          {loan.isOverdue ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+              <AlertTriangle className="size-3" />
+              Overdue by {Math.abs(loan.daysRemaining ?? 0)}d
+            </span>
+          ) : loan.isDueToday ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+              <Bell className="size-3" />
+              Due Today
+            </span>
+          ) : loan.isDueTomorrow ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200">
+              <Bell className="size-3" />
+              Reminder: Due Tomorrow
+            </span>
+          ) : (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              In Hand · {loan.daysRemaining}d left
+            </span>
+          )}
+        </div>
+
+        <h3 className="mt-1 truncate font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+          {loan.book.title}
+        </h3>
+        <p className="truncate font-sans text-xs text-slate-500">
+          by {loan.book.author}
+        </p>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1">
+            <CalendarDays className="size-3.5 text-slate-400" />
+            Handover: <strong>{formatLibraryDate(loan.handoverDate)}</strong>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Clock className="size-3.5 text-slate-400" />
+            Return by:{" "}
+            <strong
+              className={cn(
+                loan.isOverdue && "text-rose-600 dark:text-rose-400",
+                (loan.isDueTomorrow || loan.isDueToday) &&
+                  "text-amber-700 dark:text-amber-300",
+              )}
+            >
+              {formatLibraryDate(loan.dueDate)}
+            </strong>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KpiCard({
+  icon: Icon,
+  label,
+  value,
+  hint,
+  tone,
+  highlight,
+}: {
+  icon: typeof BookOpen;
+  label: string;
+  value: number;
+  hint: string;
+  tone: string;
+  highlight?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-3 rounded-2xl border bg-white/90 p-3.5 shadow-sm dark:bg-card/90",
+        highlight
+          ? "border-amber-300 dark:border-amber-700"
+          : "border-slate-200/80 dark:border-border",
+      )}
+    >
+      <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", tone)}>
+        <Icon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-sans text-[11px] font-medium text-slate-500 uppercase">
+          {label}
+        </p>
+        <p className="font-sans text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          {value}
+        </p>
+        <p className="truncate font-sans text-[11px] text-slate-400">{hint}</p>
+      </div>
+    </div>
+  );
+}

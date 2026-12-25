@@ -8,6 +8,7 @@ import {
   isInterDeptNotification,
   isLeaveApprovalsNotification,
   isLeaveNotification,
+  isLibraryNotification,
   isOnboardingNotification,
   isPolicyNotification,
   isProcurementNotification,
@@ -31,7 +32,9 @@ export type NotificationSubTabKey =
   | "tasks:tasks"
   | "tasks:requests"
   | "recruitment:onboarding"
-  | "recruitment:offboarding";
+  | "recruitment:offboarding"
+  | "library:my-books"
+  | "library-manage:borrow";
 
 function isTicketNotification(item: AppNotification) {
   return (
@@ -61,6 +64,12 @@ export function notificationTabPath(
   }
   if (isBookingNotification(item.type)) {
     return "/bookings";
+  }
+  if (isLibraryNotification(item.type)) {
+    if (item.type === "LIBRARY_BOOK_REQUESTED") {
+      return "/library/manage";
+    }
+    return "/library";
   }
   if (isStaffRequestNotification(item.type) || item.staffRequestId || item.resignationRequestId) {
     const href = staffRequestNotificationHref(item.type, view);
@@ -180,12 +189,20 @@ export function notificationSubTabKey(
     }
   }
 
+  if (isLibraryNotification(item.type)) {
+    if (item.type === "LIBRARY_BOOK_REQUESTED") {
+      return "library-manage:borrow";
+    }
+    return "library:my-books";
+  }
+
   return null;
 }
 
 export function pathMatchesTab(path: string, tab: string) {
   if (tab === "/") return path === "/";
   if (tab === "/leaves") return path === "/leaves";
+  if (tab === "/library") return path === "/library";
   return path === tab || path.startsWith(`${tab}/`);
 }
 

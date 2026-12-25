@@ -30,6 +30,7 @@ import { OnboardingModule } from './onboarding/onboarding.module';
 import { ActivityModule } from './activity/activity.module';
 import { NewsModule } from './news/news.module';
 import { StaffRequestsModule } from './staff-requests/staff-requests.module';
+import { LibraryModule } from './library/library.module';
 import {
   isChatMessageRequest,
   isOnboardingPublicWrite,
@@ -134,6 +135,7 @@ import {
     ActivityModule,
     NewsModule,
     StaffRequestsModule,
+    LibraryModule,
   ],
   controllers: [AppController, DepartmentsController, DesignationsController],
   providers: [

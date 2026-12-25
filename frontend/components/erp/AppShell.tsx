@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Armchair,
   BarChart3,
+  BookOpenCheck,
   Boxes,
   Building2,
   CalendarCheck,
@@ -65,6 +66,7 @@ import {
   canSeeEvaluation,
   canSeeRequests,
   hasSettingsSections,
+  isLibrarianUser,
   isStaffDashboard,
   type DashboardView,
 } from "@/lib/dashboard-view";
@@ -90,7 +92,7 @@ function withComingSoon(items: NavItem[], view: DashboardView): NavItem[] {
 
 function navFor(
   view: DashboardView,
-  options?: { hasTeam?: boolean; isFinanceHod?: boolean },
+  options?: { hasTeam?: boolean; isFinanceHod?: boolean; isLibrarian?: boolean },
 ): NavItem[] {
   const staff = { to: "/staff", label: "Staff Directory", icon: Users };
   const manage = { to: "/staff", label: "Staff Management", icon: Users };
@@ -131,6 +133,11 @@ function navFor(
   };
   const evaluation: NavItem = { to: "/evaluation", label: "Evaluation", icon: LineChart };
   const library: NavItem = { to: "/library", label: "Library", icon: Library };
+  const manageLibrary: NavItem = {
+    to: "/library/manage",
+    label: "Manage Library",
+    icon: BookOpenCheck,
+  };
   const requests: NavItem = { to: "/requests", label: "Requests", icon: Inbox };
 
   if (view === "HR") {
@@ -209,6 +216,7 @@ function navFor(
       requests,
       evaluation,
       library,
+      ...(options?.isLibrarian ? [manageLibrary] : []),
       profile,
     ];
   }
@@ -252,6 +260,7 @@ function navFor(
     requests,
     evaluation,
     library,
+    ...(options?.isLibrarian ? [manageLibrary] : []),
     profile,
   ];
 }
@@ -423,7 +432,8 @@ function SidebarNav({
             (n.to === "/reports" &&
               path === "/reports") ||
             (n.to === "/evaluation" && path.startsWith("/evaluation")) ||
-            (n.to === "/library" && path.startsWith("/library")) ||
+            (n.to === "/library" && path === "/library") ||
+            (n.to === "/library/manage" && path.startsWith("/library/manage")) ||
             (n.to === "/requests" && path.startsWith("/requests"));
           const bellCount = tabCounts[n.to] ?? 0;
           return (
@@ -511,11 +521,12 @@ function StaffShell({ children }: { children: ReactNode }) {
     (view === "HOD" &&
       (actor.user?.department?.name ?? "").toLowerCase() === "finance") ||
     actor.user?.role === "CFO";
+  const isLibrarian = isLibrarianUser(actor.user);
   const { counts: tabCounts } = useTabNotificationBells(actor.user?.id ?? null, view, path, {
     hasTeam,
     isFinanceHod,
   });
-  const nav = navFor(view, { hasTeam, isFinanceHod });
+  const nav = navFor(view, { hasTeam, isFinanceHod, isLibrarian });
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -623,7 +634,10 @@ function StaffShell({ children }: { children: ReactNode }) {
     if (path.startsWith("/classrooms") && !canManageClassrooms(view)) {
       router.replace("/");
     }
-  }, [actor.user, path, ready, router, view]);
+    if (path.startsWith("/library/manage") && Boolean(actor.user) && !isLibrarian) {
+      router.replace("/library");
+    }
+  }, [actor.user, isLibrarian, path, ready, router, view]);
 
   return (
     <div className="flex min-h-screen w-full">

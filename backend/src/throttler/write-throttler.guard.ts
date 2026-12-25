@@ -84,6 +84,12 @@ export function isStrictRateLimitedRequest(
   if (/\/onboarding\/public\/[^/]+\/documents$/.test(path) && verb === 'POST') {
     return true;
   }
+  if (
+    /\/library\/books(\/[^/]+)?$/.test(path) &&
+    (verb === 'POST' || verb === 'PATCH')
+  ) {
+    return true;
+  }
 
   return false;
 }

@@ -21,9 +21,18 @@ declare module 'pg' {
     rowCount: number | null;
   }
 
+  export interface PoolClient {
+    query<R = Record<string, unknown>>(
+      text: string,
+      values?: unknown[],
+    ): Promise<QueryResult<R>>;
+    release(err?: Error | boolean): void;
+  }
+
   export class Pool {
     constructor(config?: PoolConfig);
     on(event: 'error', listener: (err: Error) => void): this;
+    connect(): Promise<PoolClient>;
     query<R = Record<string, unknown>>(
       text: string,
       values?: unknown[],

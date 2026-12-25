@@ -1,0 +1,52 @@
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { LibraryService } from './library.service';
+
+const CHECK_INTERVAL_MS = 5 * 60_000;
+
+/**
+ * Checks `scot-library` every 5 minutes for issued books due tomorrow
+ * (Asia/Colombo calendar) that have not yet received a reminder notification.
+ */
+@Injectable()
+export class LibraryReminderScheduler implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(LibraryReminderScheduler.name);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running = false;
+
+  constructor(private readonly library: LibraryService) {}
+
+  onModuleInit() {
+    this.timer = setInterval(() => {
+      void this.tick();
+    }, CHECK_INTERVAL_MS);
+    void this.tick();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private async tick() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const sent = await this.library.sendDueTomorrowReminders();
+      if (sent > 0) {
+        this.logger.log(
+          `Sent ${sent} day-before library book return reminder(s)`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Library reminder sweep failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.running = false;
+    }
+  }
+}

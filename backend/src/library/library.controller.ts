@@ -1,0 +1,123 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  InternalAccessGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
+import {
+  CreateBookDto,
+  CreateLoanRequestDto,
+  FindBooksQueryDto,
+  FindLoansQueryDto,
+  HandoverLoanDto,
+  RejectLoanDto,
+  ReturnLoanDto,
+  UpdateBookDto,
+} from './dto/library.dto';
+import { LibraryService } from './library.service';
+
+@Controller('library')
+@UseGuards(InternalAccessGuard)
+export class LibraryController {
+  constructor(private readonly library: LibraryService) {}
+
+  private actorId(req: RequestWithActor): string {
+    const id = req.actor?.id;
+    if (!id) throw new UnauthorizedException('Missing verified actor');
+    return id;
+  }
+
+  @Get('books')
+  listBooks(@Req() req: RequestWithActor, @Query() query: FindBooksQueryDto) {
+    return this.library.listBooks(this.actorId(req), query);
+  }
+
+  @Post('books')
+  @HttpCode(HttpStatus.CREATED)
+  createBook(@Req() req: RequestWithActor, @Body() dto: CreateBookDto) {
+    return this.library.createBook(this.actorId(req), dto);
+  }
+
+  @Patch('books/:id')
+  updateBook(
+    @Req() req: RequestWithActor,
+    @Param('id') id: string,
+    @Body() dto: UpdateBookDto,
+  ) {
+    return this.library.updateBook(this.actorId(req), id, dto);
+  }
+
+  @Delete('books/:id')
+  deleteBook(@Req() req: RequestWithActor, @Param('id') id: string) {
+    return this.library.deleteBook(this.actorId(req), id);
+  }
+
+  @Get('my-books')
+  myBooks(@Req() req: RequestWithActor) {
+    return this.library.getMyBooks(this.actorId(req));
+  }
+
+  @Post('requests')
+  @HttpCode(HttpStatus.CREATED)
+  requestBook(@Req() req: RequestWithActor, @Body() dto: CreateLoanRequestDto) {
+    return this.library.requestBook(this.actorId(req), dto);
+  }
+
+  @Patch('requests/:id/cancel')
+  cancelRequest(@Req() req: RequestWithActor, @Param('id') id: string) {
+    return this.library.cancelMyRequest(this.actorId(req), id);
+  }
+
+  @Get('manage/loans')
+  manageLoans(@Req() req: RequestWithActor, @Query() query: FindLoansQueryDto) {
+    return this.library.listManageLoans(this.actorId(req), query);
+  }
+
+  @Post('loans/:id/handover')
+  @HttpCode(HttpStatus.OK)
+  handoverLoan(
+    @Req() req: RequestWithActor,
+    @Param('id') id: string,
+    @Body() dto: HandoverLoanDto,
+  ) {
+    return this.library.handoverLoan(this.actorId(req), id, dto);
+  }
+
+  @Post('loans/:id/return')
+  @HttpCode(HttpStatus.OK)
+  returnLoan(
+    @Req() req: RequestWithActor,
+    @Param('id') id: string,
+    @Body() dto: ReturnLoanDto,
+  ) {
+    return this.library.completeReturn(this.actorId(req), id, dto);
+  }
+
+  @Post('loans/:id/reject')
+  @HttpCode(HttpStatus.OK)
+  rejectLoan(
+    @Req() req: RequestWithActor,
+    @Param('id') id: string,
+    @Body() dto: RejectLoanDto,
+  ) {
+    return this.library.rejectLoan(this.actorId(req), id, dto);
+  }
+
+  @Get('records')
+  records(@Req() req: RequestWithActor, @Query() query: FindLoansQueryDto) {
+    return this.library.getRecords(this.actorId(req), query);
+  }
+}

@@ -69,7 +69,12 @@ export type NotificationType =
   | "RESIGNATION_COMPLETED"
   | "HR_MEETING_CANCELLED"
   | "BOOKING_CREATED"
-  | "BOOKING_CANCELLED";
+  | "BOOKING_CANCELLED"
+  | "LIBRARY_BOOK_REQUESTED"
+  | "LIBRARY_BOOK_ISSUED"
+  | "LIBRARY_BOOK_DUE_REMINDER"
+  | "LIBRARY_BOOK_RETURNED"
+  | "LIBRARY_REQUEST_REJECTED";
 
 export type AppNotification = {
   id: string;
@@ -329,6 +334,23 @@ export function onboardingNotificationHref(candidateId: string | null | undefine
 
 export function isBookingNotification(type: NotificationType) {
   return type === "BOOKING_CREATED" || type === "BOOKING_CANCELLED";
+}
+
+export function isLibraryNotification(type: NotificationType) {
+  return (
+    type === "LIBRARY_BOOK_REQUESTED" ||
+    type === "LIBRARY_BOOK_ISSUED" ||
+    type === "LIBRARY_BOOK_DUE_REMINDER" ||
+    type === "LIBRARY_BOOK_RETURNED" ||
+    type === "LIBRARY_REQUEST_REJECTED"
+  );
+}
+
+export function libraryNotificationHref(type: NotificationType) {
+  if (type === "LIBRARY_BOOK_REQUESTED") {
+    return "/library/manage?tab=borrow";
+  }
+  return "/library?tab=my-books";
 }
 
 export function isAssetDocumentNotification(type: NotificationType) {
