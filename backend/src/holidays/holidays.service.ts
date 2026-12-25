@@ -238,8 +238,8 @@ export class HolidaysService {
   }
 
   async create(dto: CreateHolidayDto) {
-    this.assertHr(dto.actorRole);
-    await this.assertHrUser(dto.actorUserId);
+    this.assertHolidayManager(dto.actorRole);
+    await this.assertHolidayManagerUser(dto.actorUserId);
     this.assertValidItem(dto);
     const row = await this.prisma.managedHoliday.create({
       data: {
@@ -257,8 +257,8 @@ export class HolidaysService {
   }
 
   async createBulk(dto: CreateHolidaysBulkDto) {
-    this.assertHr(dto.actorRole);
-    await this.assertHrUser(dto.actorUserId);
+    this.assertHolidayManager(dto.actorRole);
+    await this.assertHolidayManagerUser(dto.actorUserId);
     if (!dto.holidays?.length) {
       throw new BadRequestException('Add at least one holiday');
     }
@@ -284,9 +284,9 @@ export class HolidaysService {
   }
 
   async update(id: string, dto: UpdateHolidayDto) {
-    this.assertHr(dto.actorRole);
-    await this.assertHrUser(dto.actorUserId);
-    const existing = await this.requireOwned(id, dto.actorUserId);
+    this.assertHolidayManager(dto.actorRole);
+    await this.assertHolidayManagerUser(dto.actorUserId);
+    const existing = await this.requireHoliday(id);
 
     if (dto.date) colomboDayBounds(dto.date);
     if (dto.name !== undefined && !dto.name.trim()) {
@@ -311,9 +311,9 @@ export class HolidaysService {
   }
 
   async remove(id: string, actorRole: Role, actorUserId: string) {
-    this.assertHr(actorRole);
-    await this.assertHrUser(actorUserId);
-    const existing = await this.requireOwned(id, actorUserId);
+    this.assertHolidayManager(actorRole);
+    await this.assertHolidayManagerUser(actorUserId);
+    const existing = await this.requireHoliday(id);
     await this.prisma.managedHoliday.delete({ where: { id: existing.id } });
     return { ok: true };
   }
@@ -328,37 +328,28 @@ export class HolidaysService {
     }
   }
 
-  private assertHr(actorRole?: Role) {
-    if (actorRole !== Role.HR) {
-      throw new ForbiddenException('Only HR can manage campus holidays');
+  private assertHolidayManager(actorRole?: Role) {
+    if (actorRole !== Role.HR && actorRole !== Role.DI) {
+      throw new ForbiddenException('Only HR or DI can manage campus holidays');
     }
   }
 
-  private async assertHrUser(actorUserId: string) {
+  private async assertHolidayManagerUser(actorUserId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: actorUserId },
       select: { id: true, role: true, status: true },
     });
-    if (!user || user.role !== Role.HR) {
-      throw new ForbiddenException('Only HR can manage campus holidays');
+    if (!user || (user.role !== Role.HR && user.role !== Role.DI)) {
+      throw new ForbiddenException('Only HR or DI can manage campus holidays');
     }
   }
 
-  private async requireOwned(id: string, actorUserId: string) {
+  private async requireHoliday(id: string) {
     const row = await this.prisma.managedHoliday.findUnique({
       where: { id },
-      select: { id: true, createdById: true, type: true },
+      select: { id: true },
     });
     if (!row) throw new NotFoundException('Holiday not found');
-    // Allow any HR user to edit/delete synced public/statutory holidays as well as their own rows.
-    const isSyncedHoliday =
-      row.type === ManagedHolidayType.PUBLIC_HOLIDAY ||
-      row.type === ManagedHolidayType.STATUTORY;
-    if (row.createdById !== actorUserId && !isSyncedHoliday) {
-      throw new ForbiddenException(
-        'You can only edit or delete holidays you added',
-      );
-    }
     return row;
   }
 

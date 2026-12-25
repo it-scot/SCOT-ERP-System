@@ -9,9 +9,12 @@ import type {
   StaffType,
   Title,
   UserDetail,
+  UserListItem,
 } from "@/lib/users";
 import {
   allowsEitherStaffIdFormat,
+  formatStaffCardName,
+  isInactiveStaff,
   parseEmploymentStatus,
   staffIdMatchesStatus,
   STAFF_FORM_MARITAL_OPTIONS,
@@ -1075,6 +1078,125 @@ export async function exportStaffToExcel(users: UserDetail[]) {
   const stamp = new Date().toISOString().slice(0, 10);
   link.href = url;
   link.download = `scot-staff-export-${stamp}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/** Calculate human-readable years of working from joinedAt to today (or resignedAt for exited staff). */
+export function computeYearsOfWorking(
+  joinedAt?: string | null,
+  resignedAt?: string | null,
+  inactive = false,
+): string {
+  if (!joinedAt) return "";
+  const start = new Date(joinedAt);
+  if (Number.isNaN(start.getTime())) return "";
+
+  const end = inactive && resignedAt ? new Date(resignedAt) : new Date();
+  if (Number.isNaN(end.getTime()) || end.getTime() < start.getTime()) {
+    return "0 months";
+  }
+
+  let years = end.getUTCFullYear() - start.getUTCFullYear();
+  let months = end.getUTCMonth() - start.getUTCMonth();
+  if (end.getUTCDate() < start.getUTCDate()) {
+    months -= 1;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return "0 months";
+  if (years === 0 && months === 0) return "< 1 month";
+
+  const parts: string[] = [];
+  if (years > 0) parts.push(`${years} ${years === 1 ? "year" : "years"}`);
+  if (months > 0) parts.push(`${months} ${months === 1 ? "month" : "months"}`);
+  return parts.join(", ");
+}
+
+/** Export staff summary directory to an .xlsx workbook (HR, DI, and Admin & Logistics). */
+export async function exportStaffSummaryToExcel(users: UserListItem[]) {
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "SCOT Campus UMS";
+  workbook.created = new Date();
+
+  const sheet = workbook.addWorksheet("Staff List", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+
+  const columns = [
+    { header: "Employee ID", key: "employeeId", width: 16 },
+    { header: "Name", key: "name", width: 32 },
+    { header: "Department", key: "department", width: 28 },
+    { header: "Designation", key: "designation", width: 28 },
+    { header: "Status", key: "status", width: 16 },
+    { header: "Years of Working", key: "yearsOfWorking", width: 22 },
+    { header: "Email", key: "email", width: 34 },
+  ];
+  sheet.columns = columns;
+
+  const headerRow = sheet.getRow(1);
+  headerRow.height = 26;
+  headerRow.alignment = { vertical: "middle", horizontal: "left" };
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF071B3C" },
+    };
+    cell.border = {
+      bottom: { style: "thin", color: { argb: "FF071B3C" } },
+    };
+  });
+
+  users.forEach((user, index) => {
+    const inactive = isInactiveStaff(user);
+    const row = sheet.addRow({
+      employeeId: user.employeeId ?? "",
+      name: user.fullName?.trim() || formatStaffCardName(user),
+      department: user.department?.name ?? "Unassigned",
+      designation: user.designation ?? "",
+      status: STATUS_LABELS[user.status] ?? user.status,
+      yearsOfWorking: computeYearsOfWorking(user.joinedAt, user.resignedAt, inactive),
+      email: user.email ?? "",
+    });
+    row.height = 21;
+    row.alignment = { vertical: "middle" };
+    if (index % 2 === 1) {
+      row.eachCell((cell) => {
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFF8FAFC" },
+        };
+      });
+    }
+    row.eachCell((cell) => {
+      cell.border = {
+        bottom: { style: "hair", color: { argb: "FFE2E8F0" } },
+      };
+    });
+  });
+
+  sheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, users.length + 1), column: columns.length },
+  };
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const stamp = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `scot-staff-list-${stamp}.xlsx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

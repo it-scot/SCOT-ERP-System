@@ -3,7 +3,7 @@ import { HolidaysWorkspace } from "@/components/erp/holidays/HolidaysWorkspace";
 
 export const metadata: Metadata = {
   title: "Holiday Management",
-  description: "HR campus holidays for Bookings calendar.",
+  description: "HR and DI campus holidays for Bookings calendar.",
 };
 
 export default function HolidaysPage() {

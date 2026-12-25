@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarCheck2, RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -12,8 +13,10 @@ const AVAILABLE_YEARS = [2025, 2026, 2027] as const;
 
 export function SriLankaHolidaySyncSettings({
   actorView,
+  showManageLink = true,
 }: {
   actorView: "HR" | "DI";
+  showManageLink?: boolean;
 }) {
   const actor = useDashboardActor();
   const currentYear = new Date().getFullYear();
@@ -93,6 +96,15 @@ export function SriLankaHolidaySyncSettings({
             <RefreshCw className="size-3.5" />
             Sync Sri Lanka Holidays
           </WriteButton>
+
+          {showManageLink && (
+            <Link
+              href="/holidays"
+              className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
+            >
+              Open Holidays
+            </Link>
+          )}
         </div>
       </div>
     </section>

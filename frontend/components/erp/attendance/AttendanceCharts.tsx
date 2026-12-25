@@ -133,20 +133,23 @@ export function AttendanceCharts({
       <ChartCard
         title="Attendance status"
         subtitle={`${MONTH_LABELS[month - 1]} ${year} distribution`}
+        bodyClassName="h-auto sm:h-[260px]"
       >
         {statusTotal === 0 ? (
-          <EmptyChart text="No attendance statuses to chart yet." />
+          <div className="h-[240px] sm:h-full">
+            <EmptyChart text="No attendance statuses to chart yet." />
+          </div>
         ) : (
-          <div className="flex h-full flex-col items-center gap-4 sm:flex-row sm:items-center">
-            <div className="relative h-[200px] w-full max-w-[220px] shrink-0">
+          <div className="flex flex-col items-center gap-4 py-1 sm:h-full sm:flex-row sm:items-center sm:gap-5 sm:py-0">
+            <div className="relative mx-auto h-[188px] w-[188px] shrink-0 sm:mx-0 sm:h-[204px] sm:w-[204px]">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={statusData}
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={58}
-                    outerRadius={82}
+                    innerRadius={52}
+                    outerRadius={76}
                     paddingAngle={3}
                     stroke="none"
                     isAnimationActive
@@ -174,13 +177,15 @@ export function AttendanceCharts({
                 </PieChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <p className="font-sans text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                <p className="font-sans text-2xl font-bold leading-none tracking-tight text-slate-900 dark:text-slate-100">
                   {statusTotal}
                 </p>
-                <p className="font-sans text-[11px] text-slate-500">records</p>
+                <p className="mt-1 font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                  records
+                </p>
               </div>
             </div>
-            <ul className="w-full space-y-2.5">
+            <ul className="w-full min-w-0 divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-1 sm:divide-y-0 sm:space-y-2.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 dark:divide-border/60 dark:border-border/60 dark:bg-muted/20 sm:dark:bg-transparent">
               {STATUS_CHART.map((row) => {
                 const value = summary[row.summaryKey];
                 const percent =
@@ -188,17 +193,19 @@ export function AttendanceCharts({
                 return (
                   <li
                     key={row.key}
-                    className="flex items-center gap-2.5 font-sans text-xs text-slate-600 dark:text-slate-300"
+                    className="flex items-center gap-2.5 py-2 font-sans text-xs text-slate-600 sm:py-0 dark:text-slate-300"
                   >
                     <span
                       className="size-2.5 shrink-0 rounded-full"
                       style={{ background: row.color }}
                     />
                     <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                    <span className="tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <span className="shrink-0 tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                       {value}
                     </span>
-                    <span className="w-10 text-right tabular-nums text-slate-400">{percent}%</span>
+                    <span className="w-10 shrink-0 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      {percent}%
+                    </span>
                   </li>
                 );
               })}
@@ -301,18 +308,20 @@ function ChartCard({
   subtitle,
   children,
   className,
+  bodyClassName = "h-[240px] sm:h-[260px]",
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
   className?: string;
+  bodyClassName?: string;
 }) {
   return (
     <motion.section
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35 }}
-      className={`rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md sm:p-5 dark:border-border dark:bg-card/90 ${className ?? ""}`}
+      className={`min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md sm:p-5 dark:border-border dark:bg-card/90 ${className ?? ""}`}
     >
       <div className="mb-3">
         <h2 className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
@@ -320,7 +329,7 @@ function ChartCard({
         </h2>
         <p className="font-sans text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
       </div>
-      <div className="h-[260px]">{children}</div>
+      <div className={bodyClassName}>{children}</div>
     </motion.section>
   );
 }

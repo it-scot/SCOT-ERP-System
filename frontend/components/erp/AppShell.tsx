@@ -165,6 +165,7 @@ function navFor(
       manage,
       policies,
       staffAttendance,
+      holidays,
       requests,
       evaluation,
       library,
@@ -487,12 +488,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function StaffShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileOpenForKey, setMobileOpenForKey] = useState<string | null>(null);
   const { toggle: toggleTheme } = useTheme();
   const path = usePathname();
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const { view, ready } = useDashboardView();
+  const mobileNavKey = `${path}::${view}`;
+  const mobileOpen = mobileOpenForKey === mobileNavKey;
+  const setMobileOpen = (open: boolean) =>
+    setMobileOpenForKey(open ? mobileNavKey : null);
   const actor = useDashboardActor();
   const staffDashboard = isStaffDashboard(view);
   const canSuperviseLeaves =
@@ -522,10 +527,6 @@ function StaffShell({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
-
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [path, view]);
 
   useEffect(() => {
     if (!mobileOpen) return;

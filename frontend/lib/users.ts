@@ -183,6 +183,7 @@ export type UserListItem = {
   isSystemAdmin?: boolean;
   departmentId: string | null;
   joinedAt: string | null;
+  resignedAt?: string | null;
   designation?: string | null;
   createdAt: string;
   updatedAt: string;

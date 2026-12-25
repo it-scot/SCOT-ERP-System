@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import {
   BookingReasonType,
   BookingType,
@@ -1009,6 +1013,84 @@ describe('Cross-module interconnections', () => {
       expect(tx.onboardingCandidate.delete).toHaveBeenCalledWith({
         where: { id: 'cand-3' },
       });
+    });
+  });
+
+  describe('DI & HR holiday management permissions', () => {
+    it('allows DI to create, update, and delete campus holidays while blocking regular employees', async () => {
+      const now = new Date('2026-12-25T06:00:00.000Z');
+      const holidayRow = {
+        id: 'hol-1',
+        date: new Date('2026-12-31T00:00:00.000Z'),
+        name: 'Campus Day',
+        type: ManagedHolidayType.COMPANY_DECLARED,
+        audience: HolidayAudience.ALL_STAFF,
+        disableBooking: true,
+        note: null,
+        createdById: 'di-1',
+        createdAt: now,
+        updatedAt: now,
+        createdBy: {
+          id: 'di-1',
+          fullName: 'Digital Infrastructure',
+          firstName: 'Digital',
+          lastName: 'Infrastructure',
+        },
+      };
+      const prisma = {
+        user: {
+          findUnique: jest.fn(({ where: { id } }: { where: { id: string } }) =>
+            Promise.resolve(
+              id === 'di-1'
+                ? { id: 'di-1', role: Role.DI, status: 'PERMANENT' }
+                : { id: 'emp-1', role: Role.EMPLOYEE, status: 'PERMANENT' },
+            ),
+          ),
+        },
+        managedHoliday: {
+          create: jest.fn().mockResolvedValue(holidayRow),
+          findUnique: jest.fn().mockResolvedValue({ id: 'hol-1' }),
+          update: jest.fn().mockResolvedValue({
+            ...holidayRow,
+            disableBooking: false,
+          }),
+          delete: jest.fn().mockResolvedValue({ id: 'hol-1' }),
+        },
+      };
+      const service = new HolidaysService(prisma as never);
+
+      const created = await service.create({
+        actorRole: Role.DI,
+        actorUserId: 'di-1',
+        date: '2026-12-31',
+        name: 'Campus Day',
+        type: ManagedHolidayType.COMPANY_DECLARED,
+        audience: HolidayAudience.ALL_STAFF,
+        disableBooking: true,
+      });
+      expect(created.id).toBe('hol-1');
+
+      const updated = await service.update('hol-1', {
+        actorRole: Role.DI,
+        actorUserId: 'di-1',
+        disableBooking: false,
+      });
+      expect(updated.disableBooking).toBe(false);
+
+      const removed = await service.remove('hol-1', Role.DI, 'di-1');
+      expect(removed).toEqual({ ok: true });
+
+      await expect(
+        service.create({
+          actorRole: Role.EMPLOYEE,
+          actorUserId: 'emp-1',
+          date: '2026-12-31',
+          name: 'Unauthorized',
+          type: ManagedHolidayType.COMPANY_DECLARED,
+          audience: HolidayAudience.ALL_STAFF,
+          disableBooking: false,
+        }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

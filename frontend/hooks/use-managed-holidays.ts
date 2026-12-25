@@ -80,11 +80,13 @@ export function useDeleteManagedHoliday() {
   return useMutation({
     mutationFn: ({
       id,
+      actorRole,
       actorUserId,
     }: {
       id: string;
+      actorRole: "HR" | "DI";
       actorUserId: string;
-    }) => deleteManagedHoliday(id, { actorRole: "HR", actorUserId }),
+    }) => deleteManagedHoliday(id, { actorRole, actorUserId }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: managedHolidayKeys.all });
       toast.success("Holiday deleted");

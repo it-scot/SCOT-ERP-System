@@ -31,19 +31,21 @@ export type ManagedHolidayItemInput = {
   note?: string;
 };
 
+export type HolidayManagerRole = "HR" | "DI";
+
 export type ManagedHolidayWritePayload = ManagedHolidayItemInput & {
-  actorRole: "HR";
+  actorRole: HolidayManagerRole;
   actorUserId: string;
 };
 
 export type ManagedHolidayBulkPayload = {
-  actorRole: "HR";
+  actorRole: HolidayManagerRole;
   actorUserId: string;
   holidays: ManagedHolidayItemInput[];
 };
 
 export type ManagedHolidayUpdatePayload = {
-  actorRole: "HR";
+  actorRole: HolidayManagerRole;
   actorUserId: string;
   date?: string;
   name?: string;
@@ -135,7 +137,7 @@ export function syncSriLankaHolidays(body: {
 
 export function deleteManagedHoliday(
   id: string,
-  params: { actorRole: "HR"; actorUserId: string },
+  params: { actorRole: HolidayManagerRole; actorUserId: string },
 ) {
   return apiDelete<{ ok: boolean }>(`/holidays/${id}`, {
     actorRole: params.actorRole,

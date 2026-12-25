@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/erp/AppShell";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { SriLankaHolidaySyncSettings } from "@/components/erp/settings/SriLankaHolidaySyncSettings";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -111,6 +112,7 @@ export function HolidaysWorkspace() {
 
   const holidays = holidaysQuery.data ?? [];
   const actorUserId = user?.id ?? "";
+  const actorRole: "HR" | "DI" = view === "DI" ? "DI" : "HR";
   const pending =
     createBulk.isPending || updateHoliday.isPending || deleteHoliday.isPending;
 
@@ -166,7 +168,7 @@ export function HolidaysWorkspace() {
 
   const save = async () => {
     if (!actorUserId) {
-      setFormError("HR user is not ready yet");
+      setFormError(`${actorRole} user is not ready yet`);
       return;
     }
     const items = parsedRows();
@@ -178,7 +180,7 @@ export function HolidaysWorkspace() {
         await updateHoliday.mutateAsync({
           id: editing.id,
           payload: {
-            actorRole: "HR",
+            actorRole,
             actorUserId,
             date: item.date,
             name: item.name,
@@ -190,7 +192,7 @@ export function HolidaysWorkspace() {
         });
       } else {
         await createBulk.mutateAsync({
-          actorRole: "HR",
+          actorRole,
           actorUserId,
           holidays: items,
         });
@@ -210,6 +212,7 @@ export function HolidaysWorkspace() {
     try {
       await deleteHoliday.mutateAsync({
         id: deleteTarget.id,
+        actorRole,
         actorUserId,
       });
       setDeleteTarget(null);
@@ -235,7 +238,10 @@ export function HolidaysWorkspace() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-      <PageHeader eyebrow="Human Resources" title="Holiday Management">
+      <PageHeader
+        eyebrow={view === "DI" ? "Digital Infrastructure" : "Human Resources"}
+        title="Holiday Management"
+      >
         <WriteButton
           pending={pending}
           onClick={openCreate}
@@ -246,9 +252,10 @@ export function HolidaysWorkspace() {
         </WriteButton>
       </PageHeader>
       <p className="-mt-3 font-sans text-sm text-slate-500 dark:text-slate-400">
-        Add campus holidays for Bookings. Sri Lanka public holidays stay on the calendar
-        automatically.
+        Manage campus holidays, booking blocks, and Sri Lanka public holiday sync for Bookings and Attendance.
       </p>
+
+      <SriLankaHolidaySyncSettings actorView={actorRole} showManageLink={false} />
 
       {holidaysQuery.isLoading ? (
         <div className="h-48 animate-pulse rounded-2xl bg-muted" />
@@ -269,7 +276,7 @@ export function HolidaysWorkspace() {
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-600">
           <CalendarDays className="size-8 text-slate-400 dark:text-slate-500" />
           <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
-            No HR holidays yet
+            No campus holidays yet
           </p>
           <p className="max-w-sm font-sans text-xs text-slate-500 dark:text-slate-400">
             Add company-declared days, events, or extra statutory holidays. Public Sri Lanka
@@ -286,7 +293,6 @@ export function HolidaysWorkspace() {
               <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/75">
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                   {rowsForYear.map((holiday) => {
-                    const mine = holiday.createdById === actorUserId;
                     return (
                       <li
                         key={holiday.id}
@@ -321,8 +327,8 @@ export function HolidaysWorkspace() {
                         <div className="flex shrink-0 items-center gap-2">
                           <button
                             type="button"
-                            disabled={!mine || pending}
-                            title={mine ? "Edit" : "Only the HR user who added this can edit it"}
+                            disabled={pending}
+                            title="Edit"
                             onClick={() => openEdit(holiday)}
                             className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-200"
                           >
@@ -331,8 +337,8 @@ export function HolidaysWorkspace() {
                           </button>
                           <button
                             type="button"
-                            disabled={!mine || pending}
-                            title={mine ? "Delete" : "Only the HR user who added this can delete it"}
+                            disabled={pending}
+                            title="Delete"
                             onClick={() => setDeleteTarget(holiday)}
                             className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
                           >
@@ -472,7 +478,7 @@ export function HolidaysWorkspace() {
                       id={`note-${row.key}`}
                       value={row.note}
                       onChange={(event) => updateRow(row.key, { note: event.target.value })}
-                      placeholder="Shown to HR only in this list"
+                      placeholder="Shown to HR & DI only in this list"
                       className="dark:border-slate-600 dark:bg-slate-950"
                     />
                   </div>

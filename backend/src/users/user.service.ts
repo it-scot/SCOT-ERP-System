@@ -75,6 +75,7 @@ const listSelect = {
   isSystemAdmin: true,
   departmentId: true,
   joinedAt: true,
+  resignedAt: true,
   designation: true,
   createdAt: true,
   updatedAt: true,

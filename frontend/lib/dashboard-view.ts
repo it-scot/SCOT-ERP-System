@@ -239,9 +239,9 @@ export function canManageOtSettings(view: DashboardView) {
   return view === "HR";
 }
 
-/** Campus holiday calendar (HR-managed, shown on Bookings Month view) — HR only. */
+/** Campus holiday calendar (HR & DI managed, shown on Bookings Month view). */
 export function canManageCampusHolidays(view: DashboardView) {
-  return view === "HR";
+  return view === "HR" || view === "DI";
 }
 
 /** Onboarding/Offboarding — HR, DI, Admin & Logistics, HOD, and COO. */

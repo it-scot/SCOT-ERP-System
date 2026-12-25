@@ -23,7 +23,7 @@ import {
 } from "@/hooks/use-users";
 import { canManageStaff, isAdminDashboard } from "@/lib/dashboard-view";
 import {
-  fetchUsersForExport,
+  fetchUsers,
   formatStaffCardName,
   INACTIVE_EMPLOYMENT_STATUSES,
   isInactiveStaff,
@@ -34,7 +34,7 @@ import {
   type Role,
   type UserListItem,
 } from "@/lib/users";
-import { exportStaffToExcel } from "@/lib/staff-import";
+import { exportStaffSummaryToExcel } from "@/lib/staff-import";
 import { cn } from "@/lib/utils";
 import {
   Select,
@@ -167,20 +167,18 @@ export function StaffDirectory() {
     if (exporting) return;
     setExporting(true);
     try {
-      const all = await fetchUsersForExport({
+      const rows = await fetchUsers({
         search: debouncedSearch || undefined,
         departmentId: departmentId === "all" ? undefined : departmentId,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        includeInactive: Boolean(canViewDeleted && showDeleted),
       });
-      const filtered =
-        canViewDeleted && showDeleted
-          ? all
-          : all.filter((user) => !isInactiveStaff(user));
-      if (filtered.length === 0) {
+      if (rows.length === 0) {
         toast.info("No staff records to export");
         return;
       }
-      await exportStaffToExcel(filtered);
-      toast.success(`Exported ${filtered.length} staff record${filtered.length === 1 ? "" : "s"}`);
+      await exportStaffSummaryToExcel(rows);
+      toast.success(`Exported ${rows.length} staff record${rows.length === 1 ? "" : "s"}`);
     } catch {
       toast.error("Could not export staff data");
     } finally {
@@ -195,38 +193,45 @@ export function StaffDirectory() {
           <span className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
             {usersQuery.isLoading ? "Loading…" : `${totalStaff} staff`}
           </span>
-          {canManage && (
+          {(canManage || canViewDeleted) && (
             <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-              {view === "HR" && (
+              {canViewDeleted && (
                 <button
                   type="button"
                   disabled={exporting}
                   onClick={() => void handleExport()}
-                  className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:w-auto cursor-pointer"
+                  className={cn(
+                    "btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 sm:w-auto cursor-pointer",
+                    !canManage && "col-span-2 sm:col-span-1",
+                  )}
                 >
                   <Download className="size-3.5 shrink-0" />
-                  {exporting ? "Exporting…" : "Export"}
+                  {exporting ? "Exporting…" : "Export Staff"}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:w-auto cursor-pointer"
-              >
-                <Upload className="size-3.5 shrink-0" />
-                Import Staff
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingId(null);
-                  setFormOpen(true);
-                }}
-                className="btn-primary col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:col-span-1 sm:w-auto cursor-pointer"
-              >
-                <Plus className="size-3.5 shrink-0" />
-                Add staff
-              </button>
+              {canManage && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setImportOpen(true)}
+                    className="btn-outline inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:w-auto cursor-pointer"
+                  >
+                    <Upload className="size-3.5 shrink-0" />
+                    Import Staff
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setFormOpen(true);
+                    }}
+                    className="btn-primary col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] sm:col-span-1 sm:w-auto cursor-pointer"
+                  >
+                    <Plus className="size-3.5 shrink-0" />
+                    Add staff
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
