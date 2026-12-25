@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Lock, Plus, Receipt, Trash2, Upload } from "lucide-react";
+import { Download, Loader2, Lock, Plus, Receipt, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -36,6 +36,7 @@ import { DOCUMENT_ACCEPT, assertDocumentFile } from "@/lib/files";
 import { downloadFromUrl } from "@/lib/profile";
 import {
   SALARY_MONTHS,
+  fetchSalarySlipFile,
   groupSalarySlips,
   salaryMonthLabel,
   salaryYearOptions,
@@ -61,18 +62,38 @@ export function SalarySlips({
   const remove = useDeleteSalarySlip(user.id);
   const [open, setOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SalarySlip | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const groups = useMemo(
     () => groupSalarySlips(slipsQuery.data ?? []),
     [slipsQuery.data],
   );
 
-  const download = (slip: SalarySlip) => {
-    if (slip.fileUrl.startsWith("data:") || slip.fileUrl.startsWith("http")) {
+  const download = async (slip: SalarySlip) => {
+    if (slip.fileUrl?.startsWith("data:") || slip.fileUrl?.startsWith("http")) {
       downloadFromUrl(slip.fileUrl, slip.fileName);
       toast.success("Download started");
       return;
     }
-    toast.error("Salary slip is not available to download");
+    if (!actor) {
+      toast.error("Salary slip is not available to download");
+      return;
+    }
+    setDownloadingId(slip.id);
+    try {
+      const file = await fetchSalarySlipFile(slip.id, actor.id);
+      if (file.fileUrl?.startsWith("data:") || file.fileUrl?.startsWith("http")) {
+        downloadFromUrl(file.fileUrl, file.fileName || slip.fileName);
+        toast.success("Download started");
+        return;
+      }
+      toast.error("Salary slip is not available to download");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not download salary slip",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   return (
@@ -176,11 +197,16 @@ export function SalarySlips({
                   <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => download(slip)}
-                      className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                      disabled={downloadingId === slip.id}
+                      onClick={() => void download(slip)}
+                      className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                     >
-                      <Download className="size-3.5" />
-                      Download
+                      {downloadingId === slip.id ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Download className="size-3.5" />
+                      )}
+                      {downloadingId === slip.id ? "Loading…" : "Download"}
                     </button>
                     {canUpload && (
                       <button

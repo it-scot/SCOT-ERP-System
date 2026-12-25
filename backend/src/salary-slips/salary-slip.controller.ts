@@ -35,6 +35,12 @@ export class SalarySlipController {
     return this.salarySlips.findByUser(query.userId, actor.id, actor.role);
   }
 
+  @Get(':id/file')
+  findFile(@Param('id') id: string, @Req() req: RequestWithActor) {
+    const actor = req.actor!;
+    return this.salarySlips.findFile(id, actor.id, actor.role);
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(@Body() dto: CreateSalarySlipDto, @Req() req: RequestWithActor) {

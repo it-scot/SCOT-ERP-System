@@ -42,6 +42,12 @@ const letterSelect = {
   },
 } satisfies Prisma.LetterSelect;
 
+/** Metadata-only select for list views so multi-MB PDFs are downloaded on demand. */
+const letterListSelect = {
+  ...letterSelect,
+  fileUrl: false,
+} satisfies Prisma.LetterSelect;
+
 @Injectable()
 export class LetterService {
   constructor(
@@ -59,11 +65,24 @@ export class LetterService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
-    return this.prisma.letter.findMany({
+    const rows = await this.prisma.letter.findMany({
       where: { userId, deletedAt: null },
-      select: letterSelect,
+      select: letterListSelect,
       orderBy: { issuedAt: 'desc' },
+      take: 200,
     });
+    return rows.map((row) => ({ ...row, fileUrl: null }));
+  }
+
+  async findFile(id: string) {
+    const row = await this.prisma.letter.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true, fileName: true, fileUrl: true },
+    });
+    if (!row) {
+      throw new NotFoundException(`Letter ${id} not found`);
+    }
+    return row;
   }
 
   async create(dto: CreateLetterDto) {

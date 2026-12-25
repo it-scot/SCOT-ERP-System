@@ -506,7 +506,7 @@ export class NotificationsService {
   }
 
   async findForUser(userId: string) {
-    const [items, counts] = await this.prisma.$transaction([
+    const [items, counts] = await Promise.all([
       this.prisma.notification.findMany({
         where: { userId },
         select: notificationSelect,

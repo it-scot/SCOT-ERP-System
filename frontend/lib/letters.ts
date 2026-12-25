@@ -81,6 +81,12 @@ export function fetchLetters(userId: string) {
   return apiGet<StaffLetter[]>("/letters", { userId });
 }
 
+export function fetchLetterFile(id: string) {
+  return apiGet<{ id: string; fileName: string; fileUrl: string | null }>(
+    `/letters/${id}/file`,
+  );
+}
+
 export function createLetter(payload: CreateLetterPayload) {
   return apiPost<StaffLetter>("/letters", payload);
 }

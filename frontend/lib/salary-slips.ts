@@ -6,7 +6,7 @@ export type SalarySlip = {
   userId: string;
   year: number;
   month: number;
-  fileUrl: string;
+  fileUrl: string | null;
   fileName: string;
   uploadedById: string;
   createdAt: string;
@@ -29,7 +29,7 @@ export type CreateSalarySlipPayload = {
   userId: string;
   year: number;
   month: number;
-  fileUrl: string;
+  fileUrl: string | null;
   fileName: string;
   uploadedById: string;
   actorRole: Role;
@@ -77,6 +77,14 @@ export function groupSalarySlips(slips: SalarySlip[]) {
 
 export function fetchSalarySlips(userId: string, actorId: string, actorRole: Role) {
   return apiGet<SalarySlip[]>("/salary-slips", { userId, actorId, actorRole });
+}
+
+export function fetchSalarySlipFile(id: string, actorId: string) {
+  return apiGet<{ id: string; fileName: string; fileUrl: string }>(
+    `/salary-slips/${id}/file`,
+    undefined,
+    { actorUserId: actorId },
+  );
 }
 
 export function createSalarySlip(payload: CreateSalarySlipPayload) {

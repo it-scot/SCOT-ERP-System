@@ -26,6 +26,11 @@ export class LetterController {
     return this.letterService.findByUser(query.userId);
   }
 
+  @Get(':id/file')
+  findFile(@Param('id') id: string) {
+    return this.letterService.findFile(id);
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(@Body() dto: CreateLetterDto) {

@@ -692,7 +692,8 @@ model Letter {
   updatedAt    DateTime   @updatedAt
   deletedAt    DateTime?
 
-  @@index([userId])
+  @@index([userId, deletedAt, issuedAt(sort: Desc)])
+  @@index([uploadedById])
   @@map("letters")
 }
 
@@ -713,6 +714,7 @@ model SalarySlip {
 
   @@unique([userId, year, month])
   @@index([userId, year])
+  @@index([uploadedById])
   @@map("salary_slips")
 }
 
@@ -817,6 +819,8 @@ model LeaveRequest {
   @@index([userId, startDate, endDate])
   @@index([status, createdAt])
   @@index([createdAt])
+  @@index([hodApprovedById])
+  @@index([hrApprovedById])
   @@map("leave_requests")
 }
 
@@ -919,6 +923,7 @@ model TicketMessage {
   createdAt DateTime @default(now())
 
   @@index([ticketId, createdAt])
+  @@index([senderId])
   @@map("ticket_messages")
 }
 
@@ -949,6 +954,7 @@ model TicketFeedback {
 
   @@index([ticketId, createdAt])
   @@index([issueFixed, createdAt])
+  @@index([submittedById])
   @@map("ticket_feedback")
 }
 
@@ -1057,6 +1063,8 @@ model PolicyDocument {
   @@unique([typeId, version])
   @@index([status, createdAt])
   @@index([typeId, status])
+  @@index([uploadedById])
+  @@index([reviewedById])
   @@map("policy_documents")
 }
 
@@ -1183,6 +1191,7 @@ model AssetAssignment {
   @@index([repairRecordId, returnedAt])
   @@index([linkedTicketId])
   @@index([returnTicketId])
+  @@index([assignedById])
   @@map("asset_assignments")
 }
 
@@ -1212,6 +1221,7 @@ model RepairRecord {
   @@index([linkedTicketId, createdAt])
   @@index([status])
   @@index([createdAt])
+  @@index([reportedById])
   @@map("repair_records")
 }
 
@@ -1249,6 +1259,8 @@ model ProcurementRequest {
   @@index([category, status])
   @@index([requestedById])
   @@index([linkedTicketId, createdAt])
+  @@index([verifiedById])
+  @@index([cooApprovedById])
   @@map("procurement_requests")
 }
 
@@ -1345,6 +1357,7 @@ model AssetDocument {
   @@index([employeeId, createdAt])
   @@index([category, type])
   @@index([linkedTicketId])
+  @@index([issuedById])
   @@map("asset_documents")
 }
 
@@ -1388,6 +1401,7 @@ model TaskComment {
   createdAt DateTime @default(now())
 
   @@index([taskId, createdAt])
+  @@index([authorId])
   @@map("task_comments")
 }
 
@@ -1681,6 +1695,9 @@ model OnboardingCandidate {
   @@index([hodUserId])
   @@index([employeeId])
   @@index([scotEmail])
+  @@index([itReadyById])
+  @@index([adminReadyById])
+  @@index([confirmedById])
   @@map("onboarding_candidates")
 }
 
@@ -1728,6 +1745,7 @@ model OnboardingAssetHold {
 
   @@index([candidateId, releasedAt])
   @@index([assetId, releasedAt, convertedAt])
+  @@index([assignedById])
   @@map("onboarding_asset_holds")
 }
 
@@ -1771,6 +1789,7 @@ model CampusNews {
 
   @@index([publishedAt, createdAt])
   @@index([deletedAt])
+  @@index([createdById])
   @@map("campus_news")
 }
 
@@ -1791,6 +1810,7 @@ model OffDayWorkRequest {
 
   @@unique([userId, date])
   @@index([status, date])
+  @@index([decidedById])
   @@map("off_day_work_requests")
 }
 
@@ -1810,6 +1830,7 @@ model AttendanceConcern {
 
   @@unique([userId, date, kind])
   @@index([userId, date])
+  @@index([askedById])
   @@map("attendance_concerns")
 }
 
@@ -1831,6 +1852,7 @@ model AnnualLeaveWindow {
   updatedAt   DateTime                @updatedAt
   submissions AnnualLeaveSubmission[]
 
+  @@index([openedById])
   @@map("annual_leave_windows")
 }
 
@@ -1858,6 +1880,7 @@ model AnnualLeaveSubmission {
   @@unique([userId, targetYear])
   @@index([windowId])
   @@index([targetYear, status])
+  @@index([reviewedById])
   @@map("annual_leave_submissions")
 }
 
@@ -1882,6 +1905,7 @@ model StaffRequest {
 
   @@index([userId, createdAt])
   @@index([status, type, createdAt])
+  @@index([completedById])
   @@map("staff_requests")
 }
 
@@ -1901,6 +1925,7 @@ model StaffRequestDocument {
 
   @@index([userId, createdAt])
   @@index([requestId, createdAt])
+  @@index([uploadedById])
   @@map("staff_request_documents")
 }
 
@@ -1947,6 +1972,10 @@ model ResignationRequest {
   @@index([status, withdrawalDeadline])
   @@index([status, resignedAppliedAt, handoverAt])
   @@index([handoverAt])
+  @@index([workHandoverInitiatedById])
+  @@index([workHandoverCompletedById])
+  @@index([adminHandoverById])
+  @@index([itHandoverById])
   @@map("resignation_requests")
 }
 
@@ -1987,6 +2016,7 @@ model ResignationAuditEvent {
   createdAt       DateTime           @default(now())
 
   @@index([resignationId, createdAt])
+  @@index([actorId])
   @@map("resignation_audit_events")
 }
 

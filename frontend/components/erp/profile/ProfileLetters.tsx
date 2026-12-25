@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, FileBadge, Lock, Plus, Trash2, Upload } from "lucide-react";
+import { Download, FileBadge, Loader2, Lock, Plus, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
@@ -35,6 +35,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { DashboardView } from "@/lib/dashboard-view";
 import {
+  fetchLetterFile,
   LETTER_TYPE_BADGE,
   LETTER_TYPE_LABELS,
   LETTER_TYPES,
@@ -74,15 +75,31 @@ export function ProfileLetters({
 }) {
   const [open, setOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<StaffLetter | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const canDelete = Boolean(canUpload && onDelete);
 
-  const download = (letter: StaffLetter) => {
+  const download = async (letter: StaffLetter) => {
     if (letter.fileUrl?.startsWith("data:") || letter.fileUrl?.startsWith("http")) {
       downloadFromUrl(letter.fileUrl, letter.fileName);
       toast.success("Download started");
       return;
     }
-    toast.error("Letter file is not available to download");
+    setDownloadingId(letter.id);
+    try {
+      const file = await fetchLetterFile(letter.id);
+      if (file.fileUrl?.startsWith("data:") || file.fileUrl?.startsWith("http")) {
+        downloadFromUrl(file.fileUrl, file.fileName || letter.fileName);
+        toast.success("Download started");
+        return;
+      }
+      toast.error("Letter file is not available to download");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not download letter file",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   return (
@@ -177,11 +194,16 @@ export function ProfileLetters({
                 <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => download(letter)}
-                    className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                    disabled={downloadingId === letter.id}
+                    onClick={() => void download(letter)}
+                    className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
                   >
-                    <Download className="size-3.5" />
-                    Download
+                    {downloadingId === letter.id ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Download className="size-3.5" />
+                    )}
+                    {downloadingId === letter.id ? "Loading…" : "Download"}
                   </button>
                   {canDelete && (
                     <button

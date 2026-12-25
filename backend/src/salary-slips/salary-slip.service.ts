@@ -34,6 +34,12 @@ const salarySlipSelect = {
   },
 } satisfies Prisma.SalarySlipSelect;
 
+/** Metadata-only select for list views so multi-MB PDFs are downloaded on demand. */
+const salarySlipListSelect = {
+  ...salarySlipSelect,
+  fileUrl: false,
+} satisfies Prisma.SalarySlipSelect;
+
 @Injectable()
 export class SalarySlipService {
   constructor(
@@ -46,11 +52,29 @@ export class SalarySlipService {
     await this.assertStaffExists(userId);
     await this.assertCanView(userId, actorId, actorRole);
 
-    return this.prisma.salarySlip.findMany({
+    const rows = await this.prisma.salarySlip.findMany({
       where: { userId },
-      select: salarySlipSelect,
+      select: salarySlipListSelect,
       orderBy: [{ year: 'desc' }, { month: 'asc' }],
+      take: 200,
     });
+    return rows.map((row) => ({ ...row, fileUrl: null }));
+  }
+
+  async findFile(id: string, actorId: string, actorRole: Role) {
+    const slip = await this.prisma.salarySlip.findUnique({
+      where: { id },
+      select: { id: true, userId: true, fileName: true, fileUrl: true },
+    });
+    if (!slip) {
+      throw new NotFoundException(`Salary slip ${id} not found`);
+    }
+    await this.assertCanView(slip.userId, actorId, actorRole);
+    return {
+      id: slip.id,
+      fileName: slip.fileName,
+      fileUrl: slip.fileUrl,
+    };
   }
 
   async create(dto: CreateSalarySlipDto) {

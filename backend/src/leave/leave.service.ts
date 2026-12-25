@@ -29,7 +29,30 @@ const userSelect = {
 
 @Injectable()
 export class LeaveService {
+  private readonly ensuredBalancesCache = new Map<string, number>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private balanceCacheKey(
+    userId: string,
+    year: number,
+    joinedAt: Date | null,
+    eligibility: LeaveBalanceEligibility,
+  ) {
+    const today = new Date().toISOString().slice(0, 10);
+    return [
+      userId,
+      year,
+      today,
+      joinedAt ? joinedAt.toISOString().slice(0, 10) : '',
+      eligibility.status ?? '',
+      eligibility.probationEndDate
+        ? eligibility.probationEndDate.toISOString().slice(0, 10)
+        : '',
+      eligibility.gender ?? '',
+      eligibility.maritalStatus ?? '',
+    ].join('|');
+  }
 
   async getBalances(userId: string, year = new Date().getFullYear()) {
     const user = await this.prisma.user.findUnique({
@@ -40,22 +63,33 @@ export class LeaveService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
-    await this.ensureBalancesFor(
-      [
-        {
-          userId,
-          joinedAt: user.joinedAt,
-          eligibility: {
-            gender: user.gender,
-            maritalStatus: user.maritalStatus,
-            status: user.status,
-            probationEndDate: user.probationEndDate,
+    const eligibility: LeaveBalanceEligibility = {
+      gender: user.gender,
+      maritalStatus: user.maritalStatus,
+      status: user.status,
+      probationEndDate: user.probationEndDate,
+    };
+    const key = this.balanceCacheKey(userId, year, user.joinedAt, eligibility);
+    const cachedUntil = this.ensuredBalancesCache.get(key) ?? 0;
+
+    if (cachedUntil <= Date.now()) {
+      await this.ensureBalancesFor(
+        [
+          {
+            userId,
+            joinedAt: user.joinedAt,
+            eligibility,
           },
-        },
-      ],
-      year,
-      new Date(),
-    );
+        ],
+        year,
+        new Date(),
+      );
+      if (this.ensuredBalancesCache.size >= 500) {
+        const oldest = this.ensuredBalancesCache.keys().next().value;
+        if (oldest) this.ensuredBalancesCache.delete(oldest);
+      }
+      this.ensuredBalancesCache.set(key, Date.now() + 5 * 60_000);
+    }
 
     const rows = await this.prisma.leaveBalance.findMany({
       where: { userId, year },
@@ -341,6 +375,11 @@ export class LeaveService {
   }
 
   async ensureCompOffBalance(userId: string, year = new Date().getFullYear()) {
+    const existing = await this.prisma.compOffBalance.findUnique({
+      where: { userId_year: { userId, year } },
+    });
+    if (existing) return existing;
+
     const leaveRow = await this.prisma.leaveBalance.findUnique({
       where: {
         userId_year_leaveType: {
