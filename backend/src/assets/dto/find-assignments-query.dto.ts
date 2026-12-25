@@ -1,5 +1,5 @@
 import { AssetCategory } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -27,7 +27,11 @@ export class FindAssignmentsQueryDto {
   assetId?: string;
 
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ value }) =>
+    value === undefined || value === ''
+      ? undefined
+      : value === true || value === 'true' || value === '1',
+  )
   @IsBoolean()
   activeOnly?: boolean;
 }

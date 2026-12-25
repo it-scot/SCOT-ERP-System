@@ -78,6 +78,15 @@ export class BiometricDbService implements OnModuleDestroy {
     this.initPool();
   }
 
+  private attachPoolErrorHandler(pool: Pool) {
+    pool.on('error', (err) => {
+      this.logger.warn(
+        `Biometric DB idle pool error (will retry): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      this.unavailableUntil = Date.now() + 15_000;
+    });
+  }
+
   private initPool() {
     const explicitUrl = process.env.ATTENDANCE_DATABASE_URL?.trim();
     const explicitDbName = process.env.ATTENDANCE_DB_NAME?.trim();
@@ -90,7 +99,10 @@ export class BiometricDbService implements OnModuleDestroy {
           max: 6,
           connectionTimeoutMillis: 4000,
           idleTimeoutMillis: 30_000,
+          statement_timeout: 8_000,
+          query_timeout: 10_000,
         });
+        this.attachPoolErrorHandler(this.pool);
         this.logger.log(
           'Biometric attendance DB configured via ATTENDANCE_DATABASE_URL',
         );
@@ -120,7 +132,10 @@ export class BiometricDbService implements OnModuleDestroy {
         max: 6,
         connectionTimeoutMillis: 4000,
         idleTimeoutMillis: 30_000,
+        statement_timeout: 8_000,
+        query_timeout: 10_000,
       });
+      this.attachPoolErrorHandler(this.pool);
       this.logger.log(
         `Biometric attendance DB configured on same server (database=${dbName})`,
       );

@@ -81,6 +81,9 @@ export function isStrictRateLimitedRequest(
   if (/\/staff-requests\/[^/]+\/documents$/.test(path) && verb === 'POST') {
     return true;
   }
+  if (/\/onboarding\/public\/[^/]+\/documents$/.test(path) && verb === 'POST') {
+    return true;
+  }
 
   return false;
 }
@@ -112,8 +115,7 @@ export class WriteThrottlerGuard extends ThrottlerGuard {
       return `user:${actorObj.id.trim()}`;
     }
     const headers = req.headers as
-      | Record<string, string | string[] | undefined>
-      | undefined;
+      Record<string, string | string[] | undefined> | undefined;
     const headerVal = headers?.['x-actor-user-id'];
     const headerActorId = Array.isArray(headerVal)
       ? headerVal[0]?.trim()

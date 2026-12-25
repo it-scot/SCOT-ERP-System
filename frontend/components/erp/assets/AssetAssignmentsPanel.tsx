@@ -242,7 +242,7 @@ export function AssetAssignmentsPanel({
           value={departmentId}
           onChange={(event) => setDepartmentId(event.target.value)}
           disabled={departmentsQuery.isLoading}
-          className="h-9 max-w-[200px] rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+          className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 sm:w-auto sm:max-w-[200px]"
           aria-label="Filter by department"
         >
           <option value="ALL">All Departments</option>

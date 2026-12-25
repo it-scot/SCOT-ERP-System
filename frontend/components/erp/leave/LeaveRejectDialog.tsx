@@ -35,7 +35,7 @@ export function LeaveRejectDialog({
       <AnimatePresence>
         {request && (
           <motion.div
-            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+            className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

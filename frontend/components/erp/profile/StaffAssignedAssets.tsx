@@ -69,7 +69,7 @@ export function StaffAssignedAssets({
           </div>
 
           {assets.length > 0 && (
-            <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-0.5">
               {(
                 [
                   { id: "ALL", label: `All (${assets.length})` },
@@ -194,11 +194,11 @@ function AssetGroup({
                 onClick={() => onSelect(asset)}
                 className="flex w-full items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2.5 text-left transition-all hover:border-steel/40 hover:bg-white hover:shadow-xs cursor-pointer dark:border-border dark:bg-muted/30 dark:hover:bg-card"
               >
-                <div className="flex min-w-0 items-start gap-2.5">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                   <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-[#071b3c]/10 text-[#071b3c] dark:bg-primary/15 dark:text-primary">
                     <TypeIcon className="size-4" />
                   </span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono text-[10px] font-medium text-slate-500 dark:text-slate-400">
                         {asset.assetCode}
@@ -219,15 +219,15 @@ function AssetGroup({
                     {(hasSerial || specs.length > 0) && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
                         {hasSerial && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 ring-1 ring-slate-200/80 dark:bg-card dark:text-slate-300 dark:ring-border">
-                            <Hash className="size-2.5 text-slate-400" />
-                            {asset.serialNumber}
+                          <span className="inline-flex max-w-full items-center gap-0.5 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 ring-1 ring-slate-200/80 dark:bg-card dark:text-slate-300 dark:ring-border">
+                            <Hash className="size-2.5 shrink-0 text-slate-400" />
+                            <span className="truncate">{asset.serialNumber}</span>
                           </span>
                         )}
                         {specs.map((chip) => (
                           <span
                             key={chip}
-                            className="rounded bg-[#071b3c]/5 px-1.5 py-0.5 font-sans text-[10px] font-medium text-slate-700 dark:bg-primary/10 dark:text-slate-200"
+                            className="max-w-full truncate rounded bg-[#071b3c]/5 px-1.5 py-0.5 font-sans text-[10px] font-medium text-slate-700 dark:bg-primary/10 dark:text-slate-200"
                           >
                             {chip}
                           </span>

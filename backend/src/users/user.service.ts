@@ -168,6 +168,83 @@ const detailSelect = {
   },
 } satisfies Prisma.UserSelect;
 
+/** Lightweight select for HR Excel export — omits heavy base64 images/CVs/documents to prevent OOM. */
+const exportSelect = {
+  id: true,
+  email: true,
+  employeeId: true,
+  title: true,
+  firstName: true,
+  lastName: true,
+  fullName: true,
+  phone: true,
+  role: true,
+  status: true,
+  staffType: true,
+  joinedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  department: {
+    select: { id: true, name: true, code: true },
+  },
+  personalEmail: true,
+  nic: true,
+  dateOfBirth: true,
+  maritalStatus: true,
+  gender: true,
+  address: true,
+  emergencyContactName: true,
+  emergencyContactRelationship: true,
+  emergencyContactPhone: true,
+  emergencyContactAddress: true,
+  probationEndDate: true,
+  epfName: true,
+  resignedAt: true,
+  designation: true,
+  supervisorId: true,
+  shiftId: true,
+  bio: true,
+  personalInfo: true,
+  spouse: true,
+  children: {
+    orderBy: { order: 'asc' as const },
+  },
+  secondaryRoles: {
+    orderBy: { createdAt: 'asc' as const },
+  },
+  supervisor: {
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      employeeId: true,
+    },
+  },
+  shift: {
+    select: {
+      id: true,
+      name: true,
+      startTime: true,
+      endTime: true,
+      offDays: true,
+      staffType: true,
+      isActive: true,
+    },
+  },
+  workSchedules: {
+    select: {
+      id: true,
+      dayOfWeek: true,
+      startTime: true,
+      endTime: true,
+      isWorking: true,
+    },
+    orderBy: { dayOfWeek: 'asc' },
+  },
+} satisfies Prisma.UserSelect;
+
 @Injectable()
 export class UserService {
   constructor(
@@ -468,208 +545,220 @@ export class UserService {
       });
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const results = [];
-      const pendingSupervisorByUserId: Array<{
-        userId: string;
-        supervisorStaffId: string;
-      }> = [];
-      let cooId = (
-        await tx.user.findFirst({
-          where: {
-            role: Role.COO,
-            status: { in: ACTIVE_EMPLOYMENT_STATUSES },
-          },
-          select: { id: true },
-          orderBy: { createdAt: 'asc' },
-        })
-      )?.id;
-
-      for (const row of prepared) {
-        // Explicit Supervisor ID from the sheet (Staff ID → CUID).
-        // Blank rows get department-HOD auto-link after the batch.
-        let supervisorId: string | undefined;
-        if (row.supervisorStaffId) {
-          supervisorId = userIdByStaffId.get(row.supervisorStaffId);
-        } else if (row.role === Role.HOD) {
-          supervisorId = cooId;
-        }
-
-        const names = resolveNameParts({
-          fullName: row.fullName,
-          firstName: row.firstName,
-          lastName: row.lastName,
-        });
-        const hasPersonalInfo = Boolean(
-          row.passportNumber ||
-          row.landline ||
-          row.personalMobile ||
-          row.permanentAddress ||
-          row.temporaryAddress ||
-          row.medicalConditions ||
-          row.allergies ||
-          row.doctorName ||
-          row.doctorPhone ||
-          row.bankName ||
-          row.bankAccountNumber ||
-          row.bankBranch ||
-          row.personalEmail,
-        );
-        const hasSpouse = Boolean(
-          row.spouseTitle ||
-          row.spouseName ||
-          row.spouseNic ||
-          row.spouseDateOfBirth ||
-          row.spouseMobile ||
-          row.spouseMobile2 ||
-          row.spouseLandline ||
-          row.spouseWorkplace ||
-          row.spouseDesignation ||
-          row.spouseRelationship ||
-          row.spouseAddress ||
-          row.spouseWorkplaceAddress,
-        );
-        const matchedShift = row.workingShift
-          ? shiftByName.get(row.workingShift.trim().toLowerCase())
-          : undefined;
-        const resolvedShift =
-          matchedShift ??
-          (row.staffType === StaffType.ACADEMIC
-            ? academicShift
-            : nonAcademicShift);
-        const shiftId = resolvedShift.id;
-        const shiftHours = resolvedShift;
-        const dto: CreateUserDto = {
-          email: row.email,
-          employeeId: row.employeeId,
-          title: row.title,
-          fullName: names.fullName,
-          firstName: names.firstName ?? undefined,
-          lastName: names.lastName ?? undefined,
-          personalEmail: row.personalEmail,
-          phone: row.phone,
-          departmentId: row.departmentId,
-          role: row.role,
-          staffType: row.staffType,
-          status: row.status,
-          joinedAt: row.dateJoined,
-          probationEndDate: row.probationEndDate,
-          resignedAt: row.resignedDate,
-          designation: row.designation,
-          epfName: row.epfName,
-          gender: row.gender,
-          dateOfBirth: row.dateOfBirth,
-          nic: row.nic,
-          address: row.address,
-          maritalStatus: row.maritalStatus,
-          emergencyContactName: row.emergencyContact,
-          emergencyContactPhone: row.emergencyPhone,
-          emergencyContactRelationship: row.emergencyRelationship,
-          supervisorId,
-          shiftId,
-          actorRole,
-          personalInfo: hasPersonalInfo
-            ? {
-                passportNumber: row.passportNumber,
-                landline: row.landline,
-                personalMobile2: row.personalMobile,
-                permanentAddress: row.permanentAddress,
-                temporaryAddress: row.temporaryAddress,
-                medicalConditions: row.medicalConditions,
-                allergies: row.allergies,
-                doctorName: row.doctorName,
-                doctorPhone: row.doctorPhone,
-                bankName: row.bankName,
-                bankAccountNumber: row.bankAccountNumber,
-                bankBranch: row.bankBranch,
-                personalEmail: row.personalEmail,
-              }
-            : undefined,
-          spouse: hasSpouse
-            ? {
-                title: row.spouseTitle,
-                name: row.spouseName,
-                nic: row.spouseNic,
-                dateOfBirth: row.spouseDateOfBirth,
-                mobile: row.spouseMobile,
-                mobile2: row.spouseMobile2,
-                landline: row.spouseLandline,
-                workplace: row.spouseWorkplace,
-                designation: row.spouseDesignation,
-                relationship: row.spouseRelationship,
-                address: row.spouseAddress,
-                workplaceAddress: row.spouseWorkplaceAddress,
-              }
-            : undefined,
-          children: row.children.length
-            ? row.children.map((child) => ({
-                name: child.name,
-                dateOfBirth: child.dateOfBirth,
-                gender: child.gender,
-                order: child.order,
-              }))
-            : undefined,
-          secondaryRoles: row.secondaryRoles.length
-            ? row.secondaryRoles.map((role) => ({
-                role: role.role,
-                effectiveDate: role.effectiveDate,
-                endDate: role.endDate,
-              }))
-            : undefined,
-        };
-
-        const user = await tx.user.create({
-          data: this.toCreateData(dto, buildWorkSchedulesFromShift(shiftHours)),
-          select: listSelect,
-        });
-        results.push(user);
-        if (user.employeeId) {
-          userIdByStaffId.set(user.employeeId.trim().toUpperCase(), user.id);
-        }
-        if (row.supervisorStaffId && !supervisorId) {
-          // Supervisor appears later in this file — link after the batch.
-          pendingSupervisorByUserId.push({
-            userId: user.id,
-            supervisorStaffId: row.supervisorStaffId,
-          });
-        }
-
-        if (user.role === Role.COO) {
-          cooId = user.id;
-          await tx.user.updateMany({
+    const created = await this.prisma.$transaction(
+      async (tx) => {
+        const results = [];
+        const pendingSupervisorByUserId: Array<{
+          userId: string;
+          supervisorStaffId: string;
+        }> = [];
+        let cooId = (
+          await tx.user.findFirst({
             where: {
-              role: Role.HOD,
-              id: { not: user.id },
-              OR: [{ supervisorId: null }, { supervisorId: { not: user.id } }],
+              role: Role.COO,
+              status: { in: ACTIVE_EMPLOYMENT_STATUSES },
             },
-            data: { supervisorId: user.id },
-          });
-        }
-      }
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+          })
+        )?.id;
 
-      const supervisorLinks = pendingSupervisorByUserId.flatMap((pending) => {
-        const supervisorUserId = userIdByStaffId.get(pending.supervisorStaffId);
-        if (!supervisorUserId || supervisorUserId === pending.userId) return [];
-        return [{ userId: pending.userId, supervisorUserId }];
-      });
-      if (supervisorLinks.length > 0) {
-        const values = Prisma.join(
-          supervisorLinks.map(
-            (link) => Prisma.sql`(${link.userId}, ${link.supervisorUserId})`,
-          ),
-        );
-        await tx.$executeRaw`
+        for (const row of prepared) {
+          // Explicit Supervisor ID from the sheet (Staff ID → CUID).
+          // Blank rows get department-HOD auto-link after the batch.
+          let supervisorId: string | undefined;
+          if (row.supervisorStaffId) {
+            supervisorId = userIdByStaffId.get(row.supervisorStaffId);
+          } else if (row.role === Role.HOD) {
+            supervisorId = cooId;
+          }
+
+          const names = resolveNameParts({
+            fullName: row.fullName,
+            firstName: row.firstName,
+            lastName: row.lastName,
+          });
+          const hasPersonalInfo = Boolean(
+            row.passportNumber ||
+            row.landline ||
+            row.personalMobile ||
+            row.permanentAddress ||
+            row.temporaryAddress ||
+            row.medicalConditions ||
+            row.allergies ||
+            row.doctorName ||
+            row.doctorPhone ||
+            row.bankName ||
+            row.bankAccountNumber ||
+            row.bankBranch ||
+            row.personalEmail,
+          );
+          const hasSpouse = Boolean(
+            row.spouseTitle ||
+            row.spouseName ||
+            row.spouseNic ||
+            row.spouseDateOfBirth ||
+            row.spouseMobile ||
+            row.spouseMobile2 ||
+            row.spouseLandline ||
+            row.spouseWorkplace ||
+            row.spouseDesignation ||
+            row.spouseRelationship ||
+            row.spouseAddress ||
+            row.spouseWorkplaceAddress,
+          );
+          const matchedShift = row.workingShift
+            ? shiftByName.get(row.workingShift.trim().toLowerCase())
+            : undefined;
+          const resolvedShift =
+            matchedShift ??
+            (row.staffType === StaffType.ACADEMIC
+              ? academicShift
+              : nonAcademicShift);
+          const shiftId = resolvedShift.id;
+          const shiftHours = resolvedShift;
+          const dto: CreateUserDto = {
+            email: row.email,
+            employeeId: row.employeeId,
+            title: row.title,
+            fullName: names.fullName,
+            firstName: names.firstName ?? undefined,
+            lastName: names.lastName ?? undefined,
+            personalEmail: row.personalEmail,
+            phone: row.phone,
+            departmentId: row.departmentId,
+            role: row.role,
+            staffType: row.staffType,
+            status: row.status,
+            joinedAt: row.dateJoined,
+            probationEndDate: row.probationEndDate,
+            resignedAt: row.resignedDate,
+            designation: row.designation,
+            epfName: row.epfName,
+            gender: row.gender,
+            dateOfBirth: row.dateOfBirth,
+            nic: row.nic,
+            address: row.address,
+            maritalStatus: row.maritalStatus,
+            emergencyContactName: row.emergencyContact,
+            emergencyContactPhone: row.emergencyPhone,
+            emergencyContactRelationship: row.emergencyRelationship,
+            supervisorId,
+            shiftId,
+            actorRole,
+            personalInfo: hasPersonalInfo
+              ? {
+                  passportNumber: row.passportNumber,
+                  landline: row.landline,
+                  personalMobile2: row.personalMobile,
+                  permanentAddress: row.permanentAddress,
+                  temporaryAddress: row.temporaryAddress,
+                  medicalConditions: row.medicalConditions,
+                  allergies: row.allergies,
+                  doctorName: row.doctorName,
+                  doctorPhone: row.doctorPhone,
+                  bankName: row.bankName,
+                  bankAccountNumber: row.bankAccountNumber,
+                  bankBranch: row.bankBranch,
+                  personalEmail: row.personalEmail,
+                }
+              : undefined,
+            spouse: hasSpouse
+              ? {
+                  title: row.spouseTitle,
+                  name: row.spouseName,
+                  nic: row.spouseNic,
+                  dateOfBirth: row.spouseDateOfBirth,
+                  mobile: row.spouseMobile,
+                  mobile2: row.spouseMobile2,
+                  landline: row.spouseLandline,
+                  workplace: row.spouseWorkplace,
+                  designation: row.spouseDesignation,
+                  relationship: row.spouseRelationship,
+                  address: row.spouseAddress,
+                  workplaceAddress: row.spouseWorkplaceAddress,
+                }
+              : undefined,
+            children: row.children.length
+              ? row.children.map((child) => ({
+                  name: child.name,
+                  dateOfBirth: child.dateOfBirth,
+                  gender: child.gender,
+                  order: child.order,
+                }))
+              : undefined,
+            secondaryRoles: row.secondaryRoles.length
+              ? row.secondaryRoles.map((role) => ({
+                  role: role.role,
+                  effectiveDate: role.effectiveDate,
+                  endDate: role.endDate,
+                }))
+              : undefined,
+          };
+
+          const user = await tx.user.create({
+            data: this.toCreateData(
+              dto,
+              buildWorkSchedulesFromShift(shiftHours),
+            ),
+            select: listSelect,
+          });
+          results.push(user);
+          if (user.employeeId) {
+            userIdByStaffId.set(user.employeeId.trim().toUpperCase(), user.id);
+          }
+          if (row.supervisorStaffId && !supervisorId) {
+            // Supervisor appears later in this file — link after the batch.
+            pendingSupervisorByUserId.push({
+              userId: user.id,
+              supervisorStaffId: row.supervisorStaffId,
+            });
+          }
+
+          if (user.role === Role.COO) {
+            cooId = user.id;
+            await tx.user.updateMany({
+              where: {
+                role: Role.HOD,
+                id: { not: user.id },
+                OR: [
+                  { supervisorId: null },
+                  { supervisorId: { not: user.id } },
+                ],
+              },
+              data: { supervisorId: user.id },
+            });
+          }
+        }
+
+        const supervisorLinks = pendingSupervisorByUserId.flatMap((pending) => {
+          const supervisorUserId = userIdByStaffId.get(
+            pending.supervisorStaffId,
+          );
+          if (!supervisorUserId || supervisorUserId === pending.userId)
+            return [];
+          return [{ userId: pending.userId, supervisorUserId }];
+        });
+        if (supervisorLinks.length > 0) {
+          const values = Prisma.join(
+            supervisorLinks.map(
+              (link) => Prisma.sql`(${link.userId}, ${link.supervisorUserId})`,
+            ),
+          );
+          await tx.$executeRaw`
           UPDATE "users" AS u
           SET "supervisorId" = data.supervisor_id
           FROM (VALUES ${values}) AS data(user_id, supervisor_id)
           WHERE u.id = data.user_id
         `;
-      }
+        }
 
-      // Blank Supervisor ID rows: attach to department HOD when still unlinked.
-      await syncAllDepartmentSupervisorLinks(tx);
-      return results;
-    });
+        // Blank Supervisor ID rows: attach to department HOD when still unlinked.
+        await syncAllDepartmentSupervisorLinks(tx);
+        return results;
+      },
+      { timeout: 30_000, maxWait: 10_000 },
+    );
 
     return {
       imported: created.length,
@@ -770,8 +859,9 @@ export class UserService {
 
     return this.prisma.user.findMany({
       where,
-      select: detailSelect,
+      select: exportSelect,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      take: 2500,
     });
   }
 

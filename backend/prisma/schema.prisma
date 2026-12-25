@@ -573,10 +573,12 @@ model User {
   campusCalendarEvents          CampusCalendarEvent[]
 
   @@index([departmentId])
+  @@index([departmentId, role, status])
   @@index([supervisorId])
   @@index([shiftId])
   @@index([role, status])
   @@index([isSystemAdmin, status])
+  @@index([isSystemAdmin, lastName, firstName])
   @@map("users")
 }
 
@@ -729,7 +731,6 @@ model Attendance {
   updatedAt         DateTime         @updatedAt
 
   @@unique([userId, date])
-  @@index([userId, date])
   @@index([date])
   @@map("attendance")
 }
@@ -762,7 +763,6 @@ model CompOffBalance {
   updatedAt  DateTime @updatedAt
 
   @@unique([userId, year])
-  @@index([userId, year])
   @@map("comp_off_balances")
 }
 
@@ -872,6 +872,8 @@ model Ticket {
 
   @@index([createdById])
   @@index([status, priority])
+  @@index([status, updatedAt])
+  @@index([status, queueDate, queueNumber])
   @@index([createdAt])
   @@index([closedAt])
   @@index([queueDate, queueNumber])
@@ -930,6 +932,7 @@ model TicketFeedback {
   createdAt     DateTime @default(now())
 
   @@index([ticketId, createdAt])
+  @@index([issueFixed, createdAt])
   @@map("ticket_feedback")
 }
 
@@ -1071,11 +1074,14 @@ model Asset {
   onboardingHolds      OnboardingAssetHold[]
 
   @@index([category, status])
+  @@index([category, assetCode])
+  @@index([status])
   @@index([managedBy, status])
   @@index([serialNumber])
   @@index([category, type])
   @@index([currentDepartmentId])
   @@index([warrantyEndDate])
+  @@index([hasManufacturerWarranty, warrantyExpiryNotifiedAt, warrantyEndDate])
   @@map("assets")
 }
 
@@ -1095,8 +1101,7 @@ model ScotWarrantySeal {
   repairRecordId String?
   createdAt      DateTime      @default(now())
 
-  @@index([assetId, isActive])
-  @@index([sealNumber])
+  @@index([assetId, isActive, appliedDate, createdAt])
   @@map("scot_warranty_seals")
 }
 
@@ -1141,9 +1146,11 @@ model AssetAssignment {
   notes          String?       @db.Text
   createdAt      DateTime      @default(now())
 
-  @@index([assetId, returnedAt])
+  @@index([assetId, returnedAt, assignedAt])
+  @@index([returnedAt, assignedAt])
   @@index([userId, returnedAt])
   @@index([departmentId, returnedAt])
+  @@index([repairRecordId, returnedAt])
   @@index([linkedTicketId])
   @@index([returnTicketId])
   @@map("asset_assignments")
@@ -1171,7 +1178,10 @@ model RepairRecord {
   scotSeals        ScotWarrantySeal[]
 
   @@index([assetId, status])
+  @@index([assetId, createdAt])
+  @@index([linkedTicketId, createdAt])
   @@index([status])
+  @@index([createdAt])
   @@map("repair_records")
 }
 
@@ -1208,6 +1218,7 @@ model ProcurementRequest {
   @@index([status])
   @@index([category, status])
   @@index([requestedById])
+  @@index([linkedTicketId, createdAt])
   @@map("procurement_requests")
 }
 
@@ -1267,6 +1278,8 @@ model AssetMovement {
 
   @@index([assetId, createdAt])
   @@index([type, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
   @@map("asset_movements")
 }
 
@@ -1526,6 +1539,7 @@ model Booking {
   @@index([userId, status])
   @@index([type, status, startDateTime])
   @@index([classroomId, startDateTime])
+  @@index([classroomId, status, startDateTime, endDateTime])
   @@index([facilityTypeId, startDateTime])
   @@index([linkedClassroomBookingId])
   @@index([departmentId])
@@ -1701,7 +1715,6 @@ model DailyActivity {
   updatedAt      DateTime @updatedAt
 
   @@unique([userId, day])
-  @@index([userId, day])
   @@map("daily_activities")
 }
 
@@ -1921,6 +1934,8 @@ model ResignationHandoverItem {
 
   @@unique([resignationId, assignmentId])
   @@index([resignationId, category])
+  @@index([resignationId, assetCode])
+  @@index([assetId])
   @@map("resignation_handover_items")
 }
 
@@ -1982,7 +1997,9 @@ model CampusCalendarEvent {
   updatedAt            DateTime                 @updatedAt
 
   @@index([userId, startAt])
+  @@index([userId, cancelledAt, startAt])
   @@index([resignationId])
   @@index([meetingId])
+  @@index([bookingId])
   @@map("campus_calendar_events")
 }

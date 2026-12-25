@@ -7,12 +7,15 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import { InternalWriteGuard } from '../common/guards/internal-access.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateDesignationDto } from './dto/create-designation.dto';
 
 @Controller('designations')
+@UseGuards(InternalWriteGuard)
 export class DesignationsController {
   constructor(private readonly prisma: PrismaService) {}
 

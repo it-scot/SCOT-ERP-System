@@ -237,7 +237,7 @@ export function AssetRegister({
         <select
           value={status}
           onChange={(event) => setStatus(event.target.value)}
-          className="h-9 rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+          className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring sm:w-auto"
           aria-label="Filter by status"
         >
           <option value="ALL">All statuses</option>
@@ -250,7 +250,7 @@ export function AssetRegister({
         <select
           value={type}
           onChange={(event) => setType(event.target.value)}
-          className="h-9 rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+          className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring sm:w-auto"
           aria-label="Filter by type"
         >
           <option value="ALL">All types</option>
@@ -264,7 +264,7 @@ export function AssetRegister({
           value={departmentId}
           onChange={(event) => setDepartmentId(event.target.value)}
           disabled={departmentsQuery.isLoading}
-          className="h-9 max-w-[200px] rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+          className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 sm:w-auto sm:max-w-[200px]"
           aria-label="Filter by department"
         >
           <option value="ALL">All Departments</option>
@@ -422,15 +422,17 @@ export function AssetRegister({
                   className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md hover:bg-muted/50 dark:border-border dark:bg-card/90"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-mono text-xs text-slate-500">{row.assetCode}</p>
-                      <p className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">{row.name}</p>
-                      <p className="mt-1 font-sans text-xs text-slate-500">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-xs text-slate-500">{row.assetCode}</p>
+                      <p className="mt-1 truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">{row.name}</p>
+                      <p className="mt-1 break-words font-sans text-xs text-slate-500">
                         {row.type} · {currentDepartmentLabel(row)}
                         {assignee ? ` · ${assignmentLabel(assignee)}` : ""}
                       </p>
                     </div>
-                    <AssetStatusBadge status={row.status} />
+                    <span className="shrink-0">
+                      <AssetStatusBadge status={row.status} />
+                    </span>
                   </div>
                 </motion.button>
               );

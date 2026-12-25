@@ -747,7 +747,7 @@ export function RecruitmentWorkspace() {
                       setPage(1);
                     }}
                   >
-                    <SelectTrigger className="h-9 w-44 text-xs">
+                    <SelectTrigger className="h-9 w-full text-xs sm:w-44">
                       <SelectValue placeholder="Department" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1269,9 +1269,9 @@ export function RecruitmentWorkspace() {
                     </span>
                   )}
                   {selected.scotEmail && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-mono text-xs font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
-                      <Mail className="size-3.5" />
-                      {selected.scotEmail}
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-mono text-xs font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+                      <Mail className="size-3.5 shrink-0" />
+                      <span className="truncate">{selected.scotEmail}</span>
                     </span>
                   )}
                 </div>
@@ -1279,7 +1279,7 @@ export function RecruitmentWorkspace() {
                 {isHr &&
                   selected.status !== "ENROLLED" &&
                   selected.status !== "CANCELLED" && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {editingJoiningDate ? (
                         <>
                           <Input
@@ -1856,9 +1856,9 @@ export function RecruitmentWorkspace() {
                       {selected.documents.map((doc) => (
                         <li
                           key={doc.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2 dark:border-border"
+                          className="flex flex-col gap-2 rounded-xl border border-slate-200/80 px-3 py-2 sm:flex-row sm:items-center sm:justify-between dark:border-border"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">
                               {DOCUMENT_KIND_LABELS[doc.kind]}
                             </p>
@@ -1930,11 +1930,11 @@ export function RecruitmentWorkspace() {
                           key={hold.id}
                           className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2 dark:border-border"
                         >
-                          <div>
-                            <p className="text-sm font-medium">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">
                               {hold.asset.assetCode} · {hold.asset.name}
                             </p>
-                            <p className="text-xs text-slate-500">
+                            <p className="truncate text-xs text-slate-500">
                               {hold.asset.category === "IT" ? "IT" : "Admin"} ·
                               Held by {formatStaffCardName(hold.assignedBy)}
                             </p>
@@ -2957,9 +2957,9 @@ function PreparedStageSummary({
         on {new Date(readyAt).toLocaleString()}
       </p>
       {email && (
-        <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-mono text-xs font-semibold text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
-          <Mail className="size-3.5" />
-          {email}
+        <div className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-mono text-xs font-semibold text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+          <Mail className="size-3.5 shrink-0" />
+          <span className="truncate">{email}</span>
         </div>
       )}
       {items.length > 0 && (
@@ -3084,11 +3084,11 @@ function DetailField({
 }) {
   if (!value?.trim()) return null;
   return (
-    <div className={wide ? "sm:col-span-2" : undefined}>
+    <div className={cn("min-w-0", wide && "sm:col-span-2")}>
       <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
         {label}
       </p>
-      <p className="mt-0.5 text-xs font-medium text-slate-900 dark:text-slate-100">
+      <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs font-medium text-slate-900 dark:text-slate-100">
         {value}
       </p>
     </div>

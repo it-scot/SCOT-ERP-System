@@ -76,7 +76,7 @@ const KIND_LABELS: Record<ReportKind, string> = {
 };
 
 const field =
-  "h-9 rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring";
+  "h-9 w-full max-w-full rounded-lg border border-input bg-card px-3 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring sm:w-auto";
 
 const card =
   "rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90";
@@ -612,7 +612,7 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
             />
           </>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
           <button
             type="button"
             disabled={loading}

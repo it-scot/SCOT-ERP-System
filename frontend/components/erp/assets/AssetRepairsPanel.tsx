@@ -105,9 +105,9 @@ export function AssetRepairsPanel({
                 className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-all duration-300 hover:border-steel/30 hover:bg-muted/40 hover:shadow-md dark:border-border dark:bg-card/90 dark:hover:border-primary/30 dark:hover:bg-muted/30"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="font-mono text-xs text-slate-500">{repair.asset?.assetCode}</p>
-                    <h3 className="mt-1 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h3 className="mt-1 break-words font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {repair.faultDescription}
                     </h3>
                     <p className="mt-1 font-sans text-xs text-slate-500">

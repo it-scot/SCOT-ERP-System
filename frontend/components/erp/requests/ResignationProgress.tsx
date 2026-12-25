@@ -20,7 +20,6 @@ import {
   type ResignationRecord,
 } from "@/lib/staff-requests";
 import { formatStaffCardName } from "@/lib/users";
-import { modalSheetFooterClass } from "@/lib/modal-sheet";
 
 export function ResignationProgress({
   row,
@@ -101,7 +100,7 @@ export function ResignationProgress({
       ) : null}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Withdraw resignation</DialogTitle>
             <DialogDescription>
@@ -117,7 +116,7 @@ export function ResignationProgress({
               rows={4}
             />
           </div>
-          <DialogFooter className={modalSheetFooterClass}>
+          <DialogFooter>
             <WriteButton
               pending={withdraw.isPending}
               className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto sm:rounded-lg"

@@ -50,7 +50,6 @@ import {
 } from "@/hooks/use-staff-requests";
 import { downloadAssetDocumentPdf } from "@/lib/asset-document-pdf";
 import { ASSET_CONDITION_LABELS, type AssetCondition } from "@/lib/assets";
-import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import {
   RESIGNATION_STATUS_LABELS,
   type HandoverConfirmItemPayload,
@@ -359,7 +358,7 @@ export function OffboardingPanel() {
                 setPage(1);
               }}
             >
-              <SelectTrigger className="h-9 w-44 text-xs">
+              <SelectTrigger className="h-9 w-full text-xs sm:w-44">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -380,7 +379,7 @@ export function OffboardingPanel() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="h-9 w-44 text-xs">
+                <SelectTrigger className="h-9 w-full text-xs sm:w-44">
                   <SelectValue placeholder="Department" />
                 </SelectTrigger>
                 <SelectContent>
@@ -598,8 +597,8 @@ export function OffboardingPanel() {
                     className="cursor-pointer rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {formatStaffCardName(row.user)}
                         </p>
                         <p className="text-[11px] text-slate-500">
@@ -607,7 +606,7 @@ export function OffboardingPanel() {
                         </p>
                       </div>
                       {info.needsMyAction && (
-                        <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                        <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
                           Urgent
                         </span>
                       )}
@@ -1036,7 +1035,7 @@ export function OffboardingPanel() {
                                     },
                                   }))
                                 }
-                                className="ml-auto h-7 rounded-lg border border-input bg-card px-2 text-xs outline-none"
+                                className="h-8 rounded-lg border border-input bg-card px-2 text-xs outline-none sm:ml-auto"
                                 aria-label={`Return condition for ${item.asset.assetCode}`}
                               >
                                 <option value="EXCELLENT">Excellent</option>
@@ -1081,7 +1080,7 @@ export function OffboardingPanel() {
             </div>
           )}
 
-          <DialogFooter className={modalSheetFooterClass}>
+          <DialogFooter>
             {handoverTarget?.readOnly ? (
               <button
                 type="button"

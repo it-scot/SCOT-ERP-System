@@ -8,6 +8,9 @@ type PgPoolConfig = {
   idleTimeoutMillis?: number;
   connectionTimeoutMillis?: number;
   statement_timeout?: number;
+  query_timeout?: number;
+  keepAlive?: boolean;
+  keepAliveInitialDelayMillis?: number;
   ssl?: {
     rejectUnauthorized: boolean;
     ca?: string;
@@ -25,6 +28,9 @@ const POOL_LIMITS = {
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 15_000,
   statement_timeout: 15_000,
+  query_timeout: 20_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
 } as const;
 
 type ParsedDatabaseUrl = {

@@ -65,8 +65,10 @@ export type ScotTonerTransactionRow = {
 };
 
 const DEFAULT_ASSETS_DB = 'scot-assets';
-const RETRY_COOLDOWN_MS = 60_000;
+const CONNECT_COOLDOWN_MS = 60_000;
+const QUERY_COOLDOWN_MS = 15_000;
 const CACHE_TTL_MS = 300_000;
+const TONER_CACHE_TTL_MS = 90_000;
 const CACHE_MAX = 150;
 
 function normalizeEmpNo(value: string | null | undefined): string {
@@ -126,9 +128,40 @@ export class ScotAssetsDbService implements OnModuleDestroy {
     string,
     { expires: number; rows: ScotAssetsEmployeeAssetRow[] }
   >();
+  private historyCache = new Map<
+    string,
+    { expires: number; rows: ScotAssetsHistoryRow[] }
+  >();
+  private tonerCache: {
+    expires: number;
+    data: {
+      available: boolean;
+      stock: ScotTonerStockRow[];
+      transactions: ScotTonerTransactionRow[];
+    };
+  } | null = null;
 
   constructor() {
     this.initPool();
+  }
+
+  private attachPoolErrorHandler(pool: Pool) {
+    pool.on('error', (err) => {
+      this.logger.warn(
+        `SCOT Assets DB idle pool error (will retry): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      this.unavailableUntil = Date.now() + QUERY_COOLDOWN_MS;
+    });
+  }
+
+  private recordFailure(err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isConnError =
+      /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|password authentication|no pg_hba/i.test(
+        msg,
+      );
+    this.unavailableUntil =
+      Date.now() + (isConnError ? CONNECT_COOLDOWN_MS : QUERY_COOLDOWN_MS);
   }
 
   private initPool() {
@@ -143,7 +176,10 @@ export class ScotAssetsDbService implements OnModuleDestroy {
           max: 5,
           connectionTimeoutMillis: 4000,
           idleTimeoutMillis: 30_000,
+          statement_timeout: 6_000,
+          query_timeout: 8_000,
         });
+        this.attachPoolErrorHandler(this.pool);
         this.logger.log('SCOT Assets DB configured via ASSETS_DATABASE_URL');
         return;
       } catch (err) {
@@ -168,7 +204,10 @@ export class ScotAssetsDbService implements OnModuleDestroy {
         max: 5,
         connectionTimeoutMillis: 4000,
         idleTimeoutMillis: 30_000,
+        statement_timeout: 6_000,
+        query_timeout: 8_000,
       });
+      this.attachPoolErrorHandler(this.pool);
       this.logger.log(
         `SCOT Assets DB configured on same server (database=${dbName})`,
       );
@@ -250,7 +289,8 @@ export class ScotAssetsDbService implements OnModuleDestroy {
                  UPPER(TRIM(e.emp_no)) = $2
                  OR COALESCE(NULLIF(LTRIM(UPPER(TRIM(e.emp_no)), '0'), ''), '0') = $2
                ))
-         ORDER BY a.category ASC, a.type ASC, a.code ASC`,
+         ORDER BY a.category ASC, a.type ASC, a.code ASC
+         LIMIT 200`,
         [email, empNo],
       );
 
@@ -285,7 +325,7 @@ export class ScotAssetsDbService implements OnModuleDestroy {
       this.logger.warn(
         `Failed to query scot-assets for employee (${email || empNo}): ${err instanceof Error ? err.message : String(err)}`,
       );
-      this.unavailableUntil = Date.now() + RETRY_COOLDOWN_MS;
+      this.recordFailure(err);
       return { available: false, rows: [] };
     }
   }
@@ -296,6 +336,12 @@ export class ScotAssetsDbService implements OnModuleDestroy {
     if (!this.pool || Date.now() < this.unavailableUntil) return [];
     const code = assetCode.trim();
     if (!code) return [];
+
+    const cacheKey = code.toUpperCase();
+    const cached = this.historyCache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) {
+      return cached.rows;
+    }
 
     try {
       const result = await this.pool.query<{
@@ -324,7 +370,7 @@ export class ScotAssetsDbService implements OnModuleDestroy {
         [code],
       );
 
-      return result.rows.map((r) => ({
+      const rows = result.rows.map((r) => ({
         id: r.id,
         eventDate: toIsoDate(r.event_date),
         createdAt: toIsoDate(r.created_at) ?? toIsoDate(r.event_date),
@@ -333,11 +379,13 @@ export class ScotAssetsDbService implements OnModuleDestroy {
         department: r.department?.trim() || null,
         note: r.note?.trim() || null,
       }));
+      this.rememberHistory(cacheKey, rows);
+      return rows;
     } catch (err) {
       this.logger.warn(
         `Failed to query scot-assets history for ${code}: ${err instanceof Error ? err.message : String(err)}`,
       );
-      this.unavailableUntil = Date.now() + RETRY_COOLDOWN_MS;
+      this.recordFailure(err);
       return [];
     }
   }
@@ -349,6 +397,9 @@ export class ScotAssetsDbService implements OnModuleDestroy {
   }> {
     if (!this.pool || Date.now() < this.unavailableUntil) {
       return { available: false, stock: [], transactions: [] };
+    }
+    if (this.tonerCache && this.tonerCache.expires > Date.now()) {
+      return this.tonerCache.data;
     }
 
     try {
@@ -365,7 +416,10 @@ export class ScotAssetsDbService implements OnModuleDestroy {
           notes: string | null;
           updated_at: Date | string | null;
         }>(
-          `SELECT * FROM toner_stock ORDER BY printer_brand ASC, printer_model ASC, color ASC`,
+          `SELECT id, printer_brand, printer_model, toner_model, color, quantity, min_stock, storage_location, notes, updated_at
+           FROM toner_stock
+           ORDER BY printer_brand ASC, printer_model ASC, color ASC
+           LIMIT 500`,
         ),
         this.pool.query<{
           id: string;
@@ -385,13 +439,14 @@ export class ScotAssetsDbService implements OnModuleDestroy {
           created_at: Date | string | null;
           note: string | null;
         }>(
-          `SELECT * FROM toner_transactions
+          `SELECT id, toner_id, printer_code, printer_name, printer_model, toner_model, color, tx_type, quantity, resulting_stock, department, recipient_name, performed_by, tx_date, created_at, note
+           FROM toner_transactions
            ORDER BY COALESCE(created_at, tx_date::timestamptz) DESC
            LIMIT 100`,
         ),
       ]);
 
-      return {
+      const payload = {
         available: true,
         stock: stockRes.rows.map((r) => ({
           id: r.id,
@@ -424,20 +479,38 @@ export class ScotAssetsDbService implements OnModuleDestroy {
           note: r.note,
         })),
       };
+      this.tonerCache = {
+        expires: Date.now() + TONER_CACHE_TTL_MS,
+        data: payload,
+      };
+      return payload;
     } catch (err) {
       this.logger.warn(
         `Failed to query scot-assets toner inventory: ${err instanceof Error ? err.message : String(err)}`,
       );
-      this.unavailableUntil = Date.now() + RETRY_COOLDOWN_MS;
+      this.recordFailure(err);
       return { available: false, stock: [], transactions: [] };
     }
   }
 
   async onModuleDestroy() {
     this.employeeCache.clear();
+    this.historyCache.clear();
+    this.tonerCache = null;
     if (this.pool) {
       await this.pool.end().catch(() => undefined);
     }
+  }
+
+  private rememberHistory(key: string, rows: ScotAssetsHistoryRow[]) {
+    if (this.historyCache.size >= CACHE_MAX) {
+      const oldest = this.historyCache.keys().next().value;
+      if (oldest) this.historyCache.delete(oldest);
+    }
+    this.historyCache.set(key, {
+      expires: Date.now() + CACHE_TTL_MS,
+      rows,
+    });
   }
 
   private rememberEmployee(key: string, rows: ScotAssetsEmployeeAssetRow[]) {

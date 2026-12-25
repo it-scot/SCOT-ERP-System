@@ -222,9 +222,9 @@ export class StaffRequestsService {
     return created;
   }
 
-  async listStaffRequests(actorUserId: string, actorRole?: Role) {
+  async listStaffRequests(actorUserId: string) {
     const actor = await this.requireActor(actorUserId);
-    if (actor.role !== Role.HR && actorRole !== Role.HR) {
+    if (actor.role !== Role.HR) {
       throw new ForbiddenException('Only HR can review staff letter requests');
     }
     const rows = await this.prisma.staffRequest.findMany({
@@ -269,7 +269,7 @@ export class StaffRequestsService {
       }),
       this.settings.get(),
     ]);
-    if (actor.role !== Role.HR && dto.actorRole !== Role.HR) {
+    if (actor.role !== Role.HR) {
       throw new ForbiddenException('Only HR can upload request documents');
     }
     if (!request) throw new NotFoundException('Request not found');
@@ -324,16 +324,10 @@ export class StaffRequestsService {
     return created;
   }
 
-  async listStaffRequestFiles(
-    actorUserId: string,
-    actorRole: Role | undefined,
-    userId?: string,
-  ) {
+  async listStaffRequestFiles(actorUserId: string, userId?: string) {
     const actor = await this.requireActor(actorUserId);
     const targetUserId = userId?.trim() || actorUserId;
-    const role = actorRole ?? actor.role;
     const canViewAll =
-      role === Role.HR ||
       actor.role === Role.HR ||
       (actor.role === Role.DI &&
         actor.email?.trim().toLowerCase() === 'it@scot.lk');
@@ -361,7 +355,7 @@ export class StaffRequestsService {
     });
   }
 
-  async getStaffRequestFile(id: string, actorUserId: string, actorRole?: Role) {
+  async getStaffRequestFile(id: string, actorUserId: string) {
     const actor = await this.requireActor(actorUserId);
     const file = await this.prisma.staffRequestDocument.findUnique({
       where: { id },
@@ -373,9 +367,7 @@ export class StaffRequestsService {
       },
     });
     if (!file) throw new NotFoundException('Document not found');
-    const role = actorRole ?? actor.role;
     const canViewAll =
-      role === Role.HR ||
       actor.role === Role.HR ||
       (actor.role === Role.DI &&
         actor.email?.trim().toLowerCase() === 'it@scot.lk');
@@ -1490,6 +1482,32 @@ export class StaffRequestsService {
     const notReturnedItems = dto.items.filter((item) => !item.returned);
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM "resignation_requests" WHERE id = ${id} FOR UPDATE`;
+      }
+      const locked = await tx.resignationRequest.findUnique({
+        where: { id },
+        select: {
+          adminHandoverStatus: true,
+          itHandoverStatus: true,
+        },
+      });
+      if (!locked) throw new NotFoundException('Resignation not found');
+      if (
+        category === AssetCategory.NON_IT &&
+        locked.adminHandoverStatus === HandoverStageStatus.COMPLETED
+      ) {
+        throw new ConflictException(
+          'Administration handover is already completed',
+        );
+      }
+      if (
+        category === AssetCategory.IT &&
+        locked.itHandoverStatus === HandoverStageStatus.COMPLETED
+      ) {
+        throw new ConflictException('IT handover is already completed');
+      }
+
       const confirmedAt = new Date();
       if (dto.items.length > 0) {
         await tx.resignationHandoverItem.createMany({
@@ -1516,8 +1534,8 @@ export class StaffRequestsService {
           skipDuplicates: true,
         });
 
-        const returnedAssignments = returnedItems.map(
-          (item) => byId.get(item.assignmentId)!,
+        const returnedAssignments = returnedItems.map((item) =>
+          byId.get(item.assignmentId)!,
         );
         if (returnedAssignments.length > 0) {
           await tx.assetAssignment.updateMany({
@@ -1547,7 +1565,8 @@ export class StaffRequestsService {
           >();
           for (const item of returnedItems) {
             const asg = byId.get(item.assignmentId)!;
-            if (item.condition) conditionByAssetId.set(asg.assetId, item.condition);
+            if (item.condition)
+              conditionByAssetId.set(asg.assetId, item.condition);
           }
 
           const groups = new Map<

@@ -59,7 +59,7 @@ export function SealSearchDialog({
       <AnimatePresence>
         {open && (
           <motion.div
-            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+            className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -71,7 +71,7 @@ export function SealSearchDialog({
             initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.98, y: 16, opacity: 0 }}
-            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl dark:border-border"
+            className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-lg sm:rounded-2xl dark:border-border"
             onClick={(event) => event.stopPropagation()}
           >
             <MobileSheetHandle />

@@ -177,7 +177,7 @@ export function WorkLogWorkspace() {
 
       {pendingDelete && actorUserId && (
         <ModalPortal>
-          <div className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70">
+          <div className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70">
           <div className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:rounded-2xl">
             <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden>
               <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />

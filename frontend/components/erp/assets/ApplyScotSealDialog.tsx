@@ -77,7 +77,7 @@ export function ApplyScotSealDialog({
       <AnimatePresence>
         {open && repair && (
           <motion.div
-            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+            className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -88,14 +88,14 @@ export function ApplyScotSealDialog({
             initial={{ scale: 0.98, y: 28, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.98, y: 16, opacity: 0 }}
-            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl dark:border-border"
+            className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl dark:border-border"
             onClick={(event) => event.stopPropagation()}
           >
             <MobileSheetHandle />
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200/80 px-4 py-3 sm:px-5 sm:py-4 dark:border-border">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="size-4 text-steel dark:text-gold" />
+                  <ShieldCheck className="size-4 shrink-0 text-steel dark:text-gold" />
                   <h2
                     id="apply-seal-title"
                     className="font-sans text-base font-bold tracking-tight text-slate-900 dark:text-slate-100"
@@ -111,14 +111,14 @@ export function ApplyScotSealDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="grid size-8 place-items-center rounded-md hover:bg-muted cursor-pointer"
+                className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-muted cursor-pointer"
                 aria-label="Close"
               >
                 <X className="size-4" />
               </button>
             </div>
 
-            <div className="space-y-3 px-5 py-4">
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Seal number</span>
                 <input

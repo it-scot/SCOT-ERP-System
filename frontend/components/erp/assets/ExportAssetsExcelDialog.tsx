@@ -102,7 +102,7 @@ export function ExportAssetsExcelDialog({
       <AnimatePresence>
         {open && (
           <motion.div
-            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+            className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -114,15 +114,15 @@ export function ExportAssetsExcelDialog({
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.98, y: 16, opacity: 0 }}
               transition={{ type: "spring", stiffness: 360, damping: 30 }}
-              className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:rounded-2xl dark:border-border"
+              className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200/80 bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl dark:border-border"
             >
               <MobileSheetHandle />
-              <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-border">
-                <div className="flex items-start gap-2.5">
+              <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200/80 px-4 py-3.5 sm:px-5 sm:py-4 dark:border-border">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                   <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                     <FileSpreadsheet className="size-4" />
                   </span>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <h2
                       id="export-assets-excel-title"
                       className="font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100"
@@ -137,14 +137,14 @@ export function ExportAssetsExcelDialog({
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="grid size-8 place-items-center rounded-md hover:bg-muted cursor-pointer"
+                  className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-muted cursor-pointer"
                   aria-label="Close"
                 >
                   <X className="size-4" />
                 </button>
               </div>
 
-              <div className="space-y-4 p-5">
+              <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
                 <label className="block space-y-1.5">
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Select Asset Type
@@ -183,7 +183,7 @@ export function ExportAssetsExcelDialog({
                 </p>
               </div>
 
-              <div className="flex flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-5 py-3 sm:flex-row sm:justify-end dark:border-border">
+              <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-5 sm:pb-3 dark:border-border [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
                 <button
                   type="button"
                   onClick={handleClose}

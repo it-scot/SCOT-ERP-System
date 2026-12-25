@@ -201,6 +201,8 @@ const assetSelect = {
 
 @Injectable()
 export class AssetsService {
+  private readonly syncedTypeCategories = new Set<AssetCategory>();
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly scotAssetsDb?: ScotAssetsDbService,
@@ -210,7 +212,10 @@ export class AssetsService {
     const category = query.category;
     const includeInactive = Boolean(query.includeInactive);
 
-    await this.syncOrphanCustomTypes(category);
+    if (!this.syncedTypeCategories.has(category)) {
+      await this.syncOrphanCustomTypes(category);
+      this.syncedTypeCategories.add(category);
+    }
 
     const [customRows, assetCounts] = await Promise.all([
       this.prisma.assetCustomType.findMany({
@@ -576,7 +581,11 @@ export class AssetsService {
     const synced = await this.withConsistentAssignmentStatuses(rows);
 
     // Only query sibling scot-assets when the employee has no synced rows yet in scot-database.
-    if (query.userId && synced.length === 0 && this.scotAssetsDb?.isConfigured()) {
+    if (
+      query.userId &&
+      synced.length === 0 &&
+      this.scotAssetsDb?.isConfigured()
+    ) {
       return this.mergeScotAssetsForEmployee(synced, query);
     }
     return synced;
@@ -1076,8 +1085,40 @@ export class AssetsService {
     const nextCondition =
       dto.condition ?? (await this.defaultAssignCondition(assetId));
 
-    const [assignment] = await this.prisma.$transaction([
-      this.prisma.assetAssignment.create({
+    const assignment = await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM "assets" WHERE id = ${assetId} FOR UPDATE`;
+      }
+
+      const lockedAsset = await tx.asset.findUnique({
+        where: { id: assetId },
+        select: { status: true, assetCode: true },
+      });
+      if (!lockedAsset || lockedAsset.status === AssetStatus.RETIRED) {
+        throw new BadRequestException('Retired assets cannot be assigned');
+      }
+
+      const activeNow = await tx.assetAssignment.findFirst({
+        where: { assetId, returnedAt: null },
+        select: { id: true },
+      });
+      if (activeNow) {
+        throw new BadRequestException(
+          'This asset already has an active assignment. Return it first.',
+        );
+      }
+
+      const holdNow = await tx.onboardingAssetHold.findFirst({
+        where: { assetId, releasedAt: null, convertedAt: null },
+        select: { id: true },
+      });
+      if (holdNow) {
+        throw new BadRequestException(
+          'This asset is held for an upcoming employee. Release that hold first.',
+        );
+      }
+
+      const created = await tx.assetAssignment.create({
         data: {
           assetId,
           userId,
@@ -1089,40 +1130,45 @@ export class AssetsService {
           notes: dto.notes?.trim() || null,
         },
         select: assignmentSelect,
-      }),
-      this.prisma.asset.update({
+      });
+
+      await tx.asset.update({
         where: { id: assetId },
         data: {
           status: AssetStatus.ASSIGNED,
           currentDepartmentId: nextDepartmentId,
           condition: nextCondition,
         },
-      }),
-    ]);
+      });
 
-    const targetLabel = assignment.department?.name
-      ? `department ${assignment.department.name}`
-      : assignment.user
-        ? formatPersonName(assignment.user)
-        : 'staff';
-    const ticketSuffix = linkedTicket ? ` (${linkedTicket.ticketNo})` : '';
+      const targetLabel = created.department?.name
+        ? `department ${created.department.name}`
+        : created.user
+          ? formatPersonName(created.user)
+          : 'staff';
+      const ticketSuffix = linkedTicket ? ` (${linkedTicket.ticketNo})` : '';
 
-    await this.recordMovement({
-      assetId,
-      type: AssetMovementType.ASSIGNED,
-      description: dto.isTemporary
-        ? `Temporary assignment of ${asset.assetCode}${ticketSuffix}`
-        : `Assigned ${asset.assetCode} to ${targetLabel}${ticketSuffix}`,
-      actorId: dto.actorUserId,
-      metadata: {
-        userId,
-        departmentId,
-        isTemporary: dto.isTemporary ?? false,
-        repairRecordId: dto.repairRecordId || null,
-        linkedTicketId: linkedTicket?.id ?? null,
-        linkedTicketNo: linkedTicket?.ticketNo ?? null,
-        condition: nextCondition,
-      },
+      await tx.assetMovement.create({
+        data: {
+          assetId,
+          type: AssetMovementType.ASSIGNED,
+          description: dto.isTemporary
+            ? `Temporary assignment of ${asset.assetCode}${ticketSuffix}`
+            : `Assigned ${asset.assetCode} to ${targetLabel}${ticketSuffix}`,
+          actorId: dto.actorUserId,
+          metadata: {
+            userId,
+            departmentId,
+            isTemporary: dto.isTemporary ?? false,
+            repairRecordId: dto.repairRecordId || null,
+            linkedTicketId: linkedTicket?.id ?? null,
+            linkedTicketNo: linkedTicket?.ticketNo ?? null,
+            condition: nextCondition,
+          },
+        },
+      });
+
+      return created;
     });
 
     return assignment;

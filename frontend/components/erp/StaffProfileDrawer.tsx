@@ -212,8 +212,8 @@ export function StaffProfileDrawer({
               </Section>
 
               <Section icon={CalendarDays} title="Work schedule">
-                <div className="overflow-hidden rounded-xl border border-slate-200/80 dark:border-border">
-                  <table className="w-full font-sans text-sm text-slate-700 dark:text-slate-300">
+                <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-border">
+                  <table className="w-full min-w-[280px] font-sans text-sm text-slate-700 dark:text-slate-300">
                     <thead className="bg-muted/60 text-left text-[11px] tracking-wider text-slate-500 uppercase dark:text-slate-400">
                       <tr>
                         <th className="px-3 py-2 font-medium">Day</th>
@@ -276,7 +276,7 @@ export function StaffProfileDrawer({
                   {detail && <ExtendedEmployeeDetails user={detail} variant="drawer" />}
 
                   <Section icon={Building2} title="Leave summary">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
                       <LeaveCard
                         label="Annual leave"
                         used={annual?.used ?? 0}
@@ -374,7 +374,7 @@ export function StaffProfileDrawer({
           )}
         </div>
 
-        <div className="shrink-0 space-y-2 border-t border-border bg-white p-4 dark:bg-card">
+        <div className="shrink-0 space-y-2 border-t border-border bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] dark:bg-card">
           {deleted && !canReactivate && (
             <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-center font-sans text-xs text-slate-500 dark:border-border dark:bg-muted/40 dark:text-slate-400">
               Deleted staff are view-only.
@@ -730,11 +730,11 @@ function Field({
   wide?: boolean;
 }) {
   return (
-    <div className={wide ? "sm:col-span-2" : undefined}>
+    <div className={cn("min-w-0", wide && "sm:col-span-2")}>
       <div className="font-sans text-[11px] tracking-wide text-slate-500 uppercase dark:text-slate-400">
         {label}
       </div>
-      <div className="mt-0.5 font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+      <div className="mt-0.5 break-words [overflow-wrap:anywhere] font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
         {value}
       </div>
     </div>

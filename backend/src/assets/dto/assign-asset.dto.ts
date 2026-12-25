@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -27,7 +27,11 @@ export class AssignAssetDto {
   departmentId?: string;
 
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ value }) =>
+    value === undefined || value === ''
+      ? undefined
+      : value === true || value === 'true' || value === '1',
+  )
   @IsBoolean()
   isTemporary?: boolean;
 

@@ -266,6 +266,17 @@ export class AssetDocumentsService {
     const conditionsMap = asConditionsMap(document.conditions);
 
     const confirmed = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.assetDocument.updateMany({
+        where: { id, status: AssetDocumentStatus.DRAFT },
+        data: {
+          status: AssetDocumentStatus.CONFIRMED,
+          confirmedAt: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('This document is already confirmed');
+      }
+
       if (document.type === AssetDocumentType.HANDOVER) {
         await this.assignBatch(tx, {
           assetIds,
@@ -299,12 +310,8 @@ export class AssetDocumentsService {
         });
       }
 
-      return tx.assetDocument.update({
+      return tx.assetDocument.findUniqueOrThrow({
         where: { id },
-        data: {
-          status: AssetDocumentStatus.CONFIRMED,
-          confirmedAt: new Date(),
-        },
         select: documentSelect,
       });
     });
@@ -561,7 +568,9 @@ export class AssetDocumentsService {
       where: { id: { in: open.map((row) => row.id) }, returnedAt: null },
       data: {
         returnedAt: now,
-        ...(input.linkedTicketId ? { returnTicketId: input.linkedTicketId } : {}),
+        ...(input.linkedTicketId
+          ? { returnTicketId: input.linkedTicketId }
+          : {}),
         ...(trimmedNotes ? { notes: trimmedNotes } : {}),
       },
     });

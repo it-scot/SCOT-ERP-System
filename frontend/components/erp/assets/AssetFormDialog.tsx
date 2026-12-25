@@ -298,7 +298,7 @@ export function AssetFormDialog({
       <AnimatePresence>
         {open && (
           <motion.div
-            className="fixed inset-0 z-[100] grid place-items-end bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+            className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -311,11 +311,11 @@ export function AssetFormDialog({
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.98, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
+            className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-2xl sm:rounded-2xl"
           >
             <MobileSheetHandle />
-            <div className="flex shrink-0 items-center justify-between border-b px-6 py-4">
-              <div>
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="min-w-0 flex-1">
                 <h2 id="asset-form-title" className="font-sans font-bold tracking-tight text-slate-900 dark:text-slate-100">
                   {asset ? `Edit ${noun} asset` : `Add ${noun} asset`}
                 </h2>
@@ -325,11 +325,12 @@ export function AssetFormDialog({
                     : "Admin & Logistics register only. IT hardware stays with Digital Infrastructure."}
                 </p>
               </div>
-              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-muted" aria-label="Close">
+              <button type="button" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-muted" aria-label="Close">
                 <X className="size-4" />
               </button>
             </div>
-            <div className="grid gap-4 p-6 sm:grid-cols-2">
+            <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+              <div className="grid gap-4 sm:grid-cols-2">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">Type</span>
                 <select
@@ -589,8 +590,9 @@ export function AssetFormDialog({
                   className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
+              </div>
             </div>
-            <div className="flex flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:gap-2 sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
+            <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-700 sm:flex-row sm:justify-end sm:gap-2 sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
               <button type="button" onClick={onClose} className="btn-outline h-9 rounded-lg px-4 text-sm cursor-pointer">
                 Cancel
               </button>

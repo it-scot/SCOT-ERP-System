@@ -72,7 +72,7 @@ export function SearchableTicketSelect({
                   setOpen(false);
                 }}
               >
-                <Check className={cn("mr-2 size-4", value ? "opacity-0" : "opacity-100")} />
+                <Check className={cn("mr-2 size-4 shrink-0", value ? "opacity-0" : "opacity-100")} />
                 None
               </CommandItem>
               {activeTickets.map((ticket) => (
@@ -86,11 +86,11 @@ export function SearchableTicketSelect({
                 >
                   <Check
                     className={cn(
-                      "mr-2 size-4",
+                      "mr-2 size-4 shrink-0",
                       value === ticket.id ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">
                       {ticket.ticketNo} · {ticket.title}
                     </span>

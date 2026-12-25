@@ -16,6 +16,8 @@ services:
       NODE_ENV: production
       PORT: 3001
       DATABASE_URL: ${DATABASE_URL}
+      DATABASE_SSL_CA: ${DATABASE_SSL_CA:-}
+      DB_POOL_MAX: ${DB_POOL_MAX:-20}
       ATTENDANCE_DB_NAME: ${ATTENDANCE_DB_NAME:-biosecurity-boot}
       ATTENDANCE_DATABASE_URL: ${ATTENDANCE_DATABASE_URL:-}
       ASSETS_DB_NAME: ${ASSETS_DB_NAME:-scot-assets}

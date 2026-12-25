@@ -7,6 +7,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { EmploymentStatus } from '@prisma/client';
 import { Server, Socket } from 'socket.io';
 import { verifySharedSecretHeader } from '../common/guards/internal-access.guard';
 import { getEnv } from '../config/env';
@@ -70,9 +71,14 @@ export class NotificationsGateway implements OnGatewayConnection {
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
-    if (!user) {
+    if (
+      !user ||
+      user.status === EmploymentStatus.RESIGNED ||
+      user.status === EmploymentStatus.TERMINATED ||
+      user.status === EmploymentStatus.DISMISSED
+    ) {
       return { ok: false, error: 'Unauthorized' };
     }
 
@@ -106,6 +112,19 @@ export class NotificationsGateway implements OnGatewayConnection {
   }
 
   handleConnection(client: Socket) {
+    const auth = (client.handshake.auth ?? {}) as Record<string, unknown>;
+    const providedSecret =
+      typeof auth.apiSecret === 'string'
+        ? auth.apiSecret
+        : typeof client.handshake.headers['x-api-secret'] === 'string'
+          ? client.handshake.headers['x-api-secret']
+          : undefined;
+    try {
+      verifySharedSecretHeader(providedSecret);
+    } catch {
+      client.disconnect(true);
+      return;
+    }
     client.on('error', (error: unknown) => {
       const message = error instanceof Error ? error.message : 'socket error';
       this.logger.warn(`Notification socket error: ${message}`);

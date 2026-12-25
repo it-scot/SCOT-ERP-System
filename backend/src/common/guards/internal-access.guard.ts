@@ -32,7 +32,11 @@ const PRIVILEGED_ROLES = new Set<string>([
   Role.DI,
   Role.ADMIN_LOGISTICS,
   Role.HOD,
+  Role.DEPUTY_HOD,
   Role.COO,
+  Role.CEO,
+  Role.CFO,
+  Role.CAO,
 ]);
 const INACTIVE_STATUSES = new Set<EmploymentStatus>([
   EmploymentStatus.RESIGNED,
@@ -136,12 +140,23 @@ export class InternalAccessGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or inactive actor');
     }
 
+    // Prevent impersonating another actor via body/query actorUserId.
+    const body = req.body as Record<string, unknown> | undefined;
+    const claimedActorId =
+      (typeof body?.actorUserId === 'string'
+        ? body.actorUserId.trim()
+        : undefined) ??
+      (typeof req.query?.actorUserId === 'string'
+        ? req.query.actorUserId.trim()
+        : undefined);
+
+    if (claimedActorId && claimedActorId !== actor.id) {
+      throw new ForbiddenException('Actor ID does not match verified account');
+    }
+
     // Prevent escalating a lower-privileged actor by spoofing actorRole in body/query.
     const claimedRole =
-      (typeof (req.body as Record<string, unknown> | undefined)?.actorRole ===
-      'string'
-        ? ((req.body as Record<string, unknown>).actorRole as string)
-        : undefined) ??
+      (typeof body?.actorRole === 'string' ? body.actorRole : undefined) ??
       (typeof req.query?.actorRole === 'string'
         ? req.query.actorRole
         : undefined);

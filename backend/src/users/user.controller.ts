@@ -169,7 +169,19 @@ export class UserController {
   }
 
   @Patch(':id/profile')
-  updateProfile(@Param('id') id: string, @Body() dto: UpdateProfileDto) {
+  updateProfile(
+    @Param('id') id: string,
+    @Body() dto: UpdateProfileDto,
+    @Req() req: RequestWithActor,
+  ) {
+    if (
+      req.actor &&
+      req.actor.id !== id &&
+      req.actor.role !== Role.HR &&
+      req.actor.role !== Role.DI
+    ) {
+      throw new ForbiddenException('You can only edit your own profile');
+    }
     return this.userService.updateProfile(id, dto);
   }
 

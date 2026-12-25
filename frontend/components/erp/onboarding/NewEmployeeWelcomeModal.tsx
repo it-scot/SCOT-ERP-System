@@ -10,6 +10,7 @@ import {
   Package,
   Sparkles,
   UserRound,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -90,8 +91,16 @@ export function NewEmployeeWelcomeModal({
         if (!next) dismiss();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto p-0 sm:max-w-xl">
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#071b3c] via-[#13326b] to-[#224c94] px-6 py-8 text-center text-white">
+      <DialogContent hideClose className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-h-[90vh] sm:max-w-xl sm:p-0">
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#071b3c] via-[#13326b] to-[#224c94] px-5 py-7 text-center text-white sm:px-6 sm:py-8">
+          <button
+            type="button"
+            onClick={dismiss}
+            aria-label="Close"
+            className="absolute top-3 right-3 z-20 grid size-9 cursor-pointer place-items-center rounded-full bg-white/15 text-white backdrop-blur-sm transition hover:bg-white/25"
+          >
+            <X className="size-4" />
+          </button>
           {!reduceMotion && (
             <>
               <motion.span
@@ -144,15 +153,15 @@ export function NewEmployeeWelcomeModal({
           </DialogDescription>
         </div>
 
-        <div className="space-y-4 p-6">
+        <div className="space-y-4 p-4 sm:p-6">
           <div className="grid gap-2.5 rounded-2xl border border-slate-200/80 bg-muted/40 p-4 text-xs sm:grid-cols-2 dark:border-border">
             <div className="flex items-start gap-2 sm:col-span-2">
               <Mail className="mt-0.5 size-4 shrink-0 text-steel dark:text-primary" />
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
                   Official SCOT Email
                 </p>
-                <p className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <p className="break-all font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {user.email}
                 </p>
               </div>

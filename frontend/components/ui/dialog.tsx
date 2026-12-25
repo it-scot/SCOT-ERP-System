@@ -16,6 +16,8 @@ const DialogPortal = DialogPrimitive.Portal;
 
 const DialogClose = DialogPrimitive.Close;
 
+const DialogNoPaddingContext = React.createContext(false);
+
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
@@ -39,7 +41,9 @@ const DialogContent = React.forwardRef<
     /** Optional overlay z-index / style when stacking dialogs. */
     overlayClassName?: string;
   }
->(({ className, children, hideClose = false, overlayClassName, ...props }, ref) => (
+>(({ className, children, hideClose = false, overlayClassName, ...props }, ref) => {
+  const noPadding = /\bp-0\b/.test(className ?? "");
+  return (
   <DialogPortal>
     <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
@@ -75,33 +79,51 @@ const DialogContent = React.forwardRef<
         event.preventDefault();
         props.onEscapeKeyDown?.(event);
       }}
-      className={cn(modalSheetContentClass, "gap-4 p-4 sm:p-6", className)}
+      className={cn(
+        modalSheetContentClass,
+        "gap-4",
+        noPadding ? "p-0 sm:p-0" : "p-4 sm:p-6",
+        className,
+      )}
       {...props}
     >
       <MobileSheetHandle />
-      {children}
+      <DialogNoPaddingContext.Provider value={noPadding}>
+        {children}
+      </DialogNoPaddingContext.Provider>
       {!hideClose && (
-        <DialogPrimitive.Close className="absolute right-3 top-3 rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground sm:right-4 sm:top-4">
+        <DialogPrimitive.Close className="absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-md opacity-70 ring-offset-background cursor-pointer transition-opacity hover:bg-muted hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground sm:right-3 sm:top-3">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
       )}
     </DialogPrimitive.Content>
   </DialogPortal>
-));
+  );
+});
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col space-y-1.5 text-left sm:text-left", className)}
+    className={cn("flex flex-col space-y-1.5 pr-8 text-left sm:text-left", className)}
     {...props}
   />
 );
 DialogHeader.displayName = "DialogHeader";
 
-const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn(modalSheetFooterClass, className)} {...props} />
-);
+const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => {
+  const noPadding = React.useContext(DialogNoPaddingContext);
+  return (
+    <div
+      className={cn(
+        modalSheetFooterClass,
+        !noPadding && "-mx-4 -mb-4 mt-2 sm:-mx-6 sm:-mb-6",
+        className,
+      )}
+      {...props}
+    />
+  );
+};
 DialogFooter.displayName = "DialogFooter";
 
 const DialogTitle = React.forwardRef<

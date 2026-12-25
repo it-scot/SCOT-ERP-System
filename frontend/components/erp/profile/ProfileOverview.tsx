@@ -174,11 +174,11 @@ function SectionTitle({
 
 function Field({ label, value, wide }: { label: string; value?: string | null; wide?: boolean }) {
   return (
-    <div className={wide ? "sm:col-span-2" : undefined}>
+    <div className={wide ? "min-w-0 sm:col-span-2" : "min-w-0"}>
       <div className="font-sans text-[11px] tracking-wide text-slate-500 uppercase dark:text-slate-400">
         {label}
       </div>
-      <div className="mt-0.5 font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+      <div className="mt-0.5 break-words [overflow-wrap:anywhere] font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
         {value || "Not provided"}
       </div>
     </div>

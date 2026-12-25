@@ -10,6 +10,10 @@ declare module 'pg' {
     max?: number;
     connectionTimeoutMillis?: number;
     idleTimeoutMillis?: number;
+    statement_timeout?: number;
+    query_timeout?: number;
+    keepAlive?: boolean;
+    keepAliveInitialDelayMillis?: number;
   }
 
   export interface QueryResult<R = Record<string, unknown>> {
@@ -19,6 +23,7 @@ declare module 'pg' {
 
   export class Pool {
     constructor(config?: PoolConfig);
+    on(event: 'error', listener: (err: Error) => void): this;
     query<R = Record<string, unknown>>(
       text: string,
       values?: unknown[],

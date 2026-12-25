@@ -746,7 +746,7 @@ export function RequestsWorkspace() {
       )}
 
       <Dialog open={Boolean(letterType)} onOpenChange={(open) => !open && setLetterType(null)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{letterType ? REQUEST_TYPE_LABELS[letterType] : "Request"}</DialogTitle>
             <DialogDescription>HR will receive this request in the campus inbox.</DialogDescription>

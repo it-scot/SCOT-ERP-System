@@ -132,7 +132,7 @@ export function MyAssetsWorkspace({
 
       {!assetsQuery.isLoading && !assetsQuery.isError && assets.length > 0 && (
         <>
-          <div className="mb-4 grid grid-cols-3 gap-3">
+          <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
             <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm dark:border-border dark:bg-card/90">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#071b3c]/10 text-[#071b3c] dark:bg-primary/15 dark:text-primary">
                 <Package className="size-4" />
@@ -334,7 +334,7 @@ function AssetCard({
           <AssetTypeIcon type={asset.type} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-mono text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   {asset.assetCode}
                 </p>
@@ -354,9 +354,9 @@ function AssetCard({
         {(hasSerial || specs.length > 0) && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {hasSerial && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:border-border dark:bg-muted/60 dark:text-slate-300">
-                <Hash className="size-2.5 text-slate-400" />
-                {asset.serialNumber}
+              <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:border-border dark:bg-muted/60 dark:text-slate-300">
+                <Hash className="size-2.5 shrink-0 text-slate-400" />
+                <span className="truncate">{asset.serialNumber}</span>
               </span>
             )}
             {specs.map((chip) => (

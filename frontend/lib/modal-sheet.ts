@@ -13,7 +13,7 @@ export const modalSheetContentClass = cn(
 
 /** Overlay for custom framer-motion modals (not Radix Dialog). */
 export const motionModalOverlayClass =
-  "fixed inset-0 grid place-items-end bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60";
+  "fixed inset-0 grid items-end justify-items-center bg-navy/40 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/60";
 
 /** Panel for custom framer-motion modals. Pair with `MobileSheetHandle`. */
 export const motionModalPanelClass =

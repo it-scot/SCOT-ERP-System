@@ -60,28 +60,36 @@ export class ReportsService {
     const includeLogs =
       query.type === ReportScope.WORK_LOGS || query.type === ReportScope.BOTH;
 
-    const liveStatus = includeTickets ? await this.liveTicketStatus() : null;
-    const ticketSummary = includeTickets
-      ? await this.ticketSummary(ticketFrom, ticketToExclusive)
-      : null;
-    const ticketsOverTime = includeTickets
-      ? await this.ticketsOverTime(ticketFrom, ticketToExclusive)
-      : [];
-    const staff = includeTickets
-      ? await this.staffPerformance(ticketFrom, ticketToExclusive)
-      : [];
-    const workLogSummary = includeLogs
-      ? await this.workLogSummary(logFrom, logToExclusive)
-      : null;
-    const activity =
+    const [
+      liveStatus,
+      ticketSummary,
+      ticketsOverTime,
+      staff,
+      workLogSummary,
+      activity,
+    ] = await Promise.all([
+      includeTickets ? this.liveTicketStatus() : Promise.resolve(null),
+      includeTickets
+        ? this.ticketSummary(ticketFrom, ticketToExclusive)
+        : Promise.resolve(null),
+      includeTickets
+        ? this.ticketsOverTime(ticketFrom, ticketToExclusive)
+        : Promise.resolve([]),
+      includeTickets
+        ? this.staffPerformance(ticketFrom, ticketToExclusive)
+        : Promise.resolve([]),
+      includeLogs
+        ? this.workLogSummary(logFrom, logToExclusive)
+        : Promise.resolve(null),
       query.type === ReportScope.BOTH
-        ? await this.combinedActivity(
+        ? this.combinedActivity(
             ticketFrom,
             ticketToExclusive,
             logFrom,
             logToExclusive,
           )
-        : [];
+        : Promise.resolve([]),
+    ]);
 
     return {
       from: query.from,
@@ -277,7 +285,19 @@ export class ReportsService {
     if (staff.length === 0) return [];
 
     const assigned = await this.prisma.ticketAssignee.findMany({
-      where: { userId: { in: staff.map((person) => person.id) } },
+      where: {
+        userId: { in: staff.map((person) => person.id) },
+        ticket: {
+          OR: [
+            { createdAt: { gte: from, lt: toExclusive } },
+            { closedAt: { gte: from, lt: toExclusive } },
+            { updatedAt: { gte: from, lt: toExclusive } },
+            {
+              feedback: { some: { createdAt: { gte: from, lt: toExclusive } } },
+            },
+          ],
+        },
+      },
       select: {
         userId: true,
         ticket: {

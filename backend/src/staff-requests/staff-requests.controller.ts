@@ -51,10 +51,7 @@ export class StaffRequestsController {
 
   @Get('inbox')
   inbox(@Query() query: ActorQueryDto) {
-    return this.staffRequests.listStaffRequests(
-      query.actorUserId,
-      query.actorRole,
-    );
+    return this.staffRequests.listStaffRequests(query.actorUserId);
   }
 
   @Get('hr-meeting/availability')
@@ -69,18 +66,13 @@ export class StaffRequestsController {
   files(@Query() query: StaffRequestFilesQueryDto) {
     return this.staffRequests.listStaffRequestFiles(
       query.actorUserId,
-      query.actorRole,
       query.userId,
     );
   }
 
   @Get('files/:id')
   file(@Param('id') id: string, @Query() query: ActorQueryDto) {
-    return this.staffRequests.getStaffRequestFile(
-      id,
-      query.actorUserId,
-      query.actorRole,
-    );
+    return this.staffRequests.getStaffRequestFile(id, query.actorUserId);
   }
 
   @Patch(':id/complete')

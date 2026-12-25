@@ -54,7 +54,7 @@ export function SearchableReportFilter({
           aria-expanded={open}
           disabled={loading}
           className={cn(
-            "flex h-9 min-w-[180px] max-w-[260px] flex-1 items-center justify-between rounded-lg border border-input bg-card px-3 text-left text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 sm:flex-none",
+            "flex h-9 w-full min-w-0 items-center justify-between rounded-lg border border-input bg-card px-3 text-left text-xs outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 sm:w-auto sm:min-w-[180px] sm:max-w-[260px]",
             className,
           )}
         >
@@ -70,7 +70,7 @@ export function SearchableReportFilter({
           <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-[min(320px,var(--radix-popover-trigger-width))] p-0" align="start">
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[min(260px,calc(100vw-2rem))] max-w-[320px] p-0" align="start">
         <Command>
           <CommandInput placeholder={placeholder} />
           <CommandList>

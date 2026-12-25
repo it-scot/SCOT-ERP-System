@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,9 +10,15 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
-import { InternalWriteGuard } from '../common/guards/internal-access.guard';
+import { AssetCategory, Role } from '@prisma/client';
+import {
+  InternalAccessGuard,
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { AssetDocumentsService } from './asset-documents.service';
 import { AssetsService } from './assets.service';
 import { AssignAssetDto } from './dto/assign-asset.dto';
@@ -105,12 +112,32 @@ export class AssetsController {
   }
 
   @Get('assets/toner-stock')
-  tonerStock() {
+  @UseGuards(InternalAccessGuard)
+  tonerStock(@Req() req: RequestWithActor) {
+    if (req.actor?.role !== Role.DI && req.actor?.role !== Role.COO) {
+      throw new ForbiddenException('Only DI can view toner stock');
+    }
     return this.assets.getTonerInventory();
   }
 
   @Get('assets/export')
-  exportAssets(@Query() query: ExportAssetsQueryDto) {
+  @UseGuards(InternalAccessGuard)
+  exportAssets(
+    @Query() query: ExportAssetsQueryDto,
+    @Req() req: RequestWithActor,
+  ) {
+    const role = req.actor?.role;
+    const allowed =
+      (query.category === AssetCategory.IT && role === Role.DI) ||
+      (query.category === AssetCategory.NON_IT &&
+        role === Role.ADMIN_LOGISTICS);
+    if (!allowed) {
+      throw new ForbiddenException(
+        query.category === AssetCategory.IT
+          ? 'Only Digital Infrastructure can export IT assets'
+          : 'Only Admin & Logistics can export Non-IT assets',
+      );
+    }
     return this.assets.exportAssets(query);
   }
 

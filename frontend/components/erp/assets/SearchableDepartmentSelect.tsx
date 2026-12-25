@@ -77,7 +77,7 @@ export function SearchableDepartmentSelect({
                     setOpen(false);
                   }}
                 >
-                  <Check className={cn("mr-2 size-4", value === "ALL" ? "opacity-100" : "opacity-0")} />
+                  <Check className={cn("mr-2 size-4 shrink-0", value === "ALL" ? "opacity-100" : "opacity-0")} />
                   All Departments
                 </CommandItem>
               )}
@@ -92,11 +92,11 @@ export function SearchableDepartmentSelect({
                 >
                   <Check
                     className={cn(
-                      "mr-2 size-4",
+                      "mr-2 size-4 shrink-0",
                       value === department.id ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate">{department.name}</span>
                     {department.code ? (
                       <span className="block text-[11px] text-muted-foreground">{department.code}</span>

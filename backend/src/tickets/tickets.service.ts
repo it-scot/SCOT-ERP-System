@@ -1017,6 +1017,28 @@ export class TicketsService {
   private async unreadCounts(ticketIds: string[], actorId: string) {
     if (ticketIds.length === 0) return new Map<string, number>();
 
+    if (typeof this.prisma.$queryRaw === 'function') {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ ticketId: string; count: bigint | number }>
+      >(Prisma.sql`
+        SELECT m."ticketId", COUNT(*)::bigint AS count
+        FROM "ticket_messages" m
+        LEFT JOIN "ticket_read_states" r
+          ON r."ticketId" = m."ticketId"
+         AND r."userId" = ${actorId}
+        WHERE m."ticketId" = ANY(${ticketIds}::text[])
+          AND m."senderId" <> ${actorId}
+          AND (r."lastReadAt" IS NULL OR m."createdAt" > r."lastReadAt")
+        GROUP BY m."ticketId"
+      `);
+
+      const unreadByTicket = new Map<string, number>();
+      for (const row of rows) {
+        unreadByTicket.set(row.ticketId, Number(row.count));
+      }
+      return unreadByTicket;
+    }
+
     const [readStates, incoming] = await Promise.all([
       this.prisma.ticketReadState.findMany({
         where: { userId: actorId, ticketId: { in: ticketIds } },

@@ -403,15 +403,19 @@ export function AssetDrawer({
                         {(row.linkedTicket || row.returnTicket) && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {row.linkedTicket && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
-                                <Ticket className="size-2.5" />
-                                Issue: {row.linkedTicket.ticketNo} · {row.linkedTicket.title}
+                              <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                                <Ticket className="size-2.5 shrink-0" />
+                                <span className="truncate">
+                                  Issue: {row.linkedTicket.ticketNo} · {row.linkedTicket.title}
+                                </span>
                               </span>
                             )}
                             {row.returnTicket && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 font-mono text-[10px] font-medium text-violet-700 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-300">
-                                <Ticket className="size-2.5" />
-                                Return: {row.returnTicket.ticketNo} · {row.returnTicket.title}
+                              <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 font-mono text-[10px] font-medium text-violet-700 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-300">
+                                <Ticket className="size-2.5 shrink-0" />
+                                <span className="truncate">
+                                  Return: {row.returnTicket.ticketNo} · {row.returnTicket.title}
+                                </span>
                               </span>
                             )}
                           </div>
@@ -463,7 +467,7 @@ export function AssetDrawer({
                       key={issue.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3 py-2 dark:border-indigo-900 dark:bg-indigo-950/30"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="font-mono text-xs font-semibold text-indigo-800 dark:text-indigo-200">
                           {issue.ticketNo}
                         </p>
@@ -526,7 +530,7 @@ export function AssetDrawer({
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                            <p className="break-words font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
                               {repair.faultDescription}
                             </p>
                             <RepairStatusBadge status={repair.status} />

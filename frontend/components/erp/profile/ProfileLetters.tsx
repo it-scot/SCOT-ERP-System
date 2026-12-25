@@ -170,7 +170,7 @@ export function ProfileLetters({
                   <p className="mt-1 truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {letter.title}
                   </p>
-                  <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
+                  <p className="break-words [overflow-wrap:anywhere] font-sans text-xs text-slate-500 dark:text-slate-400">
                     Uploaded by {formatStaffCardName(letter.uploadedBy)} · {letter.fileName}
                   </p>
                 </div>
@@ -226,7 +226,7 @@ export function ProfileLetters({
               <p className="mt-2 font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {pendingDelete.title}
               </p>
-              <p className="mt-0.5 font-sans text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 break-words [overflow-wrap:anywhere] font-sans text-xs text-slate-500 dark:text-slate-400">
                 {pendingDelete.fileName}
               </p>
             </div>

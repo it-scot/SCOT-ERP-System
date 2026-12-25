@@ -65,7 +65,9 @@ export function ProfileStats({ user }: { user: UserDetail }) {
           <div
             className={cn(
               "mt-3 grid min-w-0 gap-2",
-              parentalLabel ? "grid-cols-3" : "grid-cols-2",
+              parentalLabel
+                ? "grid-cols-1 min-[380px]:grid-cols-3 min-[480px]:grid-cols-2 xl:grid-cols-3"
+                : "grid-cols-2",
             )}
           >
             <LeaveMini

@@ -672,7 +672,7 @@ function StaffShell({ children }: { children: ReactNode }) {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: "-100%", opacity: 0.85 }}
             transition={{ duration: MOBILE_MENU_DURATION, ease: MOBILE_MENU_EASE }}
-            className="fixed inset-y-0 left-0 z-50 flex h-screen w-[248px] flex-col bg-sidebar text-sidebar-foreground shadow-xl md:hidden"
+            className="fixed inset-y-0 left-0 z-50 flex h-dvh w-[248px] flex-col bg-sidebar text-sidebar-foreground shadow-xl md:hidden"
           >
             <SidebarNav
               nav={nav}
@@ -687,10 +687,10 @@ function StaffShell({ children }: { children: ReactNode }) {
       </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="glass sticky top-0 z-30 flex h-16 items-center gap-3 border-x-0 border-t-0 px-4 sm:gap-4 sm:px-6">
+        <header className="glass sticky top-0 z-30 flex h-16 items-center gap-2 border-x-0 border-t-0 px-3 sm:gap-4 sm:px-6">
           <button
             type="button"
-            className="grid size-9 place-items-center rounded-lg hover:bg-muted md:hidden"
+            className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-muted md:hidden"
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
             aria-expanded={mobileOpen}
@@ -702,10 +702,11 @@ function StaffShell({ children }: { children: ReactNode }) {
               id="global-search"
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border bg-muted/60 pr-16 pl-3 text-left text-sm text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+              className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border bg-muted/60 pr-3 pl-3 text-left text-sm text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring sm:pr-16"
             >
               <Search className="size-4 shrink-0" />
-              <span className="truncate">Jump to any module or workspace…</span>
+              <span className="truncate sm:hidden">Search…</span>
+              <span className="hidden truncate sm:inline">Jump to any module or workspace…</span>
             </button>
             <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
               Ctrl K
@@ -769,7 +770,7 @@ function StaffShell({ children }: { children: ReactNode }) {
               ) : null}
             </CommandList>
           </CommandDialog>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               onClick={toggleTheme}
               aria-label="Toggle theme"
@@ -807,7 +808,7 @@ function StaffShell({ children }: { children: ReactNode }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: "easeOut" }}
-          className={cn("page-stage flex-1 p-6 lg:p-8", themeForPath(path).canvas)}
+          className={cn("page-stage flex-1 p-3.5 pb-16 sm:p-6 sm:pb-12 lg:p-8 lg:pb-12", themeForPath(path).canvas)}
         >
           {children}
         </motion.main>

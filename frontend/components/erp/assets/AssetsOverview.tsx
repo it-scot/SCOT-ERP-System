@@ -530,7 +530,7 @@ export function AssetsOverview({
                         <Icon className="size-3.5" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="font-sans text-sm text-slate-800 dark:text-slate-100">
+                        <p className="break-words font-sans text-sm text-slate-800 dark:text-slate-100">
                           {row.description}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">

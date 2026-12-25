@@ -1836,40 +1836,44 @@ export class OnboardingService {
     },
     actorUserId: string,
   ) {
-    await this.prisma.onboardingAssetHold.update({
-      where: { id: hold.id },
-      data: { releasedAt: new Date() },
-    });
-    const stillAssigned = await this.prisma.assetAssignment.findFirst({
-      where: { assetId: hold.assetId, returnedAt: null },
-      select: { id: true },
-    });
-    const stillHeld = await this.prisma.onboardingAssetHold.findFirst({
-      where: {
-        assetId: hold.assetId,
-        releasedAt: null,
-        convertedAt: null,
-      },
-      select: { id: true },
-    });
-    if (
-      !stillAssigned &&
-      !stillHeld &&
-      hold.asset.status !== AssetStatus.UNDER_REPAIR &&
-      hold.asset.status !== AssetStatus.RETIRED
-    ) {
-      await this.prisma.asset.update({
-        where: { id: hold.assetId },
-        data: { status: AssetStatus.AVAILABLE },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.onboardingAssetHold.update({
+        where: { id: hold.id },
+        data: { releasedAt: new Date() },
       });
-    }
-    await this.prisma.assetMovement.create({
-      data: {
-        assetId: hold.assetId,
-        type: AssetMovementType.RETURNED,
-        description: `Released onboarding hold for ${hold.asset.assetCode}`,
-        actorId: actorUserId,
-      },
+      const [stillAssigned, stillHeld] = await Promise.all([
+        tx.assetAssignment.findFirst({
+          where: { assetId: hold.assetId, returnedAt: null },
+          select: { id: true },
+        }),
+        tx.onboardingAssetHold.findFirst({
+          where: {
+            assetId: hold.assetId,
+            releasedAt: null,
+            convertedAt: null,
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (
+        !stillAssigned &&
+        !stillHeld &&
+        hold.asset.status !== AssetStatus.UNDER_REPAIR &&
+        hold.asset.status !== AssetStatus.RETIRED
+      ) {
+        await tx.asset.update({
+          where: { id: hold.assetId },
+          data: { status: AssetStatus.AVAILABLE },
+        });
+      }
+      await tx.assetMovement.create({
+        data: {
+          assetId: hold.assetId,
+          type: AssetMovementType.RETURNED,
+          description: `Released onboarding hold for ${hold.asset.assetCode}`,
+          actorId: actorUserId,
+        },
+      });
     });
   }
 
