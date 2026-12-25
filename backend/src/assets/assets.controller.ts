@@ -22,6 +22,7 @@ import { CreateAssetTypeDto } from './dto/create-asset-type.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
 import { DeleteAssetQueryDto } from './dto/delete-asset-query.dto';
 import { DeleteAssetTypeQueryDto } from './dto/delete-asset-type-query.dto';
+import { ExportAssetsQueryDto } from './dto/export-assets-query.dto';
 import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
 import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
@@ -106,6 +107,11 @@ export class AssetsController {
   @Get('assets/toner-stock')
   tonerStock() {
     return this.assets.getTonerInventory();
+  }
+
+  @Get('assets/export')
+  exportAssets(@Query() query: ExportAssetsQueryDto) {
+    return this.assets.exportAssets(query);
   }
 
   @Get('assets/seals/:sealNumber')

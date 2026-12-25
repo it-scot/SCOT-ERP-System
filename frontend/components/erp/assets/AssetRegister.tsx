@@ -6,6 +6,7 @@ import {
   Armchair,
   CheckCircle2,
   ChevronRight,
+  FileSpreadsheet,
   Laptop,
   Plus,
   Search,
@@ -20,6 +21,7 @@ import {
   AssetConditionBadge,
   AssetStatusBadge,
 } from "@/components/erp/assets/AssetStatusBadge";
+import { ExportAssetsExcelDialog } from "@/components/erp/assets/ExportAssetsExcelDialog";
 import { ManageAssetTypesDialog } from "@/components/erp/assets/ManageAssetTypesDialog";
 import { OverviewSummaryCards } from "@/components/erp/overview/OverviewPrimitives";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -79,6 +81,7 @@ export function AssetRegister({
   const [page, setPage] = useState(1);
   const [showRetired, setShowRetired] = useState(false);
   const [manageTypesOpen, setManageTypesOpen] = useState(false);
+  const [exportExcelOpen, setExportExcelOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 250);
 
   useEffect(() => {
@@ -302,6 +305,13 @@ export function AssetRegister({
         )}
         <button
           type="button"
+          onClick={() => setExportExcelOpen(true)}
+          className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+        >
+          <FileSpreadsheet className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Export Excel
+        </button>
+        <button
+          type="button"
           onClick={() => setManageTypesOpen(true)}
           className="btn-outline inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         >
@@ -442,6 +452,14 @@ export function AssetRegister({
           </button>
         </div>
       )}
+
+      <ExportAssetsExcelDialog
+        open={exportExcelOpen}
+        scope={scope}
+        assets={assets}
+        initialType={type}
+        onClose={() => setExportExcelOpen(false)}
+      />
     </div>
   );
 }

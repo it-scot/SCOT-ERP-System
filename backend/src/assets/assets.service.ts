@@ -36,6 +36,7 @@ import { CreateAssetDto } from './dto/create-asset.dto';
 import { CreateAssetTypeDto } from './dto/create-asset-type.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
 import { DeleteAssetTypeQueryDto } from './dto/delete-asset-type-query.dto';
+import { ExportAssetsQueryDto } from './dto/export-assets-query.dto';
 import { FindAssetTypesQueryDto } from './dto/find-asset-types-query.dto';
 import { FindAssetsQueryDto } from './dto/find-assets-query.dto';
 import { FindAssignmentsQueryDto } from './dto/find-assignments-query.dto';
@@ -586,6 +587,242 @@ export class AssetsService {
       return { available: false, stock: [], transactions: [] };
     }
     return this.scotAssetsDb.getTonerInventory();
+  }
+
+  /**
+   * Single-query export payload for IT / Admin Excel reports across ALL asset
+   * states (Available, Assigned, Under Repair, Damaged, Retired) sorted by
+   * Employee No ascending, including active SCOT warranty seals and history.
+   */
+  async exportAssets(query: ExportAssetsQueryDto) {
+    const rawType = query.type?.trim();
+    const filterType =
+      rawType && rawType.toUpperCase() !== 'ALL' ? rawType : null;
+
+    const assets = await this.prisma.asset.findMany({
+      where: {
+        category: query.category,
+        ...(filterType
+          ? { type: { equals: filterType, mode: 'insensitive' } }
+          : {}),
+      },
+      select: {
+        id: true,
+        assetCode: true,
+        name: true,
+        category: true,
+        type: true,
+        brand: true,
+        model: true,
+        serialNumber: true,
+        condition: true,
+        status: true,
+        deletionReason: true,
+        notes: true,
+        currentDepartment: { select: { name: true } },
+        assignments: {
+          where: { returnedAt: null },
+          orderBy: { assignedAt: 'desc' },
+          take: 1,
+          select: {
+            assignedAt: true,
+            isTemporary: true,
+            user: {
+              select: {
+                employeeId: true,
+                fullName: true,
+                firstName: true,
+                lastName: true,
+                department: { select: { name: true } },
+              },
+            },
+            department: { select: { name: true } },
+            linkedTicket: { select: { ticketNo: true } },
+          },
+        },
+        scotSeals: {
+          orderBy: [
+            { isActive: 'desc' },
+            { appliedDate: 'desc' },
+            { createdAt: 'desc' },
+          ],
+          take: 5,
+          select: {
+            sealNumber: true,
+            isActive: true,
+            appliedDate: true,
+            validUntil: true,
+          },
+        },
+        movements: {
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: {
+            type: true,
+            description: true,
+            createdAt: true,
+          },
+        },
+        repairs: {
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          select: {
+            status: true,
+            faultDescription: true,
+            repairType: true,
+            createdAt: true,
+            completedAt: true,
+            linkedTicket: { select: { ticketNo: true } },
+          },
+        },
+      },
+      take: 2500,
+    });
+
+    const summary = {
+      total: assets.length,
+      assigned: 0,
+      available: 0,
+      underRepair: 0,
+      damaged: 0,
+      retired: 0,
+    };
+
+    const rows = assets.map((asset) => {
+      const activeAsg = asset.assignments[0] ?? null;
+      const empUser = activeAsg?.user ?? null;
+      const employeeNo = empUser?.employeeId?.trim() || null;
+      const employeeName = empUser
+        ? formatPersonName(empUser)
+        : activeAsg?.department?.name
+          ? `${activeAsg.department.name} (Dept)`
+          : null;
+      const department =
+        empUser?.department?.name ??
+        activeAsg?.department?.name ??
+        asset.currentDepartment?.name ??
+        (asset.category === AssetCategory.IT ? 'Stock - DI' : 'Stock - Admin');
+
+      let stateLabel: string;
+      if (asset.status === AssetStatus.RETIRED) {
+        stateLabel = 'Retired';
+        summary.retired += 1;
+      } else if (asset.status === AssetStatus.UNDER_REPAIR) {
+        stateLabel = 'Under Repair';
+        summary.underRepair += 1;
+      } else if (asset.condition === AssetCondition.DAMAGED) {
+        stateLabel =
+          asset.status === AssetStatus.ASSIGNED
+            ? 'Assigned (Damaged)'
+            : 'Damaged';
+        summary.damaged += 1;
+        if (asset.status === AssetStatus.ASSIGNED) summary.assigned += 1;
+      } else if (asset.status === AssetStatus.ASSIGNED) {
+        stateLabel = activeAsg?.isTemporary ? 'Assigned (Temp)' : 'Assigned';
+        summary.assigned += 1;
+      } else {
+        stateLabel = 'Available';
+        summary.available += 1;
+      }
+
+      const activeSeal = asset.scotSeals.find((s) => s.isActive);
+      const sealNo = activeSeal
+        ? activeSeal.sealNumber
+        : asset.scotSeals.length > 0
+          ? `${asset.scotSeals[0].sealNumber} (Previous)`
+          : '';
+
+      const historyLines: string[] = [];
+      for (const m of asset.movements) {
+        const d = m.createdAt.toISOString().slice(0, 10);
+        historyLines.push(`${d} · ${m.description}`);
+      }
+      for (const rep of asset.repairs) {
+        const d = rep.createdAt.toISOString().slice(0, 10);
+        const tk = rep.linkedTicket?.ticketNo
+          ? ` [${rep.linkedTicket.ticketNo}]`
+          : '';
+        historyLines.push(
+          `${d} · Repair (${rep.status.replaceAll('_', ' ')})${tk}: ${rep.faultDescription}`,
+        );
+      }
+      if (asset.deletionReason?.trim()) {
+        historyLines.push(`Retired reason: ${asset.deletionReason.trim()}`);
+      }
+
+      return {
+        id: asset.id,
+        employeeNo,
+        employeeName,
+        department,
+        assetType: asset.type,
+        assetCode: asset.assetCode,
+        assetName: asset.name,
+        brand: asset.brand,
+        model: asset.model,
+        serialNumber: asset.serialNumber,
+        status: asset.status,
+        condition: asset.condition,
+        stateLabel,
+        sealNo,
+        history: historyLines.join('\n'),
+      };
+    });
+
+    // Sort by Employee No natural ascending:
+    // 1) Pure numeric IDs ascending (1, 2, ..., 13, ..., 157)
+    // 2) Alphanumeric IDs ascending (T1, T10, T11, ...)
+    // 3) Unassigned items ordered by state then assetCode ascending
+    const stateRank = (label: string) => {
+      if (label.startsWith('Assigned')) return 1;
+      if (label === 'Available') return 2;
+      if (label === 'Under Repair') return 3;
+      if (label === 'Damaged') return 4;
+      if (label === 'Retired') return 5;
+      return 6;
+    };
+
+    const empNoSortKey = (raw: string | null) => {
+      if (!raw) return { bucket: 2, num: Number.MAX_SAFE_INTEGER, str: '' };
+      const trimmed = raw.trim().toUpperCase();
+      if (/^\d+$/.test(trimmed)) {
+        return { bucket: 0, num: Number.parseInt(trimmed, 10), str: trimmed };
+      }
+      const alphaNum = trimmed.match(/^([A-Z-]+?)(\d+)$/);
+      if (alphaNum) {
+        return {
+          bucket: 1,
+          num: Number.parseInt(alphaNum[2], 10),
+          str: alphaNum[1],
+        };
+      }
+      return { bucket: 1, num: Number.MAX_SAFE_INTEGER, str: trimmed };
+    };
+
+    rows.sort((a, b) => {
+      const ka = empNoSortKey(a.employeeNo);
+      const kb = empNoSortKey(b.employeeNo);
+      if (ka.bucket !== kb.bucket) return ka.bucket - kb.bucket;
+      if (ka.bucket === 0 && ka.num !== kb.num) return ka.num - kb.num;
+      if (ka.bucket === 1) {
+        const cmp = ka.str.localeCompare(kb.str);
+        if (cmp !== 0) return cmp;
+        if (ka.num !== kb.num) return ka.num - kb.num;
+      }
+      if (ka.bucket === 2) {
+        const sr = stateRank(a.stateLabel) - stateRank(b.stateLabel);
+        if (sr !== 0) return sr;
+      }
+      return a.assetCode.localeCompare(b.assetCode);
+    });
+
+    return {
+      category: query.category,
+      type: filterType ?? 'ALL',
+      exportedAt: new Date().toISOString(),
+      summary,
+      rows,
+    };
   }
 
   async findOne(id: string) {

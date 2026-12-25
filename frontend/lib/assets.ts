@@ -1099,6 +1099,49 @@ export function fetchAssets(filters?: AssetsFilters) {
   });
 }
 
+export type AssetExportRow = {
+  id: string;
+  employeeNo: string | null;
+  employeeName: string | null;
+  department: string;
+  assetType: string;
+  assetCode: string;
+  assetName: string;
+  brand: string;
+  model: string;
+  serialNumber: string;
+  status: AssetStatus;
+  condition: AssetCondition;
+  stateLabel: string;
+  sealNo: string;
+  history: string;
+};
+
+export type AssetExportPayload = {
+  category: AssetCategory;
+  type: string;
+  exportedAt: string;
+  summary: {
+    total: number;
+    assigned: number;
+    available: number;
+    underRepair: number;
+    damaged: number;
+    retired: number;
+  };
+  rows: AssetExportRow[];
+};
+
+export function fetchAssetsExport(params: {
+  category: AssetCategory;
+  type?: string;
+}) {
+  return apiGet<AssetExportPayload>("/assets/export", {
+    category: params.category,
+    type: params.type && params.type !== "ALL" ? params.type : undefined,
+  });
+}
+
 export function fetchAssetTypes(
   category: AssetCategory,
   options?: { includeInactive?: boolean },

@@ -5,6 +5,7 @@ import {
   Download,
   FileCheck2,
   FileOutput,
+  FileSpreadsheet,
   FileText,
   RotateCcw,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AssetDocumentDialog } from "@/components/erp/assets/AssetDocumentDialog";
 import { AssetDrawer } from "@/components/erp/assets/AssetDrawer";
+import { ExportAssetsExcelDialog } from "@/components/erp/assets/ExportAssetsExcelDialog";
 import {
   AssetConditionBadge,
   AssetStatusBadge,
@@ -96,11 +98,12 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
   const [assetId, setAssetId] = useState("ALL");
   const [requestedById, setRequestedById] = useState("ALL");
   const [exporting, setExporting] = useState(false);
+  const [exportExcelOpen, setExportExcelOpen] = useState(false);
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
 
   const assetsQuery = useAssets({ category: scope });
-  const assignmentsQuery = useAssetAssignments();
+  const assignmentsQuery = useAssetAssignments({ category: scope });
   const repairsQuery = useAssetRepairs(undefined, { enabled: !isAdmin });
   const procurementQuery = useProcurement({ category: scope });
 
@@ -609,15 +612,26 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
             />
           </>
         )}
-        <button
-          type="button"
-          disabled={loading || exporting}
-          onClick={() => void exportPdf()}
-          className="btn-primary ml-auto inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-4 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-        >
-          <Download className="size-3.5" />
-          {exporting ? "Preparing PDF…" : "Download PDF"}
-        </button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => setExportExcelOpen(true)}
+            className="btn-outline inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-3.5 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+          >
+            <FileSpreadsheet className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            Export Excel
+          </button>
+          <button
+            type="button"
+            disabled={loading || exporting}
+            onClick={() => void exportPdf()}
+            className="btn-primary inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-4 text-xs font-medium hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+          >
+            <Download className="size-3.5" />
+            {exporting ? "Preparing PDF…" : "Download PDF"}
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -668,6 +682,14 @@ export function AssetReportsPanel({ scope }: { scope: AssetCategory }) {
           onClose={() => setDocumentKind(null)}
         />
       )}
+
+      <ExportAssetsExcelDialog
+        open={exportExcelOpen}
+        scope={scope}
+        assets={assets}
+        initialType={type}
+        onClose={() => setExportExcelOpen(false)}
+      />
 
       <AssetDrawer
         asset={selectedAsset}
