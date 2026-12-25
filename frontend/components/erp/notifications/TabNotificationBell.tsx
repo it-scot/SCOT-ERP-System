@@ -72,30 +72,13 @@ export function TabNotificationBell({
           {!reduceMotion && (
             <motion.span
               aria-hidden
-              className="pointer-events-none absolute -inset-0.5 rounded-full bg-gold/60"
-              animate={{ scale: [1, 1.45, 1], opacity: [0.65, 0, 0.65] }}
+              className="pointer-events-none absolute -inset-0.5 rounded-full bg-gold/55"
+              animate={{ scale: [1, 1.35, 1], opacity: [0.6, 0, 0.6] }}
               transition={{ duration: 1.7, repeat: Infinity, ease: "easeInOut" }}
             />
           )}
-          <span className="relative inline-flex min-w-5 items-center justify-center gap-0.5 rounded-full bg-gold px-1 py-0.5 text-[9px] font-bold leading-none text-gold-foreground shadow-sm">
-            <motion.span
-              animate={
-                reduceMotion
-                  ? undefined
-                  : { rotate: [0, -20, 18, -14, 10, 0] }
-              }
-              transition={{
-                duration: 1.0,
-                repeat: Infinity,
-                repeatDelay: 1.15,
-                ease: "easeInOut",
-              }}
-              style={{ transformOrigin: "50% 15%" }}
-              className="inline-flex"
-            >
-              <Bell className="size-2.5 fill-current" />
-            </motion.span>
-            <span>{label}</span>
+          <span className="relative inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[9px] font-bold leading-none text-gold-foreground shadow-sm ring-1 ring-background/40">
+            {label}
           </span>
         </span>
       ) : (

@@ -101,8 +101,14 @@ export function useNotificationSocket(userId: string | null) {
       return;
     }
 
+    let connectedOnce = false;
     const join = () => {
       socket.emit("join", { userId });
+      // Sync any notifications missed while socket was disconnected.
+      if (connectedOnce) {
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.byUser(userId) });
+      }
+      connectedOnce = true;
     };
 
     const onCreated = (payload: unknown) => {
@@ -147,6 +153,19 @@ export function useNotificationSocket(userId: string | null) {
           void queryClient.invalidateQueries({ queryKey: ["attendance"] });
         } else if (item.assetId || item.assetDocumentId || item.type.startsWith("ASSET_")) {
           void queryClient.invalidateQueries({ queryKey: ["assets"] });
+        } else if (item.type.startsWith("LIBRARY_")) {
+          void queryClient.invalidateQueries({ queryKey: ["library"] });
+        } else if (item.type.startsWith("ANNUAL_LEAVE_SUBMISSION_")) {
+          void queryClient.invalidateQueries({ queryKey: ["annual-leave-submissions"] });
+        } else if (
+          item.type === "COMP_OFF_GRANTED" ||
+          item.type === "LEAVE_CANCELLED"
+        ) {
+          void queryClient.invalidateQueries({ queryKey: ["leave"] });
+        } else if (item.type === "LETTER_UPLOADED") {
+          void queryClient.invalidateQueries({ queryKey: ["letters"] });
+        } else if (item.type === "SALARY_SLIP_UPLOADED") {
+          void queryClient.invalidateQueries({ queryKey: ["salary-slips"] });
         }
       } catch {
         // Fallback polling / refetch on mount still refreshes the bell.

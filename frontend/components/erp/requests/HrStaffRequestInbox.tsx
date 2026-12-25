@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { useSettings } from "@/hooks/use-settings";
 import {
   downloadStaffRequestFile,
@@ -108,6 +109,10 @@ export function HrStaffRequestInbox({
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useAutoReadNotifications(
+    actorUserId,
+    selectedId ? { staffRequestId: selectedId } : null,
+  );
 
   const allRows = useMemo<FlatRequestRow[]>(() => {
     const groups = inbox.data ?? [];

@@ -9,6 +9,7 @@ import {
   markNotificationRead,
   type AppNotification,
   type NotificationEntityTarget,
+  type NotificationList,
 } from "@/lib/notifications";
 
 export const notificationKeys = {
@@ -21,6 +22,8 @@ export function useNotifications(userId: string | null) {
     queryKey: notificationKeys.byUser(userId ?? ""),
     queryFn: () => fetchNotifications(userId!),
     enabled: Boolean(userId),
+    // Sync when returning to a sleeping/mobile tab without background polling.
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -29,13 +32,34 @@ export function useMarkNotificationRead(userId: string | null) {
 
   return useMutation({
     mutationFn: (id: string) => markNotificationRead(id, userId!),
-    onSuccess: () => {
+    onMutate: async (id) => {
+      if (!userId) return { previous: undefined };
+      const key = notificationKeys.byUser(userId);
+      const previous = queryClient.getQueryData<NotificationList>(key);
+      if (previous) {
+        const target = previous.items.find((n) => n.id === id);
+        if (target && !target.isRead) {
+          queryClient.setQueryData<NotificationList>(key, {
+            items: previous.items.map((n) =>
+              n.id === id ? { ...n, isRead: true } : n,
+            ),
+            unreadCount: Math.max(0, previous.unreadCount - 1),
+            readCount: previous.readCount + 1,
+          });
+        }
+      }
+      return { previous };
+    },
+    onError: (error, _id, context) => {
+      if (userId && context?.previous) {
+        queryClient.setQueryData(notificationKeys.byUser(userId), context.previous);
+      }
+      toast.error(error instanceof Error ? error.message : "Could not update notification");
+    },
+    onSettled: () => {
       if (userId) {
         void queryClient.invalidateQueries({ queryKey: notificationKeys.byUser(userId) });
       }
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Could not update notification");
     },
   });
 }
@@ -78,6 +102,8 @@ function matchesEntityTarget(
   item: AppNotification,
   target: NotificationEntityTarget,
 ): boolean {
+  if (target.types && target.types.length > 0 && target.types.includes(item.type))
+    return true;
   if (target.ticketId && item.ticketId === target.ticketId) return true;
   if (target.leaveRequestId && item.leaveRequestId === target.leaveRequestId) return true;
   if (target.taskId && item.taskId === target.taskId) return true;
@@ -123,6 +149,9 @@ export function useAutoReadNotifications(
 
   const entityKey = target
     ? [
+        target.types && target.types.length > 0
+          ? `ty:${[...target.types].sort().join(",")}`
+          : "",
         target.ticketId ? `t:${target.ticketId}` : "",
         target.leaveRequestId ? `l:${target.leaveRequestId}` : "",
         target.taskId ? `k:${target.taskId}` : "",

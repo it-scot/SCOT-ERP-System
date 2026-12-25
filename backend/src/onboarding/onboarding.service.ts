@@ -585,35 +585,35 @@ export class OnboardingService {
     }
 
     const name = this.candidateName(candidate);
-    const [updated] = await Promise.all([
-      this.prisma.onboardingCandidate.update({
-        where: { id },
-        data: {
-          hodItRequestedItems: items,
-          hodItSubmittedAt: new Date(),
+    const updated = await this.prisma.onboardingCandidate.update({
+      where: { id },
+      data: {
+        hodItRequestedItems: items,
+        hodItSubmittedAt: new Date(),
+      },
+      select: detailSelect,
+    });
+    if (recipients.length > 0) {
+      await this.notifications.safeCreateMany(
+        recipients.map((user) => ({
+          userId: user.id,
+          type: NotificationType.ONBOARDING_CONFIRMED,
+          title:
+            user.role === Role.DI
+              ? 'URGENT · HOD requested IT assets'
+              : 'HOD submitted IT asset requirements',
+          message:
+            user.role === Role.DI
+              ? `HOD requested ${items.length} IT item${items.length === 1 ? '' : 's'} for ${name}. Prepare items & @scot.lk email and mark IT Ready.`
+              : `HOD submitted ${items.length} required IT item${items.length === 1 ? '' : 's'} for ${name}.`,
+          onboardingCandidateId: id,
+        })),
+        {
+          skipEntityCheck: true,
+          context: 'onboarding.submitHodItRequirements',
         },
-        select: detailSelect,
-      }),
-      recipients.length > 0
-        ? this.notifications.createMany(
-            recipients.map((user) => ({
-              userId: user.id,
-              type: NotificationType.ONBOARDING_CONFIRMED,
-              title:
-                user.role === Role.DI
-                  ? 'URGENT · HOD requested IT assets'
-                  : 'HOD submitted IT asset requirements',
-              message:
-                user.role === Role.DI
-                  ? `HOD requested ${items.length} IT item${items.length === 1 ? '' : 's'} for ${name}. Prepare items & @scot.lk email and mark IT Ready.`
-                  : `HOD submitted ${items.length} required IT item${items.length === 1 ? '' : 's'} for ${name}.`,
-              onboardingCandidateId: id,
-            })),
-            this.prisma,
-            { skipEntityCheck: true },
-          )
-        : Promise.resolve([]),
-    ]);
+      );
+    }
 
     return this.authorizeAndSerializeDetail(updated, dto.actorRole, actor);
   }
@@ -650,37 +650,37 @@ export class OnboardingService {
     }
 
     const name = this.candidateName(candidate);
-    const [updated] = await Promise.all([
-      this.prisma.onboardingCandidate.update({
-        where: { id },
-        data: {
-          hodAdminRequestedItems: items,
-          hodAdminSubmittedAt: new Date(),
+    const updated = await this.prisma.onboardingCandidate.update({
+      where: { id },
+      data: {
+        hodAdminRequestedItems: items,
+        hodAdminSubmittedAt: new Date(),
+      },
+      select: detailSelect,
+    });
+    if (recipients.length > 0) {
+      await this.notifications.safeCreateMany(
+        recipients.map((user) => ({
+          userId: user.id,
+          type: NotificationType.ONBOARDING_CONFIRMED,
+          title:
+            user.role === Role.ADMIN_LOGISTICS
+              ? 'URGENT · HOD requested Admin assets'
+              : 'HOD submitted Admin item requirements',
+          message:
+            user.role === Role.ADMIN_LOGISTICS
+              ? candidate.itReadyAt
+                ? `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. IT is already ready — please prepare Admin assets now.`
+                : `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. Prepare items once IT marks Ready.`
+              : `HOD submitted ${items.length} required Admin item${items.length === 1 ? '' : 's'} for ${name}.`,
+          onboardingCandidateId: id,
+        })),
+        {
+          skipEntityCheck: true,
+          context: 'onboarding.submitHodAdminRequirements',
         },
-        select: detailSelect,
-      }),
-      recipients.length > 0
-        ? this.notifications.createMany(
-            recipients.map((user) => ({
-              userId: user.id,
-              type: NotificationType.ONBOARDING_CONFIRMED,
-              title:
-                user.role === Role.ADMIN_LOGISTICS
-                  ? 'URGENT · HOD requested Admin assets'
-                  : 'HOD submitted Admin item requirements',
-              message:
-                user.role === Role.ADMIN_LOGISTICS
-                  ? candidate.itReadyAt
-                    ? `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. IT is already ready — please prepare Admin assets now.`
-                    : `HOD requested ${items.length} Admin item${items.length === 1 ? '' : 's'} for ${name}. Prepare items once IT marks Ready.`
-                  : `HOD submitted ${items.length} required Admin item${items.length === 1 ? '' : 's'} for ${name}.`,
-              onboardingCandidateId: id,
-            })),
-            this.prisma,
-            { skipEntityCheck: true },
-          )
-        : Promise.resolve([]),
-    ]);
+      );
+    }
 
     return this.authorizeAndSerializeDetail(updated, dto.actorRole, actor);
   }
@@ -705,6 +705,34 @@ export class OnboardingService {
       },
       select: detailSelect,
     });
+    if (
+      candidate.status === OnboardingStatus.CONFIRMED ||
+      candidate.status === OnboardingStatus.SUBMITTED
+    ) {
+      const name = this.candidateName(candidate);
+      const notifyStaff = await this.prisma.user.findMany({
+        where: {
+          role: { in: [Role.DI, Role.ADMIN_LOGISTICS] },
+          isSystemAdmin: true,
+        },
+        select: { id: true },
+      });
+      const recipientIds = new Set(notifyStaff.map((u) => u.id));
+      if (candidate.hodUserId) recipientIds.add(candidate.hodUserId);
+      recipientIds.delete(actorUserId);
+      if (recipientIds.size > 0) {
+        await this.notifications.safeCreateMany(
+          [...recipientIds].map((userId) => ({
+            userId,
+            type: NotificationType.ONBOARDING_UPDATED,
+            title: 'Onboarding cancelled',
+            message: `HR cancelled onboarding for ${name}. Any held IT/Admin assets have been released back to inventory.`,
+            onboardingCandidateId: id,
+          })),
+          { skipEntityCheck: true, context: 'onboarding.cancel' },
+        );
+      }
+    }
     return this.authorizeAndSerializeDetail(updated, actorRole);
   }
 
@@ -732,6 +760,35 @@ export class OnboardingService {
       data: { joiningDate },
       select: detailSelect,
     });
+    if (
+      candidate.status === OnboardingStatus.CONFIRMED ||
+      candidate.status === OnboardingStatus.SUBMITTED
+    ) {
+      const name = this.candidateName(candidate);
+      const joiningKey = this.dateOnly(joiningDate);
+      const notifyStaff = await this.prisma.user.findMany({
+        where: {
+          role: { in: [Role.DI, Role.ADMIN_LOGISTICS] },
+          isSystemAdmin: true,
+        },
+        select: { id: true },
+      });
+      const recipientIds = new Set(notifyStaff.map((u) => u.id));
+      if (candidate.hodUserId) recipientIds.add(candidate.hodUserId);
+      recipientIds.delete(actorUserId);
+      if (recipientIds.size > 0) {
+        await this.notifications.safeCreateMany(
+          [...recipientIds].map((userId) => ({
+            userId,
+            type: NotificationType.ONBOARDING_UPDATED,
+            title: 'Onboarding joining date updated',
+            message: `HR updated ${name}'s joining date to ${joiningKey}. Please align preparation accordingly.`,
+            onboardingCandidateId: id,
+          })),
+          { skipEntityCheck: true, context: 'onboarding.updateJoiningDate' },
+        );
+      }
+    }
     return this.authorizeAndSerializeDetail(updated, actorRole);
   }
 
@@ -892,18 +949,30 @@ export class OnboardingService {
 
     const name = this.candidateName(candidate);
     const joiningKey = this.dateOnly(candidate.joiningDate);
-    if (hrUsers.length > 0) {
-      await this.notifications.createMany(
-        hrUsers.map((user) => ({
-          userId: user.id,
-          type: NotificationType.ONBOARDING_ASSETS_READY,
-          title: 'Onboarding ready for joining date',
-          message: `Admin marked ${prepared.length} item${prepared.length === 1 ? '' : 's'} ready for ${name}. Ready to enroll on ${joiningKey}.`,
-          onboardingCandidateId: id,
-        })),
-        this.prisma,
-        { skipEntityCheck: true },
-      );
+    const adminReadyNotices = hrUsers.map((user) => ({
+      userId: user.id,
+      type: NotificationType.ONBOARDING_ASSETS_READY,
+      title: 'Onboarding ready for joining date',
+      message: `Admin marked ${prepared.length} item${prepared.length === 1 ? '' : 's'} ready for ${name}. Ready to enroll on ${joiningKey}.`,
+      onboardingCandidateId: id,
+    }));
+    if (
+      candidate.hodUserId &&
+      !adminReadyNotices.some((n) => n.userId === candidate.hodUserId)
+    ) {
+      adminReadyNotices.push({
+        userId: candidate.hodUserId,
+        type: NotificationType.ONBOARDING_ASSETS_READY,
+        title: 'Onboarding setup complete',
+        message: `IT & Admin preparations for ${name} are complete ahead of joining date ${joiningKey}.`,
+        onboardingCandidateId: id,
+      });
+    }
+    if (adminReadyNotices.length > 0) {
+      await this.notifications.safeCreateMany(adminReadyNotices, {
+        skipEntityCheck: true,
+        context: 'onboarding.markAdminReady',
+      });
     }
 
     return this.authorizeAndSerializeDetail(updated, dto.actorRole);
@@ -1303,8 +1372,18 @@ export class OnboardingService {
         onboardingCandidateId: id,
       });
     }
+    enrolledNotices.push({
+      userId: created.id,
+      type: NotificationType.ONBOARDING_ENROLLED,
+      title: 'Welcome to SCOT Campus UMS',
+      message: `Your profile is active! Review your assigned assets, campus policies, and team schedule from the sidebar.`,
+      onboardingCandidateId: id,
+    });
     if (enrolledNotices.length > 0) {
-      await this.notifications.createMany(enrolledNotices);
+      await this.notifications.safeCreateMany(enrolledNotices, {
+        skipEntityCheck: true,
+        context: 'onboarding.enroll',
+      });
     }
 
     return {

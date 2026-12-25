@@ -1126,31 +1126,42 @@ export class BookingsService {
             ]),
           ].filter((uid) => uid !== dto.actorUserId);
           if (targets.length > 0) {
-            await this.notifications.createMany(
+            await this.notifications.safeCreateMany(
               targets.map((userId) => ({
                 userId,
                 type: NotificationType.HR_MEETING_CANCELLED,
                 title: 'HR meeting cancelled',
                 message: `${actorName} cancelled the Boardroom HR meeting on ${slotSummary}. Reason: ${cancelledReason}`,
               })),
+              { skipEntityCheck: true, context: 'bookings.cancelHrMeeting' },
             );
           }
         } else {
-          const notifyIds = new Set<string>();
+          const adminUsers = await this.prisma.user.findMany({
+            where: {
+              role: Role.ADMIN_LOGISTICS,
+              status: { notIn: BLOCKED_BOOKER_STATUSES },
+              id: { not: dto.actorUserId },
+            },
+            select: { id: true },
+          });
+          const notifyIds = new Set<string>(adminUsers.map((a) => a.id));
           if (!isOwner) notifyIds.add(cancelled.userId);
           for (const entry of cancelled.bookedFor ?? []) {
             if (entry.user.id !== dto.actorUserId) {
               notifyIds.add(entry.user.id);
             }
           }
+          notifyIds.delete(dto.actorUserId);
           if (notifyIds.size > 0) {
-            await this.notifications.createMany(
+            await this.notifications.safeCreateMany(
               [...notifyIds].map((userId) => ({
                 userId,
                 type: NotificationType.BOOKING_CANCELLED,
                 title: `Booking cancelled: ${itemLabel}`,
                 message: `${actorName} cancelled ${itemLabel} (${slotSummary}). Reason: ${cancelledReason}`,
               })),
+              { skipEntityCheck: true, context: 'bookings.cancel' },
             );
           }
         }
@@ -1572,15 +1583,26 @@ export class BookingsService {
     });
 
     if (this.notifications && bookings.length > 0) {
-      const adminUsers = await this.prisma.user.findMany({
-        where: {
-          role: Role.ADMIN_LOGISTICS,
-          status: { notIn: BLOCKED_BOOKER_STATUSES },
-          id: { not: dto.userId },
-        },
-        select: { id: true },
-      });
-      if (adminUsers.length > 0) {
+      const [adminUsers, parentAttendees] = await Promise.all([
+        this.prisma.user.findMany({
+          where: {
+            role: Role.ADMIN_LOGISTICS,
+            status: { notIn: BLOCKED_BOOKER_STATUSES },
+            id: { not: dto.userId },
+          },
+          select: { id: true },
+        }),
+        this.prisma.bookingBookedFor.findMany({
+          where: { bookingId: classroomBookingId },
+          select: { userId: true },
+        }),
+      ]);
+      const recipientIds = new Set<string>([
+        ...adminUsers.map((a) => a.id),
+        ...parentAttendees.map((p) => p.userId),
+      ]);
+      recipientIds.delete(dto.userId);
+      if (recipientIds.size > 0) {
         const firstBooking = bookings[0];
         const facilityNames = bookings
           .map((row) => row.facilityType?.name)
@@ -1590,13 +1612,14 @@ export class BookingsService {
             ? facilityNames.join(', ')
             : 'facility items';
         const slotSummary = `${formatColombo(firstBooking.startDateTime)} – ${formatColombo(firstBooking.endDateTime)}`;
-        await this.notifications.createMany(
-          adminUsers.map((admin) => ({
-            userId: admin.id,
+        await this.notifications.safeCreateMany(
+          [...recipientIds].map((userId) => ({
+            userId,
             type: NotificationType.BOOKING_CREATED,
             title: 'Facility added to booking',
             message: `${formatPersonName(booker)} added ${label} for ${slotSummary}.`,
           })),
+          { skipEntityCheck: true, context: 'bookings.addLinkedFacilities' },
         );
       }
     }

@@ -111,8 +111,7 @@ export class AnnualLeaveSubmissionService {
       const key = utcDateKey(row.date);
       keys.add(key);
       namesByDate[key] = row.name;
-      kindsByDate[key] =
-        row.type === 'COMPANY_DECLARED' ? 'company' : 'public';
+      kindsByDate[key] = row.type === 'COMPANY_DECLARED' ? 'company' : 'public';
     }
     return { keys, namesByDate, kindsByDate };
   }
@@ -431,18 +430,24 @@ export class AnnualLeaveSubmissionService {
         });
 
     const hrAdmins = await this.prisma.user.findMany({
-      where: { isSystemAdmin: true, role: Role.HR },
+      where: {
+        role: Role.HR,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+      },
       select: { id: true },
     });
     if (hrAdmins.length > 0) {
       const staffName = formatPersonName(user);
-      await this.notifications.createMany(
-        hrAdmins.map((hr) => ({
-          userId: hr.id,
-          type: NotificationType.ANNUAL_LEAVE_SUBMISSION_SUBMITTED,
-          title: `${dto.targetYear} Annual Leave Submitted`,
-          message: `${staffName} ${existing ? 'resubmitted' : 'submitted'} ${check.dates.length} annual leave day${check.dates.length === 1 ? '' : 's'} for ${dto.targetYear}.`,
-        })),
+      await this.notifications.safeCreateMany(
+        hrAdmins
+          .filter((hr) => hr.id !== user.id)
+          .map((hr) => ({
+            userId: hr.id,
+            type: NotificationType.ANNUAL_LEAVE_SUBMISSION_SUBMITTED,
+            title: `${dto.targetYear} Annual Leave Submitted`,
+            message: `${staffName} ${existing ? 'resubmitted' : 'submitted'} ${check.dates.length} annual leave day${check.dates.length === 1 ? '' : 's'} for ${dto.targetYear}.`,
+          })),
+        { skipEntityCheck: true, context: 'annual-leave.submit' },
       );
     }
 

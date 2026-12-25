@@ -70,7 +70,11 @@ export class NotificationsService {
       resignationRequestId?: string | null;
     },
     db: NotificationClient = this.prisma,
+    options?: { skipEntityCheck?: boolean },
   ) {
+    const userId = data.userId?.trim();
+    if (!userId) return null;
+
     const ticketId = data.ticketId?.trim() || null;
     const leaveRequestId = data.leaveRequestId?.trim() || null;
     const taskId = data.taskId?.trim() || null;
@@ -83,109 +87,121 @@ export class NotificationsService {
     const staffRequestId = data.staffRequestId?.trim() || null;
     const resignationRequestId = data.resignationRequestId?.trim() || null;
 
-    if (ticketId) {
-      const ticket = await db.ticket.findUnique({
-        where: { id: ticketId },
-        select: { id: true },
-      });
-      if (!ticket) {
-        return null;
+    if (!options?.skipEntityCheck) {
+      if (ticketId) {
+        const ticket = await db.ticket.findUnique({
+          where: { id: ticketId },
+          select: { id: true },
+        });
+        if (!ticket) {
+          return null;
+        }
       }
-    }
 
-    if (taskId) {
-      const task = await db.task.findUnique({
-        where: { id: taskId },
-        select: { id: true },
-      });
-      if (!task) {
-        return null;
+      if (leaveRequestId) {
+        const leave = await db.leaveRequest.findUnique({
+          where: { id: leaveRequestId },
+          select: { id: true },
+        });
+        if (!leave) {
+          return null;
+        }
       }
-    }
 
-    if (interDeptRequestId) {
-      const request = await db.interDeptRequest.findUnique({
-        where: { id: interDeptRequestId },
-        select: { id: true },
-      });
-      if (!request) {
-        return null;
+      if (taskId) {
+        const task = await db.task.findUnique({
+          where: { id: taskId },
+          select: { id: true },
+        });
+        if (!task) {
+          return null;
+        }
       }
-    }
 
-    if (procurementRequestId) {
-      const request = await db.procurementRequest.findUnique({
-        where: { id: procurementRequestId },
-        select: { id: true },
-      });
-      if (!request) {
-        return null;
+      if (interDeptRequestId) {
+        const request = await db.interDeptRequest.findUnique({
+          where: { id: interDeptRequestId },
+          select: { id: true },
+        });
+        if (!request) {
+          return null;
+        }
       }
-    }
 
-    if (assetDocumentId) {
-      const document = await db.assetDocument.findUnique({
-        where: { id: assetDocumentId },
-        select: { id: true },
-      });
-      if (!document) {
-        return null;
+      if (procurementRequestId) {
+        const request = await db.procurementRequest.findUnique({
+          where: { id: procurementRequestId },
+          select: { id: true },
+        });
+        if (!request) {
+          return null;
+        }
       }
-    }
 
-    if (assetId) {
-      const asset = await db.asset.findUnique({
-        where: { id: assetId },
-        select: { id: true },
-      });
-      if (!asset) {
-        return null;
+      if (assetDocumentId) {
+        const document = await db.assetDocument.findUnique({
+          where: { id: assetDocumentId },
+          select: { id: true },
+        });
+        if (!document) {
+          return null;
+        }
       }
-    }
 
-    if (policyDocumentId) {
-      const policy = await db.policyDocument.findUnique({
-        where: { id: policyDocumentId },
-        select: { id: true },
-      });
-      if (!policy) {
-        return null;
+      if (assetId) {
+        const asset = await db.asset.findUnique({
+          where: { id: assetId },
+          select: { id: true },
+        });
+        if (!asset) {
+          return null;
+        }
       }
-    }
 
-    if (onboardingCandidateId) {
-      const candidate = await db.onboardingCandidate.findUnique({
-        where: { id: onboardingCandidateId },
-        select: { id: true },
-      });
-      if (!candidate) {
-        return null;
+      if (policyDocumentId) {
+        const policy = await db.policyDocument.findUnique({
+          where: { id: policyDocumentId },
+          select: { id: true },
+        });
+        if (!policy) {
+          return null;
+        }
       }
-    }
 
-    if (staffRequestId) {
-      const request = await db.staffRequest.findUnique({
-        where: { id: staffRequestId },
-        select: { id: true },
-      });
-      if (!request) {
-        return null;
+      if (onboardingCandidateId) {
+        const candidate = await db.onboardingCandidate.findUnique({
+          where: { id: onboardingCandidateId },
+          select: { id: true },
+        });
+        if (!candidate) {
+          return null;
+        }
       }
-    }
 
-    if (resignationRequestId) {
-      const resignation = await db.resignationRequest.findUnique({
-        where: { id: resignationRequestId },
-        select: { id: true },
-      });
-      if (!resignation) {
-        return null;
+      if (staffRequestId) {
+        const request = await db.staffRequest.findUnique({
+          where: { id: staffRequestId },
+          select: { id: true },
+        });
+        if (!request) {
+          return null;
+        }
+      }
+
+      if (resignationRequestId) {
+        const resignation = await db.resignationRequest.findUnique({
+          where: { id: resignationRequestId },
+          select: { id: true },
+        });
+        if (!resignation) {
+          return null;
+        }
       }
     }
 
     const created = await db.notification.create({
       data: {
-        userId: data.userId,
+        userId,
         type: data.type,
         title: data.title,
         message: data.message,
@@ -210,6 +226,40 @@ export class NotificationsService {
     }
 
     return created;
+  }
+
+  /** Best-effort wrapper around create() so post-commit notifications never fail a business write. */
+  async safeCreate(
+    data: Parameters<NotificationsService['create']>[0],
+    options?: { skipEntityCheck?: boolean; context?: string },
+  ) {
+    try {
+      return await this.create(data, this.prisma, {
+        skipEntityCheck: options?.skipEntityCheck,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Notification create failed${options?.context ? ` (${options.context})` : ''}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  /** Best-effort wrapper around createMany() so post-commit notifications never fail a business write. */
+  async safeCreateMany(
+    items: Parameters<NotificationsService['createMany']>[0],
+    options?: { skipEntityCheck?: boolean; context?: string },
+  ) {
+    try {
+      return await this.createMany(items, this.prisma, {
+        skipEntityCheck: options?.skipEntityCheck,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Notification batch failed${options?.context ? ` (${options.context})` : ''}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
+    }
   }
 
   /** Push already-committed notification rows live over Socket.IO. */
@@ -258,7 +308,31 @@ export class NotificationsService {
     db: NotificationClient = this.prisma,
     options?: { skipEntityCheck?: boolean },
   ) {
-    const pending = items.filter((item) => item.userId.trim());
+    // Deduplicate by (userId, type, title, entityIds) so callers can never double-notify
+    const seen = new Set<string>();
+    const pending = items.filter((item) => {
+      const uid = item.userId.trim();
+      if (!uid) return false;
+      const key = [
+        uid,
+        item.type,
+        item.title,
+        item.ticketId?.trim() ?? '',
+        item.leaveRequestId?.trim() ?? '',
+        item.taskId?.trim() ?? '',
+        item.interDeptRequestId?.trim() ?? '',
+        item.procurementRequestId?.trim() ?? '',
+        item.assetDocumentId?.trim() ?? '',
+        item.assetId?.trim() ?? '',
+        item.policyDocumentId?.trim() ?? '',
+        item.onboardingCandidateId?.trim() ?? '',
+        item.staffRequestId?.trim() ?? '',
+        item.resignationRequestId?.trim() ?? '',
+      ].join('|');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     if (pending.length === 0) return [];
 
     const kept = options?.skipEntityCheck
@@ -432,28 +506,31 @@ export class NotificationsService {
   }
 
   async findForUser(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true },
-    });
-    if (!user) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
-    const [items, unreadCount, readCount] = await this.prisma.$transaction([
+    const [items, counts] = await this.prisma.$transaction([
       this.prisma.notification.findMany({
         where: { userId },
         select: notificationSelect,
         orderBy: { createdAt: 'desc' },
         take: 50,
       }),
-      this.prisma.notification.count({
-        where: { userId, isRead: false },
-      }),
-      this.prisma.notification.count({
-        where: { userId, isRead: true },
+      this.prisma.notification.groupBy({
+        by: ['isRead'],
+        where: { userId },
+        orderBy: { isRead: 'asc' },
+        _count: { _all: true },
       }),
     ]);
+
+    let unreadCount = 0;
+    let readCount = 0;
+    for (const row of counts) {
+      const n =
+        typeof row._count === 'object' && row._count
+          ? (row._count._all ?? 0)
+          : 0;
+      if (row.isRead) readCount = n;
+      else unreadCount = n;
+    }
 
     return { items, unreadCount, readCount };
   }
@@ -475,14 +552,6 @@ export class NotificationsService {
   }
 
   async markAllRead(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true },
-    });
-    if (!user) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
     await this.prisma.notification.updateMany({
       where: { userId, isRead: false },
       data: { isRead: true },
@@ -494,6 +563,7 @@ export class NotificationsService {
   async markReadByEntity(
     userId: string,
     target: {
+      types?: NotificationType[];
       ticketId?: string;
       leaveRequestId?: string;
       taskId?: string;
@@ -508,6 +578,9 @@ export class NotificationsService {
     },
   ) {
     const entityFilters: Prisma.NotificationWhereInput[] = [];
+    if (target.types && target.types.length > 0) {
+      entityFilters.push({ type: { in: target.types } });
+    }
     if (target.ticketId) entityFilters.push({ ticketId: target.ticketId });
     if (target.leaveRequestId)
       entityFilters.push({ leaveRequestId: target.leaveRequestId });
@@ -545,14 +618,6 @@ export class NotificationsService {
   }
 
   async clearRead(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true },
-    });
-    if (!user) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
     await this.prisma.notification.deleteMany({
       where: { userId, isRead: true },
     });

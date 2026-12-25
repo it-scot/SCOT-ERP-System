@@ -14,7 +14,8 @@ import {
   type TabBellOptions,
 } from "@/lib/notification-tabs";
 
-const SCROLL_THRESHOLD = 12;
+const SCROLL_THRESHOLD = 120;
+const WHEEL_THRESHOLD = 80;
 
 function isSidebarScroll(target: EventTarget | null) {
   if (!(target instanceof Element)) return false;
@@ -37,6 +38,7 @@ export function useTabNotificationBells(
   }));
   const hasTeam = options?.hasTeam;
   const isFinanceHod = options?.isFinanceHod;
+  const isCfo = options?.isCfo;
 
   const seen = useMemo(() => {
     if (!userId) return {};
@@ -53,7 +55,7 @@ export function useTabNotificationBells(
 
   const counts = useMemo(() => {
     const next: Record<string, number> = {};
-    const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
+    const tabOpts: TabBellOptions = { hasTeam, isFinanceHod, isCfo };
     for (const item of query.data?.items ?? []) {
       if (item.isRead) continue;
       const tab = notificationTabPath(item, view, tabOpts);
@@ -62,11 +64,11 @@ export function useTabNotificationBells(
       next[tab] = (next[tab] ?? 0) + 1;
     }
     return next;
-  }, [hasTeam, isFinanceHod, query.data?.items, seen, view]);
+  }, [hasTeam, isCfo, isFinanceHod, query.data?.items, seen, view]);
 
   const subTabCounts = useMemo(() => {
     const next: Partial<Record<NotificationSubTabKey, number>> = {};
-    const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
+    const tabOpts: TabBellOptions = { hasTeam, isFinanceHod, isCfo };
     for (const item of query.data?.items ?? []) {
       if (item.isRead) continue;
       const tab = notificationTabPath(item, view, tabOpts);
@@ -76,12 +78,12 @@ export function useTabNotificationBells(
       next[subTab] = (next[subTab] ?? 0) + 1;
     }
     return next;
-  }, [hasTeam, isFinanceHod, query.data?.items, seen, view]);
+  }, [hasTeam, isCfo, isFinanceHod, query.data?.items, seen, view]);
 
   const acknowledgeTab = useCallback(
     (tab: string) => {
       if (!userId) return;
-      const tabOpts: TabBellOptions = { hasTeam, isFinanceHod };
+      const tabOpts: TabBellOptions = { hasTeam, isFinanceHod, isCfo };
       const unreadIds = new Set(
         (query.data?.items ?? [])
           .filter((item) => !item.isRead)
@@ -106,7 +108,7 @@ export function useTabNotificationBells(
         return { userId, map: next };
       });
     },
-    [hasTeam, isFinanceHod, query.data?.items, userId, view],
+    [hasTeam, isCfo, isFinanceHod, query.data?.items, userId, view],
   );
 
   useEffect(() => {
@@ -134,25 +136,34 @@ export function useTabNotificationBells(
       }
     };
 
+    let wheelDelta = 0;
     const onWheel = (event: WheelEvent) => {
       if (isSidebarScroll(event.target)) return;
-      if (Math.abs(event.deltaY) >= 2 || Math.abs(event.deltaX) >= 2) dismiss();
+      wheelDelta += Math.abs(event.deltaY);
+      if (wheelDelta >= WHEEL_THRESHOLD) dismiss();
     };
 
+    let touchStartY: number | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      touchStartY = event.touches[0]?.clientY ?? null;
+    };
     const onTouchMove = (event: TouchEvent) => {
-      if (isSidebarScroll(event.target)) return;
-      dismiss();
+      if (isSidebarScroll(event.target) || touchStartY === null) return;
+      const currentY = event.touches[0]?.clientY ?? touchStartY;
+      if (Math.abs(currentY - touchStartY) >= SCROLL_THRESHOLD) dismiss();
     };
 
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: true });
 
     return () => {
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchmove", onTouchMove);
     };
   }, [acknowledgeTab, counts, path, userId]);

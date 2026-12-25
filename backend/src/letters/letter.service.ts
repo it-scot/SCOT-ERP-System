@@ -3,9 +3,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { NotificationType, Prisma, Role } from '@prisma/client';
 import { assertUpload } from '../files/file-policy';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateLetterDto } from './dto/create-letter.dto';
@@ -45,6 +47,7 @@ export class LetterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async findByUser(userId: string) {
@@ -96,7 +99,7 @@ export class LetterService {
       maxSizeMB: limits.maxDocumentSizeMB,
     });
 
-    return this.prisma.letter.create({
+    const created = await this.prisma.letter.create({
       data: {
         type: dto.type,
         title: dto.title.trim(),
@@ -109,6 +112,20 @@ export class LetterService {
       },
       select: letterSelect,
     });
+
+    if (this.notifications && dto.userId !== dto.uploadedById) {
+      await this.notifications.safeCreate(
+        {
+          userId: dto.userId,
+          type: NotificationType.LETTER_UPLOADED,
+          title: 'New official letter uploaded',
+          message: `HR uploaded "${created.title}" to your profile letters.`,
+        },
+        { skipEntityCheck: true, context: 'letters.create' },
+      );
+    }
+
+    return created;
   }
 
   async remove(id: string, actorRole: Role) {

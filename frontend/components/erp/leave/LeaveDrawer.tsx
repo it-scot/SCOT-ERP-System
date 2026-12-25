@@ -37,6 +37,7 @@ import { downloadFromUrl } from "@/lib/profile";
 export function LeaveDrawer({
   request,
   userId,
+  actorUserId,
   onClose,
   mode = "own",
   reviewFor,
@@ -47,6 +48,7 @@ export function LeaveDrawer({
 }: {
   request: LeaveRequest | null;
   userId: string;
+  actorUserId?: string | null;
   onClose: () => void;
   mode?: "own" | "review";
   reviewFor?: "hod" | "hr";
@@ -59,7 +61,10 @@ export function LeaveDrawer({
   if (request) cached.current = request;
   const display = request ?? cached.current;
   const open = Boolean(request);
-  useAutoReadNotifications(userId, open && display ? { leaveRequestId: display.id } : null);
+  useAutoReadNotifications(
+    actorUserId ?? userId,
+    open && display ? { leaveRequestId: display.id } : null,
+  );
   const detailQuery = useLeaveRequest(display?.id ?? null, userId);
   const cancel = useCancelLeave(userId);
   const [confirm, setConfirm] = useState(false);

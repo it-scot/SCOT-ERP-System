@@ -592,6 +592,7 @@ export class AttendanceNotesService {
       where: { id: userId },
       select: {
         supervisorId: true,
+        departmentId: true,
         fullName: true,
         firstName: true,
         lastName: true,
@@ -602,23 +603,34 @@ export class AttendanceNotesService {
       user?.fullName ||
       'A staff member';
     const recipients = new Set<string>();
-    if (user?.supervisorId) recipients.add(user.supervisorId);
+    if (user?.supervisorId) {
+      recipients.add(user.supervisorId);
+    } else if (user?.departmentId) {
+      const hodId = await findActiveDepartmentHodId(
+        this.prisma,
+        user.departmentId,
+        userId,
+      );
+      if (hodId) recipients.add(hodId);
+    }
     const reviewers = await this.prisma.user.findMany({
       where: {
-        isSystemAdmin: true,
         role: { in: [Role.HR, Role.DI] },
+        status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
       },
       select: { id: true },
     });
     for (const reviewer of reviewers) recipients.add(reviewer.id);
+    recipients.delete(userId);
     if (recipients.size > 0) {
-      await this.notifications.createMany(
+      await this.notifications.safeCreateMany(
         [...recipients].map((id) => ({
           userId: id,
           type: NotificationType.OFF_DAY_WORK_SUBMITTED,
           title: 'Off-day work request',
           message: `${name} asked to work on ${date}.`,
         })),
+        { skipEntityCheck: true, context: 'attendance.notifyOffDaySubmit' },
       );
     }
   }

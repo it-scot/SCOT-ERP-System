@@ -158,6 +158,8 @@ enum TicketSolvingType {
 
 enum NotificationType {
   TICKET_OPENED
+  TICKET_ASSIGNED
+  TICKET_MESSAGE
   TICKET_CLOSED
   TICKET_REOPENED
   QUEUE_UPDATED
@@ -165,10 +167,12 @@ enum NotificationType {
   TICKET_IN_PROGRESS
   TICKET_RESOLVED
   LEAVE_SUBMITTED
+  LEAVE_CANCELLED
   LEAVE_PENDING_HR
   LEAVE_HOD_APPROVED
   LEAVE_HR_APPROVED
   LEAVE_REJECTED
+  COMP_OFF_GRANTED
   TASK_ASSIGNED
   TASK_COMPLETED
   TASK_REVIEWED
@@ -191,15 +195,18 @@ enum NotificationType {
   PROCUREMENT_PURCHASED
   PROCUREMENT_HANDED_OVER
   PROCUREMENT_COMMENT
+  ASSET_ASSIGNED
   ASSET_HANDOVER
   ASSET_RETURN
   ASSET_CLEARANCE
+  ASSET_REPAIR_UPDATED
   ASSET_WARRANTY_EXPIRING
   POLICY_UPLOADED
   POLICY_APPROVED
   POLICY_REJECTED
   ONBOARDING_SUBMITTED
   ONBOARDING_CONFIRMED
+  ONBOARDING_UPDATED
   ONBOARDING_ASSETS_READY
   ONBOARDING_ENROLLED
   OFF_DAY_WORK_SUBMITTED
@@ -213,6 +220,8 @@ enum NotificationType {
   ANNUAL_LEAVE_SUBMISSION_REJECTED
   STAFF_REQUEST_SUBMITTED
   STAFF_REQUEST_COMPLETED
+  LETTER_UPLOADED
+  SALARY_SLIP_UPLOADED
   RESIGNATION_SUBMITTED
   HR_MEETING_REQUESTED
   RESIGNATION_WITHDRAWN
@@ -226,8 +235,10 @@ enum NotificationType {
   BOOKING_CREATED
   BOOKING_CANCELLED
   LIBRARY_BOOK_REQUESTED
+  LIBRARY_REQUEST_CANCELLED
   LIBRARY_BOOK_ISSUED
   LIBRARY_BOOK_DUE_REMINDER
+  LIBRARY_BOOK_OVERDUE
   LIBRARY_BOOK_RETURNED
   LIBRARY_REQUEST_REJECTED
 }
@@ -993,7 +1004,18 @@ model Notification {
   createdAt            DateTime            @default(now())
 
   @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([ticketId])
+  @@index([leaveRequestId])
+  @@index([taskId])
+  @@index([interDeptRequestId])
+  @@index([procurementRequestId])
+  @@index([assetDocumentId])
+  @@index([assetId])
+  @@index([policyDocumentId])
   @@index([onboardingCandidateId])
+  @@index([staffRequestId])
+  @@index([resignationRequestId])
   @@map("notifications")
 }
 

@@ -882,7 +882,7 @@ export class StaffRequestsService {
       );
       return resignation;
     });
-    await this.notifications.createMany(
+    await this.notifications.safeCreateMany(
       recipients
         .filter((id) => id !== employee.id)
         .map((userId) => ({
@@ -892,6 +892,7 @@ export class StaffRequestsService {
           message: `${formatPersonName(employee)} submitted a resignation. Last working day ${lastWorkingDay}.`,
           resignationRequestId: created.id,
         })),
+      { skipEntityCheck: true, context: 'staff-requests.submitResignation' },
     );
     return this.getResignation(created.id, employee.id, employee.role);
   }
@@ -942,14 +943,17 @@ export class StaffRequestsService {
     });
 
     const recipients = await this.resignationAudience(resignation.user);
-    await this.notifications.createMany(
-      recipients.map((userId) => ({
-        userId,
-        type: NotificationType.RESIGNATION_WITHDRAWN,
-        title: 'Resignation withdrawn',
-        message: `${formatPersonName(resignation.user)} withdrew the resignation. Reason: ${dto.reason.trim()}`,
-        resignationRequestId: id,
-      })),
+    await this.notifications.safeCreateMany(
+      recipients
+        .filter((userId) => userId !== resignation.userId)
+        .map((userId) => ({
+          userId,
+          type: NotificationType.RESIGNATION_WITHDRAWN,
+          title: 'Resignation withdrawn',
+          message: `${formatPersonName(resignation.user)} withdrew the resignation. Reason: ${dto.reason.trim()}`,
+          resignationRequestId: id,
+        })),
+      { skipEntityCheck: true, context: 'staff-requests.withdrawResignation' },
     );
     return { ok: true };
   }
@@ -1161,7 +1165,7 @@ export class StaffRequestsService {
           })),
         });
       });
-      await this.notifications.createMany(
+      await this.notifications.safeCreateMany(
         open.flatMap((row) =>
           (audiences.get(row.userId) ?? []).map((userId) => ({
             userId,
@@ -1171,6 +1175,7 @@ export class StaffRequestsService {
             resignationRequestId: row.id,
           })),
         ),
+        { skipEntityCheck: true, context: 'staff-requests.syncConfirmed' },
       );
     }
 
@@ -1221,16 +1226,19 @@ export class StaffRequestsService {
           { now, reason: 'Employee resigned' },
         );
       });
-      await this.notifications.createMany(
+      await this.notifications.safeCreateMany(
         due.flatMap((row) =>
-          (audiences.get(row.userId) ?? []).map((userId) => ({
-            userId,
-            type: NotificationType.RESIGNATION_COMPLETED,
-            title: 'Employee marked resigned',
-            message: `${formatPersonName(row.user)} is now marked Resigned.`,
-            resignationRequestId: row.id,
-          })),
+          (audiences.get(row.userId) ?? [])
+            .filter((userId) => userId !== row.userId)
+            .map((userId) => ({
+              userId,
+              type: NotificationType.RESIGNATION_COMPLETED,
+              title: 'Employee marked resigned',
+              message: `${formatPersonName(row.user)} is now marked Resigned.`,
+              resignationRequestId: row.id,
+            })),
         ),
+        { skipEntityCheck: true, context: 'staff-requests.syncResigned' },
       );
     }
   }
@@ -1337,29 +1345,51 @@ export class StaffRequestsService {
       this.resignationAudienceWithRoles(resignation.user),
     ]);
 
+    const adminIdSet = new Set(audience.adminIds);
     const notices: Array<{
       userId: string;
       type: NotificationType;
       title: string;
       message: string;
       resignationRequestId: string;
-    }> = audience.allIds.map((userId) => ({
-      userId,
-      type: NotificationType.RESIGNATION_WORK_HANDOVER,
-      title:
-        next === 'INITIATED'
-          ? 'Work handover started'
-          : 'Work handover completed',
-      message: `${formatPersonName(actor)} ${next === 'INITIATED' ? 'started' : 'completed'} work handover for ${formatPersonName(resignation.user)}.`,
-      resignationRequestId: id,
-    }));
+    }> = audience.allIds
+      .filter(
+        (userId) =>
+          userId !== actor.id &&
+          !(next === 'INITIATED' && adminIdSet.has(userId)),
+      )
+      .map((userId) => ({
+        userId,
+        type: NotificationType.RESIGNATION_WORK_HANDOVER,
+        title:
+          next === 'INITIATED'
+            ? 'Work handover started'
+            : 'Work handover completed',
+        message: `${formatPersonName(actor)} ${next === 'INITIATED' ? 'started' : 'completed'} work handover for ${formatPersonName(resignation.user)}.`,
+        resignationRequestId: id,
+      }));
     if (next === 'INITIATED') {
       for (const userId of audience.adminIds) {
+        if (userId === actor.id) continue;
         notices.push({
           userId,
           type: NotificationType.RESIGNATION_ADMIN_HANDOVER,
           title: 'Administration asset handover ready',
-          message: `Collect Non-IT assets from ${formatPersonName(resignation.user)}.`,
+          message: `Work handover started for ${formatPersonName(resignation.user)} — please collect Non-IT assets.`,
+          resignationRequestId: id,
+        });
+      }
+    } else if (
+      resignation.adminHandoverStatus === HandoverStageStatus.COMPLETED &&
+      resignation.itHandoverStatus === HandoverStageStatus.COMPLETED
+    ) {
+      for (const userId of audience.allIds) {
+        if (userId === actor.id) continue;
+        notices.push({
+          userId,
+          type: NotificationType.RESIGNATION_READY,
+          title: 'Offboarding ready for HR',
+          message: `All offboarding stages are complete — ${formatPersonName(resignation.user)} should visit HR for final formalities.`,
           resignationRequestId: id,
         });
       }
@@ -1368,8 +1398,9 @@ export class StaffRequestsService {
     const [serialized] = await Promise.all([
       this.serializeResignations([updated]),
       notices.length > 0
-        ? this.notifications.createMany(notices, this.prisma, {
+        ? this.notifications.safeCreateMany(notices, {
             skipEntityCheck: true,
+            context: 'staff-requests.updateWorkHandover',
           })
         : Promise.resolve([]),
     ]);
@@ -1733,30 +1764,6 @@ export class StaffRequestsService {
             .join(', ')}${exceptionItems.length > 3 ? '…' : ''}.`
         : '';
 
-    const notices: Array<{
-      userId: string;
-      type: NotificationType;
-      title: string;
-      message: string;
-      resignationRequestId: string;
-    }> = audience.allIds.map((userId) => ({
-      userId,
-      type:
-        category === AssetCategory.NON_IT
-          ? NotificationType.RESIGNATION_ADMIN_HANDOVER
-          : NotificationType.RESIGNATION_IT_HANDOVER,
-      title:
-        category === AssetCategory.NON_IT
-          ? exceptionItems.length > 0
-            ? 'Administration handover completed (with exceptions)'
-            : 'Administration handover completed'
-          : exceptionItems.length > 0
-            ? 'IT handover completed (with exceptions)'
-            : 'IT handover completed',
-      message: `${formatPersonName(actor)} confirmed asset handover for ${formatPersonName(resignation.user)} (${returnedItems.length} returned${notReturnedItems.length ? `, ${notReturnedItems.length} not returned` : ''}).${exceptionSummary}`,
-      resignationRequestId: id,
-    }));
-
     const adminDone =
       category === AssetCategory.NON_IT
         ? HandoverStageStatus.COMPLETED
@@ -1765,12 +1772,49 @@ export class StaffRequestsService {
       category === AssetCategory.IT
         ? HandoverStageStatus.COMPLETED
         : resignation.itHandoverStatus;
-    if (
+    const allHandoversDone =
       resignation.workHandoverStatus === HandoverStageStatus.COMPLETED &&
       adminDone === HandoverStageStatus.COMPLETED &&
-      itDone === HandoverStageStatus.COMPLETED
-    ) {
+      itDone === HandoverStageStatus.COMPLETED;
+    const diIdSet = new Set(audience.diIds);
+
+    const notices: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      resignationRequestId: string;
+    }> = audience.allIds
+      .filter(
+        (userId) =>
+          userId !== actor.id &&
+          !(
+            !allHandoversDone &&
+            category === AssetCategory.NON_IT &&
+            diIdSet.has(userId)
+          ),
+      )
+      .map((userId) => ({
+        userId,
+        type:
+          category === AssetCategory.NON_IT
+            ? NotificationType.RESIGNATION_ADMIN_HANDOVER
+            : NotificationType.RESIGNATION_IT_HANDOVER,
+        title:
+          category === AssetCategory.NON_IT
+            ? exceptionItems.length > 0
+              ? 'Administration handover completed (with exceptions)'
+              : 'Administration handover completed'
+            : exceptionItems.length > 0
+              ? 'IT handover completed (with exceptions)'
+              : 'IT handover completed',
+        message: `${formatPersonName(actor)} confirmed asset handover for ${formatPersonName(resignation.user)} (${returnedItems.length} returned${notReturnedItems.length ? `, ${notReturnedItems.length} not returned` : ''}).${exceptionSummary}`,
+        resignationRequestId: id,
+      }));
+
+    if (allHandoversDone) {
       for (const userId of audience.allIds) {
+        if (userId === actor.id) continue;
         notices.push({
           userId,
           type: NotificationType.RESIGNATION_READY,
@@ -1781,6 +1825,7 @@ export class StaffRequestsService {
       }
     } else if (category === AssetCategory.NON_IT) {
       for (const userId of audience.diIds) {
+        if (userId === actor.id) continue;
         notices.push({
           userId,
           type: NotificationType.RESIGNATION_IT_HANDOVER,
@@ -1912,7 +1957,7 @@ export class StaffRequestsService {
     const ids = new Set<string>([employee.id]);
     if (employee.supervisorId) ids.add(employee.supervisorId);
     const orClauses: Prisma.UserWhereInput[] = [
-      { role: { in: [Role.HR, Role.DI, Role.ADMIN_LOGISTICS] } },
+      { role: { in: [Role.HR, Role.DI, Role.ADMIN_LOGISTICS, Role.COO] } },
     ];
     if (employee.departmentId) {
       orClauses.push({
@@ -2144,7 +2189,7 @@ export class StaffRequestsService {
   private async officerIds() {
     const rows = await this.prisma.user.findMany({
       where: {
-        role: { in: [Role.HR, Role.DI, Role.ADMIN_LOGISTICS] },
+        role: { in: [Role.HR, Role.DI, Role.ADMIN_LOGISTICS, Role.COO] },
         status: { notIn: INACTIVE_STATUSES },
       },
       select: { id: true },

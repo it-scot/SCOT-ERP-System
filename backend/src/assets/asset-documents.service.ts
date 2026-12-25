@@ -316,7 +316,27 @@ export class AssetDocumentsService {
       });
     });
 
-    if (document.type === AssetDocumentType.CLEARANCE) {
+    if (document.type === AssetDocumentType.HANDOVER) {
+      await this.notifyHr({
+        type: NotificationType.ASSET_HANDOVER,
+        title: 'Asset handover confirmed',
+        message: `${formatPersonName(confirmed.issuedBy)} confirmed handover ${confirmed.documentNo} for ${formatPersonName(confirmed.employee)} (${assetIds.length} asset${assetIds.length === 1 ? '' : 's'}).`,
+        assetDocumentId: confirmed.id,
+        excludeUserId: dto.actorUserId,
+      });
+      if (confirmed.employeeId && confirmed.employeeId !== dto.actorUserId) {
+        await this.notifications.safeCreate(
+          {
+            userId: confirmed.employeeId,
+            type: NotificationType.ASSET_HANDOVER,
+            title: 'Assets handed over to you',
+            message: `${formatPersonName(confirmed.issuedBy)} confirmed ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} assigned to you (${confirmed.documentNo}).`,
+            assetDocumentId: confirmed.id,
+          },
+          { skipEntityCheck: true, context: 'asset-documents.confirmHandover' },
+        );
+      }
+    } else if (document.type === AssetDocumentType.CLEARANCE) {
       const clearedAssets = await this.prisma.asset.findMany({
         where: { id: { in: assetIds } },
         select: { id: true, assetCode: true, name: true, condition: true },
@@ -341,6 +361,21 @@ export class AssetDocumentsService {
         assetDocumentId: confirmed.id,
         excludeUserId: dto.actorUserId,
       });
+      if (confirmed.employeeId && confirmed.employeeId !== dto.actorUserId) {
+        await this.notifications.safeCreate(
+          {
+            userId: confirmed.employeeId,
+            type: NotificationType.ASSET_CLEARANCE,
+            title: 'Asset clearance confirmed',
+            message: `${formatPersonName(confirmed.issuedBy)} confirmed your clearance (${confirmed.documentNo}) for ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'}.`,
+            assetDocumentId: confirmed.id,
+          },
+          {
+            skipEntityCheck: true,
+            context: 'asset-documents.confirmClearance',
+          },
+        );
+      }
     } else if (document.type === AssetDocumentType.RETURN) {
       await this.notifyHr({
         type: NotificationType.ASSET_RETURN,
@@ -349,6 +384,18 @@ export class AssetDocumentsService {
         assetDocumentId: confirmed.id,
         excludeUserId: dto.actorUserId,
       });
+      if (confirmed.employeeId && confirmed.employeeId !== dto.actorUserId) {
+        await this.notifications.safeCreate(
+          {
+            userId: confirmed.employeeId,
+            type: NotificationType.ASSET_RETURN,
+            title: 'Asset return confirmed',
+            message: `${formatPersonName(confirmed.issuedBy)} confirmed your return (${confirmed.documentNo}) for ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'}.`,
+            assetDocumentId: confirmed.id,
+          },
+          { skipEntityCheck: true, context: 'asset-documents.confirmReturn' },
+        );
+      }
     }
 
     return confirmed;

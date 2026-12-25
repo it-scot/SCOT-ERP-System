@@ -17,7 +17,7 @@ import { TaskTable } from "@/components/erp/tasks/TaskTable";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
-import { useMyTasks, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
+import { useMyTasks, useTask, useTaskSummary, useTeamTasks } from "@/hooks/use-tasks";
 import { useSettings } from "@/hooks/use-settings";
 import { useUsers } from "@/hooks/use-users";
 import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
@@ -113,10 +113,15 @@ export function TasksWorkspace() {
     () => (isHod ? tasks : sortMyTasks(tasks, mySort)),
     [isHod, mySort, tasks],
   );
-  const selected = useMemo(
+  const selectedInList = useMemo(
     () => tasks.find((row) => row.id === selectedId) ?? null,
     [selectedId, tasks],
   );
+  const selectedFallback = useTask(
+    selectedId && !selectedInList ? selectedId : null,
+    userId,
+  );
+  const selected = selectedInList ?? selectedFallback.data ?? null;
   const employees = (teamMembers.data ?? []).filter(
     (user) => user.id !== userId && !isInactiveStaff(user),
   );

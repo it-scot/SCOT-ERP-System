@@ -188,7 +188,11 @@ const ticketDetailSelect = {
 type TicketWithAssignees = {
   id: string;
   createdById: string;
-  createdBy?: { supervisorId?: string | null };
+  createdBy?: {
+    supervisorId?: string | null;
+    departmentId?: string | null;
+    department?: { id: string } | null;
+  };
   assignees: Array<{ user: { id: string } }>;
 };
 
@@ -494,7 +498,7 @@ export class TicketsService {
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
     }
-    this.assertCanAccess(ticket, actor.id, actorRole);
+    this.assertCanAccess(ticket, actor.id, actorRole, actor.departmentId);
     return this.withChatMeta(ticket, actor.id);
   }
 
@@ -505,14 +509,14 @@ export class TicketsService {
       select: {
         id: true,
         createdById: true,
-        createdBy: { select: { supervisorId: true } },
+        createdBy: { select: { supervisorId: true, departmentId: true } },
         assignees: { select: { user: { select: { id: true } } } },
       },
     });
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
     }
-    this.assertCanAccess(ticket, actor.id, actorRole);
+    this.assertCanAccess(ticket, actor.id, actorRole, actor.departmentId);
     await this.touchReadState(ticket.id, actor.id);
     return this.findOne(ticket.id, actor.id, actorRole);
   }
@@ -734,14 +738,15 @@ export class TicketsService {
     });
     const notifyAssigned = addedIds.filter((userId) => userId !== actor.id);
     if (notifyAssigned.length > 0) {
-      await this.notifications.createMany(
+      await this.notifications.safeCreateMany(
         notifyAssigned.map((userId) => ({
           userId,
-          type: NotificationType.TICKET_OPENED,
+          type: NotificationType.TICKET_ASSIGNED,
           title: 'Assigned to IT ticket',
           message: `${formatPersonName(actor)} assigned you to “${updated.title}” (${updated.ticketNo}).`,
           ticketId: updated.id,
         })),
+        { skipEntityCheck: true, context: 'tickets.assign' },
       );
     }
     return this.publish(
@@ -808,11 +813,12 @@ export class TicketsService {
       );
     }
 
+    const body = dto.body.trim();
     await this.prisma.ticketMessage.create({
       data: {
         ticketId: ticket.id,
         senderId: actor.id,
-        body: dto.body.trim(),
+        body,
       },
     });
     await this.touchReadState(ticket.id, actor.id);
@@ -821,6 +827,38 @@ export class TicketsService {
       where: { id: ticket.id },
       select: ticketDetailSelect,
     });
+
+    const msgRecipientIds = new Set<string>([
+      ticket.createdById,
+      ...ticket.assignees.map((a) => a.user.id),
+    ]);
+    // If opener replies on an unassigned ticket (or any reply from non-DI), notify active DI admins
+    if (dto.actorRole !== Role.DI) {
+      const diAdmins = await this.prisma.user.findMany({
+        where: {
+          role: Role.DI,
+          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+        },
+        select: { id: true },
+      });
+      for (const di of diAdmins) msgRecipientIds.add(di.id);
+    }
+    msgRecipientIds.delete(actor.id);
+    if (msgRecipientIds.size > 0) {
+      const preview =
+        body.length > 120 ? `${body.slice(0, 117).trimEnd()}…` : body;
+      await this.notifications.safeCreateMany(
+        [...msgRecipientIds].map((userId) => ({
+          userId,
+          type: NotificationType.TICKET_MESSAGE,
+          title: `New reply · ${updated.ticketNo}`,
+          message: `${formatPersonName(actor)} on “${updated.title}”: ${preview}`,
+          ticketId: updated.id,
+        })),
+        { skipEntityCheck: true, context: 'tickets.addMessage' },
+      );
+    }
+
     return this.publish(this.withChatMeta(updated, actor.id), 'ticket.message');
   }
 
@@ -890,37 +928,61 @@ export class TicketsService {
     });
     this.notifications.emitLive(queueNotices);
 
-    if (closing && ticket.createdBy.role === Role.EMPLOYEE) {
-      const supervisorId =
-        ticket.createdBy.supervisorId ??
-        (await findActiveDepartmentHodId(
-          this.prisma,
-          ticket.createdBy.departmentId,
-          ticket.createdBy.id,
-        ));
-      if (supervisorId) {
-        await this.notifications.create({
-          userId: supervisorId,
-          type: NotificationType.TICKET_CLOSED,
-          title: 'IT ticket closed',
-          message: `${formatPersonName(ticket.createdBy)}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
-          ticketId: ticket.id,
-        });
-      }
-    }
+    const diAdmins = await this.prisma.user.findMany({
+      where: {
+        role: Role.DI,
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+      },
+      select: { id: true },
+    });
+    const supervisorId =
+      ticket.createdBy.role === Role.EMPLOYEE
+        ? (ticket.createdBy.supervisorId ??
+          (await findActiveDepartmentHodId(
+            this.prisma,
+            ticket.createdBy.departmentId,
+            ticket.createdBy.id,
+          )))
+        : null;
 
-    if (!closing) {
-      await this.notifications.createMany(
-        ticket.assignees
-          .filter((assignee) => assignee.userId !== actor.id)
-          .map((assignee) => ({
-            userId: assignee.userId,
+    if (closing) {
+      const closeRecipients = new Set<string>([
+        ...ticket.assignees.map((a) => a.userId),
+        ...diAdmins.map((d) => d.id),
+      ]);
+      if (supervisorId) closeRecipients.add(supervisorId);
+      closeRecipients.delete(actor.id);
+      if (closeRecipients.size > 0) {
+        await this.notifications.safeCreateMany(
+          [...closeRecipients].map((userId) => ({
+            userId,
+            type: NotificationType.TICKET_CLOSED,
+            title: 'IT ticket closed',
+            message: `${formatPersonName(ticket.createdBy)}’s ticket “${ticket.title}” (${ticket.ticketNo}) is now Closed.`,
+            ticketId: ticket.id,
+          })),
+          { skipEntityCheck: true, context: 'tickets.closeFeedback' },
+        );
+      }
+    } else {
+      const reopenRecipients = new Set<string>([
+        ...ticket.assignees.map((a) => a.userId),
+        ...diAdmins.map((d) => d.id),
+      ]);
+      if (supervisorId) reopenRecipients.add(supervisorId);
+      reopenRecipients.delete(actor.id);
+      if (reopenRecipients.size > 0) {
+        await this.notifications.safeCreateMany(
+          [...reopenRecipients].map((userId) => ({
+            userId,
             type: NotificationType.TICKET_REOPENED,
             title: 'IT ticket reopened',
             message: `${formatPersonName(ticket.createdBy)} reported “${ticket.title}” (${ticket.ticketNo}) is not fixed. Status: Reopened.`,
             ticketId: ticket.id,
           })),
-      );
+          { skipEntityCheck: true, context: 'tickets.reopenFeedback' },
+        );
+      }
     }
 
     const updated = await this.prisma.ticket.findUniqueOrThrow({
@@ -1277,6 +1339,7 @@ export class TicketsService {
       select: {
         id: true,
         role: true,
+        departmentId: true,
         fullName: true,
         firstName: true,
         lastName: true,
@@ -1292,11 +1355,16 @@ export class TicketsService {
     ticket: TicketWithAssignees,
     actorId: string,
     actorRole: Role,
+    actorDepartmentId?: string | null,
   ) {
     if (actorRole === Role.DI || ticket.createdById === actorId) return;
     if (ticket.assignees.some((row) => row.user.id === actorId)) return;
-    if (actorRole === Role.HOD && ticket.createdBy?.supervisorId === actorId)
-      return;
+    if (actorRole === Role.HOD) {
+      if (ticket.createdBy?.supervisorId === actorId) return;
+      const ticketDeptId =
+        ticket.createdBy?.departmentId ?? ticket.createdBy?.department?.id;
+      if (actorDepartmentId && ticketDeptId === actorDepartmentId) return;
+    }
     throw new ForbiddenException('You can only view your own tickets');
   }
 

@@ -12,7 +12,6 @@ import {
   useSwitcherIdentities,
   type SwitcherIdentity,
 } from "@/hooks/use-dashboard-actor";
-import { useNotificationSocket } from "@/hooks/use-notification-socket";
 import { isPublicRoute } from "@/lib/public-routes";
 import { cn } from "@/lib/utils";
 
@@ -46,7 +45,6 @@ function DevDashboardSwitcher() {
   const identities = useSwitcherIdentities();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  useNotificationSocket(actor.user?.id ?? null);
 
   const query = search.trim().toLowerCase();
   const filtered = useMemo(

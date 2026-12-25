@@ -8,10 +8,12 @@ import {
   isInterDeptNotification,
   isLeaveApprovalsNotification,
   isLeaveNotification,
+  isLibrarianAlertNotification,
   isLibraryNotification,
   isOnboardingNotification,
   isPolicyNotification,
   isProcurementNotification,
+  isProfileDocumentNotification,
   isStaffRequestNotification,
   isTaskNotification,
   staffRequestNotificationHref,
@@ -21,6 +23,7 @@ import {
 export type TabBellOptions = {
   hasTeam?: boolean;
   isFinanceHod?: boolean;
+  isCfo?: boolean;
 };
 
 export type NotificationSubTabKey =
@@ -34,7 +37,10 @@ export type NotificationSubTabKey =
   | "recruitment:onboarding"
   | "recruitment:offboarding"
   | "library:my-books"
-  | "library-manage:borrow";
+  | "library-manage:borrow"
+  | "profile:files"
+  | "profile:assets"
+  | "profile:letters";
 
 function isTicketNotification(item: AppNotification) {
   return (
@@ -66,13 +72,16 @@ export function notificationTabPath(
     return "/bookings";
   }
   if (isLibraryNotification(item.type)) {
-    if (item.type === "LIBRARY_BOOK_REQUESTED") {
+    if (isLibrarianAlertNotification(item)) {
       return "/library/manage";
     }
     return "/library";
   }
+  if (isProfileDocumentNotification(item.type)) {
+    return "/profile";
+  }
   if (isStaffRequestNotification(item.type) || item.staffRequestId || item.resignationRequestId) {
-    const href = staffRequestNotificationHref(item.type, view);
+    const href = staffRequestNotificationHref(item.type, view, item.resignationRequestId);
     return href.split("?")[0] ?? href;
   }
   if (isAttendanceNotification(item.type)) {
@@ -115,7 +124,7 @@ export function notificationTabPath(
       return "/approvals";
     }
     if (view === "HOD" || view === "EMPLOYEE") {
-      return options?.isFinanceHod === false ? "/" : "/procurement";
+      return options?.isFinanceHod === false && !options?.isCfo ? "/" : "/procurement";
     }
     return "/";
   }
@@ -181,19 +190,35 @@ export function notificationSubTabKey(
     if (isOnboardingNotification(item.type) || item.onboardingCandidateId) {
       return "recruitment:onboarding";
     }
-    if (
-      item.resignationRequestId ||
-      (item.type.startsWith("RESIGNATION_") && item.type !== "RESIGNATION_WITHDRAWN")
-    ) {
+    if (item.resignationRequestId || item.type.startsWith("RESIGNATION_")) {
       return "recruitment:offboarding";
     }
   }
 
   if (isLibraryNotification(item.type)) {
-    if (item.type === "LIBRARY_BOOK_REQUESTED") {
+    if (isLibrarianAlertNotification(item)) {
       return "library-manage:borrow";
     }
     return "library:my-books";
+  }
+
+  if (item.type === "LETTER_UPLOADED") {
+    return "profile:letters";
+  }
+  if (
+    item.type === "SALARY_SLIP_UPLOADED" ||
+    (item.type === "STAFF_REQUEST_COMPLETED" && view !== "HR")
+  ) {
+    return "profile:files";
+  }
+  if (
+    (isAssetDocumentNotification(item.type) || item.assetDocumentId || item.assetId) &&
+    view !== "DI" &&
+    view !== "ADMIN_LOGISTICS" &&
+    view !== "HR" &&
+    view !== "COO"
+  ) {
+    return "profile:assets";
   }
 
   return null;

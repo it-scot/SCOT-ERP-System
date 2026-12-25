@@ -456,6 +456,7 @@ export function LeaveApprovalsWorkspace({
       <LeaveDrawer
         request={selected}
         userId={selected?.userId ?? ""}
+        actorUserId={userId}
         mode="review"
         reviewFor={isHr ? "hr" : "hod"}
         approveLabel="Approve"

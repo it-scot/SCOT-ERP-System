@@ -279,6 +279,8 @@ describe('Annual Leave Submission — Rules & Service', () => {
       const notifications: any = {
         create: jest.fn().mockResolvedValue(undefined),
         createMany: jest.fn().mockResolvedValue(undefined),
+        safeCreate: jest.fn().mockResolvedValue(undefined),
+        safeCreateMany: jest.fn().mockResolvedValue(undefined),
       };
       const service = new AnnualLeaveSubmissionService(prisma, notifications);
       return { prisma, notifications, service };
@@ -558,13 +560,14 @@ describe('Annual Leave Submission — Rules & Service', () => {
           }),
         }),
       );
-      expect(notifications.createMany).toHaveBeenCalledWith(
+      expect(notifications.safeCreateMany).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({
             userId: 'hr-1',
             type: NotificationType.ANNUAL_LEAVE_SUBMISSION_SUBMITTED,
           }),
         ]),
+        expect.objectContaining({ skipEntityCheck: true }),
       );
     });
   });

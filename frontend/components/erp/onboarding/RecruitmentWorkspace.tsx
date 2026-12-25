@@ -193,17 +193,20 @@ export function RecruitmentWorkspace() {
   const minJoiningDate = addDateKey(todayColombo, 15);
 
   const urlSection = searchParams.get("section");
-  const [manualSection, setManualSection] = useState<WorkspaceSection | null>(
-    null,
-  );
   const section: WorkspaceSection =
-    manualSection ??
-    (urlSection === "offboarding"
+    urlSection === "offboarding"
       ? "offboarding"
       : urlSection === "history"
         ? "history"
-        : "onboarding");
-  const setSection = (next: WorkspaceSection) => setManualSection(next);
+        : "onboarding";
+  const setSection = (next: WorkspaceSection) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "onboarding") params.delete("section");
+    else params.set("section", next);
+    params.delete("id");
+    const qs = params.toString();
+    router.replace(qs ? `/recruitment?${qs}` : "/recruitment", { scroll: false });
+  };
 
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
@@ -212,11 +215,7 @@ export function RecruitmentWorkspace() {
   const [page, setPage] = useState(1);
 
   const urlSelectedId = searchParams.get("id");
-  const [manualSelectedId, setManualSelectedId] = useState<string | null>(null);
-  const [dismissedUrlId, setDismissedUrlId] = useState<string | null>(null);
-  const selectedId =
-    manualSelectedId ??
-    (urlSelectedId && urlSelectedId !== dismissedUrlId ? urlSelectedId : null);
+  const selectedId = section === "offboarding" ? null : urlSelectedId;
 
   useAutoReadNotifications(
     actorUserId,
@@ -452,14 +451,18 @@ export function RecruitmentWorkspace() {
   }, [actorUserId, isAdmin, isDi, isHod, resignationsQuery.data]);
 
   const openCandidate = (row: OnboardingCandidate) => {
-    setManualSelectedId(row.id);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("id", row.id);
+    router.replace(`/recruitment?${params.toString()}`, { scroll: false });
     setEditingJoiningDate(false);
     setNextJoiningDate(row.joiningDate);
   };
 
   const closeCandidate = () => {
-    setManualSelectedId(null);
-    if (urlSelectedId) setDismissedUrlId(urlSelectedId);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("id");
+    const qs = params.toString();
+    router.replace(qs ? `/recruitment?${qs}` : "/recruitment", { scroll: false });
     setEditingJoiningDate(false);
   };
 

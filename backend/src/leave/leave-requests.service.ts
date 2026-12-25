@@ -287,6 +287,7 @@ export class LeaveRequestsService {
     });
 
     this.publishLeave('leave.cancelled', updated);
+    await this.notifyApproversOnCancel(updated);
     return this.toResponse(updated);
   }
 
@@ -369,6 +370,16 @@ export class LeaveRequestsService {
         data: { entitled: earnedDays },
       }),
     ]);
+
+    await this.notifications.safeCreate(
+      {
+        userId: dto.userId,
+        type: NotificationType.COMP_OFF_GRANTED,
+        title: 'Compensatory off granted',
+        message: `You have been granted ${days} compensatory off day${days === 1 ? '' : 's'} for ${year}${dto.notes?.trim() ? ` (${dto.notes.trim()})` : ''}.`,
+      },
+      { skipEntityCheck: true, context: 'leave.addCompOff' },
+    );
 
     return {
       ...compOff,
@@ -1132,10 +1143,7 @@ export class LeaveRequestsService {
 
   private async requirePendingForSupervisor(id: string, actorUserId: string) {
     const actor = await this.loadActor(actorUserId);
-    if (
-      actor.status &&
-      INACTIVE_EMPLOYMENT_STATUSES.includes(actor.status)
-    ) {
+    if (actor.status && INACTIVE_EMPLOYMENT_STATUSES.includes(actor.status)) {
       throw new ForbiddenException('Inactive accounts cannot decide leave');
     }
     const row = await this.prisma.leaveRequest.findUnique({
@@ -1315,21 +1323,19 @@ export class LeaveRequestsService {
     message: string,
     leaveRequestId: string,
   ) {
-    await this.notifications.create({
-      userId,
-      type,
-      title,
-      message,
-      leaveRequestId,
-    });
+    await this.notifications.safeCreate(
+      {
+        userId,
+        type,
+        title,
+        message,
+        leaveRequestId,
+      },
+      { skipEntityCheck: true, context: `leave.${type}` },
+    );
   }
 
-  private async notifyApproversOnSubmit(row: LeaveRequestWithUser) {
-    const applicantName = formatPersonName(row.user);
-    const leaveLabel = LEAVE_TYPE_LABELS[row.type];
-    const span = formatLeaveSpan(row.startDate, row.endDate);
-    const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
-
+  private async resolveApproverId(row: LeaveRequestWithUser) {
     let supervisorId = row.user.supervisorId;
     if (!supervisorId || supervisorId === row.userId) {
       supervisorId = await findActiveDepartmentHodId(
@@ -1338,6 +1344,27 @@ export class LeaveRequestsService {
         row.userId,
       );
     }
+    if (!supervisorId || supervisorId === row.userId) {
+      const coo = await this.prisma.user.findFirst({
+        where: {
+          role: Role.COO,
+          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+          id: { not: row.userId },
+        },
+        select: { id: true },
+      });
+      supervisorId = coo?.id ?? null;
+    }
+    return supervisorId;
+  }
+
+  private async notifyApproversOnSubmit(row: LeaveRequestWithUser) {
+    const applicantName = formatPersonName(row.user);
+    const leaveLabel = LEAVE_TYPE_LABELS[row.type];
+    const span = formatLeaveSpan(row.startDate, row.endDate);
+    const message = `${applicantName} has applied for ${leaveLabel} (${span}).`;
+
+    const supervisorId = await this.resolveApproverId(row);
     if (supervisorId && supervisorId !== row.userId) {
       await this.notifyLeave(
         supervisorId,
@@ -1358,6 +1385,32 @@ export class LeaveRequestsService {
     );
   }
 
+  private async notifyApproversOnCancel(row: LeaveRequestWithUser) {
+    const applicantName = formatPersonName(row.user);
+    const leaveLabel = LEAVE_TYPE_LABELS[row.type];
+    const span = formatLeaveSpan(row.startDate, row.endDate);
+    const message = `${applicantName} cancelled their pending ${leaveLabel} request (${span}).`;
+
+    const supervisorId = await this.resolveApproverId(row);
+    if (supervisorId && supervisorId !== row.userId) {
+      await this.notifyLeave(
+        supervisorId,
+        NotificationType.LEAVE_CANCELLED,
+        'Leave request cancelled',
+        message,
+        row.id,
+      );
+    }
+
+    await this.notifyActiveHrUsers(
+      row.userId,
+      NotificationType.LEAVE_CANCELLED,
+      'Leave request cancelled',
+      message,
+      row.id,
+    );
+  }
+
   private async notifyActiveHrUsers(
     excludeUserId: string,
     type: NotificationType,
@@ -1373,7 +1426,7 @@ export class LeaveRequestsService {
       },
       select: { id: true },
     });
-    await this.notifications.createMany(
+    await this.notifications.safeCreateMany(
       hrs.map((hr) => ({
         userId: hr.id,
         type,
@@ -1381,6 +1434,7 @@ export class LeaveRequestsService {
         message,
         leaveRequestId,
       })),
+      { skipEntityCheck: true, context: `leave.hr.${type}` },
     );
   }
 

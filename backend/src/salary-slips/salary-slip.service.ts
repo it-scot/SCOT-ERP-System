@@ -3,9 +3,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { NotificationType, Prisma, Role } from '@prisma/client';
 import { assertUpload } from '../files/file-policy';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateSalarySlipDto } from './dto/create-salary-slip.dto';
@@ -37,6 +39,7 @@ export class SalarySlipService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async findByUser(userId: string, actorId: string, actorRole: Role) {
@@ -95,6 +98,21 @@ export class SalarySlipService {
       },
       select: salarySlipSelect,
     });
+
+    if (this.notifications && dto.userId !== dto.uploadedById) {
+      const monthName = new Date(
+        Date.UTC(dto.year, dto.month - 1, 1),
+      ).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+      await this.notifications.safeCreate(
+        {
+          userId: dto.userId,
+          type: NotificationType.SALARY_SLIP_UPLOADED,
+          title: existing ? 'Salary slip updated' : 'Salary slip available',
+          message: `Your ${monthName} ${dto.year} salary slip has been ${existing ? 'updated' : 'uploaded'} under Profile → Files.`,
+        },
+        { skipEntityCheck: true, context: 'salary-slips.create' },
+      );
+    }
 
     return { ...slip, replaced: Boolean(existing) };
   }

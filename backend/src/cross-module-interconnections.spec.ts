@@ -809,7 +809,10 @@ describe('Cross-module interconnections', () => {
           update: jest.fn().mockResolvedValue(detailRow),
         },
       };
-      const notifications = { createMany: jest.fn().mockResolvedValue([]) };
+      const notifications = {
+        createMany: jest.fn().mockResolvedValue([]),
+        safeCreateMany: jest.fn().mockResolvedValue([]),
+      };
       const service = new OnboardingService(
         prisma as never,
         {} as never,
@@ -828,7 +831,7 @@ describe('Cross-module interconnections', () => {
         '4P cores Laptop',
         'Wireless Mouse',
       ]);
-      expect(notifications.createMany).toHaveBeenCalledWith(
+      expect(notifications.safeCreateMany).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({
             userId: 'di-1',
@@ -839,8 +842,7 @@ describe('Cross-module interconnections', () => {
             type: NotificationType.ONBOARDING_CONFIRMED,
           }),
         ]),
-        prisma,
-        { skipEntityCheck: true },
+        expect.objectContaining({ skipEntityCheck: true }),
       );
     });
 

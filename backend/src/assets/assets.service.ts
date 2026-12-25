@@ -12,13 +12,16 @@ import {
   AssetManagedBy,
   AssetMovementType,
   AssetStatus,
+  NotificationType,
   Prisma,
   RepairStatus,
   Role,
   TicketStatus,
 } from '@prisma/client';
+import { findActiveDepartmentHodId } from '../common/department-hod';
 import { INACTIVE_EMPLOYMENT_STATUSES } from '../common/exit-cleanup';
 import { formatPersonName } from '../common/person-name';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   builtinShortCode,
@@ -206,6 +209,7 @@ export class AssetsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly scotAssetsDb?: ScotAssetsDbService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async listTypes(query: FindAssetTypesQueryDto) {
@@ -1171,6 +1175,33 @@ export class AssetsService {
       return created;
     });
 
+    if (this.notifications) {
+      const recipientId =
+        userId ??
+        (departmentId
+          ? await findActiveDepartmentHodId(
+              this.prisma,
+              departmentId,
+              dto.actorUserId,
+            )
+          : null);
+      if (recipientId && recipientId !== dto.actorUserId) {
+        const ticketPart = linkedTicket ? ` (${linkedTicket.ticketNo})` : '';
+        await this.notifications.safeCreate(
+          {
+            userId: recipientId,
+            type: NotificationType.ASSET_ASSIGNED,
+            title: dto.isTemporary
+              ? 'Temporary asset assigned'
+              : 'Asset assigned to you',
+            message: `${assignment.asset.name} (${assignment.asset.assetCode}) was assigned${departmentId && !userId ? ' to your department' : ' to you'}${ticketPart}.`,
+            assetId,
+          },
+          { skipEntityCheck: true, context: 'assets.assign' },
+        );
+      }
+    }
+
     return assignment;
   }
 
@@ -1281,6 +1312,31 @@ export class AssetsService {
       },
     });
 
+    if (this.notifications) {
+      const recipientId =
+        assignment.userId ??
+        (assignment.departmentId
+          ? await findActiveDepartmentHodId(
+              this.prisma,
+              assignment.departmentId,
+              dto.actorUserId,
+            )
+          : null);
+      if (recipientId && recipientId !== dto.actorUserId) {
+        const ticketPart = returnTicket ? ` (${returnTicket.ticketNo})` : '';
+        await this.notifications.safeCreate(
+          {
+            userId: recipientId,
+            type: NotificationType.ASSET_RETURN,
+            title: 'Asset return recorded',
+            message: `Return of ${assignment.asset.assetCode} was recorded${dto.condition ? ` (condition: ${dto.condition})` : ''}${ticketPart}.`,
+            assetId: assignment.assetId,
+          },
+          { skipEntityCheck: true, context: 'assets.returnAssignment' },
+        );
+      }
+    }
+
     return returned;
   }
 
@@ -1340,10 +1396,31 @@ export class AssetsService {
       metadata: { repairId: repair.id, status },
     });
 
-    return this.prisma.repairRecord.findUniqueOrThrow({
+    const createdRepair = await this.prisma.repairRecord.findUniqueOrThrow({
       where: { id: repair.id },
       select: repairSelect,
     });
+
+    if (this.notifications) {
+      const activeAsg = await this.prisma.assetAssignment.findFirst({
+        where: { assetId, returnedAt: null, userId: { not: null } },
+        select: { userId: true },
+      });
+      if (activeAsg?.userId && activeAsg.userId !== dto.actorUserId) {
+        await this.notifications.safeCreate(
+          {
+            userId: activeAsg.userId,
+            type: NotificationType.ASSET_REPAIR_UPDATED,
+            title: 'Asset repair opened',
+            message: `Repair opened for your assigned asset ${asset.assetCode} (${status.replace(/_/g, ' ').toLowerCase()}).`,
+            assetId,
+          },
+          { skipEntityCheck: true, context: 'assets.createRepair' },
+        );
+      }
+    }
+
+    return createdRepair;
   }
 
   async updateRepair(repairId: string, dto: UpdateRepairDto) {
@@ -1455,10 +1532,49 @@ export class AssetsService {
       },
     });
 
-    return this.prisma.repairRecord.findUniqueOrThrow({
+    const updatedRepair = await this.prisma.repairRecord.findUniqueOrThrow({
       where: { id: repairId },
       select: repairSelect,
     });
+
+    if (
+      this.notifications &&
+      (nextStatus === RepairStatus.COMPLETED ||
+        nextStatus === RepairStatus.CANNOT_REPAIR ||
+        nextStatus !== repair.status)
+    ) {
+      const activeAsg = await this.prisma.assetAssignment.findFirst({
+        where: {
+          assetId: repair.assetId,
+          returnedAt: null,
+          userId: { not: null },
+        },
+        select: { userId: true },
+      });
+      if (activeAsg?.userId && activeAsg.userId !== dto.actorUserId) {
+        const label =
+          nextStatus === RepairStatus.COMPLETED
+            ? 'completed'
+            : nextStatus === RepairStatus.CANNOT_REPAIR
+              ? 'marked unrepairable'
+              : nextStatus.replace(/_/g, ' ').toLowerCase();
+        await this.notifications.safeCreate(
+          {
+            userId: activeAsg.userId,
+            type: NotificationType.ASSET_REPAIR_UPDATED,
+            title:
+              nextStatus === RepairStatus.COMPLETED
+                ? 'Asset repair completed'
+                : 'Asset repair updated',
+            message: `Repair for ${repair.asset.assetCode} is now ${label}${applyingSeal ? ` (SCOT seal ${dto.sealNumber!.trim()})` : ''}.`,
+            assetId: repair.assetId,
+          },
+          { skipEntityCheck: true, context: 'assets.updateRepair' },
+        );
+      }
+    }
+
+    return updatedRepair;
   }
 
   async findBySealNumber(sealNumber: string) {

@@ -18,6 +18,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { useSettings } from "@/hooks/use-settings";
 import {
   useConfirmHandover,
@@ -82,6 +84,8 @@ function stageDot(status: HandoverStageStatus) {
 }
 
 export function OffboardingPanel() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { view } = useDashboardView();
   const actor = useDashboardActor();
   const userId = actor.user?.id ?? null;
@@ -95,7 +99,27 @@ export function OffboardingPanel() {
   const [statusFilter, setStatusFilter] = useState<OffboardingFilter>("ALL");
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const urlResignationId =
+    searchParams.get("section") === "offboarding"
+      ? searchParams.get("id")
+      : null;
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const selectedId = localSelectedId ?? urlResignationId;
+  const setSelectedId = (next: string | null) => {
+    setLocalSelectedId(next);
+    if (!next && urlResignationId) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("id");
+      const qs = params.toString();
+      router.replace(qs ? `/recruitment?${qs}` : "/recruitment", {
+        scroll: false,
+      });
+    }
+  };
+  useAutoReadNotifications(
+    userId,
+    selectedId ? { resignationRequestId: selectedId } : null,
+  );
   const [busyWorkId, setBusyWorkId] = useState<string | null>(null);
 
   const [handoverTarget, setHandoverTarget] = useState<{

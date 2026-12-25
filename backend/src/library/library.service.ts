@@ -1064,7 +1064,7 @@ export class LibraryService {
     const actor = await this.requireActorBrief(actorUserId);
     const today = colomboDateToday();
 
-    return this.libraryDb.withTransaction(async (client) => {
+    const cancelled = await this.libraryDb.withTransaction(async (client) => {
       const res = await client.query<{
         id: string;
         user_id: string;
@@ -1093,6 +1093,23 @@ export class LibraryService {
       );
       return mapLoan(updated.rows[0], today);
     });
+
+    await this.safeNotify(async () => {
+      const librarians = await this.findLibrarianIds();
+      const recipients = librarians.filter((id) => id !== actor.id);
+      if (recipients.length > 0) {
+        await this.notifications.createMany(
+          recipients.map((userId) => ({
+            userId,
+            type: NotificationType.LIBRARY_REQUEST_CANCELLED,
+            title: 'Library book request cancelled',
+            message: `${actor.fullName}${actor.employeeId ? ` (Emp ${actor.employeeId})` : ''} cancelled their request for "${cancelled.book.title}" (${cancelled.book.bookCode}).`,
+          })),
+        );
+      }
+    }, 'cancelMyRequest');
+
+    return cancelled;
   }
 
   async getMyBooks(actorUserId: string) {
@@ -1630,6 +1647,83 @@ export class LibraryService {
     await this.safeNotify(
       () => this.notifications.createMany(notices),
       'sendDueTomorrowReminders',
+    );
+
+    return claimedRes.rows.length;
+  }
+
+  /**
+   * Atomically claims overdue issued loans (`due_date < today`) with
+   * `FOR UPDATE SKIP LOCKED` and notifies both the borrower and Librarian.
+   */
+  async sendOverdueReminders(): Promise<number> {
+    if (!this.libraryDb.isConfigured()) return 0;
+    const today = colomboDateToday();
+
+    const claimedRes = await this.libraryDb.query<{
+      id: string;
+      loan_no: string;
+      user_id: string;
+      employee_name: string;
+      employee_no: string | null;
+      due_date: string;
+      book_code: string;
+      book_title: string;
+    }>(
+      `WITH claimed AS (
+         UPDATE library_loans l
+         SET overdue_notified_at = NOW()
+         WHERE l.id IN (
+           SELECT id
+           FROM library_loans
+           WHERE status = 'ISSUED'
+             AND due_date < $1::date
+             AND overdue_notified_at IS NULL
+           ORDER BY id
+           FOR UPDATE SKIP LOCKED
+           LIMIT 200
+         )
+         RETURNING l.id, l.loan_no, l.user_id, l.employee_name, l.employee_no, l.book_id,
+                   to_char(l.due_date, 'YYYY-MM-DD') AS due_date
+       )
+       SELECT c.id, c.loan_no, c.user_id, c.employee_name, c.employee_no,
+              c.due_date, b.book_code, b.title AS book_title
+       FROM claimed c
+       JOIN library_books b ON b.id = c.book_id`,
+      [today],
+    );
+
+    if (claimedRes.rows.length === 0) return 0;
+
+    const librarians = await this.findLibrarianIds();
+    const notices: Array<{
+      userId: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+    }> = [];
+
+    for (const row of claimedRes.rows) {
+      notices.push({
+        userId: row.user_id,
+        type: NotificationType.LIBRARY_BOOK_OVERDUE,
+        title: 'Overdue library book',
+        message: `"${row.book_title}" (${row.book_code}) was due on ${row.due_date}. Please return it to the Library immediately.`,
+      });
+      for (const libId of librarians) {
+        if (libId === row.user_id) continue;
+        notices.push({
+          userId: libId,
+          type: NotificationType.LIBRARY_BOOK_OVERDUE,
+          title: 'Overdue book alert',
+          message: `${row.employee_name}${row.employee_no ? ` (Emp ${row.employee_no})` : ''} has an overdue book: "${row.book_title}" (${row.book_code}), due ${row.due_date}.`,
+        });
+      }
+    }
+
+    await this.safeNotify(
+      () => this.notifications.createMany(notices),
+      'sendOverdueReminders',
     );
 
     return claimedRes.rows.length;

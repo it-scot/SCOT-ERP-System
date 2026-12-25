@@ -43,11 +43,17 @@ export class LibraryReminderScheduler implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      const sent = await this.library.sendDueTomorrowReminders();
-      if (sent > 0) {
+      const [dueTomorrow, overdue] = await Promise.all([
+        this.library.sendDueTomorrowReminders(),
+        this.library.sendOverdueReminders(),
+      ]);
+      if (dueTomorrow > 0) {
         this.logger.log(
-          `Sent ${sent} day-before library book return reminder(s)`,
+          `Sent ${dueTomorrow} day-before library book return reminder(s)`,
         );
+      }
+      if (overdue > 0) {
+        this.logger.log(`Sent ${overdue} overdue library book alert(s)`);
       }
     } catch (err) {
       this.logger.warn(

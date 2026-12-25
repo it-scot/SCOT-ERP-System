@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { MyAssetsWorkspace } from "@/components/erp/assets/MyAssetsWorkspace";
+import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { ProfileFiles } from "@/components/erp/profile/ProfileFiles";
 import { ProfileHero } from "@/components/erp/profile/ProfileHero";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
@@ -15,8 +16,24 @@ import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useAssets } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useLetters } from "@/hooks/use-letters";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
+import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import { useUpdateProfile } from "@/hooks/use-users";
+import type { NotificationType } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
+
+const PROFILE_FILES_NOTICE_TYPES: NotificationType[] = [
+  "SALARY_SLIP_UPLOADED",
+  "STAFF_REQUEST_COMPLETED",
+];
+const PROFILE_LETTERS_NOTICE_TYPES: NotificationType[] = ["LETTER_UPLOADED"];
+const PROFILE_ASSETS_NOTICE_TYPES: NotificationType[] = [
+  "ASSET_ASSIGNED",
+  "ASSET_HANDOVER",
+  "ASSET_RETURN",
+  "ASSET_CLEARANCE",
+  "ASSET_REPAIR_UPDATED",
+];
 
 const BASE_TABS = [
   {
@@ -77,6 +94,14 @@ export function MyProfile() {
     [showAssetsTab],
   );
   const tab = readTab(searchParams.get("tab"), showAssetsTab);
+  const subTabCounts = useSubTabNotificationCounts(user?.id ?? null, view);
+  const profileAutoReadTarget = useMemo(() => {
+    if (tab === "files") return { types: PROFILE_FILES_NOTICE_TYPES };
+    if (tab === "letters") return { types: PROFILE_LETTERS_NOTICE_TYPES };
+    if (tab === "assets") return { types: PROFILE_ASSETS_NOTICE_TYPES };
+    return null;
+  }, [tab]);
+  useAutoReadNotifications(user?.id ?? null, profileAutoReadTarget);
 
   useEffect(() => {
     if (!ready) return;
@@ -170,6 +195,25 @@ export function MyProfile() {
                 >
                   {assetCount}
                 </span>
+              )}
+              {item.id === "files" && (subTabCounts["profile:files"] ?? 0) > 0 && (
+                <TabNotificationBell
+                  variant="inline"
+                  count={subTabCounts["profile:files"] ?? 0}
+                />
+              )}
+              {item.id === "letters" &&
+                (subTabCounts["profile:letters"] ?? 0) > 0 && (
+                  <TabNotificationBell
+                    variant="inline"
+                    count={subTabCounts["profile:letters"] ?? 0}
+                  />
+                )}
+              {item.id === "assets" && (subTabCounts["profile:assets"] ?? 0) > 0 && (
+                <TabNotificationBell
+                  variant="inline"
+                  count={subTabCounts["profile:assets"] ?? 0}
+                />
               )}
             </button>
           );

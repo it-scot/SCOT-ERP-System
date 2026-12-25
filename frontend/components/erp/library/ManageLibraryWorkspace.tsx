@@ -58,9 +58,17 @@ import {
 } from "@/lib/library";
 import { downloadLibraryRecordsExcel } from "@/lib/library-excel";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
+import type { NotificationType } from "@/lib/notifications";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { cn } from "@/lib/utils";
 
 type ManageTab = "books" | "borrow" | "records";
+
+const LIBRARIAN_BORROW_NOTICE_TYPES: NotificationType[] = [
+  "LIBRARY_BOOK_REQUESTED",
+  "LIBRARY_REQUEST_CANCELLED",
+  "LIBRARY_BOOK_OVERDUE",
+];
 
 function diffDays(fromIso: string, toIso: string): number {
   const a = new Date(`${fromIso}T00:00:00.000Z`).getTime();
@@ -104,6 +112,12 @@ export function ManageLibraryWorkspace() {
   const { view } = useDashboardView();
   const isLibrarian = isLibrarianUser(actor.user);
   const subTabCounts = useSubTabNotificationCounts(actor.user?.id ?? null, view);
+  const borrowAutoReadTarget = useMemo(
+    () =>
+      tab === "borrow" ? { types: LIBRARIAN_BORROW_NOTICE_TYPES } : null,
+    [tab],
+  );
+  useAutoReadNotifications(actor.user?.id ?? null, borrowAutoReadTarget);
 
   // Book Mgt filters & modal state
   const [bookSearch, setBookSearch] = useState("");
@@ -359,8 +373,16 @@ export function ManageLibraryWorkspace() {
           <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] tabular-nums">
             {(loanSummary?.pendingRequests ?? 0) + (loanSummary?.activeIssued ?? 0)}
           </span>
+          {(loanSummary?.overdue ?? 0) > 0 && (
+            <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
+              {loanSummary?.overdue} Overdue
+            </span>
+          )}
           {(subTabCounts["library-manage:borrow"] ?? 0) > 0 && (
-            <TabNotificationBell count={subTabCounts["library-manage:borrow"] ?? 0} />
+            <TabNotificationBell
+              variant="inline"
+              count={subTabCounts["library-manage:borrow"] ?? 0}
+            />
           )}
         </button>
 

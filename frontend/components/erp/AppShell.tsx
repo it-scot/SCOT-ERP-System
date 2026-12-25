@@ -47,6 +47,7 @@ import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { NewEmployeeWelcomeModal } from "@/components/erp/onboarding/NewEmployeeWelcomeModal";
+import { useNotificationSocket } from "@/hooks/use-notification-socket";
 import { useTabNotificationBells } from "@/hooks/use-tab-notification-bells";
 import {
   CommandDialog,
@@ -509,6 +510,7 @@ function StaffShell({ children }: { children: ReactNode }) {
   const setMobileOpen = (open: boolean) =>
     setMobileOpenForKey(open ? mobileNavKey : null);
   const actor = useDashboardActor();
+  useNotificationSocket(actor.user?.id ?? null);
   const staffDashboard = isStaffDashboard(view);
   const canSuperviseLeaves =
     view === "EMPLOYEE" || view === "HOD" || view === "COO";
@@ -517,15 +519,33 @@ function StaffShell({ children }: { children: ReactNode }) {
     { refetchInterval: false, staleTime: 60_000 },
   );
   const hasTeam = (hodPending.data?.subordinateCount ?? 0) > 0;
+  const isCfo = actor.user?.role === "CFO";
   const isFinanceHod =
     (view === "HOD" &&
       (actor.user?.department?.name ?? "").toLowerCase() === "finance") ||
-    actor.user?.role === "CFO";
+    isCfo;
   const isLibrarian = isLibrarianUser(actor.user);
-  const { counts: tabCounts } = useTabNotificationBells(actor.user?.id ?? null, view, path, {
-    hasTeam,
-    isFinanceHod,
-  });
+  const { counts: rawTabCounts } = useTabNotificationBells(
+    actor.user?.id ?? null,
+    view,
+    path,
+    {
+      hasTeam,
+      isFinanceHod,
+      isCfo,
+    },
+  );
+  const pendingLeavesCount = hodPending.data?.items?.length ?? 0;
+  const tabCounts =
+    pendingLeavesCount > 0 && view !== "COO"
+      ? {
+          ...rawTabCounts,
+          "/leaves/approvals": Math.max(
+            rawTabCounts["/leaves/approvals"] ?? 0,
+            pendingLeavesCount,
+          ),
+        }
+      : rawTabCounts;
   const nav = navFor(view, { hasTeam, isFinanceHod, isLibrarian });
 
   useEffect(() => {

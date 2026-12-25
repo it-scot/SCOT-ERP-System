@@ -151,6 +151,15 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'library_loans'
+      AND column_name = 'overdue_notified_at'
+  ) THEN
+    ALTER TABLE library_loans
+      ADD COLUMN overdue_notified_at TIMESTAMPTZ;
+  END IF;
+
+  IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'chk_library_loans_due_after_handover'
   ) THEN
     ALTER TABLE library_loans
@@ -215,6 +224,10 @@ CREATE INDEX IF NOT EXISTS idx_library_loans_status_due
 CREATE INDEX IF NOT EXISTS idx_library_loans_reminder
   ON library_loans (due_date)
   WHERE status = 'ISSUED' AND reminder_sent_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_library_loans_overdue
+  ON library_loans (due_date)
+  WHERE status = 'ISSUED' AND overdue_notified_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_library_loans_dept_date
   ON library_loans (department_id, requested_at DESC);

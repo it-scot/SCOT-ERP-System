@@ -31,12 +31,22 @@ import {
   useLibraryBooks,
   useMyLibraryBooks,
 } from "@/hooks/use-library";
+import { useAutoReadNotifications } from "@/hooks/use-notifications";
 import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import { isLibrarianUser } from "@/lib/dashboard-view";
 import { formatLibraryDate, type LibraryLoan } from "@/lib/library";
+import type { NotificationType } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 
 type EmployeeTab = "browse" | "my-books";
+
+const EMPLOYEE_LIBRARY_NOTICE_TYPES: NotificationType[] = [
+  "LIBRARY_BOOK_ISSUED",
+  "LIBRARY_BOOK_DUE_REMINDER",
+  "LIBRARY_BOOK_OVERDUE",
+  "LIBRARY_BOOK_RETURNED",
+  "LIBRARY_REQUEST_REJECTED",
+];
 
 export function EmployeeLibraryWorkspace() {
   const router = useRouter();
@@ -56,6 +66,12 @@ export function EmployeeLibraryWorkspace() {
   const { view } = useDashboardView();
   const isLibrarian = isLibrarianUser(actor.user);
   const subTabCounts = useSubTabNotificationCounts(actor.user?.id ?? null, view);
+  const myBooksAutoReadTarget = useMemo(
+    () =>
+      tab === "my-books" ? { types: EMPLOYEE_LIBRARY_NOTICE_TYPES } : null,
+    [tab],
+  );
+  useAutoReadNotifications(actor.user?.id ?? null, myBooksAutoReadTarget);
 
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -193,8 +209,17 @@ export function EmployeeLibraryWorkspace() {
           <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] tabular-nums">
             {activeBorrowed.length + pendingRequests.length}
           </span>
+          {dueSoonCount > 0 && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
+              <Bell className="size-2.5" />
+              {dueSoonCount} Due
+            </span>
+          )}
           {(subTabCounts["library:my-books"] ?? 0) > 0 && (
-            <TabNotificationBell count={subTabCounts["library:my-books"] ?? 0} />
+            <TabNotificationBell
+              variant="inline"
+              count={subTabCounts["library:my-books"] ?? 0}
+            />
           )}
         </button>
       </div>

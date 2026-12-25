@@ -493,13 +493,23 @@ export class InterDeptRequestsService {
     const activeToHodId =
       (await findActiveDepartmentHodId(this.prisma, updated.toDepartmentId)) ??
       updated.toHodId;
-    await this.notifications.create({
-      userId: activeToHodId,
-      type: NotificationType.INTER_DEPT_CANCELLED,
-      title: 'Inter-department request cancelled',
-      message: `${formatPersonName(hod)} cancelled “${updated.title}”.`,
-      interDeptRequestId: updated.id,
-    });
+    const cancelRecipients = new Set<string>([
+      activeToHodId,
+      ...updated.assignments.map((a) => a.assignedTo.id),
+    ]);
+    cancelRecipients.delete(hod.id);
+    if (cancelRecipients.size > 0) {
+      await this.notifications.safeCreateMany(
+        [...cancelRecipients].map((userId) => ({
+          userId,
+          type: NotificationType.INTER_DEPT_CANCELLED,
+          title: 'Inter-department request cancelled',
+          message: `${formatPersonName(hod)} cancelled “${updated.title}”.`,
+          interDeptRequestId: updated.id,
+        })),
+        { skipEntityCheck: true, context: 'inter-dept.cancel' },
+      );
+    }
 
     return this.serialize(updated);
   }

@@ -336,22 +336,31 @@ export class ProcurementService {
     const preview =
       message.length > 120 ? `${message.slice(0, 117).trimEnd()}…` : message;
 
-    if (dto.actorRole === Role.DI || dto.actorRole === Role.COO) {
-      await this.notifyAdmins({
-        type: NotificationType.PROCUREMENT_COMMENT,
-        title: 'Procurement comment',
-        message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
-        procurementRequestId: requestId,
-        excludeUserId: actor.id,
-      });
-    } else if (request.requestedById !== actor.id) {
-      await this.notifications.create({
-        userId: request.requestedById,
-        type: NotificationType.PROCUREMENT_COMMENT,
-        title: 'Procurement comment',
-        message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
-        procurementRequestId: requestId,
-      });
+    const targetRoles: Role[] = [Role.ADMIN_LOGISTICS];
+    if (request.status === ProcurementStatus.PENDING_COO) {
+      targetRoles.push(Role.COO);
+    }
+    const roleUsers = await this.prisma.user.findMany({
+      where: {
+        role: { in: targetRoles },
+        status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+      },
+      select: { id: true },
+    });
+    const commentRecipientIds = new Set<string>(roleUsers.map((u) => u.id));
+    if (request.requestedById) commentRecipientIds.add(request.requestedById);
+    commentRecipientIds.delete(actor.id);
+    if (commentRecipientIds.size > 0) {
+      await this.notifications.safeCreateMany(
+        [...commentRecipientIds].map((userId) => ({
+          userId,
+          type: NotificationType.PROCUREMENT_COMMENT,
+          title: 'Procurement comment',
+          message: `${formatPersonName(actor)} on “${request.title}”: ${preview}`,
+          procurementRequestId: requestId,
+        })),
+        { skipEntityCheck: true, context: 'procurement.addComment' },
+      );
     }
 
     return comment;
@@ -855,21 +864,29 @@ export class ProcurementService {
       const reason = input.rejectionReason
         ? ` Reason: ${input.rejectionReason}`
         : '';
-      await this.notifyAdmins({
-        type: NotificationType.PROCUREMENT_COO_REJECTED,
-        title: 'COO rejected procurement',
-        message: `${base}.${reason}`,
-        procurementRequestId: input.request.id,
-        excludeUserId: input.actorId,
+      const admins = await this.prisma.user.findMany({
+        where: {
+          role: Role.ADMIN_LOGISTICS,
+          status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+        },
+        select: { id: true },
       });
-      if (input.request.requestedById !== input.actorId) {
-        await this.notifications.create({
-          userId: input.request.requestedById,
-          type: NotificationType.PROCUREMENT_COO_REJECTED,
-          title: 'COO rejected procurement',
-          message: `${base}.${reason}`,
-          procurementRequestId: input.request.id,
-        });
+      const recipientIds = new Set<string>(admins.map((a) => a.id));
+      if (input.request.requestedById) {
+        recipientIds.add(input.request.requestedById);
+      }
+      recipientIds.delete(input.actorId);
+      if (recipientIds.size > 0) {
+        await this.notifications.safeCreateMany(
+          [...recipientIds].map((userId) => ({
+            userId,
+            type: NotificationType.PROCUREMENT_COO_REJECTED,
+            title: 'COO rejected procurement',
+            message: `${base}.${reason}`,
+            procurementRequestId: input.request.id,
+          })),
+          { skipEntityCheck: true, context: 'procurement.cooReject' },
+        );
       }
       return;
     }

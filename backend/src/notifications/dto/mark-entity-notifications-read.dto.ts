@@ -1,8 +1,22 @@
-import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { NotificationType } from '@prisma/client';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsEnum,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export class MarkEntityNotificationsReadDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsEnum(NotificationType, { each: true })
+  types?: NotificationType[];
   @IsOptional()
   @IsString()
   @MaxLength(64)
