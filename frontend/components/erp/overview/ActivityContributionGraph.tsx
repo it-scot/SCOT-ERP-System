@@ -1,10 +1,15 @@
 "use client";
 
+import { Lock, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { YearRecapPlayer } from "@/components/erp/overview/YearRecapPlayer";
 import { useActivityYear } from "@/hooks/use-activity";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { type ActivityDay, type ActivityKind } from "@/lib/activity";
+import {
+  getRecapSchedule,
+  type ActivityDay,
+  type ActivityKind,
+} from "@/lib/activity";
 import { addDateKey, colomboDateKey } from "@/lib/bookings";
 import { cn } from "@/lib/utils";
 
@@ -114,31 +119,68 @@ export function ActivityContributionGraph() {
     return map;
   }, [query.data?.days]);
   const weeks = useMemo(() => yearWeeks(year), [year]);
-  const recapYear = today.slice(5) >= "12-01" ? currentYear : currentYear - 1;
-  const recapSeason = today.slice(5) >= "12-01" || today.slice(5) <= "01-31";
+  const recapSchedule = useMemo(() => getRecapSchedule(today), [today]);
 
   return (
     <section className="mt-8 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-md transition-all duration-300 hover:shadow-md dark:border-slate-700/80 dark:bg-slate-900/80 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-        <select
-          aria-label="Activity year"
-          className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-          value={year}
-          onChange={(event) => setYear(Number(event.target.value))}
-        >
-          {[currentYear, currentYear - 1, currentYear - 2].map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => setRecapOpen(true)}
-          className="rounded-full bg-navy px-3 py-1.5 font-sans text-xs font-medium text-white transition hover:scale-[1.02] active:scale-[0.98] dark:bg-gold dark:text-navy"
-        >
-          {recapSeason ? `${recapYear} recap` : "Recap"}
-        </button>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-sans text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+            Campus activity · {year}
+          </h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Activity year"
+            className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none focus:ring-2 focus:ring-ring dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            value={year}
+            onChange={(event) => setYear(Number(event.target.value))}
+          >
+            {[currentYear, currentYear - 1, currentYear - 2].map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={!recapSchedule.unlocked}
+            title={recapSchedule.unlocksText}
+            aria-label={
+              recapSchedule.unlocked
+                ? `Open ${recapSchedule.label}`
+                : `${recapSchedule.label} — ${recapSchedule.unlocksText}`
+            }
+            onClick={() => {
+              if (recapSchedule.unlocked) setRecapOpen(true);
+            }}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 font-sans text-xs font-semibold transition-all",
+              recapSchedule.unlocked
+                ? "cursor-pointer border border-[#f4b700]/45 bg-gradient-to-r from-[#071b3c] via-[#13326b] to-[#1e468a] text-white shadow-sm hover:scale-[1.02] hover:shadow-md active:scale-[0.98] dark:border-[#f4b700]/60 dark:from-[#f4b700] dark:via-[#f7c83b] dark:to-[#f4b700] dark:text-[#071b3c]"
+                : "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 opacity-75 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-500",
+            )}
+          >
+            {recapSchedule.unlocked ? (
+              <>
+                <Sparkles className="size-3.5 shrink-0 text-[#f4b700] dark:text-[#071b3c]" />
+                <span>{recapSchedule.label}</span>
+                <span
+                  aria-hidden
+                  className="ml-0.5 size-1.5 rounded-full bg-[#f4b700] dark:bg-[#071b3c]"
+                />
+              </>
+            ) : (
+              <>
+                <Lock className="size-3.5 shrink-0" />
+                <span>{recapSchedule.label}</span>
+                <span className="hidden rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 sm:inline dark:bg-slate-700/70 dark:text-slate-400">
+                  Dec
+                </span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {query.isLoading ? (
@@ -256,8 +298,8 @@ export function ActivityContributionGraph() {
       )}
 
       <YearRecapPlayer
-        open={recapOpen}
-        year={recapSeason ? recapYear : year}
+        open={recapOpen && recapSchedule.unlocked}
+        year={recapSchedule.year}
         onClose={() => setRecapOpen(false)}
       />
     </section>

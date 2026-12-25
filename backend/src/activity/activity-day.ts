@@ -58,3 +58,35 @@ export function activityScore(visits: number, actions: number) {
 }
 
 export const VISIT_DAILY_CAP = 24;
+
+export type RecapSchedule = {
+  year: number;
+  month: number;
+  unlocked: boolean;
+  label: string;
+  unlocksOn: string;
+};
+
+/**
+ * Automatic continuous annual recap schedule (Asia/Colombo calendar):
+ * - Jan 1 – Nov 30 of any year Y -> "Y Recap" (locked / disabled)
+ * - Dec 1 – Dec 31 of any year Y -> "Y Recap" (unlocked / enabled)
+ * - Rolls automatically on Jan 1 to "(Y+1) Recap" locked until Dec 1 of Y+1.
+ */
+export function getRecapSchedule(today = colomboToday()): RecapSchedule {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  const unlocked = month === 12;
+  return {
+    year,
+    month,
+    unlocked,
+    label: `${year} Recap`,
+    unlocksOn: `${year}-12-01`,
+  };
+}
+
+export function isRecapUnlocked(year: number, today = colomboToday()): boolean {
+  const schedule = getRecapSchedule(today);
+  return schedule.unlocked && year === schedule.year;
+}

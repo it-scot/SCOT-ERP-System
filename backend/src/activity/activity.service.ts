@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,9 +13,25 @@ import {
   dateKey,
   dateOnly,
   dominantActivityType,
+  isRecapUnlocked,
   VISIT_DAILY_CAP,
   type ActivityKind,
 } from './activity-day';
+
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 const MONTH_NAMES = [
   'January',
@@ -128,6 +145,11 @@ export class ActivityService {
   }
 
   async recap(userId: string, year: number) {
+    if (!isRecapUnlocked(year)) {
+      throw new ForbiddenException(
+        `${year} Recap is only available in December ${year}`,
+      );
+    }
     const graph = await this.yearGraph(userId, year);
     const from = new Date(`${year}-01-01T00:00:00.000+05:30`);
     const to = new Date(`${year + 1}-01-01T00:00:00.000+05:30`);
@@ -215,6 +237,10 @@ export class ActivityService {
       favoriteKind: favorite && favorite[1] > 0 ? favorite[0] : 'visit',
       campus: { leaves, tickets, bookings, tasks },
       milestones,
+      monthlyScores: monthScores.map((score, idx) => ({
+        month: MONTH_SHORT_NAMES[idx],
+        score,
+      })),
     };
   }
 
