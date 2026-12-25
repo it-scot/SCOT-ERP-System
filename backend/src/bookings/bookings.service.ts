@@ -727,6 +727,7 @@ export class BookingsService {
       },
       include: bookingInclude,
       orderBy: { startDateTime: 'desc' },
+      take: 300,
     });
     return rows.map(withBookingDepartment);
   }
@@ -832,8 +833,10 @@ export class BookingsService {
           where: {
             bookingId: { not: null },
             meetingAt: { lt: day.end },
+            meetingEndAt: { gt: day.start },
           },
           select: { bookingId: true },
+          take: 200,
         })
       : [];
     const hrMeetingBookingIds = hrMeetingRows

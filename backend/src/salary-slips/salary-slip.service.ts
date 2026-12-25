@@ -58,7 +58,7 @@ export class SalarySlipService {
     await this.assertHr(dto.actorRole, dto.uploadedById);
     await this.assertStaffExists(dto.userId);
 
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     const fileUrl = dto.fileUrl.trim();
     const fileName = dto.fileName.trim();
     await assertUpload({

@@ -968,6 +968,7 @@ model WorkLog {
 
   @@index([userId, date])
   @@index([date])
+  @@index([ticketId])
   @@map("work_logs")
 }
 
@@ -1129,6 +1130,8 @@ model ScotWarrantySeal {
   createdAt      DateTime      @default(now())
 
   @@index([assetId, isActive, appliedDate, createdAt])
+  @@index([appliedById])
+  @@index([repairRecordId])
   @@map("scot_warranty_seals")
 }
 
@@ -1261,6 +1264,7 @@ model ProcurementActivity {
   createdAt            DateTime           @default(now())
 
   @@index([procurementRequestId, createdAt])
+  @@index([actorId])
   @@map("procurement_activities")
 }
 
@@ -1274,6 +1278,7 @@ model ProcurementComment {
   createdAt            DateTime           @default(now())
 
   @@index([procurementRequestId, createdAt])
+  @@index([authorId])
   @@map("procurement_comments")
 }
 
@@ -1414,6 +1419,7 @@ model InterDeptRequest {
   notifications     Notification[]
 
   @@index([fromHodId, status])
+  @@index([fromDepartmentId, createdAt(sort: Desc)])
   @@index([toHodId, status])
   @@index([toDepartmentId, status])
   @@index([dueDate])
@@ -1564,6 +1570,7 @@ model Booking {
   updatedAt       DateTime        @updatedAt
 
   @@index([userId, status])
+  @@index([status, startDateTime, endDateTime])
   @@index([type, status, startDateTime])
   @@index([classroomId, startDateTime])
   @@index([classroomId, status, startDateTime, endDateTime])
@@ -1849,6 +1856,7 @@ model AnnualLeaveSubmission {
   updatedAt       DateTime                    @updatedAt
 
   @@unique([userId, targetYear])
+  @@index([windowId])
   @@index([targetYear, status])
   @@map("annual_leave_submissions")
 }

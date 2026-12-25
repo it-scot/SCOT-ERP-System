@@ -91,7 +91,7 @@ export class LetterService {
       throw new BadRequestException('Uploader not found');
     }
 
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     await assertUpload({
       kind: 'document',
       fileName: dto.fileName,

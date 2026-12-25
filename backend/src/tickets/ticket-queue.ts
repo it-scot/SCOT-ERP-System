@@ -94,6 +94,9 @@ export class TicketQueueService {
     tx: DbClient,
     ticketId: string,
   ): Promise<{ queueNumber: number; notifications: QueueNotificationRow[] }> {
+    if (typeof tx.$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(781234)`;
+    }
     const resetNotices = await this.resetIfNeeded(tx);
     const date = currentQueueDate();
     const max = await tx.ticket.aggregate({
@@ -146,6 +149,9 @@ export class TicketQueueService {
   }
 
   async compact(tx: DbClient): Promise<QueueNotificationRow[]> {
+    if (typeof tx.$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(781234)`;
+    }
     const date = currentQueueDate();
     const active = await tx.ticket.findMany({
       where: { status: { in: QUEUE_STATUSES } },
@@ -171,6 +177,9 @@ export class TicketQueueService {
     ticketId: string,
     queueNumber: number,
   ): Promise<{ queueNumber: number; notifications: QueueNotificationRow[] }> {
+    if (typeof tx.$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(781234)`;
+    }
     const resetNotices = await this.resetIfNeeded(tx);
     const date = currentQueueDate();
     const active = await tx.ticket.findMany({
@@ -230,16 +239,33 @@ export class TicketQueueService {
       const dateChanged =
         !row.queueDate || row.queueDate.getTime() !== date.getTime();
       if (row.queueNumber !== next || dateChanged) {
-        await tx.ticket.update({
-          where: { id: row.id },
-          data: { queueNumber: next, queueDate: date },
-        });
         changes.push({
           id: row.id,
           createdById: row.createdById,
           from: row.queueNumber,
           to: next,
         });
+      }
+    }
+
+    if (changes.length > 0) {
+      if (typeof tx.$executeRaw === 'function') {
+        const ids = changes.map((c) => c.id);
+        const nums = changes.map((c) => c.to);
+        await tx.$executeRaw`
+          UPDATE "tickets" AS t
+          SET "queueNumber" = v.q,
+              "queueDate" = ${date}::date
+          FROM unnest(${ids}::text[], ${nums}::int[]) AS v(id, q)
+          WHERE t.id = v.id
+        `;
+      } else {
+        for (const c of changes) {
+          await tx.ticket.update({
+            where: { id: c.id },
+            data: { queueNumber: c.to, queueDate: date },
+          });
+        }
       }
     }
 

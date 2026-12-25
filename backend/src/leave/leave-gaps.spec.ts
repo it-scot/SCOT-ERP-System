@@ -112,7 +112,7 @@ describe('Leave system gap fixes', () => {
 
     expect(updateManyBalance).toHaveBeenCalledWith({
       where: {
-        userId: 'u1',
+        userId: { in: ['u1'] },
         year: 2026,
         leaveType: LeaveType.CASUAL,
         entitled: { lt: 7 },
@@ -121,7 +121,7 @@ describe('Leave system gap fixes', () => {
     });
     expect(updateManyUser).toHaveBeenCalledWith({
       where: {
-        id: 'u1',
+        id: { in: ['u1'] },
         status: EmploymentStatus.PROBATION,
       },
       data: { status: EmploymentStatus.PERMANENT },

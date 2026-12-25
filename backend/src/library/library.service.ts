@@ -486,7 +486,7 @@ export class LibraryService {
     }
     const baseName = (fileName?.trim() || 'book-cover').replace(/\.[^.]+$/, '');
     const normalizedFileName = `${baseName || 'book-cover'}${ext}`;
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     await assertUpload({
       kind: 'photo',
       fileName: normalizedFileName,

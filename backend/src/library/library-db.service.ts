@@ -35,11 +35,16 @@ export class LibraryDbService implements OnModuleDestroy {
     const explicitDbName = process.env.LIBRARY_DB_NAME?.trim();
     const mainUrl = process.env.DATABASE_URL?.trim();
 
+    const poolMax = Math.max(
+      2,
+      Math.min(10, Number(process.env.LIBRARY_DB_POOL_MAX ?? 4) || 4),
+    );
+
     if (explicitUrl) {
       try {
         this.pool = new Pool({
           ...pgPoolConfig(explicitUrl),
-          max: 5,
+          max: poolMax,
           connectionTimeoutMillis: 5_000,
           idleTimeoutMillis: 30_000,
           statement_timeout: 10_000,
@@ -67,7 +72,7 @@ export class LibraryDbService implements OnModuleDestroy {
     try {
       this.pool = new Pool({
         ...pgPoolConfigForDatabase(mainUrl, dbName),
-        max: 5,
+        max: poolMax,
         connectionTimeoutMillis: 5_000,
         idleTimeoutMillis: 30_000,
         statement_timeout: 10_000,

@@ -1536,7 +1536,7 @@ export class OnboardingService {
     const [resolvedMaxSize, documents] = await Promise.all([
       maxDocumentSizeMB !== undefined
         ? Promise.resolve(maxDocumentSizeMB)
-        : this.settings.get().then((s) => s.maxDocumentSizeMB),
+        : this.settings.getUploadLimits().then((s) => s.maxDocumentSizeMB),
       this.prisma.onboardingDocument.findMany({
         where: { candidateId: candidate.id },
         select: documentMetaSelect,
@@ -1620,7 +1620,7 @@ export class OnboardingService {
 
   async addPublicDocument(token: string, dto: PublicOnboardingDocumentDto) {
     const candidate = await this.requireOpenToken(token);
-    const settings = await this.settings.get();
+    const settings = await this.settings.getUploadLimits();
     const normalizedFileUrl =
       dto.kind === OnboardingDocumentKind.CV
         ? withDocumentDataUrlMime(dto.fileUrl, dto.fileName)

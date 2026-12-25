@@ -169,11 +169,16 @@ export class ScotAssetsDbService implements OnModuleDestroy {
     const explicitDbName = process.env.ASSETS_DB_NAME?.trim();
     const mainUrl = process.env.DATABASE_URL?.trim();
 
+    const poolMax = Math.max(
+      2,
+      Math.min(10, Number(process.env.ASSETS_DB_POOL_MAX ?? 4) || 4),
+    );
+
     if (explicitUrl) {
       try {
         this.pool = new Pool({
           ...pgPoolConfig(explicitUrl),
-          max: 5,
+          max: poolMax,
           connectionTimeoutMillis: 4000,
           idleTimeoutMillis: 30_000,
           statement_timeout: 6_000,
@@ -201,7 +206,7 @@ export class ScotAssetsDbService implements OnModuleDestroy {
     try {
       this.pool = new Pool({
         ...pgPoolConfigForDatabase(mainUrl, dbName),
-        max: 5,
+        max: poolMax,
         connectionTimeoutMillis: 4000,
         idleTimeoutMillis: 30_000,
         statement_timeout: 6_000,
@@ -284,7 +289,7 @@ export class ScotAssetsDbService implements OnModuleDestroy {
            e.department
          FROM employees e
          JOIN assets a ON a.employee_id = e.id
-         WHERE ($1 <> '' AND LOWER(TRIM(COALESCE(e.email, ''))) = $1)
+         WHERE ($1 <> '' AND LOWER(TRIM(e.email)) = $1)
             OR ($2 <> '' AND (
                  UPPER(TRIM(e.emp_no)) = $2
                  OR COALESCE(NULLIF(LTRIM(UPPER(TRIM(e.emp_no)), '0'), ''), '0') = $2

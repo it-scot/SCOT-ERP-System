@@ -186,6 +186,7 @@ export class InterDeptRequestsService {
       omit: requestListOmit,
       include: requestInclude,
       orderBy: [{ createdAt: 'desc' }],
+      take: 500,
     });
     return rows.map((row) => this.serialize(row, false));
   }
@@ -200,6 +201,7 @@ export class InterDeptRequestsService {
       omit: requestListOmit,
       include: requestInclude,
       orderBy: [{ createdAt: 'desc' }],
+      take: 500,
     });
     return rows.map((row) => this.serialize(row, false));
   }
@@ -213,6 +215,7 @@ export class InterDeptRequestsService {
         request: { omit: requestListOmit, include: requestInclude },
       },
       orderBy: [{ createdAt: 'desc' }],
+      take: 500,
     });
     return rows.map((row) => ({
       ...this.serializeAssignment(row),
@@ -591,7 +594,7 @@ export class InterDeptRequestsService {
   ) {
     if (!items?.length) return Prisma.JsonNull;
 
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     const maxSizeMB = Math.max(limits.maxPhotoSizeMB, limits.maxDocumentSizeMB);
     const attachments: RequestAttachment[] = [];
 

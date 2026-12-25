@@ -92,11 +92,16 @@ export class BiometricDbService implements OnModuleDestroy {
     const explicitDbName = process.env.ATTENDANCE_DB_NAME?.trim();
     const mainUrl = process.env.DATABASE_URL?.trim();
 
+    const poolMax = Math.max(
+      2,
+      Math.min(10, Number(process.env.BIOMETRIC_DB_POOL_MAX ?? 4) || 4),
+    );
+
     if (explicitUrl) {
       try {
         this.pool = new Pool({
           ...pgPoolConfig(explicitUrl),
-          max: 6,
+          max: poolMax,
           connectionTimeoutMillis: 4000,
           idleTimeoutMillis: 30_000,
           statement_timeout: 8_000,
@@ -129,7 +134,7 @@ export class BiometricDbService implements OnModuleDestroy {
     try {
       this.pool = new Pool({
         ...pgPoolConfigForDatabase(mainUrl, dbName),
-        max: 6,
+        max: poolMax,
         connectionTimeoutMillis: 4000,
         idleTimeoutMillis: 30_000,
         statement_timeout: 8_000,
@@ -309,13 +314,19 @@ export class BiometricDbService implements OnModuleDestroy {
       )`;
     }
 
+    // Keep the WHERE predicate sargable on the raw column so B-tree indexes on
+    // `event_time` are used even when the biometric column is TIMESTAMP WITHOUT TZ.
+    const whereTimeClause = schema.timeIsWithoutTz
+      ? `"${schema.timeCol}" >= ($1::timestamptz AT TIME ZONE 'Asia/Colombo') AND "${schema.timeCol}" < ($2::timestamptz AT TIME ZONE 'Asia/Colombo')`
+      : `"${schema.timeCol}" >= $1 AND "${schema.timeCol}" < $2`;
+
     const sql = `
       SELECT ${selectParts.join(', ')}
       FROM acc_transaction
-      WHERE ${timeExpr} >= $1
-        AND ${timeExpr} < $2
+      WHERE ${whereTimeClause}
         ${pinClause}
-      ORDER BY ${timeExpr} ASC
+      ORDER BY "${schema.timeCol}" ASC
+      LIMIT 10000
     `;
 
     try {

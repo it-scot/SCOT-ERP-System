@@ -544,6 +544,10 @@ describe('Cross-module interconnections', () => {
       };
       const settings = {
         get: jest.fn().mockResolvedValue({ maxDocumentSizeMB: 5 }),
+        getUploadLimits: jest.fn().mockResolvedValue({
+          maxPhotoSizeMB: 2,
+          maxDocumentSizeMB: 5,
+        }),
       };
       const service = new OnboardingService(
         prisma as never,

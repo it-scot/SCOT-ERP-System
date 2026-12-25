@@ -71,29 +71,6 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     target.setUTCDate(target.getUTCDate() + 30);
     const targetIso = target.toISOString().slice(0, 10);
 
-    const assets = await this.prisma.asset.findMany({
-      where: {
-        hasManufacturerWarranty: true,
-        warrantyEndDate: {
-          gte: new Date(`${todayIso}T00:00:00.000Z`),
-          lte: new Date(`${targetIso}T00:00:00.000Z`),
-        },
-        warrantyExpiryNotifiedAt: null,
-        status: { not: 'RETIRED' },
-      },
-      select: {
-        id: true,
-        assetCode: true,
-        name: true,
-        category: true,
-        warrantyEndDate: true,
-        warrantyVendor: true,
-      },
-      take: 200,
-    });
-
-    if (assets.length === 0) return;
-
     const managers = await this.prisma.user.findMany({
       where: {
         role: { in: [Role.DI, Role.ADMIN_LOGISTICS] },
@@ -111,12 +88,49 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     const adminUsers = managers.filter((u) => u.role === Role.ADMIN_LOGISTICS);
     if (diUsers.length === 0 && adminUsers.length === 0) return;
 
-    const notifiedAssetIds: string[] = [];
-    const notices = assets.flatMap((asset) => {
+    const allowedCategories: AssetCategory[] = [];
+    if (diUsers.length > 0) allowedCategories.push(AssetCategory.IT);
+    if (adminUsers.length > 0) allowedCategories.push(AssetCategory.NON_IT);
+
+    // Atomically claim expiring assets BEFORE dispatching notifications so
+    // multi-replica deployments never double-notify.
+    const claimed = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        assetCode: string;
+        name: string;
+        category: AssetCategory;
+        warrantyEndDate: Date | null;
+        warrantyVendor: string | null;
+      }>
+    >`
+      WITH claimed AS (
+        UPDATE "assets"
+        SET "warrantyExpiryNotifiedAt" = NOW()
+        WHERE id IN (
+          SELECT id
+          FROM "assets"
+          WHERE "hasManufacturerWarranty" = TRUE
+            AND "warrantyEndDate" >= ${todayIso}::date
+            AND "warrantyEndDate" <= ${targetIso}::date
+            AND "warrantyExpiryNotifiedAt" IS NULL
+            AND status <> 'RETIRED'
+            AND category::text = ANY(${allowedCategories}::text[])
+          ORDER BY id
+          FOR UPDATE SKIP LOCKED
+          LIMIT 200
+        )
+        RETURNING id, "assetCode", name, category, "warrantyEndDate", "warrantyVendor"
+      )
+      SELECT * FROM claimed
+    `;
+
+    if (claimed.length === 0) return;
+
+    const notices = claimed.flatMap((asset) => {
       const targets =
         asset.category === AssetCategory.IT ? diUsers : adminUsers;
       if (targets.length === 0) return [];
-      notifiedAssetIds.push(asset.id);
       const end = asset.warrantyEndDate
         ? asset.warrantyEndDate.toISOString().slice(0, 10)
         : todayIso;
@@ -141,14 +155,13 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     });
 
     if (notices.length === 0) return;
-    await this.notifications.createMany(notices);
-    await this.prisma.asset.updateMany({
-      where: { id: { in: notifiedAssetIds } },
-      data: { warrantyExpiryNotifiedAt: new Date() },
+    await this.notifications.safeCreateMany(notices, {
+      skipEntityCheck: true,
+      context: 'warranty-expiry.scheduler',
     });
 
     this.logger.log(
-      `Notified DI/Admin about ${notifiedAssetIds.length} warranty expiry(s) within 30 days`,
+      `Notified DI/Admin about ${claimed.length} warranty expiry(s) within 30 days`,
     );
   }
 }

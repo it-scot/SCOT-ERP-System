@@ -267,7 +267,7 @@ export class StaffRequestsService {
           _count: { select: { documents: true } },
         },
       }),
-      this.settings.get(),
+      this.settings.getUploadLimits(),
     ]);
     if (actor.role !== Role.HR) {
       throw new ForbiddenException('Only HR can upload request documents');
@@ -1147,16 +1147,29 @@ export class StaffRequestsService {
         open.map((row) => row.user),
         officers,
       );
-      await this.prisma.$transaction(async (tx) => {
-        await tx.resignationRequest.updateMany({
+      const claimedOpen = await this.prisma.$transaction(async (tx) => {
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(781235)`;
+        }
+        const eligible = await tx.resignationRequest.findMany({
           where: {
             id: { in: open.map((row) => row.id) },
+            status: ResignationStatus.WITHDRAWAL_OPEN,
+          },
+          select: { id: true },
+        });
+        if (eligible.length === 0) return [];
+        const eligibleIds = new Set(eligible.map((r) => r.id));
+        const claimed = open.filter((row) => eligibleIds.has(row.id));
+        await tx.resignationRequest.updateMany({
+          where: {
+            id: { in: claimed.map((row) => row.id) },
             status: ResignationStatus.WITHDRAWAL_OPEN,
           },
           data: { status: ResignationStatus.CONFIRMED, confirmedAt: now },
         });
         await tx.resignationAuditEvent.createMany({
-          data: open.map((row) => ({
+          data: claimed.map((row) => ({
             resignationId: row.id,
             actorId: row.userId,
             action: 'WITHDRAWAL_EXPIRED',
@@ -1164,19 +1177,22 @@ export class StaffRequestsService {
             nextStatus: ResignationStatus.CONFIRMED,
           })),
         });
+        return claimed;
       });
-      await this.notifications.safeCreateMany(
-        open.flatMap((row) =>
-          (audiences.get(row.userId) ?? []).map((userId) => ({
-            userId,
-            type: NotificationType.RESIGNATION_CONFIRMED,
-            title: 'Resignation confirmed',
-            message: `${formatPersonName(row.user)} entered the permanent offboarding workflow.`,
-            resignationRequestId: row.id,
-          })),
-        ),
-        { skipEntityCheck: true, context: 'staff-requests.syncConfirmed' },
-      );
+      if (claimedOpen.length > 0) {
+        await this.notifications.safeCreateMany(
+          claimedOpen.flatMap((row) =>
+            (audiences.get(row.userId) ?? []).map((userId) => ({
+              userId,
+              type: NotificationType.RESIGNATION_CONFIRMED,
+              title: 'Resignation confirmed',
+              message: `${formatPersonName(row.user)} entered the permanent offboarding workflow.`,
+              resignationRequestId: row.id,
+            })),
+          ),
+          { skipEntityCheck: true, context: 'staff-requests.syncConfirmed' },
+        );
+      }
     }
 
     if (due.length > 0) {
@@ -1184,17 +1200,34 @@ export class StaffRequestsService {
         due.map((row) => row.user),
         officers,
       );
-      const usersByLastDay = new Map<string, { date: Date; ids: string[] }>();
-      for (const row of due) {
-        const key = row.lastWorkingDay.toISOString().slice(0, 10);
-        const bucket = usersByLastDay.get(key) ?? {
-          date: row.lastWorkingDay,
-          ids: [],
-        };
-        bucket.ids.push(row.userId);
-        usersByLastDay.set(key, bucket);
-      }
-      await this.prisma.$transaction(async (tx) => {
+      const claimedDue = await this.prisma.$transaction(async (tx) => {
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(781236)`;
+        }
+        const eligible = await tx.resignationRequest.findMany({
+          where: {
+            id: { in: due.map((row) => row.id) },
+            resignedAppliedAt: null,
+            status: {
+              in: [ResignationStatus.CONFIRMED, ResignationStatus.COMPLETED],
+            },
+          },
+          select: { id: true },
+        });
+        if (eligible.length === 0) return [];
+        const eligibleIds = new Set(eligible.map((r) => r.id));
+        const claimed = due.filter((row) => eligibleIds.has(row.id));
+
+        const usersByLastDay = new Map<string, { date: Date; ids: string[] }>();
+        for (const row of claimed) {
+          const key = row.lastWorkingDay.toISOString().slice(0, 10);
+          const bucket = usersByLastDay.get(key) ?? {
+            date: row.lastWorkingDay,
+            ids: [],
+          };
+          bucket.ids.push(row.userId);
+          usersByLastDay.set(key, bucket);
+        }
         for (const bucket of usersByLastDay.values()) {
           await tx.user.updateMany({
             where: { id: { in: bucket.ids } },
@@ -1205,11 +1238,14 @@ export class StaffRequestsService {
           });
         }
         await tx.resignationRequest.updateMany({
-          where: { id: { in: due.map((row) => row.id) } },
+          where: {
+            id: { in: claimed.map((row) => row.id) },
+            resignedAppliedAt: null,
+          },
           data: { status: ResignationStatus.RESIGNED, resignedAppliedAt: now },
         });
         await tx.resignationAuditEvent.createMany({
-          data: due.map((row) => ({
+          data: claimed.map((row) => ({
             resignationId: row.id,
             actorId: row.userId,
             action: 'MARKED_RESIGNED',
@@ -1219,27 +1255,30 @@ export class StaffRequestsService {
         });
         await cleanupExitedUsers(
           tx,
-          due.map((row) => ({
+          claimed.map((row) => ({
             id: row.userId,
             departmentId: row.user.departmentId,
           })),
           { now, reason: 'Employee resigned' },
         );
+        return claimed;
       });
-      await this.notifications.safeCreateMany(
-        due.flatMap((row) =>
-          (audiences.get(row.userId) ?? [])
-            .filter((userId) => userId !== row.userId)
-            .map((userId) => ({
-              userId,
-              type: NotificationType.RESIGNATION_COMPLETED,
-              title: 'Employee marked resigned',
-              message: `${formatPersonName(row.user)} is now marked Resigned.`,
-              resignationRequestId: row.id,
-            })),
-        ),
-        { skipEntityCheck: true, context: 'staff-requests.syncResigned' },
-      );
+      if (claimedDue.length > 0) {
+        await this.notifications.safeCreateMany(
+          claimedDue.flatMap((row) =>
+            (audiences.get(row.userId) ?? [])
+              .filter((userId) => userId !== row.userId)
+              .map((userId) => ({
+                userId,
+                type: NotificationType.RESIGNATION_COMPLETED,
+                title: 'Employee marked resigned',
+                message: `${formatPersonName(row.user)} is now marked Resigned.`,
+                resignationRequestId: row.id,
+              })),
+          ),
+          { skipEntityCheck: true, context: 'staff-requests.syncResigned' },
+        );
+      }
     }
   }
 

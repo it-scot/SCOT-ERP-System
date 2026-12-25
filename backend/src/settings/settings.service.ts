@@ -35,7 +35,32 @@ export type RoleLimitView = {
 
 @Injectable()
 export class SettingsService {
+  private uploadLimitsCache: {
+    expires: number;
+    value: { maxPhotoSizeMB: number; maxDocumentSizeMB: number };
+  } | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Lightweight, 30s-cached upload limits query that NEVER fetches multi-MB
+   * `campusLogoUrl` or `leavePolicyPdfUrl` blobs on every file upload.
+   */
+  async getUploadLimits(): Promise<{
+    maxPhotoSizeMB: number;
+    maxDocumentSizeMB: number;
+  }> {
+    if (this.uploadLimitsCache && this.uploadLimitsCache.expires > Date.now()) {
+      return this.uploadLimitsCache.value;
+    }
+    const row = await this.prisma.systemSettings.findUnique({
+      where: { id: 'default' },
+      select: { maxPhotoSizeMB: true, maxDocumentSizeMB: true },
+    });
+    const value = row ?? { maxPhotoSizeMB: 2, maxDocumentSizeMB: 5 };
+    this.uploadLimitsCache = { expires: Date.now() + 30_000, value };
+    return value;
+  }
 
   async get() {
     return this.prisma.systemSettings.upsert({
@@ -248,7 +273,8 @@ export class SettingsService {
       throw new ForbiddenException('Only HR and DI can change system settings');
     }
 
-    const current = await this.get();
+    const current = await this.getUploadLimits();
+    this.uploadLimitsCache = null;
 
     if (
       dto.maxPhotoSizeMB !== undefined ||

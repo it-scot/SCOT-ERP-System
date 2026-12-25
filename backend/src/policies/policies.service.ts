@@ -199,7 +199,7 @@ export class PoliciesService implements OnModuleInit {
         this.prisma.policyDocument.count({ where }),
         this.prisma.policyDocument.findMany({
           where,
-          select: policySelect,
+          select: policyListSelect,
           orderBy: [{ type: { name: 'asc' } }, { version: 'desc' }],
           skip: (page - 1) * limit,
           take: limit,
@@ -218,6 +218,7 @@ export class PoliciesService implements OnModuleInit {
       where,
       select: policyListSelect,
       orderBy: [{ type: { name: 'asc' } }, { version: 'desc' }],
+      take: 500,
     });
   }
 
@@ -277,7 +278,7 @@ export class PoliciesService implements OnModuleInit {
     const uploader = await this.assertActor(dto.actorUserId, Role.HR);
     this.assertPdf(dto.fileUrl, dto.fileName);
 
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     await assertUpload({
       kind: 'document',
       fileName: dto.fileName,

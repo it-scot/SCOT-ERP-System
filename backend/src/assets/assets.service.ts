@@ -455,17 +455,29 @@ export class AssetsService {
 
     const shortCode = await this.resolveShortCode(query.category, typeName);
     const prefix = `${categoryPrefix(query.category)}-${shortCode}-`;
-    const existing = await this.prisma.asset.findMany({
-      where: {
-        assetCode: { startsWith: prefix, mode: 'insensitive' },
-      },
-      select: { assetCode: true },
-    });
-
     let max = 0;
-    for (const row of existing) {
-      const sequence = parseSequence(row.assetCode, prefix);
-      if (sequence != null) max = Math.max(max, sequence);
+
+    if (typeof this.prisma.$queryRaw === 'function') {
+      const pattern = `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([0-9]+)$`;
+      const rows = await this.prisma.$queryRaw<
+        Array<{ max_seq: number | string | null }>
+      >`
+        SELECT MAX(substring(UPPER("assetCode") FROM ${pattern})::int) AS max_seq
+        FROM "assets"
+        WHERE UPPER("assetCode") LIKE ${`${prefix.toUpperCase()}%`}
+      `;
+      max = Number(rows[0]?.max_seq ?? 0) || 0;
+    } else {
+      const existing = await this.prisma.asset.findMany({
+        where: {
+          assetCode: { startsWith: prefix, mode: 'insensitive' },
+        },
+        select: { assetCode: true },
+      });
+      for (const row of existing) {
+        const sequence = parseSequence(row.assetCode, prefix);
+        if (sequence != null) max = Math.max(max, sequence);
+      }
     }
 
     const nextNumber = max + 1;

@@ -435,9 +435,21 @@ export class AssetDocumentsService {
   private async nextDocumentNo(type: AssetDocumentType) {
     const year = new Date().getFullYear();
     const prefix = `${PREFIX[type]}-${year}-`;
+    if (typeof this.prisma.$queryRaw === 'function') {
+      const pattern = `^${PREFIX[type]}-${year}-([0-9]+)$`;
+      const rows = await this.prisma.$queryRaw<
+        Array<{ max_seq: number | string | null }>
+      >`
+        SELECT MAX(substring("documentNo" FROM ${pattern})::int) AS max_seq
+        FROM "asset_documents"
+        WHERE "documentNo" LIKE ${`${prefix}%`}
+      `;
+      const seq = Number(rows[0]?.max_seq ?? 0) + 1;
+      return `${prefix}${String(seq).padStart(3, '0')}`;
+    }
     const latest = await this.prisma.assetDocument.findFirst({
       where: { documentNo: { startsWith: prefix } },
-      orderBy: { documentNo: 'desc' },
+      orderBy: { createdAt: 'desc' },
       select: { documentNo: true },
     });
     let seq = 1;
@@ -465,6 +477,16 @@ export class AssetDocumentsService {
     },
   ) {
     if (input.assetIds.length === 0) return;
+    // Lock target assets in deterministic sorted order to prevent concurrent double-assigns and deadlocks.
+    const sortedAssetIds = [...new Set(input.assetIds)].sort();
+    if (typeof tx.$executeRaw === 'function') {
+      await tx.$executeRaw`
+        SELECT id FROM "assets"
+        WHERE id = ANY(${sortedAssetIds}::text[])
+        ORDER BY id
+        FOR UPDATE
+      `;
+    }
     const [employee, assets, activeHolds, activeAssignments] =
       await Promise.all([
         this.requireEmployee(input.userId),

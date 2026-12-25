@@ -99,7 +99,10 @@ export class NewsService {
     if (!dto.actorUserId || !dto.actorRole) {
       throw new BadRequestException('actorUserId and actorRole are required');
     }
-    const publisher = await this.assertPublisher(dto.actorUserId, dto.actorRole);
+    const publisher = await this.assertPublisher(
+      dto.actorUserId,
+      dto.actorRole,
+    );
     const existing = await this.requireNews(id);
     if (
       existing.createdById !== publisher.id &&
@@ -231,7 +234,7 @@ export class NewsService {
 
   private async assertImage(fileName?: string | null, dataUrl?: string | null) {
     if (!dataUrl) throw new BadRequestException('Add a news image or banner');
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     await assertUpload({
       kind: 'photo',
       fileName,

@@ -279,6 +279,7 @@ export class TasksService {
       omit: { attachments: true },
       include: taskListInclude,
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+      take: 500,
     });
     return this.serializeManyWithGroup(rows);
   }
@@ -296,6 +297,7 @@ export class TasksService {
       omit: { attachments: true },
       include: taskListInclude,
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+      take: 500,
     });
     return this.serializeManyWithGroup(rows);
   }
@@ -882,7 +884,7 @@ export class TasksService {
   ) {
     if (!items?.length) return Prisma.JsonNull;
 
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     const maxSizeMB = Math.max(limits.maxPhotoSizeMB, limits.maxDocumentSizeMB);
     const attachments: TaskAttachment[] = [];
 

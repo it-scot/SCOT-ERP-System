@@ -259,7 +259,7 @@ export class TicketsService {
     }
 
     if (dto.attachmentUrl || dto.attachmentFileName) {
-      const limits = await this.settings.get();
+      const limits = await this.settings.getUploadLimits();
       await assertTicketAttachment({
         fileName: dto.attachmentFileName,
         dataUrl: dto.attachmentUrl,
@@ -360,15 +360,50 @@ export class TicketsService {
     if (query.priority) where.priority = query.priority;
     if (query.category) where.category = query.category;
 
-    const tickets = await this.prisma.ticket.findMany({
-      where,
-      select: ticketListSelect,
-    });
-
     const sort =
       query.sort ??
       (query.actorRole === Role.DI ? 'queueNumber' : 'queueNumber');
     const order = query.order ?? (sort === 'createdAt' ? 'desc' : 'asc');
+
+    if (
+      (query.page !== undefined || query.limit !== undefined) &&
+      (sort === 'createdAt' || sort === 'queueNumber')
+    ) {
+      const page = Math.max(1, query.page ?? 1);
+      const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+      const orderBy: Prisma.TicketOrderByWithRelationInput[] =
+        sort === 'createdAt'
+          ? [{ createdAt: order }]
+          : [
+              { queueNumber: { sort: order, nulls: 'last' } },
+              { createdAt: 'asc' },
+            ];
+      const [total, slice] = await Promise.all([
+        this.prisma.ticket.count({ where }),
+        this.prisma.ticket.findMany({
+          where,
+          select: ticketListSelect,
+          orderBy,
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
+      const items = await this.withChatMetaMany(slice, actor.id);
+      return {
+        items,
+        total,
+        page,
+        limit,
+        pageCount: Math.max(1, Math.ceil(total / limit)),
+      };
+    }
+
+    const tickets = await this.prisma.ticket.findMany({
+      where,
+      select: ticketListSelect,
+      orderBy: [{ createdAt: 'desc' }],
+      take: 500,
+    });
 
     const sorted = [...tickets].sort((a, b) => {
       if (sort === 'createdAt') {
@@ -1323,10 +1358,21 @@ export class TicketsService {
   }
 
   private async nextTicketNo() {
-    const tickets = await this.prisma.ticket.findMany({
+    if (typeof this.prisma.$queryRaw === 'function') {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ seq: bigint | number | string }>
+      >`SELECT nextval('ticket_no_seq') AS seq`;
+      const seq = Number(rows[0]?.seq ?? 1001);
+      if (Number.isFinite(seq) && seq > 0) {
+        return `TK-${seq}`;
+      }
+    }
+    const latest = await this.prisma.ticket.findMany({
       select: { ticketNo: true },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
     });
-    const max = tickets.reduce((highest, row) => {
+    const max = latest.reduce((highest, row) => {
       const num = Number.parseInt(row.ticketNo.replace(/\D/g, ''), 10);
       return Number.isFinite(num) && num > highest ? num : highest;
     }, 1000);

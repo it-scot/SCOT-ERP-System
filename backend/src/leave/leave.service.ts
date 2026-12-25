@@ -164,8 +164,12 @@ export class LeaveService {
       });
     }
 
-    // Sync Casual entitlement for probation accrual (0.5/month) and probation-end reset (full 7 days, used = 0).
-    const casualSyncOps: Array<Promise<unknown>> = [];
+    // Sync Casual entitlement for probation accrual (0.5/month) and probation-end
+    // reset (full 7 days, used = 0) in grouped bulk UPDATEs instead of N per-user queries.
+    const probationByExpected = new Map<number, string[]>();
+    const permanentResetIds: string[] = [];
+    const promoteToPermanentIds: string[] = [];
+
     for (const person of people) {
       const join = person.joinedAt ?? asOf;
       const probation = {
@@ -177,48 +181,60 @@ export class LeaveService {
 
       if (onProbation) {
         if (expected > 0) {
-          casualSyncOps.push(
-            this.prisma.leaveBalance.updateMany({
-              where: {
-                userId: person.userId,
-                year,
-                leaveType: LeaveType.CASUAL,
-                entitled: { lt: expected },
-              },
-              data: { entitled: expected },
-            }),
-          );
+          const bucket = probationByExpected.get(expected) ?? [];
+          bucket.push(person.userId);
+          probationByExpected.set(expected, bucket);
         }
       } else if (expected === 7) {
-        // Probation ended (or permanent): cancel unused probation casual leave and grant full 7 days.
-        casualSyncOps.push(
-          this.prisma.leaveBalance.updateMany({
-            where: {
-              userId: person.userId,
-              year,
-              leaveType: LeaveType.CASUAL,
-              entitled: { lt: 7 },
-            },
-            data: { entitled: 7, used: 0 },
-          }),
-        );
+        permanentResetIds.push(person.userId);
         if (
           person.eligibility.status === EmploymentStatus.PROBATION &&
           person.eligibility.probationEndDate &&
           asOf.getTime() >= person.eligibility.probationEndDate.getTime() &&
           typeof this.prisma.user?.updateMany === 'function'
         ) {
-          casualSyncOps.push(
-            this.prisma.user.updateMany({
-              where: {
-                id: person.userId,
-                status: EmploymentStatus.PROBATION,
-              },
-              data: { status: EmploymentStatus.PERMANENT },
-            }),
-          );
+          promoteToPermanentIds.push(person.userId);
         }
       }
+    }
+
+    const casualSyncOps: Array<Promise<unknown>> = [];
+    for (const [expected, userIds] of probationByExpected) {
+      casualSyncOps.push(
+        this.prisma.leaveBalance.updateMany({
+          where: {
+            userId: { in: userIds },
+            year,
+            leaveType: LeaveType.CASUAL,
+            entitled: { lt: expected },
+          },
+          data: { entitled: expected },
+        }),
+      );
+    }
+    if (permanentResetIds.length > 0) {
+      casualSyncOps.push(
+        this.prisma.leaveBalance.updateMany({
+          where: {
+            userId: { in: permanentResetIds },
+            year,
+            leaveType: LeaveType.CASUAL,
+            entitled: { lt: 7 },
+          },
+          data: { entitled: 7, used: 0 },
+        }),
+      );
+    }
+    if (promoteToPermanentIds.length > 0) {
+      casualSyncOps.push(
+        this.prisma.user.updateMany({
+          where: {
+            id: { in: promoteToPermanentIds },
+            status: EmploymentStatus.PROBATION,
+          },
+          data: { status: EmploymentStatus.PERMANENT },
+        }),
+      );
     }
     if (casualSyncOps.length > 0) {
       await Promise.all(casualSyncOps);

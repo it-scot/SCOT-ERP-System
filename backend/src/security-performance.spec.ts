@@ -341,8 +341,9 @@ describe('Security & Performance Hardening', () => {
           findUnique: jest.fn(() => Promise.resolve(diUser)),
         },
         ticket: {
-          findMany: jest.fn(() =>
-            Promise.resolve([
+          count: jest.fn(() => Promise.resolve(3)),
+          findMany: jest.fn((args?: { skip?: number; take?: number }) => {
+            const all = [
               {
                 id: 't1',
                 queueNumber: 1,
@@ -370,8 +371,11 @@ describe('Security & Performance Hardening', () => {
                 feedbacks: [],
                 messages: [],
               },
-            ]),
-          ),
+            ];
+            const start = args?.skip ?? 0;
+            const end = args?.take ? start + args.take : undefined;
+            return Promise.resolve(all.slice(start, end));
+          }),
         },
         ticketMessage: {
           groupBy: jest.fn(() => Promise.resolve([])),

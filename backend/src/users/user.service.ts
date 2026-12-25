@@ -829,6 +829,7 @@ export class UserService {
       where,
       select: listSelect,
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      take: 500,
     });
   }
 
@@ -1510,7 +1511,7 @@ export class UserService {
     cvUrl?: string;
     cvFileName?: string;
   }) {
-    const limits = await this.settings.get();
+    const limits = await this.settings.getUploadLimits();
     if (dto.profileImageUrl) {
       await assertUpload({
         kind: 'photo',
