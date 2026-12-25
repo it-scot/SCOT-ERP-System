@@ -67,8 +67,12 @@ export const assetKeys = {
     ["assets", "types", category, includeInactive] as const,
   nextCode: (category: AssetCategory, type: string) =>
     ["assets", "next-code", category, type] as const,
-  assignments: (filters?: { userId?: string; assetId?: string; activeOnly?: boolean }) =>
-    ["assets", "assignments", filters ?? {}] as const,
+  assignments: (filters?: {
+    category?: AssetCategory;
+    userId?: string;
+    assetId?: string;
+    activeOnly?: boolean;
+  }) => ["assets", "assignments", filters ?? {}] as const,
   repairs: (filters?: { assetId?: string; status?: RepairStatus; repairType?: RepairType }) =>
     ["assets", "repairs", filters ?? {}] as const,
   movements: (filters?: { assetId?: string; userId?: string }) =>
@@ -190,6 +194,7 @@ export function useNextAssetCode(
 
 export function useAssetAssignments(
   filters?: {
+    category?: AssetCategory;
     userId?: string;
     assetId?: string;
     activeOnly?: boolean;
@@ -218,10 +223,14 @@ export function useAssetRepairs(
   });
 }
 
-export function useAssetMovements(filters?: { assetId?: string; userId?: string }) {
+export function useAssetMovements(
+  filters?: { assetId?: string; userId?: string },
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: assetKeys.movements(filters),
     queryFn: () => fetchAssetMovements(filters),
+    enabled: options?.enabled ?? true,
   });
 }
 

@@ -46,20 +46,26 @@ import {
 export function MyAssetDrawer({
   asset,
   onClose,
+  stacked = false,
 }: {
   asset: Asset | null;
   onClose: () => void;
+  /** Set true when opened on top of another drawer (e.g. StaffProfileDrawer). */
+  stacked?: boolean;
 }) {
   const cached = useRef<Asset | null>(asset);
   if (asset) cached.current = asset;
   const display = asset ?? cached.current;
   const actor = useDashboardActor();
   const open = Boolean(asset);
+  const isExternalFallback = Boolean(display?.id?.startsWith("scot-assets_"));
   useAutoReadNotifications(
     actor.user?.id ?? null,
-    open && display ? { assetId: display.id } : null,
+    open && display && !isExternalFallback ? { assetId: display.id } : null,
   );
-  const detailQuery = useAsset(display?.id ?? null);
+  const detailQuery = useAsset(
+    display && !isExternalFallback ? display.id : null,
+  );
   const detail = detailQuery.data ?? display;
   if (!display || !detail) return null;
   const assignee = currentAssignee(detail);
@@ -72,7 +78,8 @@ export function MyAssetDrawer({
       open={open}
       onClose={onClose}
       labelledBy="my-asset-title"
-      panelClassName="max-w-md sm:max-w-lg"
+      backdropClassName={stacked ? "z-[80]" : undefined}
+      panelClassName={stacked ? "z-[85] max-w-md sm:max-w-lg" : "max-w-md sm:max-w-lg"}
     >
         <DrawerDarkHeader
           eyebrow={detail.assetCode}

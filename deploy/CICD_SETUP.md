@@ -35,6 +35,7 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 | `NEXT_PUBLIC_API_URL` | **Yes** | `http://35.244.59.111/api` (or `https://erp.scot.lk/api`) |
 | `PRODUCTION_URL` | Optional | `http://35.244.59.111` (shown on the GitHub `production` environment link) |
 | `ATTENDANCE_DB_NAME` | Optional | `biosecurity-boot` (biometric attendance DB on the same Cloud SQL server) |
+| `ASSETS_DB_NAME` | Optional | `scot-assets` (migrated AssetFlow DB on the same Cloud SQL server) |
 | `CORS_ORIGINS` | Optional | `http://35.244.59.111` |
 | `SITE_ADDRESS` | Optional | `:80` (or domain name for automatic HTTPS via Caddy) |
 

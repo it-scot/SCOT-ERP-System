@@ -2,30 +2,20 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  AirVent,
-  Archive,
-  Armchair,
   Building2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
-  Cpu,
   Eye,
-  Keyboard,
-  Laptop,
-  Monitor,
-  Mouse,
   Package,
   Plus,
-  Printer,
   Search,
-  Sofa,
-  Table2,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { resolveAssetTypeIcon } from "@/components/erp/assets/asset-type-icon";
 import {
   EmployeeAssetsDrawer,
   type EmployeeAssignmentRow,
@@ -46,24 +36,7 @@ import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
 
-const TYPE_ICONS: Array<{ match: RegExp; icon: LucideIcon }> = [
-  { match: /laptop|notebook/i, icon: Laptop },
-  { match: /desktop|pc|tower/i, icon: Cpu },
-  { match: /monitor|display|screen/i, icon: Monitor },
-  { match: /keyboard/i, icon: Keyboard },
-  { match: /mouse/i, icon: Mouse },
-  { match: /printer|toner|scanner/i, icon: Printer },
-  { match: /desk|table/i, icon: Table2 },
-  { match: /chair|aeron/i, icon: Armchair },
-  { match: /sofa|couch/i, icon: Sofa },
-  { match: /cabinet|drawer|filing/i, icon: Archive },
-  { match: /air.?condition|ac\b|split/i, icon: AirVent },
-];
-
-function assetTypeIcon(type?: string | null): LucideIcon {
-  if (!type) return Package;
-  return TYPE_ICONS.find((row) => row.match.test(type))?.icon ?? Package;
-}
+const assetTypeIcon = resolveAssetTypeIcon;
 
 type DepartmentGroup = {
   departmentId: string;
@@ -105,13 +78,22 @@ export function AssetAssignmentsPanel({
   const [openDeptId, setOpenDeptId] = useState<string | null>(null);
   const debouncedSearch = useDebouncedValue(search, 250);
 
+  const assetById = useMemo(
+    () => new Map(assets.map((item) => [item.id, item])),
+    [assets],
+  );
+  const userById = useMemo(
+    () => new Map((usersQuery.data ?? []).map((user) => [user.id, user])),
+    [usersQuery.data],
+  );
+
   const scopedActive = useMemo(() => {
     return assignments.filter((row) => {
       if (row.returnedAt) return false;
-      const asset = assets.find((item) => item.id === row.assetId);
+      const asset = assetById.get(row.assetId);
       return (row.asset?.category ?? asset?.category) === scope;
     });
-  }, [assignments, assets, scope]);
+  }, [assetById, assignments, scope]);
 
   const employeeRows = useMemo(() => {
     const byUser = new Map<string, EmployeeAssignmentRow>();
@@ -123,7 +105,7 @@ export function AssetAssignmentsPanel({
         existing.assignments.push(row);
         continue;
       }
-      const staff = usersQuery.data?.find((user) => user.id === row.userId);
+      const staff = userById.get(row.userId);
       byUser.set(row.userId, {
         userId: row.userId,
         fullName: formatStaffCardName({
@@ -145,7 +127,7 @@ export function AssetAssignmentsPanel({
       if (byCount !== 0) return byCount;
       return a.fullName.localeCompare(b.fullName);
     });
-  }, [scopedActive, usersQuery.data]);
+  }, [scopedActive, userById]);
 
   const departmentGroups = useMemo(() => {
     const holdings = scopedActive.filter((row) => row.departmentId && !row.userId);
@@ -180,7 +162,7 @@ export function AssetAssignmentsPanel({
     const q = debouncedSearch.trim().toLowerCase();
     return employeeRows.filter((row) => {
       if (departmentId !== "ALL") {
-        const staff = usersQuery.data?.find((user) => user.id === row.userId);
+        const staff = userById.get(row.userId);
         const dept =
           staff?.departmentId ??
           row.assignments[0]?.user?.department?.id ??
@@ -192,7 +174,7 @@ export function AssetAssignmentsPanel({
         .toLowerCase()
         .includes(q);
     });
-  }, [debouncedSearch, departmentId, employeeRows, usersQuery.data]);
+  }, [debouncedSearch, departmentId, employeeRows, userById]);
 
   const pageCount = Math.max(1, Math.ceil(filteredEmployees.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);

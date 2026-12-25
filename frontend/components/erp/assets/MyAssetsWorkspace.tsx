@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Package, Search } from "lucide-react";
+import { Armchair, Hash, Laptop, Package, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
@@ -12,7 +12,12 @@ import { StatusPill } from "@/components/erp/StatusPill";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useAssets } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
-import { currentAssignee, formatAssetDate, type Asset } from "@/lib/assets";
+import {
+  assetHighlightSpecs,
+  currentAssignee,
+  formatAssetDate,
+  type Asset,
+} from "@/lib/assets";
 import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +43,7 @@ export function MyAssetsWorkspace({
   const onProfile = embedded || basePath === "/profile";
 
   const assetsQuery = useAssets({ userId: userId ?? undefined }, { enabled: Boolean(userId) });
-  const assets = assetsQuery.data ?? [];
+  const assets = useMemo(() => assetsQuery.data ?? [], [assetsQuery.data]);
   const selected = useMemo(
     () => assets.find((asset) => asset.id === selectedId) ?? null,
     [assets, selectedId],
@@ -52,10 +57,22 @@ export function MyAssetsWorkspace({
       return (
         asset.assetCode.toLowerCase().includes(q) ||
         asset.name.toLowerCase().includes(q) ||
-        asset.type.toLowerCase().includes(q)
+        asset.type.toLowerCase().includes(q) ||
+        asset.brand.toLowerCase().includes(q) ||
+        asset.model.toLowerCase().includes(q) ||
+        asset.serialNumber.toLowerCase().includes(q)
       );
     });
   }, [assets, category, search]);
+
+  const totalItCount = useMemo(
+    () => assets.filter((asset) => asset.category === "IT").length,
+    [assets],
+  );
+  const totalNonItCount = useMemo(
+    () => assets.filter((asset) => asset.category === "NON_IT").length,
+    [assets],
+  );
 
   const itAssets = useMemo(
     () => filtered.filter((asset) => asset.category === "IT"),
@@ -114,41 +131,85 @@ export function MyAssetsWorkspace({
       )}
 
       {!assetsQuery.isLoading && !assetsQuery.isError && assets.length > 0 && (
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search by code or name…"
-              className="h-10 w-full rounded-xl border border-slate-200/80 bg-white/90 pl-9 pr-3 font-sans text-sm text-slate-800 outline-none ring-offset-background placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-100"
-            />
+        <>
+          <div className="mb-4 grid grid-cols-3 gap-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm dark:border-border dark:bg-card/90">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#071b3c]/10 text-[#071b3c] dark:bg-primary/15 dark:text-primary">
+                <Package className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Total assigned
+                </p>
+                <p className="font-sans text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {assets.length}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm dark:border-border dark:bg-card/90">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+                <Laptop className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  IT assets
+                </p>
+                <p className="font-sans text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {totalItCount}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm dark:border-border dark:bg-card/90">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                <Armchair className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Non-IT assets
+                </p>
+                <p className="font-sans text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {totalNonItCount}
+                </p>
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-muted p-1">
-            {(
-              [
-                { id: "ALL", label: "All" },
-                { id: "IT", label: "IT" },
-                { id: "NON_IT", label: "Non-IT" },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setCategory(item.id)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 font-sans text-xs font-medium transition-colors cursor-pointer",
-                  category === item.id
-                    ? "bg-card text-slate-900 shadow-sm dark:text-slate-100"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative min-w-0 flex-1 sm:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by code, name, brand, serial…"
+                className="h-10 w-full rounded-xl border border-slate-200/80 bg-white/90 pl-9 pr-3 font-sans text-sm text-slate-800 outline-none ring-offset-background placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-ring dark:border-border dark:bg-card/90 dark:text-slate-100"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-muted p-1">
+              {(
+                [
+                  { id: "ALL", label: `All (${assets.length})` },
+                  { id: "IT", label: `IT (${totalItCount})` },
+                  { id: "NON_IT", label: `Non-IT (${totalNonItCount})` },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCategory(item.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 font-sans text-xs font-medium transition-colors cursor-pointer",
+                    category === item.id
+                      ? "bg-card text-slate-900 shadow-sm dark:text-slate-100"
+                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {assetsQuery.isLoading ? (
@@ -247,6 +308,14 @@ function AssetCard({
 }) {
   const assignee = currentAssignee(asset);
   const temporary = Boolean(assignee?.isTemporary);
+  const specs = assetHighlightSpecs(asset.specifications, 3);
+  const brandModel = [asset.brand, asset.model]
+    .map((v) => v?.trim())
+    .filter((v) => v && v.toLowerCase() !== "unknown")
+    .join(" · ");
+  const hasSerial =
+    Boolean(asset.serialNumber?.trim()) &&
+    asset.serialNumber.trim().toUpperCase() !== "N/A";
 
   return (
     <motion.button
@@ -254,26 +323,52 @@ function AssetCard({
       layout
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: Math.min(index * 0.04, 0.24), duration: 0.28 }}
+      transition={{ delay: Math.min(index * 0.03, 0.24), duration: 0.26 }}
       whileHover={{ y: -2 }}
       whileTap={{ scale: 0.98 }}
       onClick={() => onOpen(asset)}
-      className="group rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:shadow-md cursor-pointer dark:border-border dark:bg-card/90"
+      className="group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-left shadow-sm backdrop-blur-md transition-shadow duration-300 hover:border-steel/40 hover:shadow-md cursor-pointer dark:border-border dark:bg-card/90"
     >
-      <div className="flex items-start gap-3">
-        <AssetTypeIcon type={asset.type} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-mono text-[11px] text-slate-500">{asset.assetCode}</p>
-              <p className="mt-0.5 truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {asset.name}
-              </p>
-              <p className="mt-1 font-sans text-xs text-slate-500">{asset.type}</p>
+      <div>
+        <div className="flex items-start gap-3">
+          <AssetTypeIcon type={asset.type} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-mono text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {asset.assetCode}
+                </p>
+                <p className="mt-0.5 truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {asset.name}
+                </p>
+                <p className="mt-0.5 truncate font-sans text-xs text-slate-500 dark:text-slate-400">
+                  {asset.type}
+                  {brandModel ? ` · ${brandModel}` : ""}
+                </p>
+              </div>
+              <StatusPill status={asset.category === "IT" ? "IT" : "Non-IT"} />
             </div>
-            <StatusPill status={asset.category === "IT" ? "IT" : "Non-IT"} />
           </div>
         </div>
+
+        {(hasSerial || specs.length > 0) && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {hasSerial && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:border-border dark:bg-muted/60 dark:text-slate-300">
+                <Hash className="size-2.5 text-slate-400" />
+                {asset.serialNumber}
+              </span>
+            )}
+            {specs.map((chip) => (
+              <span
+                key={chip}
+                className="max-w-full truncate rounded-md bg-[#071b3c]/5 px-2 py-0.5 font-sans text-[10px] font-medium text-slate-700 dark:bg-primary/10 dark:text-slate-200"
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-border/60">

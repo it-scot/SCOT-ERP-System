@@ -888,43 +888,152 @@ export type SpecIconKey =
   | "printer"
   | "snowflake"
   | "package"
+  | "phone"
+  | "wifi"
+  | "power"
+  | "pin"
   | "sparkles";
 
 const SPEC_ICON: Record<string, SpecIconKey> = {
   processor: "cpu",
   cpu: "cpu",
+  pcores: "cpu",
+  ecores: "cpu",
+  generation: "cpu",
   ram: "memory",
   memory: "memory",
   storage: "storage",
+  storagesize: "storage",
+  storagetype: "storage",
   disk: "storage",
   display: "monitor",
   screen: "monitor",
-  size: "ruler",
+  screensize: "monitor",
   resolution: "monitor",
+  mounttype: "monitor",
+  size: "ruler",
+  bagsize: "ruler",
   type: "tag",
+  printertype: "printer",
+  compatibletoner: "printer",
+  printcolor: "palette",
   color: "palette",
   duplex: "printer",
   capacity: "snowflake",
   brand: "tag",
   model: "package",
+  imei: "phone",
+  phonenumber: "phone",
+  network: "wifi",
+  connectivity: "wifi",
+  connector: "power",
+  wattage: "power",
+  ipaddress: "wifi",
+  remoteincluded: "sparkles",
+  location: "pin",
+  legacycode: "tag",
 };
 
 const SPEC_LABEL: Record<string, string> = {
   processor: "Processor",
   cpu: "Processor",
+  pcores: "P-Cores",
+  ecores: "E-Cores",
+  generation: "Generation",
   ram: "RAM",
   memory: "Memory",
   storage: "Storage",
+  storagesize: "Storage Size",
+  storagetype: "Storage Type",
   disk: "Storage",
   display: "Display",
   screen: "Display",
-  size: "Size",
+  screensize: "Screen Size",
   resolution: "Resolution",
+  mounttype: "Mount Type",
+  size: "Size",
+  bagsize: "Bag Size",
   type: "Type",
+  printertype: "Printer Type",
+  compatibletoner: "Compatible Toner",
+  printcolor: "Print Color",
   color: "Color",
   duplex: "Duplex",
   capacity: "Capacity",
+  imei: "IMEI",
+  phonenumber: "Phone Number",
+  network: "Network",
+  connectivity: "Connectivity",
+  connector: "Connector",
+  wattage: "Wattage",
+  ipaddress: "IP Address",
+  remoteincluded: "Remote Included",
+  location: "Location",
+  legacycode: "Legacy Code",
 };
+
+const HIGHLIGHT_SPEC_ORDER = [
+  "processor",
+  "ram",
+  "storagesize",
+  "storage",
+  "screensize",
+  "phonenumber",
+  "network",
+  "imei",
+  "connectivity",
+  "wattage",
+  "compatibletoner",
+  "bagsize",
+  "location",
+];
+
+/** Up to `limit` compact spec labels suitable for employee profile asset cards. */
+export function assetHighlightSpecs(
+  specifications: Record<string, unknown> | null | undefined,
+  limit = 3,
+): string[] {
+  const entries = specEntries(specifications).filter(
+    (e) => e.key.trim().toLowerCase() !== "legacycode",
+  );
+  if (entries.length === 0) return [];
+  const byLower = new Map(entries.map((e) => [e.key.trim().toLowerCase(), e]));
+  const picked: string[] = [];
+
+  for (const key of HIGHLIGHT_SPEC_ORDER) {
+    if (picked.length >= limit) break;
+    const entry = byLower.get(key);
+    if (!entry) continue;
+    if (key === "storagesize") {
+      const st = byLower.get("storagetype")?.value;
+      picked.push(st ? `${entry.value} ${st}` : entry.value);
+    } else if (key === "ram") {
+      picked.push(`${entry.value} RAM`);
+    } else if (key === "phonenumber") {
+      picked.push(entry.value);
+    } else if (key === "imei") {
+      picked.push(`IMEI ${entry.value}`);
+    } else {
+      picked.push(entry.value);
+    }
+  }
+
+  for (const entry of entries) {
+    if (picked.length >= limit) break;
+    const lower = entry.key.trim().toLowerCase();
+    if (
+      HIGHLIGHT_SPEC_ORDER.includes(lower) ||
+      lower === "storagetype" ||
+      lower === "pcores" ||
+      lower === "ecores"
+    ) {
+      continue;
+    }
+    picked.push(`${entry.label}: ${entry.value}`);
+  }
+
+  return picked;
+}
 
 export function specEntries(
   specifications: Record<string, unknown> | null | undefined,
@@ -1170,11 +1279,13 @@ export function defaultHandoverCondition(asset: Pick<Asset, "_count">): AssetCon
 }
 
 export function fetchAssignments(filters?: {
+  category?: AssetCategory;
   userId?: string;
   assetId?: string;
   activeOnly?: boolean;
 }) {
   return apiGet<AssetAssignment[]>("/asset-assignments", {
+    category: filters?.category,
     userId: filters?.userId,
     assetId: filters?.assetId,
     activeOnly: filters?.activeOnly ? "true" : undefined,

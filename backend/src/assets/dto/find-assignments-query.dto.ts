@@ -1,6 +1,8 @@
+import { AssetCategory } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsEnum,
   IsOptional,
   IsString,
   Matches,
@@ -8,6 +10,10 @@ import {
 } from 'class-validator';
 
 export class FindAssignmentsQueryDto {
+  @IsOptional()
+  @IsEnum(AssetCategory)
+  category?: AssetCategory;
+
   @IsOptional()
   @IsString()
   @MaxLength(64)

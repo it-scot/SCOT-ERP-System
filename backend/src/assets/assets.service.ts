@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AssetCategory,
@@ -46,6 +47,10 @@ import { ReturnAssignmentDto } from './dto/return-assignment.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
 import { UpdateAssetTypeDto } from './dto/update-asset-type.dto';
 import { UpdateRepairDto } from './dto/update-repair.dto';
+import {
+  ScotAssetsDbService,
+  type ScotAssetsEmployeeAssetRow,
+} from './scot-assets-db.service';
 
 const staffSelect = {
   id: true,
@@ -191,7 +196,10 @@ const assetSelect = {
 
 @Injectable()
 export class AssetsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly scotAssetsDb?: ScotAssetsDbService,
+  ) {}
 
   async listTypes(query: FindAssetTypesQueryDto) {
     const category = query.category;
@@ -558,9 +566,22 @@ export class AssetsService {
       },
       select: assetSelect,
       orderBy: [{ category: 'asc' }, { assetCode: 'asc' }],
-      take: 500,
+      take: 2500,
     });
-    return this.withConsistentAssignmentStatuses(rows);
+    const synced = await this.withConsistentAssignmentStatuses(rows);
+
+    // Only query sibling scot-assets when the employee has no synced rows yet in scot-database.
+    if (query.userId && synced.length === 0 && this.scotAssetsDb?.isConfigured()) {
+      return this.mergeScotAssetsForEmployee(synced, query);
+    }
+    return synced;
+  }
+
+  async getTonerInventory() {
+    if (!this.scotAssetsDb?.isConfigured()) {
+      return { available: false, stock: [], transactions: [] };
+    }
+    return this.scotAssetsDb.getTonerInventory();
   }
 
   async findOne(id: string) {
@@ -948,13 +969,14 @@ export class AssetsService {
   async findAssignments(query: FindAssignmentsQueryDto) {
     return this.prisma.assetAssignment.findMany({
       where: {
+        ...(query.category ? { asset: { category: query.category } } : {}),
         ...(query.userId ? { userId: query.userId } : {}),
         ...(query.assetId ? { assetId: query.assetId } : {}),
         ...(query.activeOnly ? { returnedAt: null } : {}),
       },
       select: assignmentSelect,
       orderBy: { assignedAt: 'desc' },
-      take: 300,
+      take: 2500,
     });
   }
 
@@ -1194,17 +1216,83 @@ export class AssetsService {
       },
       select: repairSelect,
       orderBy: { createdAt: 'desc' },
-      take: 300,
+      take: 1000,
     });
   }
 
   async history(assetId: string) {
-    await this.requireAsset(assetId);
-    return this.prisma.assetMovement.findMany({
+    const asset = await this.requireAsset(assetId);
+    const movements = await this.prisma.assetMovement.findMany({
       where: { assetId },
       orderBy: { createdAt: 'desc' },
-      take: 200,
+      take: 300,
     });
+    if (!this.scotAssetsDb?.isConfigured()) {
+      return movements;
+    }
+
+    // Skip cross-DB history query when AssetFlow history is already synced into asset_movements.
+    const alreadySyncedFromScotAssets = movements.some((m) => {
+      const meta = m.metadata as Record<string, unknown> | null;
+      return meta?.source === 'scot-assets';
+    });
+    if (alreadySyncedFromScotAssets) {
+      return movements;
+    }
+
+    const legacyRows = await this.scotAssetsDb.findHistoryByAssetCode(
+      asset.assetCode,
+    );
+    if (legacyRows.length === 0) return movements;
+
+    const importedIds = new Set(
+      movements
+        .map((m) => {
+          const meta = m.metadata as Record<string, unknown> | null;
+          return typeof meta?.scotAssetsHistoryId === 'string'
+            ? meta.scotAssetsHistoryId
+            : null;
+        })
+        .filter((id): id is string => Boolean(id)),
+    );
+
+    const extra = legacyRows
+      .filter((row) => !importedIds.has(row.id))
+      .map((row) => {
+        const lower = row.eventType.toLowerCase();
+        const type =
+          lower === 'assigned'
+            ? AssetMovementType.ASSIGNED
+            : lower === 'returned' || lower === 'cleared'
+              ? AssetMovementType.RETURNED
+              : AssetMovementType.UPDATED;
+        const parts = [
+          `[AssetFlow] ${row.eventType}`,
+          row.employeeName ? `— ${row.employeeName}` : null,
+          row.department ? `(${row.department})` : null,
+          row.note ? `: ${row.note}` : null,
+        ].filter(Boolean);
+        return {
+          id: `scot-assets-hist_${row.id}`,
+          assetId,
+          type,
+          description: parts.join(' '),
+          actorId: null,
+          metadata: {
+            source: 'scot-assets',
+            scotAssetsHistoryId: row.id,
+            eventType: row.eventType,
+            employeeName: row.employeeName,
+            department: row.department,
+          },
+          createdAt: row.createdAt ? new Date(row.createdAt) : new Date(),
+        };
+      });
+
+    return [...movements, ...extra].sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
   }
 
   async movements(query: FindMovementsQueryDto) {
@@ -1231,8 +1319,152 @@ export class AssetsService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: 300,
+      take: 500,
     });
+  }
+
+  private async mergeScotAssetsForEmployee<
+    T extends { assetCode: string; category: AssetCategory },
+  >(rows: T[], query: FindAssetsQueryDto): Promise<T[]> {
+    if (!query.userId || !this.scotAssetsDb) return rows;
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: query.userId },
+      select: staffSelect,
+    });
+    if (!user) return rows;
+
+    const ext = await this.scotAssetsDb.findAssignedAssetsForEmployee({
+      email: user.email,
+      employeeId: user.employeeId,
+    });
+    if (!ext.available || ext.rows.length === 0) return rows;
+
+    const existingCodes = new Set(
+      rows.map((row) => row.assetCode.trim().toUpperCase()),
+    );
+    const search = query.search?.trim().toLowerCase();
+
+    const extras = ext.rows
+      .filter((item) => !existingCodes.has(item.assetCode.toUpperCase()))
+      .filter((item) => !query.category || item.category === query.category)
+      .filter((item) => !query.status || item.status === query.status)
+      .filter(
+        (item) =>
+          !query.managedBy ||
+          (item.category === 'IT' ? 'DI' : 'ADMIN') === query.managedBy,
+      )
+      .filter(
+        (item) =>
+          !query.type ||
+          item.type.toLowerCase() === query.type.trim().toLowerCase(),
+      )
+      .filter((item) => {
+        if (!search) return true;
+        return [
+          item.assetCode,
+          item.name,
+          item.serialNumber,
+          item.brand,
+          item.model,
+          item.type,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(search);
+      })
+      .map((item) => this.mapScotAssetRow(item, user));
+
+    if (extras.length === 0) return rows;
+    return [...rows, ...(extras as unknown as T[])].sort((a, b) => {
+      if (a.category !== b.category) {
+        return a.category.localeCompare(b.category);
+      }
+      return a.assetCode.localeCompare(b.assetCode);
+    });
+  }
+
+  private mapScotAssetRow(
+    item: ScotAssetsEmployeeAssetRow,
+    user: {
+      id: string;
+      fullName: string;
+      firstName: string | null;
+      lastName: string | null;
+      employeeId: string | null;
+      email: string;
+      role: Role;
+      department: { id: string; name: string; code: string | null } | null;
+    },
+  ) {
+    const category =
+      item.category === 'NON_IT' ? AssetCategory.NON_IT : AssetCategory.IT;
+    const managedBy =
+      category === AssetCategory.IT ? AssetManagedBy.DI : AssetManagedBy.ADMIN;
+    const timestamp = item.updatedAt ? new Date(item.updatedAt) : new Date();
+    const syntheticId = `scot-assets_${item.id}`;
+    const specs = {
+      ...(item.specifications ?? {}),
+      ...(item.location ? { location: item.location } : {}),
+    };
+
+    return {
+      id: syntheticId,
+      assetCode: item.assetCode,
+      name: item.name,
+      category,
+      type: item.type,
+      brand: item.brand,
+      model: item.model,
+      serialNumber: item.serialNumber,
+      specifications: Object.keys(specs).length > 0 ? specs : null,
+      condition: item.condition,
+      status: item.status,
+      purchaseDate: timestamp,
+      notes: item.details || 'Synced from AssetFlow (scot-assets)',
+      deletionReason: null,
+      managedBy,
+      currentDepartmentId: user.department?.id ?? null,
+      currentDepartment: user.department ?? null,
+      hasManufacturerWarranty: false,
+      warrantyStartDate: null,
+      warrantyEndDate: null,
+      warrantyVendor: null,
+      warrantyNotes: null,
+      invoiceNumber: null,
+      invoiceVendor: null,
+      invoicePhysicalLocation: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      assignments: [
+        {
+          id: `scot-assets-asg_${item.id}`,
+          assetId: syntheticId,
+          userId: user.id,
+          departmentId: null,
+          assignedAt: timestamp,
+          returnedAt: null,
+          isTemporary: false,
+          assignedById: user.id,
+          repairRecordId: null,
+          notes: 'Assigned in AssetFlow (scot-assets)',
+          createdAt: timestamp,
+          user,
+          department: null,
+          assignedBy: user,
+          asset: {
+            id: syntheticId,
+            assetCode: item.assetCode,
+            name: item.name,
+            category,
+            status: item.status,
+            managedBy,
+          },
+        },
+      ],
+      scotSeals: [],
+      _count: { assignments: 1, repairs: 0 },
+    };
   }
 
   private async applyRepairAssetStatus(

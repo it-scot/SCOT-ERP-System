@@ -23,6 +23,7 @@ import { downloadFromUrl, openFileInNewTab } from "@/lib/profile";
 import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { RequestDocuments } from "@/components/erp/profile/RequestDocuments";
 import { SalarySlips } from "@/components/erp/profile/SalarySlips";
+import { StaffAssignedAssets } from "@/components/erp/profile/StaffAssignedAssets";
 import { ExtendedEmployeeDetails } from "@/components/erp/staff/ExtendedEmployeeDetails";
 import {
   AlertDialog,
@@ -249,6 +250,10 @@ export function StaffProfileDrawer({
                   </table>
                 </div>
               </Section>
+
+              {(canViewFull || view === "COO" || view === "HOD") && (
+                <StaffAssignedAssets userId={profile.id} enabled={open} />
+              )}
 
               {canViewFull && (
                 <>

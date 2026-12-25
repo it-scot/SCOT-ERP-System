@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
 import { ChevronRight, FileCheck2, FileText, Package, RotateCcw } from "lucide-react";
 import { resolveAssetTypeIcon } from "@/components/erp/assets/asset-type-icon";
@@ -49,6 +49,10 @@ export function EmployeeAssetsDrawer({
   onHandover: () => void;
   onClearance: () => void;
 }) {
+  const assetById = useMemo(
+    () => new Map(assets.map((item) => [item.id, item])),
+    [assets],
+  );
   const cached = useRef<EmployeeAssignmentRow | null>(employee);
   if (employee) cached.current = employee;
   const display = employee ?? cached.current;
@@ -132,7 +136,7 @@ export function EmployeeAssetsDrawer({
             ) : (
               <ul className="space-y-2.5">
                 {display.assignments.map((row, index) => {
-                  const asset = assets.find((item) => item.id === row.assetId);
+                  const asset = assetById.get(row.assetId);
                   const code = row.asset?.assetCode ?? asset?.assetCode ?? "—";
                   const name = row.asset?.name ?? asset?.name ?? "Asset";
                   const type = asset?.type ?? "—";

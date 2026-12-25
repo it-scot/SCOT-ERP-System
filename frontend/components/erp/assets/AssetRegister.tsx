@@ -45,7 +45,7 @@ const SUMMARY_TONES = {
   retired: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-200",
 } as const;
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 15;
 type SortKey = "assetCode" | "name" | "type" | "status";
 
 export function AssetRegister({

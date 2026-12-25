@@ -72,17 +72,14 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
   const loanRepairId = searchParams.get("repairId");
   const loanUserId = searchParams.get("user");
 
-  const assetsQuery = useAssets({ category: scope });
-  const assignmentsQuery = useAssetAssignments({ activeOnly: true });
-  const repairsQuery = useAssetRepairs();
-  const movementsQuery = useAssetMovements();
-  const updateRepair = useUpdateRepair();
   const [documentKind, setDocumentKind] = useState<AssetDocumentType | null>(null);
   const [documentUserId, setDocumentUserId] = useState<string | null>(null);
   const [sealSearchOpen, setSealSearchOpen] = useState(false);
   const [completeRepair, setCompleteRepair] = useState<RepairRecord | null>(null);
 
-  const assets = assetsQuery.data ?? [];
+  const canAccess = ready && view === allowedView && rawTab !== "procurement";
+  const assetsQuery = useAssets({ category: scope }, { enabled: canAccess });
+  const assets = useMemo(() => assetsQuery.data ?? [], [assetsQuery.data]);
   const selected = useMemo(
     () => assets.find((asset) => asset.id === selectedId) ?? null,
     [assets, selectedId],
@@ -91,6 +88,20 @@ export function AssetsWorkspace({ scope }: { scope: AssetCategory }) {
     () => assets.find((asset) => asset.id === editId) ?? null,
     [assets, editId],
   );
+
+  const assignmentsQuery = useAssetAssignments(
+    { activeOnly: true, category: scope },
+    { enabled: canAccess && (tab === "assignments" || Boolean(documentKind)) },
+  );
+  const repairsQuery = useAssetRepairs(undefined, {
+    enabled:
+      canAccess &&
+      (tab === "repairs" || assignOpen || selected?.status === "UNDER_REPAIR"),
+  });
+  const movementsQuery = useAssetMovements(undefined, {
+    enabled: canAccess && tab === "overview",
+  });
+  const updateRepair = useUpdateRepair();
 
   useEffect(() => {
     if (!ready) return;

@@ -12,6 +12,7 @@ import { ProfileLetters } from "@/components/erp/profile/ProfileLetters";
 import { ProfileOverview } from "@/components/erp/profile/ProfileOverview";
 import { ProfileStats } from "@/components/erp/profile/ProfileStats";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { useAssets } from "@/hooks/use-assets";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useLetters } from "@/hooks/use-letters";
 import { useUpdateProfile } from "@/hooks/use-users";
@@ -59,13 +60,18 @@ export function MyProfile() {
   const searchParams = useSearchParams();
   const { view, ready } = useDashboardView();
   const actor = useDashboardActor();
-  // Employee / HOD / COO self-service profile. Assets tab matches Employee for HOD too.
+  // Employee / HOD / COO self-service profile with assigned Assets tab.
   const canViewProfile = view === "EMPLOYEE" || view === "HOD" || view === "COO";
-  const showAssetsTab = view === "EMPLOYEE" || view === "HOD";
+  const showAssetsTab = canViewProfile;
   const user = canViewProfile ? actor.detail : undefined;
   const meQuery = actor.query;
   const updateProfile = useUpdateProfile(user?.id ?? null);
   const lettersQuery = useLetters(user?.id ?? null);
+  const myAssetsQuery = useAssets(
+    { userId: user?.id ?? undefined },
+    { enabled: Boolean(user?.id && showAssetsTab) },
+  );
+  const assetCount = myAssetsQuery.data?.length ?? 0;
   const tabs = useMemo(
     () => (showAssetsTab ? [...BASE_TABS, ASSETS_TAB] : [...BASE_TABS]),
     [showAssetsTab],
@@ -153,6 +159,18 @@ export function MyProfile() {
                 <item.icon className="size-4" />
               </motion.span>
               {item.label}
+              {item.id === "assets" && assetCount > 0 && (
+                <span
+                  className={cn(
+                    "ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300",
+                  )}
+                >
+                  {assetCount}
+                </span>
+              )}
             </button>
           );
         })}

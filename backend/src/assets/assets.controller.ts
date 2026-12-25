@@ -103,6 +103,11 @@ export class AssetsController {
     return this.assets.movements(query);
   }
 
+  @Get('assets/toner-stock')
+  tonerStock() {
+    return this.assets.getTonerInventory();
+  }
+
   @Get('assets/seals/:sealNumber')
   findBySeal(@Param('sealNumber') sealNumber: string) {
     return this.assets.findBySealNumber(sealNumber);
