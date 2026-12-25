@@ -95,6 +95,8 @@ export type ResignationRecord = {
     assetName: string;
     category: "IT" | "NON_IT";
     returned: boolean;
+    condition?: "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED" | null;
+    exceptionFlag?: boolean;
     notes: string | null;
   }>;
   auditEvents?: Array<{
@@ -117,6 +119,7 @@ export type Eligibility = {
 
 export type AssignedAssetRow = {
   assignmentId: string;
+  assignedAt?: string | null;
   notes: string | null;
   asset: {
     id: string;
@@ -125,9 +128,20 @@ export type AssignedAssetRow = {
     type: string;
     brand: string;
     model: string;
+    serialNumber?: string | null;
+    condition?: "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED" | null;
+    specifications?: Record<string, unknown> | null;
     category: "IT" | "NON_IT";
     status: string;
   };
+};
+
+export type HandoverConfirmItemPayload = {
+  assignmentId: string;
+  returned: boolean;
+  condition?: "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED";
+  exceptionFlag?: boolean;
+  notes?: string;
 };
 
 export type CampusCalendarEvent = {
@@ -303,7 +317,7 @@ export function confirmAdminHandover(
   id: string,
   actorUserId: string,
   actorRole: Role,
-  items: Array<{ assignmentId: string; returned: boolean; notes?: string }>,
+  items: HandoverConfirmItemPayload[],
 ) {
   return apiPatch<ResignationRecord>(`/staff-requests/resignations/${id}/admin-handover`, {
     actorUserId,
@@ -316,7 +330,7 @@ export function confirmItHandover(
   id: string,
   actorUserId: string,
   actorRole: Role,
-  items: Array<{ assignmentId: string; returned: boolean; notes?: string }>,
+  items: HandoverConfirmItemPayload[],
 ) {
   return apiPatch<ResignationRecord>(`/staff-requests/resignations/${id}/it-handover`, {
     actorUserId,

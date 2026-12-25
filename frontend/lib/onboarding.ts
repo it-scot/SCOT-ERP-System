@@ -398,7 +398,13 @@ export function enrollOnboarding(id: string, payload: CreateStaffPayload & { act
 
 export function assignOnboardingAsset(
   id: string,
-  payload: { assetId: string; notes?: string; actorRole: Role; actorUserId: string },
+  payload: {
+    assetId: string;
+    condition?: "EXCELLENT" | "GOOD" | "FAIR" | "DAMAGED";
+    notes?: string;
+    actorRole: Role;
+    actorUserId: string;
+  },
 ) {
   return apiPost<OnboardingCandidate>(`/onboarding/${id}/assets`, payload);
 }

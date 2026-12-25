@@ -14,6 +14,13 @@ export class ReturnAssignmentDto {
   @IsEnum(AssetCondition)
   condition?: AssetCondition;
 
+  /** Optional Helpdesk ticket linked to this asset return. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  linkedTicketId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(4000)

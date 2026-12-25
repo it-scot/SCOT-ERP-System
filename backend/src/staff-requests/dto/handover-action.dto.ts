@@ -11,7 +11,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
-import { Role } from '@prisma/client';
+import { AssetCondition, Role } from '@prisma/client';
 
 export class HandoverActionDto {
   @IsString()
@@ -34,6 +34,14 @@ export class HandoverItemDto {
 
   @IsBoolean()
   returned!: boolean;
+
+  @IsOptional()
+  @IsEnum(AssetCondition)
+  condition?: AssetCondition;
+
+  @IsOptional()
+  @IsBoolean()
+  exceptionFlag?: boolean;
 
   @IsOptional()
   @IsString()

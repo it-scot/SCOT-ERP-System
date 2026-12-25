@@ -1314,7 +1314,12 @@ export class OnboardingService {
   }
 
   async assignAsset(id: string, dto: AssignOnboardingAssetDto) {
-    await this.requireActor(dto.actorUserId, dto.actorRole, [Role.DI]);
+    await this.requireActor(dto.actorUserId, dto.actorRole, [
+      Role.DI,
+      Role.ADMIN_LOGISTICS,
+    ]);
+    const expectedCategory =
+      dto.actorRole === Role.DI ? AssetCategory.IT : AssetCategory.NON_IT;
     const candidate = await this.requireCandidate(id);
     if (!OPEN_ASSET_STATUSES.includes(candidate.status)) {
       throw new BadRequestException(
@@ -1332,13 +1337,15 @@ export class OnboardingService {
       },
     });
     if (!asset) throw new NotFoundException('Asset not found');
-    if (asset.category !== AssetCategory.IT) {
+    if (asset.category !== expectedCategory) {
       throw new BadRequestException(
-        'Only IT assets can be prepared for new joiners',
+        expectedCategory === AssetCategory.IT
+          ? 'Only IT assets can be held by Digital Infrastructure'
+          : 'Only Non-IT assets can be held by Admin & Logistics',
       );
     }
     if (asset.status !== AssetStatus.AVAILABLE) {
-      throw new BadRequestException('Only available IT assets can be held');
+      throw new BadRequestException('Only available assets can be held');
     }
     const activeAssignment = await this.prisma.assetAssignment.findFirst({
       where: { assetId: asset.id, returnedAt: null },
@@ -1357,6 +1364,7 @@ export class OnboardingService {
       );
     }
 
+    const joiningKey = this.dateOnly(candidate.joiningDate);
     await this.prisma.$transaction([
       this.prisma.onboardingAssetHold.create({
         data: {
@@ -1368,15 +1376,22 @@ export class OnboardingService {
       }),
       this.prisma.asset.update({
         where: { id: asset.id },
-        data: { status: AssetStatus.ASSIGNED },
+        data: {
+          status: AssetStatus.ASSIGNED,
+          ...(dto.condition ? { condition: dto.condition } : {}),
+        },
       }),
       this.prisma.assetMovement.create({
         data: {
           assetId: asset.id,
           type: AssetMovementType.ASSIGNED,
-          description: `Held ${asset.assetCode} for upcoming employee ${this.candidateName(candidate)}`,
+          description: `Held ${asset.assetCode} for onboarding employee ${this.candidateName(candidate)} (Joining ${joiningKey})`,
           actorId: dto.actorUserId,
-          metadata: { onboardingCandidateId: id },
+          metadata: {
+            onboardingCandidateId: id,
+            joiningDate: joiningKey,
+            category: expectedCategory,
+          },
         },
       }),
     ]);
@@ -1384,8 +1399,10 @@ export class OnboardingService {
     await this.notifyRole(
       Role.HR,
       NotificationType.ONBOARDING_ASSETS_READY,
-      'IT assets prepared',
-      `${asset.assetCode} is held for ${this.candidateName(candidate)}.`,
+      expectedCategory === AssetCategory.IT
+        ? 'IT assets prepared'
+        : 'Admin assets prepared',
+      `${asset.assetCode} is held for ${this.candidateName(candidate)} (Joining ${joiningKey}).`,
       id,
     );
 
@@ -1398,14 +1415,29 @@ export class OnboardingService {
     actorUserId: string,
     actorRole: Role,
   ) {
-    await this.requireActor(actorUserId, actorRole, [Role.DI, Role.HR]);
+    await this.requireActor(actorUserId, actorRole, [
+      Role.DI,
+      Role.ADMIN_LOGISTICS,
+      Role.HR,
+    ]);
     const hold = await this.prisma.onboardingAssetHold.findFirst({
       where: { id: holdId, candidateId: id },
       include: {
-        asset: { select: { id: true, assetCode: true, status: true } },
+        asset: {
+          select: { id: true, assetCode: true, status: true, category: true },
+        },
       },
     });
     if (!hold) throw new NotFoundException('Asset hold not found');
+    if (
+      (actorRole === Role.DI && hold.asset.category !== AssetCategory.IT) ||
+      (actorRole === Role.ADMIN_LOGISTICS &&
+        hold.asset.category !== AssetCategory.NON_IT)
+    ) {
+      throw new ForbiddenException(
+        'You can only release asset holds within your own category',
+      );
+    }
     if (hold.releasedAt || hold.convertedAt) {
       throw new BadRequestException('This hold is no longer active');
     }

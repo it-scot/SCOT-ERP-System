@@ -88,11 +88,15 @@ const assignmentSelect = {
   isTemporary: true,
   assignedById: true,
   repairRecordId: true,
+  linkedTicketId: true,
+  returnTicketId: true,
   notes: true,
   createdAt: true,
   user: { select: staffSelect },
   department: { select: departmentSelect },
   assignedBy: { select: staffSelect },
+  linkedTicket: { select: ticketSelect },
+  returnTicket: { select: ticketSelect },
   asset: {
     select: {
       id: true,
@@ -821,6 +825,17 @@ export class AssetsService {
       }
     }
 
+    let linkedTicket: { id: string; ticketNo: string } | null = null;
+    if (dto.linkedTicketId?.trim()) {
+      linkedTicket = await this.prisma.ticket.findUnique({
+        where: { id: dto.linkedTicketId.trim() },
+        select: { id: true, ticketNo: true },
+      });
+      if (!linkedTicket) {
+        throw new BadRequestException('Linked Helpdesk ticket was not found');
+      }
+    }
+
     const nextCondition =
       dto.condition ?? (await this.defaultAssignCondition(assetId));
 
@@ -833,6 +848,7 @@ export class AssetsService {
           assignedById: dto.actorUserId,
           isTemporary: dto.isTemporary ?? false,
           repairRecordId: dto.repairRecordId || null,
+          linkedTicketId: linkedTicket?.id ?? null,
           notes: dto.notes?.trim() || null,
         },
         select: assignmentSelect,
@@ -852,19 +868,22 @@ export class AssetsService {
       : assignment.user
         ? formatPersonName(assignment.user)
         : 'staff';
+    const ticketSuffix = linkedTicket ? ` (${linkedTicket.ticketNo})` : '';
 
     await this.recordMovement({
       assetId,
       type: AssetMovementType.ASSIGNED,
       description: dto.isTemporary
-        ? `Temporary assignment of ${asset.assetCode}`
-        : `Assigned ${asset.assetCode} to ${targetLabel}`,
+        ? `Temporary assignment of ${asset.assetCode}${ticketSuffix}`
+        : `Assigned ${asset.assetCode} to ${targetLabel}${ticketSuffix}`,
       actorId: dto.actorUserId,
       metadata: {
         userId,
         departmentId,
         isTemporary: dto.isTemporary ?? false,
         repairRecordId: dto.repairRecordId || null,
+        linkedTicketId: linkedTicket?.id ?? null,
+        linkedTicketNo: linkedTicket?.ticketNo ?? null,
         condition: nextCondition,
       },
     });
@@ -893,6 +912,17 @@ export class AssetsService {
     await this.requireActor(dto.actorUserId);
     this.assertManager(dto.actorRole, assignment.asset.category);
 
+    let returnTicket: { id: string; ticketNo: string } | null = null;
+    if (dto.linkedTicketId?.trim()) {
+      returnTicket = await this.prisma.ticket.findUnique({
+        where: { id: dto.linkedTicketId.trim() },
+        select: { id: true, ticketNo: true },
+      });
+      if (!returnTicket) {
+        throw new BadRequestException('Linked Helpdesk ticket was not found');
+      }
+    }
+
     const stockDepartmentId = await this.stockDepartmentId(
       assignment.asset.category,
     );
@@ -902,6 +932,7 @@ export class AssetsService {
         where: { id: assignmentId },
         data: {
           returnedAt: new Date(),
+          returnTicketId: returnTicket?.id ?? null,
           notes: dto.notes?.trim() || assignment.notes,
         },
         select: assignmentSelect,
@@ -952,7 +983,9 @@ export class AssetsService {
     await this.recordMovement({
       assetId: assignment.assetId,
       type: AssetMovementType.RETURNED,
-      description: `Returned ${assignment.asset.assetCode}`,
+      description: returnTicket
+        ? `Returned ${assignment.asset.assetCode} (${returnTicket.ticketNo})`
+        : `Returned ${assignment.asset.assetCode}`,
       actorId: dto.actorUserId,
       metadata: {
         userId: assignment.userId,
@@ -960,6 +993,8 @@ export class AssetsService {
         condition: dto.condition ?? null,
         assignmentId,
         isTemporary: assignment.isTemporary,
+        linkedTicketId: returnTicket?.id ?? null,
+        linkedTicketNo: returnTicket?.ticketNo ?? null,
       },
     });
 

@@ -3,16 +3,18 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { ModalPortal } from "@/components/erp/ModalPortal";
-import { FileText, X } from "lucide-react";
+import { FileText, Ticket, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { SearchableStaffSelect } from "@/components/erp/assets/SearchableStaffSelect";
+import { SearchableTicketSelect } from "@/components/erp/assets/SearchableTicketSelect";
 import {
   useConfirmAssetDocument,
   useCreateAssetDocument,
 } from "@/hooks/use-assets";
 import { useSettings } from "@/hooks/use-settings";
+import { useTickets } from "@/hooks/use-tickets";
 import { useUsers } from "@/hooks/use-users";
 import { downloadAssetDocumentPdf } from "@/lib/asset-document-pdf";
 import {
@@ -81,18 +83,38 @@ export function AssetDocumentDialog({
   const actorRole = assetScopeRole(scope);
   const usersQuery = useUsers();
   const settingsQuery = useSettings();
+  const ticketsQuery = useTickets(
+    open && scope === "IT" && actorUserId
+      ? { actorUserId, actorRole }
+      : null,
+  );
   const createDocument = useCreateAssetDocument();
   const confirmDocument = useConfirmAssetDocument();
 
   const [userId, setUserId] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [conditions, setConditions] = useState<Record<string, AssetCondition>>({});
+  const [linkedTicketId, setLinkedTicketId] = useState("");
   const [notes, setNotes] = useState("");
   const [draft, setDraft] = useState<AssetDocument | null>(null);
   const [pdfReady, setPdfReady] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const staff = usersQuery.data ?? [];
+  const assetById = useMemo(
+    () => new Map(assets.map((item) => [item.id, item])),
+    [assets],
+  );
+  const ticketOptions = useMemo(
+    () =>
+      (ticketsQuery.data ?? []).map((t) => ({
+        id: t.id,
+        ticketNo: t.ticketNo,
+        title: t.title,
+        status: t.status,
+      })),
+    [ticketsQuery.data],
+  );
 
   const selectable = useMemo(() => {
     if (kind === "HANDOVER") {
@@ -164,6 +186,7 @@ export function AssetDocumentDialog({
   useEffect(() => {
     if (!open) return;
     setUserId(presetUserId ?? "");
+    setLinkedTicketId("");
     setNotes("");
     setDraft(null);
     setPdfReady(false);
@@ -234,20 +257,85 @@ export function AssetDocumentDialog({
           assetId: row.assetId,
           condition: conditions[row.assetId] ?? defaultConditionFor(row.asset),
         })),
+        linkedTicketId: scope === "IT" && linkedTicketId ? linkedTicketId : undefined,
         notes: notes.trim() || undefined,
         actorUserId,
         actorRole,
       });
       setDraft(document);
-      const pdfAssets = (document.assets ?? selectedRows.map((row) => row.asset)).map((asset) => ({
-        assetCode: asset.assetCode,
-        name: asset.name,
-        serialNumber: asset.serialNumber,
-        condition:
-          conditions[asset.id] ??
-          (document.conditions?.[asset.id] as AssetCondition | undefined) ??
-          asset.condition,
-      }));
+      const pdfAssets = (document.assets ?? selectedRows.map((row) => row.asset)).map((asset) => {
+        const full = assetById.get(asset.id);
+        return {
+          assetCode: asset.assetCode,
+          name: asset.name,
+          type: full?.type ?? asset.type ?? "—",
+          serialNumber: asset.serialNumber,
+          condition:
+            conditions[asset.id] ??
+            (document.conditions?.[asset.id] as AssetCondition | undefined) ??
+            asset.condition,
+        };
+      });
+
+      // Compute complete updated employee assignment list in this category for Section 2 of Handover / Return PDFs
+      const existingEmployeeRows = assignments
+        .filter(
+          (row) =>
+            !row.returnedAt &&
+            row.userId === userId &&
+            (row.asset?.category ?? assetById.get(row.assetId)?.category) === scope,
+        )
+        .map((row) => {
+          const full = assetById.get(row.assetId);
+          return {
+            assignmentId: row.id,
+            assetId: row.assetId,
+            assetCode: row.asset?.assetCode ?? full?.assetCode ?? "—",
+            name: row.asset?.name ?? full?.name ?? "Asset",
+            type: full?.type ?? "—",
+            serialNumber: full?.serialNumber ?? "N/A",
+            condition: full?.condition ?? ("GOOD" as AssetCondition),
+          };
+        });
+
+      let currentAssignedAfter: typeof pdfAssets | undefined;
+      if (kind === "HANDOVER") {
+        const existingAssetIds = new Set(existingEmployeeRows.map((r) => r.assetId));
+        currentAssignedAfter = [
+          ...existingEmployeeRows.map(({ assetCode, name, type, serialNumber, condition }) => ({
+            assetCode,
+            name,
+            type,
+            serialNumber,
+            condition,
+          })),
+          ...pdfAssets.filter(
+            (_, idx) => !existingAssetIds.has(selectedRows[idx]?.assetId ?? ""),
+          ),
+        ];
+      } else if (kind === "RETURN") {
+        const returningAssignmentIds = new Set(
+          selectedRows.map((r) => r.assignmentId).filter(Boolean),
+        );
+        currentAssignedAfter = existingEmployeeRows
+          .filter((r) => !returningAssignmentIds.has(r.assignmentId))
+          .map(({ assetCode, name, type, serialNumber, condition }) => ({
+            assetCode,
+            name,
+            type,
+            serialNumber,
+            condition,
+          }));
+      }
+
+      const linkedTicketObj =
+        document.linkedTicket ??
+        ticketOptions.find((t) => t.id === linkedTicketId) ??
+        null;
+      const linkedTicketLabel = linkedTicketObj
+        ? `${linkedTicketObj.ticketNo} — ${linkedTicketObj.title}`
+        : null;
+
       try {
         await downloadAssetDocumentPdf({
           kind,
@@ -263,10 +351,12 @@ export function AssetDocumentDialog({
           },
           issuedByName: formatStaffCardName(document.issuedBy),
           assets: pdfAssets,
+          currentAssignedAfter,
+          linkedTicketLabel,
           notes: document.notes,
           categoryLabel: noun,
         });
-        toast.success("PDF downloaded");
+        toast.success("PDF downloaded with complete updated assignment list");
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "PDF download failed");
       }
@@ -443,6 +533,28 @@ export function AssetDocumentDialog({
                   </div>
                 )}
               </div>
+
+              {scope === "IT" && (
+                <div>
+                  <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <Ticket className="size-3.5 text-steel" />
+                    Linked Helpdesk issue ticket (optional)
+                  </span>
+                  <SearchableTicketSelect
+                    tickets={ticketOptions}
+                    value={linkedTicketId}
+                    onChange={(val) => {
+                      setLinkedTicketId(val);
+                      setDraft(null);
+                      setPdfReady(false);
+                    }}
+                    loading={ticketsQuery.isLoading}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Link a Helpdesk ticket if this handover or return is related to an IT issue.
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="mb-1.5 block text-xs font-medium" htmlFor="doc-notes">

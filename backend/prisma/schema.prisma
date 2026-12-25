@@ -866,6 +866,9 @@ model Ticket {
   workLogs             WorkLog[]
   repairRecords        RepairRecord[]
   procurementRequests  ProcurementRequest[]
+  assetAssignments     AssetAssignment[]    @relation("AssetAssignmentTicket")
+  assetReturns         AssetAssignment[]    @relation("AssetAssignmentReturnTicket")
+  assetDocuments       AssetDocument[]      @relation("AssetDocumentTicket")
 
   @@index([createdById])
   @@index([status, priority])
@@ -1129,12 +1132,20 @@ model AssetAssignment {
   assignedById   String
   repairRecord   RepairRecord? @relation(fields: [repairRecordId], references: [id], onDelete: SetNull)
   repairRecordId String?
+  /// Optional Helpdesk ticket linked when issuing this asset (intermediate replacement/issue).
+  linkedTicket   Ticket?       @relation("AssetAssignmentTicket", fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId String?
+  /// Optional Helpdesk ticket linked when returning this asset.
+  returnTicket   Ticket?       @relation("AssetAssignmentReturnTicket", fields: [returnTicketId], references: [id], onDelete: SetNull)
+  returnTicketId String?
   notes          String?       @db.Text
   createdAt      DateTime      @default(now())
 
   @@index([assetId, returnedAt])
   @@index([userId, returnedAt])
   @@index([departmentId, returnedAt])
+  @@index([linkedTicketId])
+  @@index([returnTicketId])
   @@map("asset_assignments")
 }
 
@@ -1275,16 +1286,20 @@ model AssetDocument {
   /// Active assignment ids (return / clearance)
   assignmentIds Json?
   /// Selected condition per assetId at document generation (`{ [assetId]: AssetCondition }`)
-  conditions    Json?
-  notes         String?             @db.Text
-  confirmedAt   DateTime?
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  notifications Notification[]
+  conditions     Json?
+  /// Optional Helpdesk ticket linked to this handover / return document.
+  linkedTicket   Ticket?             @relation("AssetDocumentTicket", fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  linkedTicketId String?
+  notes          String?             @db.Text
+  confirmedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  notifications  Notification[]
 
   @@index([type, createdAt])
   @@index([employeeId, createdAt])
   @@index([category, type])
+  @@index([linkedTicketId])
   @@map("asset_documents")
 }
 
@@ -1897,6 +1912,8 @@ model ResignationHandoverItem {
   assetCode      String
   assetName      String
   returned       Boolean             @default(false)
+  condition      AssetCondition?
+  exceptionFlag  Boolean             @default(false)
   notes          String?             @db.Text
   confirmedAt    DateTime?
   createdAt      DateTime            @default(now())

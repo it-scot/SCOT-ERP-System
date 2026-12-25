@@ -27,6 +27,7 @@ import { ApiError } from "@/lib/api";
 import { assetKeys } from "@/hooks/use-assets";
 import { bookingKeys } from "@/hooks/use-bookings";
 import type {
+  HandoverConfirmItemPayload,
   ResignationRecord,
   StaffRequestDocumentMeta,
   StaffRequestInboxGroup,
@@ -323,7 +324,7 @@ export function useConfirmHandover() {
       actorUserId: string;
       actorRole: Role;
       kind: "admin" | "it";
-      items: Array<{ assignmentId: string; returned: boolean; notes?: string }>;
+      items: HandoverConfirmItemPayload[];
     }) =>
       input.kind === "admin"
         ? confirmAdminHandover(input.id, input.actorUserId, input.actorRole, input.items)

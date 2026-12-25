@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AssetCategory,
+  AssetCondition,
   AssetMovementType,
   AssetStatus,
   BookingReasonType,
@@ -1051,6 +1052,7 @@ export class StaffRequestsService {
       },
       select: {
         id: true,
+        assignedAt: true,
         notes: true,
         asset: {
           select: {
@@ -1060,6 +1062,9 @@ export class StaffRequestsService {
             type: true,
             brand: true,
             model: true,
+            serialNumber: true,
+            condition: true,
+            specifications: true,
             category: true,
             status: true,
           },
@@ -1069,6 +1074,7 @@ export class StaffRequestsService {
     });
     return assignments.map((row) => ({
       assignmentId: row.id,
+      assignedAt: row.assignedAt,
       notes: row.notes,
       asset: row.asset,
     }));
@@ -1414,6 +1420,14 @@ export class StaffRequestsService {
     }
     if (
       category === AssetCategory.IT &&
+      resignation.adminHandoverStatus !== HandoverStageStatus.COMPLETED
+    ) {
+      throw new BadRequestException(
+        'Administration (Non-IT) asset handover must be completed before IT asset handover',
+      );
+    }
+    if (
+      category === AssetCategory.IT &&
       resignation.itHandoverStatus === HandoverStageStatus.COMPLETED
     ) {
       throw new ConflictException('IT handover is already completed');
@@ -1437,6 +1451,7 @@ export class StaffRequestsService {
               name: true,
               category: true,
               status: true,
+              condition: true,
             },
           },
         },
@@ -1450,17 +1465,29 @@ export class StaffRequestsService {
           'One or more assets are no longer assigned to this employee',
         );
       }
+      const isDamagedReturn =
+        item.returned && item.condition === AssetCondition.DAMAGED;
+      if ((!item.returned || isDamagedReturn) && !item.notes?.trim()) {
+        const asset = byId.get(item.assignmentId)!.asset;
+        throw new BadRequestException(
+          `Enter an exception note for ${asset.assetCode} (${!item.returned ? 'not returned' : 'damaged'})`,
+        );
+      }
     }
     if (assignments.length > 0 && dto.items.length !== assignments.length) {
       throw new BadRequestException(
-        'Confirm every assigned asset before submitting',
+        'Review every assigned asset before submitting',
       );
     }
-    if (dto.items.some((item) => !item.returned)) {
-      throw new BadRequestException(
-        'Every listed asset must be marked returned',
-      );
-    }
+
+    const returnedItems = dto.items.filter((item) => item.returned);
+    const exceptionItems = dto.items.filter(
+      (item) =>
+        !item.returned ||
+        item.exceptionFlag ||
+        item.condition === AssetCondition.DAMAGED,
+    );
+    const notReturnedItems = dto.items.filter((item) => !item.returned);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const confirmedAt = new Date();
@@ -1468,6 +1495,10 @@ export class StaffRequestsService {
         await tx.resignationHandoverItem.createMany({
           data: dto.items.map((item) => {
             const assignment = byId.get(item.assignmentId)!;
+            const isException =
+              !item.returned ||
+              Boolean(item.exceptionFlag) ||
+              item.condition === AssetCondition.DAMAGED;
             return {
               resignationId: id,
               assignmentId: assignment.id,
@@ -1475,59 +1506,137 @@ export class StaffRequestsService {
               category,
               assetCode: assignment.asset.assetCode,
               assetName: assignment.asset.name,
-              returned: true,
+              returned: item.returned,
+              condition: item.condition ?? null,
+              exceptionFlag: isException,
               notes: item.notes?.trim() || null,
               confirmedAt,
             };
           }),
           skipDuplicates: true,
         });
-        await tx.assetAssignment.updateMany({
-          where: {
-            id: { in: assignments.map((row) => row.id) },
-            returnedAt: null,
-          },
-          data: { returnedAt: confirmedAt },
-        });
-        const assetIds = [...new Set(assignments.map((row) => row.assetId))];
-        const [stillActive, stockDept] = await Promise.all([
-          tx.assetAssignment.findMany({
-            where: { assetId: { in: assetIds }, returnedAt: null },
-            select: { assetId: true },
-          }),
-          this.stockDepartmentId(tx, category),
-        ]);
-        const stillAssigned = new Set(stillActive.map((row) => row.assetId));
-        const freed = assignments.filter(
-          (row) =>
-            !stillAssigned.has(row.assetId) &&
-            row.asset.status !== AssetStatus.RETIRED &&
-            row.asset.status !== AssetStatus.UNDER_REPAIR,
+
+        const returnedAssignments = returnedItems.map(
+          (item) => byId.get(item.assignmentId)!,
         );
-        if (freed.length > 0) {
-          await tx.asset.updateMany({
+        if (returnedAssignments.length > 0) {
+          await tx.assetAssignment.updateMany({
             where: {
-              id: { in: [...new Set(freed.map((row) => row.assetId))] },
+              id: { in: returnedAssignments.map((row) => row.id) },
+              returnedAt: null,
             },
-            data: {
-              status: AssetStatus.AVAILABLE,
-              ...(stockDept ? { currentDepartmentId: stockDept } : {}),
-            },
+            data: { returnedAt: confirmedAt },
+          });
+
+          const returnedAssetIds = [
+            ...new Set(returnedAssignments.map((row) => row.assetId)),
+          ];
+          const [stillActive, stockDept] = await Promise.all([
+            tx.assetAssignment.findMany({
+              where: { assetId: { in: returnedAssetIds }, returnedAt: null },
+              select: { assetId: true },
+            }),
+            this.stockDepartmentId(tx, category),
+          ]);
+          const stillAssigned = new Set(stillActive.map((row) => row.assetId));
+
+          // Group returned asset updates by (makeAvailable, condition) so DB writes stay batched.
+          const conditionByAssetId = new Map<
+            string,
+            AssetCondition | undefined
+          >();
+          for (const item of returnedItems) {
+            const asg = byId.get(item.assignmentId)!;
+            if (item.condition) conditionByAssetId.set(asg.assetId, item.condition);
+          }
+
+          const groups = new Map<
+            string,
+            { data: Prisma.AssetUncheckedUpdateManyInput; ids: string[] }
+          >();
+          for (const row of returnedAssignments) {
+            const canFree =
+              !stillAssigned.has(row.assetId) &&
+              row.asset.status !== AssetStatus.RETIRED &&
+              row.asset.status !== AssetStatus.UNDER_REPAIR;
+            const nextCond = conditionByAssetId.get(row.assetId);
+            if (!canFree && !nextCond) continue;
+            const key = `${canFree ? 'FREE' : 'KEEP'}|${nextCond ?? 'KEEP'}`;
+            const existing = groups.get(key);
+            if (existing) {
+              existing.ids.push(row.assetId);
+            } else {
+              groups.set(key, {
+                ids: [row.assetId],
+                data: {
+                  ...(canFree
+                    ? {
+                        status: AssetStatus.AVAILABLE,
+                        ...(stockDept
+                          ? { currentDepartmentId: stockDept }
+                          : {}),
+                      }
+                    : {}),
+                  ...(nextCond ? { condition: nextCond } : {}),
+                },
+              });
+            }
+          }
+          for (const group of groups.values()) {
+            await tx.asset.updateMany({
+              where: { id: { in: [...new Set(group.ids)] } },
+              data: group.data,
+            });
+          }
+
+          await tx.assetMovement.createMany({
+            data: returnedItems.map((item) => {
+              const assignment = byId.get(item.assignmentId)!;
+              const noteText = item.notes?.trim();
+              const condText =
+                item.condition === AssetCondition.DAMAGED
+                  ? ' [DAMAGED]'
+                  : item.condition
+                    ? ` [${item.condition}]`
+                    : '';
+              return {
+                assetId: assignment.assetId,
+                type: AssetMovementType.RETURNED,
+                description: `Returned ${assignment.asset.assetCode} during offboarding${condText}${noteText ? `: ${noteText}` : ''}`,
+                actorId: actor.id,
+                metadata: {
+                  userId: resignation.userId,
+                  assignmentId: assignment.id,
+                  resignationId: id,
+                  condition: item.condition ?? null,
+                  exceptionFlag: item.condition === AssetCondition.DAMAGED,
+                },
+              };
+            }),
           });
         }
-        await tx.assetMovement.createMany({
-          data: assignments.map((assignment) => ({
-            assetId: assignment.assetId,
-            type: AssetMovementType.RETURNED,
-            description: `Returned ${assignment.asset.assetCode} during offboarding`,
-            actorId: actor.id,
-            metadata: {
-              userId: resignation.userId,
-              assignmentId: assignment.id,
-              resignationId: id,
-            },
-          })),
-        });
+
+        if (notReturnedItems.length > 0) {
+          await tx.assetMovement.createMany({
+            data: notReturnedItems.map((item) => {
+              const assignment = byId.get(item.assignmentId)!;
+              const noteText = item.notes?.trim() ?? 'Not returned';
+              return {
+                assetId: assignment.assetId,
+                type: AssetMovementType.UPDATED,
+                description: `Offboarding exception for ${assignment.asset.assetCode} (not returned): ${noteText}`,
+                actorId: actor.id,
+                metadata: {
+                  userId: resignation.userId,
+                  assignmentId: assignment.id,
+                  resignationId: id,
+                  exceptionFlag: true,
+                  returned: false,
+                },
+              };
+            }),
+          });
+        }
       }
 
       const adminDone =
@@ -1579,10 +1688,31 @@ export class StaffRequestsService {
               ? resignation.adminHandoverStatus
               : resignation.itHandoverStatus,
           nextStatus: HandoverStageStatus.COMPLETED,
+          ...(exceptionItems.length > 0
+            ? {
+                note: `Exceptions (${exceptionItems.length}): ${exceptionItems
+                  .map((item) => {
+                    const asg = byId.get(item.assignmentId)!;
+                    return `${asg.asset.assetCode} (${!item.returned ? 'Not returned' : 'Damaged'}): ${item.notes?.trim() ?? ''}`;
+                  })
+                  .join('; ')}`,
+              }
+            : {}),
         },
       });
       return nextRow;
     });
+
+    const exceptionSummary =
+      exceptionItems.length > 0
+        ? ` Exceptions flagged (${exceptionItems.length}): ${exceptionItems
+            .slice(0, 3)
+            .map((item) => {
+              const asg = byId.get(item.assignmentId)!;
+              return `${asg.asset.assetCode} (${!item.returned ? 'not returned' : 'damaged'})`;
+            })
+            .join(', ')}${exceptionItems.length > 3 ? '…' : ''}.`
+        : '';
 
     const notices: Array<{
       userId: string;
@@ -1598,9 +1728,13 @@ export class StaffRequestsService {
           : NotificationType.RESIGNATION_IT_HANDOVER,
       title:
         category === AssetCategory.NON_IT
-          ? 'Administration handover completed'
-          : 'IT handover completed',
-      message: `${formatPersonName(actor)} confirmed asset handover for ${formatPersonName(resignation.user)}.`,
+          ? exceptionItems.length > 0
+            ? 'Administration handover completed (with exceptions)'
+            : 'Administration handover completed'
+          : exceptionItems.length > 0
+            ? 'IT handover completed (with exceptions)'
+            : 'IT handover completed',
+      message: `${formatPersonName(actor)} confirmed asset handover for ${formatPersonName(resignation.user)} (${returnedItems.length} returned${notReturnedItems.length ? `, ${notReturnedItems.length} not returned` : ''}).${exceptionSummary}`,
       resignationRequestId: id,
     }));
 

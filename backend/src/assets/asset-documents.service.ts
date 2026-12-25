@@ -39,6 +39,15 @@ const documentSelect = {
   assetIds: true,
   assignmentIds: true,
   conditions: true,
+  linkedTicketId: true,
+  linkedTicket: {
+    select: {
+      id: true,
+      ticketNo: true,
+      title: true,
+      status: true,
+    },
+  },
   notes: true,
   confirmedAt: true,
   createdAt: true,
@@ -176,6 +185,18 @@ export class AssetDocumentsService {
       assignmentIds = assignments.map((row) => row.id);
     }
 
+    let linkedTicketId: string | null = null;
+    if (dto.linkedTicketId?.trim()) {
+      const ticket = await this.prisma.ticket.findUnique({
+        where: { id: dto.linkedTicketId.trim() },
+        select: { id: true },
+      });
+      if (!ticket) {
+        throw new BadRequestException('Linked Helpdesk ticket was not found');
+      }
+      linkedTicketId = ticket.id;
+    }
+
     const documentNo = await this.nextDocumentNo(dto.type);
     const document = await this.prisma.assetDocument.create({
       data: {
@@ -188,6 +209,7 @@ export class AssetDocumentsService {
         assetIds,
         assignmentIds: assignmentIds ?? undefined,
         conditions: conditionsMap,
+        linkedTicketId,
         notes: dto.notes?.trim() || null,
       },
       select: documentSelect,
@@ -254,6 +276,8 @@ export class AssetDocumentsService {
           conditionsMap,
           documentId: document.id,
           documentNo: document.documentNo,
+          linkedTicketId: document.linkedTicketId ?? null,
+          linkedTicketNo: document.linkedTicket?.ticketNo ?? null,
         });
       } else {
         if (!assignmentIds.length) {
@@ -270,6 +294,8 @@ export class AssetDocumentsService {
           conditionsMap,
           documentId: document.id,
           documentNo: document.documentNo,
+          linkedTicketId: document.linkedTicketId ?? null,
+          linkedTicketNo: document.linkedTicket?.ticketNo ?? null,
         });
       }
 
@@ -380,6 +406,8 @@ export class AssetDocumentsService {
       conditionsMap: Record<string, AssetCondition>;
       documentId: string;
       documentNo: string;
+      linkedTicketId?: string | null;
+      linkedTicketNo?: string | null;
     },
   ) {
     if (input.assetIds.length === 0) return;
@@ -441,6 +469,7 @@ export class AssetDocumentsService {
         assetId,
         userId: employee.id,
         assignedById: input.actorUserId,
+        linkedTicketId: input.linkedTicketId ?? null,
         notes: trimmedNotes,
       })),
     });
@@ -465,18 +494,23 @@ export class AssetDocumentsService {
     }
 
     const employeeName = formatPersonName(employee);
+    const ticketSuffix = input.linkedTicketNo
+      ? ` · ${input.linkedTicketNo}`
+      : '';
     await tx.assetMovement.createMany({
       data: input.assetIds.map((assetId) => {
         const asset = assetById.get(assetId)!;
         return {
           assetId,
           type: AssetMovementType.ASSIGNED,
-          description: `Assigned ${asset.assetCode} to ${employeeName} (${input.documentNo})`,
+          description: `Assigned ${asset.assetCode} to ${employeeName} (${input.documentNo}${ticketSuffix})`,
           actorId: input.actorUserId,
           metadata: {
             userId: employee.id,
             documentId: input.documentId,
             documentNo: input.documentNo,
+            linkedTicketId: input.linkedTicketId ?? null,
+            linkedTicketNo: input.linkedTicketNo ?? null,
           },
         };
       }),
@@ -494,6 +528,8 @@ export class AssetDocumentsService {
       conditionsMap: Record<string, AssetCondition>;
       documentId: string;
       documentNo: string;
+      linkedTicketId?: string | null;
+      linkedTicketNo?: string | null;
     },
   ) {
     this.assertManager(input.actorRole, input.category);
@@ -525,6 +561,7 @@ export class AssetDocumentsService {
       where: { id: { in: open.map((row) => row.id) }, returnedAt: null },
       data: {
         returnedAt: now,
+        ...(input.linkedTicketId ? { returnTicketId: input.linkedTicketId } : {}),
         ...(trimmedNotes ? { notes: trimmedNotes } : {}),
       },
     });
@@ -594,17 +631,22 @@ export class AssetDocumentsService {
       });
     }
 
+    const returnTicketSuffix = input.linkedTicketNo
+      ? ` · ${input.linkedTicketNo}`
+      : '';
     await tx.assetMovement.createMany({
       data: open.map((assignment) => ({
         assetId: assignment.assetId,
         type: AssetMovementType.RETURNED,
-        description: `Returned ${assignment.asset.assetCode} (${input.documentNo})`,
+        description: `Returned ${assignment.asset.assetCode} (${input.documentNo}${returnTicketSuffix})`,
         actorId: input.actorUserId,
         metadata: {
           userId: assignment.userId,
           assignmentId: assignment.id,
           documentId: input.documentId,
           documentNo: input.documentNo,
+          linkedTicketId: input.linkedTicketId ?? null,
+          linkedTicketNo: input.linkedTicketNo ?? null,
         },
       })),
     });

@@ -23,6 +23,7 @@ import {
   Shield,
   ShieldCheck,
   Tag,
+  Ticket,
   Trash2,
   UserRound,
   Wrench,
@@ -156,9 +157,13 @@ export function AssetDrawer({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
   const [issueSealOpen, setIssueSealOpen] = useState(false);
-  const detailQuery = useAsset(display?.id ?? null);
-  const historyQuery = useAssetHistory(display?.id ?? null);
-  const assignmentsQuery = useAssetAssignments({ assetId: display?.id });
+  const activeAssetId = open && display ? display.id : null;
+  const detailQuery = useAsset(activeAssetId);
+  const historyQuery = useAssetHistory(activeAssetId);
+  const assignmentsQuery = useAssetAssignments(
+    { assetId: activeAssetId ?? undefined },
+    { enabled: Boolean(activeAssetId) },
+  );
   if (!display) return null;
   const detail = detailQuery.data ?? display;
   const assignee = currentAssignee(detail);
@@ -395,6 +400,22 @@ export function AssetDrawer({
                             ? ` → ${formatAssetDateTime(row.returnedAt)}`
                             : " · active"}
                         </p>
+                        {(row.linkedTicket || row.returnTicket) && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {row.linkedTicket && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                                <Ticket className="size-2.5" />
+                                Issue: {row.linkedTicket.ticketNo} · {row.linkedTicket.title}
+                              </span>
+                            )}
+                            {row.returnTicket && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 font-mono text-[10px] font-medium text-violet-700 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-300">
+                                <Ticket className="size-2.5" />
+                                Return: {row.returnTicket.ticketNo} · {row.returnTicket.title}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {index === 0 && row.assignedBy?.fullName && (
                           <p className="mt-1 font-sans text-[11px] text-slate-400">
                             Issued by {formatStaffCardName(row.assignedBy)}
@@ -407,6 +428,66 @@ export function AssetDrawer({
               </ol>
             )}
           </DrawerSection>
+
+          {(() => {
+            const issueMap = new Map<
+              string,
+              { id: string; ticketNo: string; title: string; status: string; contexts: string[] }
+            >();
+            const addIssue = (
+              t: { id: string; ticketNo: string; title: string; status: string } | null | undefined,
+              context: string,
+            ) => {
+              if (!t) return;
+              const existing = issueMap.get(t.id);
+              if (existing) {
+                if (!existing.contexts.includes(context)) existing.contexts.push(context);
+              } else {
+                issueMap.set(t.id, { ...t, contexts: [context] });
+              }
+            };
+            for (const row of assignments) {
+              addIssue(row.linkedTicket, "Handover");
+              addIssue(row.returnTicket, "Return");
+            }
+            for (const rep of repairs) {
+              addIssue(rep.linkedTicket, "Repair");
+            }
+            const linkedIssues = Array.from(issueMap.values());
+            if (linkedIssues.length === 0) return null;
+            return (
+              <DrawerSection title="Linked Helpdesk issues" icon={Ticket} delay={0.15}>
+                <ul className="space-y-2">
+                  {linkedIssues.map((issue) => (
+                    <li
+                      key={issue.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3 py-2 dark:border-indigo-900 dark:bg-indigo-950/30"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-semibold text-indigo-800 dark:text-indigo-200">
+                          {issue.ticketNo}
+                        </p>
+                        <p className="truncate font-sans text-xs text-slate-700 dark:text-slate-200">
+                          {issue.title}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {issue.contexts.map((ctx) => (
+                          <span
+                            key={ctx}
+                            className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-indigo-700 ring-1 ring-indigo-200 dark:bg-card dark:text-indigo-300 dark:ring-indigo-800"
+                          >
+                            {ctx}
+                          </span>
+                        ))}
+                        <StatusPill status={issue.status.replaceAll("_", " ")} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </DrawerSection>
+            );
+          })()}
 
           <DrawerSection title="Repair history" icon={Wrench} delay={0.16}>
             {repairs.length === 0 ? (

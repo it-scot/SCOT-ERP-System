@@ -63,6 +63,13 @@ export class CreateAssetDocumentDto {
   @Type(() => AssetDocumentConditionItemDto)
   conditions?: AssetDocumentConditionItemDto[];
 
+  /** Optional Helpdesk ticket linked to this handover / return document. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  linkedTicketId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(2000)

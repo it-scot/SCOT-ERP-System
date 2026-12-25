@@ -65,11 +65,15 @@ export type AssetAssignment = {
   isTemporary: boolean;
   assignedById: string;
   repairRecordId: string | null;
+  linkedTicketId?: string | null;
+  returnTicketId?: string | null;
   notes: string | null;
   createdAt: string;
   user: AssetStaff | null;
   department: AssetDepartmentRef | null;
   assignedBy: AssetStaff;
+  linkedTicket?: AssetTicketRef | null;
+  returnTicket?: AssetTicketRef | null;
   asset?: {
     id: string;
     assetCode: string;
@@ -320,6 +324,7 @@ export type AssignAssetPayload = {
   departmentId?: string;
   isTemporary?: boolean;
   repairRecordId?: string;
+  linkedTicketId?: string;
   condition?: AssetCondition;
   notes?: string;
   actorUserId: string;
@@ -1200,6 +1205,8 @@ export type AssetDocument = {
   assetIds: string[];
   assignmentIds: string[] | null;
   conditions?: Record<string, AssetCondition> | null;
+  linkedTicketId?: string | null;
+  linkedTicket?: AssetTicketRef | null;
   notes: string | null;
   confirmedAt: string | null;
   createdAt: string;
@@ -1241,6 +1248,7 @@ export type CreateAssetDocumentPayload = {
   assetIds: string[];
   assignmentIds?: string[];
   conditions?: Array<{ assetId: string; condition: AssetCondition }>;
+  linkedTicketId?: string;
   notes?: string;
   actorUserId: string;
   actorRole: Role;
@@ -1265,6 +1273,7 @@ export function returnAssignment(
   assignmentId: string,
   payload: {
     condition?: AssetCondition;
+    linkedTicketId?: string;
     notes?: string;
     actorUserId: string;
     actorRole: Role;

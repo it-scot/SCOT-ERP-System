@@ -3,7 +3,19 @@
 import { motion } from "framer-motion";
 import { useMemo, useRef } from "react";
 import { ViewDrawerChrome } from "@/components/erp/ViewDrawerChrome";
-import { ChevronRight, FileCheck2, FileText, Package, RotateCcw } from "lucide-react";
+import {
+  ChevronRight,
+  FileCheck2,
+  FileText,
+  Package,
+  Printer,
+  RotateCcw,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useSettings } from "@/hooks/use-settings";
+import { downloadAssetDocumentPdf } from "@/lib/asset-document-pdf";
+import { formatStaffCardName } from "@/lib/users";
 import { resolveAssetTypeIcon } from "@/components/erp/assets/asset-type-icon";
 import { AssetStatusBadge } from "@/components/erp/assets/AssetStatusBadge";
 import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
@@ -49,6 +61,8 @@ export function EmployeeAssetsDrawer({
   onHandover: () => void;
   onClearance: () => void;
 }) {
+  const actor = useDashboardActor();
+  const settingsQuery = useSettings();
   const assetById = useMemo(
     () => new Map(assets.map((item) => [item.id, item])),
     [assets],
@@ -64,6 +78,45 @@ export function EmployeeAssetsDrawer({
     display.departmentName ?? "No department",
     display.employeeId ? `ID ${display.employeeId}` : null,
   ].filter(Boolean);
+
+  const handlePrintCurrentAssignments = async () => {
+    if (count === 0) return;
+    const todayStamp = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const docNo = `${scope === "IT" ? "IT" : "ADM"}-CURR-${display.employeeId || "EMP"}-${todayStamp}`;
+    try {
+      await downloadAssetDocumentPdf({
+        kind: "CURRENT_ASSIGNMENT",
+        documentNo: docNo,
+        logoUrl: settingsQuery.data?.campusLogoUrl,
+        employee: {
+          fullName: display.fullName,
+          employeeId: display.employeeId,
+          email: display.email,
+          departmentName: display.departmentName,
+        },
+        issuedByName: actor.user
+          ? formatStaffCardName(actor.user)
+          : scope === "IT"
+            ? "Digital Infrastructure"
+            : "Admin & Logistics",
+        assets: display.assignments.map((row) => {
+          const asset = assetById.get(row.assetId);
+          return {
+            assetCode: row.asset?.assetCode ?? asset?.assetCode ?? "—",
+            name: row.asset?.name ?? asset?.name ?? "Asset",
+            type: asset?.type ?? "—",
+            serialNumber: asset?.serialNumber ?? "N/A",
+            condition: asset?.condition ?? "GOOD",
+            assignedAt: row.assignedAt,
+          };
+        }),
+        categoryLabel: noun,
+      });
+      toast.success("Current assignment statement downloaded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not generate PDF");
+    }
+  };
 
   return (
     <ViewDrawerChrome
@@ -120,6 +173,15 @@ export function EmployeeAssetsDrawer({
             >
               <FileCheck2 className="size-3.5" />
               Clearance
+            </button>
+            <button
+              type="button"
+              disabled={count === 0}
+              onClick={() => void handlePrintCurrentAssignments()}
+              className="btn-primary inline-flex h-9 min-w-[10rem] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              <Printer className="size-3.5" />
+              Print Current List
             </button>
           </div>
         </div>

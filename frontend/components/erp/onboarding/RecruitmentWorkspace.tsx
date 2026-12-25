@@ -157,9 +157,24 @@ function makePrepRow(name = "", fromHod = false): PrepRow {
   };
 }
 
-function buildRowsFromRequested(requested: string[]): PrepRow[] {
-  if (requested.length === 0) return [makePrepRow("", false)];
-  return requested.map((item) => makePrepRow(item, true));
+function buildRowsFromRequested(
+  requested: string[],
+  heldAssets: Array<{
+    asset: { id: string; assetCode: string; name: string; type: string };
+  }> = [],
+): PrepRow[] {
+  const heldRows: PrepRow[] = heldAssets.map((h) => ({
+    key: `held-${h.asset.id}`,
+    checked: true,
+    fromHod: false,
+    assetId: h.asset.id,
+    name: `${h.asset.assetCode} · ${h.asset.name}`,
+    serialNumber: "",
+    quantity: "1",
+  }));
+  const reqRows = requested.map((item) => makePrepRow(item, true));
+  const combined = [...heldRows, ...reqRows];
+  return combined.length > 0 ? combined : [makePrepRow("", false)];
 }
 
 export function RecruitmentWorkspace() {
@@ -1534,9 +1549,12 @@ export function RecruitmentWorkspace() {
                     selected.hodItSubmittedAt &&
                     actorUserId ? (
                     <DiPreparationSection
-                      key={`${selected.id}:it:${selected.hodItSubmittedAt}`}
+                      key={`${selected.id}:it:${selected.hodItSubmittedAt}:${(selected.assetHolds ?? []).filter((h) => !h.releasedAt && !h.convertedAt && h.asset.category === "IT").length}`}
                       initialEmail={selected.scotEmail ?? ""}
                       hodRequestedItems={selected.hodItRequestedItems ?? []}
+                      heldAssets={(selected.assetHolds ?? []).filter(
+                        (h) => !h.releasedAt && !h.convertedAt && h.asset.category === "IT",
+                      )}
                       catalogAssets={itAssetsQuery.data ?? []}
                       pending={markItReady.isPending}
                       onSubmit={async (payload) => {
@@ -1606,8 +1624,11 @@ export function RecruitmentWorkspace() {
                     selected.hodAdminSubmittedAt &&
                     actorUserId ? (
                     <AdminPreparationSection
-                      key={`${selected.id}:admin:${selected.hodAdminSubmittedAt}`}
+                      key={`${selected.id}:admin:${selected.hodAdminSubmittedAt}:${(selected.assetHolds ?? []).filter((h) => !h.releasedAt && !h.convertedAt && h.asset.category === "NON_IT").length}`}
                       hodRequestedItems={selected.hodAdminRequestedItems ?? []}
+                      heldAssets={(selected.assetHolds ?? []).filter(
+                        (h) => !h.releasedAt && !h.convertedAt && h.asset.category === "NON_IT",
+                      )}
                       catalogAssets={nonItAssetsQuery.data ?? []}
                       pending={markAdminReady.isPending}
                       onSubmit={async (items) => {
@@ -2557,12 +2578,14 @@ function HrConfirmSection({
 function DiPreparationSection({
   initialEmail,
   hodRequestedItems,
+  heldAssets = [],
   catalogAssets,
   pending,
   onSubmit,
 }: {
   initialEmail: string;
   hodRequestedItems: string[];
+  heldAssets?: OnboardingCandidate["assetHolds"];
   catalogAssets: Asset[];
   pending: boolean;
   onSubmit: (payload: {
@@ -2577,7 +2600,7 @@ function DiPreparationSection({
 }) {
   const [scotEmail, setScotEmail] = useState(initialEmail);
   const [rows, setRows] = useState<PrepRow[]>(() =>
-    buildRowsFromRequested(hodRequestedItems),
+    buildRowsFromRequested(hodRequestedItems, heldAssets),
   );
 
   const handleSubmit = async () => {
@@ -2620,6 +2643,12 @@ function DiPreparationSection({
         </p>
       </div>
 
+      {heldAssets.length > 0 && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          {heldAssets.length} IT asset{heldAssets.length === 1 ? "" : "s"} already reserved from IT Assets Register (pre-selected below).
+        </div>
+      )}
+
       <AssetRowsBuilder
         label="HOD-requested IT items (tick ready items, add serial/qty or extra rows)"
         rows={rows}
@@ -2645,11 +2674,13 @@ function DiPreparationSection({
 
 function AdminPreparationSection({
   hodRequestedItems,
+  heldAssets = [],
   catalogAssets,
   pending,
   onSubmit,
 }: {
   hodRequestedItems: string[];
+  heldAssets?: OnboardingCandidate["assetHolds"];
   catalogAssets: Asset[];
   pending: boolean;
   onSubmit: (
@@ -2662,7 +2693,7 @@ function AdminPreparationSection({
   ) => Promise<void>;
 }) {
   const [rows, setRows] = useState<PrepRow[]>(() =>
-    buildRowsFromRequested(hodRequestedItems),
+    buildRowsFromRequested(hodRequestedItems, heldAssets),
   );
 
   const handleSubmit = async () => {
@@ -2687,6 +2718,12 @@ function AdminPreparationSection({
 
   return (
     <div className="space-y-4">
+      {heldAssets.length > 0 && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          {heldAssets.length} Non-IT asset{heldAssets.length === 1 ? "" : "s"} already reserved from Admin Assets Register (pre-selected below).
+        </div>
+      )}
+
       <AssetRowsBuilder
         label="HOD-requested Admin items (tick ready items, add serial/qty or extra rows)"
         rows={rows}

@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { AssetCondition, Role } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsEnum,
@@ -15,6 +15,10 @@ export class AssignOnboardingAssetDto {
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   assetId!: string;
+
+  @IsOptional()
+  @IsEnum(AssetCondition)
+  condition?: AssetCondition;
 
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>

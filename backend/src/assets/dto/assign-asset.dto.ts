@@ -37,6 +37,13 @@ export class AssignAssetDto {
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   repairRecordId?: string;
 
+  /** Optional Helpdesk ticket linked to this intermediate asset assignment. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  linkedTicketId?: string;
+
   /** Condition recorded at handover / assign time. */
   @IsOptional()
   @IsEnum(AssetCondition)

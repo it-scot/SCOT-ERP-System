@@ -2,15 +2,19 @@
 
 import {
   AlertTriangle,
+  CheckCheck,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Eye,
   Handshake,
+  Hash,
   Laptop,
+  Lock,
   LogOut,
   Package,
+  Printer,
   Search,
   X,
 } from "lucide-react";
@@ -37,15 +41,19 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useSettings } from "@/hooks/use-settings";
 import {
   useConfirmHandover,
   useHandoverAssets,
   useResignations,
   useWorkHandover,
 } from "@/hooks/use-staff-requests";
+import { downloadAssetDocumentPdf } from "@/lib/asset-document-pdf";
+import { ASSET_CONDITION_LABELS, type AssetCondition } from "@/lib/assets";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import {
   RESIGNATION_STATUS_LABELS,
+  type HandoverConfirmItemPayload,
   type HandoverStageStatus,
   type ResignationRecord,
   type ResignationStatus,
@@ -56,6 +64,13 @@ import { cn } from "@/lib/utils";
 const PAGE_SIZE = 15;
 
 type OffboardingFilter = "ALL" | "ACTION_NEEDED" | ResignationStatus;
+type HandoverOutcome = "PENDING" | "RETURNED" | "DAMAGED" | "EXCEPTION";
+
+type HandoverItemUiState = {
+  outcome: HandoverOutcome;
+  condition: AssetCondition;
+  notes: string;
+};
 
 function stageDot(status: HandoverStageStatus) {
   if (status === "COMPLETED") {
@@ -73,6 +88,7 @@ export function OffboardingPanel() {
   const userId = actor.user?.id ?? null;
   const role = actor.user?.role ?? null;
   const query = useResignations(userId, role);
+  const settingsQuery = useSettings();
   const work = useWorkHandover();
   const handover = useConfirmHandover();
 
@@ -86,9 +102,10 @@ export function OffboardingPanel() {
   const [handoverTarget, setHandoverTarget] = useState<{
     row: ResignationRecord;
     kind: "admin" | "it";
+    readOnly?: boolean;
   } | null>(null);
   const [assetState, setAssetState] = useState<
-    Record<string, { returned: boolean; notes: string }>
+    Record<string, HandoverItemUiState>
   >({});
 
   const assetsQuery = useHandoverAssets(
@@ -128,6 +145,12 @@ export function OffboardingPanel() {
     const canConfirmIt =
       view === "DI" &&
       isHandoverPhase &&
+      row.adminHandoverStatus === "COMPLETED" &&
+      row.itHandoverStatus !== "COMPLETED";
+    const waitingAdminForIt =
+      view === "DI" &&
+      isHandoverPhase &&
+      row.adminHandoverStatus !== "COMPLETED" &&
       row.itHandoverStatus !== "COMPLETED";
     const needsMyAction =
       canStartWork || canCompleteWork || canConfirmAdmin || canConfirmIt;
@@ -136,6 +159,7 @@ export function OffboardingPanel() {
       canCompleteWork,
       canConfirmAdmin,
       canConfirmIt,
+      waitingAdminForIt,
       needsMyAction,
     };
   };
@@ -692,7 +716,8 @@ export function OffboardingPanel() {
                 {(info.canStartWork ||
                   info.canCompleteWork ||
                   info.canConfirmAdmin ||
-                  info.canConfirmIt) && (
+                  info.canConfirmIt ||
+                  info.waitingAdminForIt) && (
                   <DialogFooter className="gap-2">
                     {info.canStartWork && (
                       <WriteButton
@@ -726,6 +751,23 @@ export function OffboardingPanel() {
                         Administration asset handover
                       </WriteButton>
                     )}
+                    {info.waitingAdminForIt && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssetState({});
+                          setHandoverTarget({
+                            row: selected,
+                            kind: "it",
+                            readOnly: true,
+                          });
+                        }}
+                        className="btn-outline inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-4 text-sm font-medium"
+                      >
+                        <Lock className="size-4 text-amber-600" />
+                        Preview IT assets (waiting for Admin handover)
+                      </button>
+                    )}
                     {info.canConfirmIt && (
                       <WriteButton
                         className="btn-primary inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold"
@@ -753,106 +795,357 @@ export function OffboardingPanel() {
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>
-              {handoverTarget?.kind === "it"
-                ? "IT asset handover"
-                : "Administration asset handover"}
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              <span>
+                {handoverTarget?.kind === "it"
+                  ? "IT asset handover"
+                  : "Administration asset handover"}
+              </span>
+              {handoverTarget && (
+                <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {formatStaffCardName(handoverTarget.row.user)}
+                  {handoverTarget.row.user.employeeId
+                    ? ` · ID ${handoverTarget.row.user.employeeId}`
+                    : ""}
+                </span>
+              )}
             </DialogTitle>
             <DialogDescription>
-              Confirm every assigned asset has been returned, then submit.
+              {handoverTarget?.readOnly
+                ? "Previewing currently assigned IT assets. IT return confirmation unlocks once Administration completes Non-IT asset handover."
+                : "Compare each assigned item against the employee's signed assignment sheet, verify return status (or flag damaged / missing exceptions), then confirm to return items to inventory."}
             </DialogDescription>
           </DialogHeader>
+
+          {handoverTarget?.readOnly && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <Lock className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Administration (Non-IT) asset handover must be completed first before IT can finalize returns.
+              </span>
+            </div>
+          )}
+
           {assetsQuery.isLoading ? (
             <div className="h-24 animate-pulse rounded-xl bg-muted" />
           ) : (assetsQuery.data?.length ?? 0) === 0 ? (
-            <p className="text-sm text-slate-500">
-              No assigned assets in this category. Click submit to mark handover complete.
+            <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500 dark:border-border">
+              No assigned assets in this category.
+              {!handoverTarget?.readOnly
+                ? " Click submit to mark handover complete."
+                : ""}
             </p>
           ) : (
-            <ul className="space-y-3">
-              {assetsQuery.data?.map((item) => {
-                const state = assetState[item.assignmentId] ?? {
-                  returned: false,
-                  notes: "",
-                };
-                return (
-                  <li
-                    key={item.assignmentId}
-                    className="rounded-xl border border-slate-200/80 p-3 dark:border-border"
-                  >
-                    <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {item.asset.assetCode} · {item.asset.name}
-                    </p>
-                    <p className="font-sans text-xs text-slate-500">
-                      {item.asset.type} · {item.asset.brand} {item.asset.model}
-                    </p>
-                    <label className="mt-2 flex cursor-pointer items-center gap-2 font-sans text-sm">
-                      <input
-                        type="checkbox"
-                        checked={state.returned}
-                        onChange={(event) =>
-                          setAssetState((current) => ({
-                            ...current,
-                            [item.assignmentId]: {
-                              ...state,
-                              returned: event.target.checked,
-                            },
-                          }))
-                        }
-                      />
-                      Returned
-                    </label>
-                    <Textarea
-                      className="mt-2"
-                      placeholder="Condition / handover notes"
-                      value={state.notes}
-                      onChange={(event) =>
-                        setAssetState((current) => ({
-                          ...current,
-                          [item.assignmentId]: {
-                            ...state,
-                            notes: event.target.value,
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2">
+                <span className="font-sans text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {assetsQuery.data?.length ?? 0} assigned item
+                  {(assetsQuery.data?.length ?? 0) === 1 ? "" : "s"}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!handoverTarget || !assetsQuery.data?.length) return;
+                      const isIt = handoverTarget.kind === "it";
+                      const stamp = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+                      try {
+                        await downloadAssetDocumentPdf({
+                          kind: "CURRENT_ASSIGNMENT",
+                          documentNo: `OFF-${isIt ? "IT" : "ADM"}-${handoverTarget.row.user.employeeId || "EMP"}-${stamp}`,
+                          logoUrl: settingsQuery.data?.campusLogoUrl,
+                          employee: {
+                            fullName: handoverTarget.row.user.fullName,
+                            firstName: handoverTarget.row.user.firstName,
+                            lastName: handoverTarget.row.user.lastName,
+                            employeeId: handoverTarget.row.user.employeeId,
+                            departmentName: handoverTarget.row.user.department?.name,
                           },
-                        }))
+                          issuedByName: actor.user
+                            ? formatStaffCardName(actor.user)
+                            : isIt
+                              ? "Digital Infrastructure"
+                              : "Admin & Logistics",
+                          assets: assetsQuery.data.map((row) => ({
+                            assetCode: row.asset.assetCode,
+                            name: row.asset.name,
+                            type: row.asset.type,
+                            serialNumber: row.asset.serialNumber ?? "N/A",
+                            condition: row.asset.condition ?? "GOOD",
+                            assignedAt: row.assignedAt,
+                          })),
+                          categoryLabel: isIt ? "IT" : "Non-IT",
+                        });
+                        toast.success("Verification sheet downloaded");
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not download PDF");
                       }
-                    />
-                  </li>
-                );
-              })}
-            </ul>
+                    }}
+                    className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+                  >
+                    <Printer className="size-3.5" />
+                    Print List
+                  </button>
+                  {!handoverTarget?.readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: Record<string, HandoverItemUiState> = {};
+                        for (const item of assetsQuery.data ?? []) {
+                          const prev = assetState[item.assignmentId];
+                          next[item.assignmentId] = {
+                            outcome: "RETURNED",
+                            condition:
+                              prev?.condition && prev.condition !== "DAMAGED"
+                                ? prev.condition
+                                : item.asset.condition && item.asset.condition !== "DAMAGED"
+                                  ? item.asset.condition
+                                  : "GOOD",
+                            notes: prev?.notes ?? "",
+                          };
+                        }
+                        setAssetState(next);
+                      }}
+                      className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+                    >
+                      <CheckCheck className="size-3.5 text-emerald-600" />
+                      Mark all returned
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <ul className="space-y-3">
+                {assetsQuery.data?.map((item) => {
+                  const defaultCond: AssetCondition =
+                    item.asset.condition && item.asset.condition !== "DAMAGED"
+                      ? item.asset.condition
+                      : "GOOD";
+                  const state: HandoverItemUiState = assetState[item.assignmentId] ?? {
+                    outcome: "PENDING",
+                    condition: defaultCond,
+                    notes: "",
+                  };
+                  const hasSerial =
+                    Boolean(item.asset.serialNumber?.trim()) &&
+                    item.asset.serialNumber?.trim().toUpperCase() !== "N/A";
+                  const needsNote =
+                    state.outcome === "DAMAGED" || state.outcome === "EXCEPTION";
+
+                  return (
+                    <li
+                      key={item.assignmentId}
+                      className={cn(
+                        "rounded-xl border p-3 transition-colors",
+                        state.outcome === "RETURNED"
+                          ? "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20"
+                          : state.outcome === "DAMAGED"
+                            ? "border-amber-300 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/25"
+                            : state.outcome === "EXCEPTION"
+                              ? "border-rose-300 bg-rose-50/50 dark:border-rose-800 dark:bg-rose-950/25"
+                              : "border-slate-200/80 dark:border-border",
+                      )}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            <span className="font-mono text-xs text-slate-500">
+                              {item.asset.assetCode}
+                            </span>{" "}
+                            · {item.asset.name}
+                          </p>
+                          <p className="mt-0.5 font-sans text-xs text-slate-500">
+                            {item.asset.type} · {item.asset.brand} {item.asset.model}
+                            {hasSerial ? (
+                              <span className="ml-1.5 inline-flex items-center gap-0.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                                · <Hash className="size-2.5" />
+                                {item.asset.serialNumber}
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
+                        {item.asset.condition && (
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                            Recorded: {ASSET_CONDITION_LABELS[item.asset.condition]}
+                          </span>
+                        )}
+                      </div>
+
+                      {!handoverTarget?.readOnly && (
+                        <>
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                {
+                                  id: "RETURNED",
+                                  label: "Returned",
+                                  active:
+                                    "border-emerald-600 bg-emerald-600 text-white",
+                                },
+                                {
+                                  id: "DAMAGED",
+                                  label: "Returned Damaged",
+                                  active:
+                                    "border-amber-600 bg-amber-600 text-white",
+                                },
+                                {
+                                  id: "EXCEPTION",
+                                  label: "Not Returned / Exception",
+                                  active: "border-rose-600 bg-rose-600 text-white",
+                                },
+                              ] as const
+                            ).map((choice) => (
+                              <button
+                                key={choice.id}
+                                type="button"
+                                onClick={() =>
+                                  setAssetState((current) => ({
+                                    ...current,
+                                    [item.assignmentId]: {
+                                      ...state,
+                                      outcome: choice.id,
+                                      condition:
+                                        choice.id === "DAMAGED"
+                                          ? "DAMAGED"
+                                          : state.condition === "DAMAGED"
+                                            ? defaultCond
+                                            : state.condition,
+                                    },
+                                  }))
+                                }
+                                className={cn(
+                                  "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                                  state.outcome === choice.id
+                                    ? choice.active
+                                    : "border-slate-200 bg-white text-slate-600 hover:bg-muted dark:border-border dark:bg-card dark:text-slate-300",
+                                )}
+                              >
+                                {choice.label}
+                              </button>
+                            ))}
+
+                            {state.outcome === "RETURNED" && (
+                              <select
+                                value={state.condition}
+                                onChange={(e) =>
+                                  setAssetState((current) => ({
+                                    ...current,
+                                    [item.assignmentId]: {
+                                      ...state,
+                                      condition: e.target.value as AssetCondition,
+                                    },
+                                  }))
+                                }
+                                className="ml-auto h-7 rounded-lg border border-input bg-card px-2 text-xs outline-none"
+                                aria-label={`Return condition for ${item.asset.assetCode}`}
+                              >
+                                <option value="EXCELLENT">Excellent</option>
+                                <option value="GOOD">Good</option>
+                                <option value="FAIR">Fair</option>
+                              </select>
+                            )}
+                          </div>
+
+                          <Textarea
+                            className="mt-2"
+                            rows={2}
+                            placeholder={
+                              state.outcome === "DAMAGED"
+                                ? "Required: describe damage found on return…"
+                                : state.outcome === "EXCEPTION"
+                                  ? "Required: explain why item was not returned (flagged for HR)…"
+                                  : "Optional condition / handover notes…"
+                            }
+                            value={state.notes}
+                            onChange={(event) =>
+                              setAssetState((current) => ({
+                                ...current,
+                                [item.assignmentId]: {
+                                  ...state,
+                                  notes: event.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          {needsNote && !state.notes.trim() && (
+                            <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                              An exception note is required before confirming.
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
+
           <DialogFooter className={modalSheetFooterClass}>
-            <WriteButton
-              pending={handover.isPending}
-              className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
-              onClick={async () => {
-                if (!handoverTarget || !userId || !role) return;
-                const assignedRows = assetsQuery.data ?? [];
-                const items = assignedRows.map((item) => ({
-                  assignmentId: item.assignmentId,
-                  returned: assetState[item.assignmentId]?.returned ?? false,
-                  notes: assetState[item.assignmentId]?.notes,
-                }));
-                if (items.some((item) => !item.returned)) {
-                  toast.error("Mark every asset as returned");
-                  return;
-                }
-                try {
-                  await handover.mutateAsync({
-                    id: handoverTarget.row.id,
-                    actorUserId: userId,
-                    actorRole: role,
-                    kind: handoverTarget.kind,
-                    items,
-                  });
-                  setHandoverTarget(null);
-                } catch {
-                  // toast already shown
-                }
-              }}
-            >
-              Submit handover confirmation
-            </WriteButton>
+            {handoverTarget?.readOnly ? (
+              <button
+                type="button"
+                onClick={() => setHandoverTarget(null)}
+                className="btn-outline h-9 rounded-lg px-4 text-sm font-medium cursor-pointer"
+              >
+                Close
+              </button>
+            ) : (
+              <WriteButton
+                pending={handover.isPending}
+                className="btn-primary h-11 w-full rounded-xl px-4 text-sm font-medium sm:h-9 sm:w-auto"
+                onClick={async () => {
+                  if (!handoverTarget || !userId || !role) return;
+                  const assignedRows = assetsQuery.data ?? [];
+                  const payloadItems: HandoverConfirmItemPayload[] = [];
+                  for (const item of assignedRows) {
+                    const st = assetState[item.assignmentId];
+                    if (!st || st.outcome === "PENDING") {
+                      toast.error(
+                        `Verify return status for ${item.asset.assetCode} before submitting`,
+                      );
+                      return;
+                    }
+                    if (
+                      (st.outcome === "DAMAGED" || st.outcome === "EXCEPTION") &&
+                      !st.notes.trim()
+                    ) {
+                      toast.error(
+                        `Enter an exception note for ${item.asset.assetCode}`,
+                      );
+                      return;
+                    }
+                    payloadItems.push({
+                      assignmentId: item.assignmentId,
+                      returned: st.outcome !== "EXCEPTION",
+                      condition:
+                        st.outcome === "DAMAGED"
+                          ? "DAMAGED"
+                          : st.outcome === "RETURNED"
+                            ? st.condition
+                            : undefined,
+                      exceptionFlag:
+                        st.outcome === "DAMAGED" || st.outcome === "EXCEPTION",
+                      notes: st.notes.trim() || undefined,
+                    });
+                  }
+                  try {
+                    await handover.mutateAsync({
+                      id: handoverTarget.row.id,
+                      actorUserId: userId,
+                      actorRole: role,
+                      kind: handoverTarget.kind,
+                      items: payloadItems,
+                    });
+                    setHandoverTarget(null);
+                  } catch {
+                    // toast already shown
+                  }
+                }}
+              >
+                Confirm &amp; return verified items to inventory
+              </WriteButton>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
