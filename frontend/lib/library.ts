@@ -276,6 +276,26 @@ export function fetchLibraryRecords(params?: RecordsFilterParams) {
   });
 }
 
+export function resolveLibraryCoverUrl(
+  url: string | null | undefined,
+): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("data:") || /^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("/api/")) {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
+    try {
+      const origin = new URL(apiBase).origin;
+      return `${origin}${trimmed}`;
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 export function formatLibraryDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = iso.length === 10 ? new Date(`${iso}T12:00:00+05:30`) : new Date(iso);

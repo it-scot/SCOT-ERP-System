@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Archive,
+  ArchiveRestore,
   ArrowLeftRight,
   Bell,
   BookOpen,
@@ -24,7 +25,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
 import { BookCover } from "@/components/erp/library/BookCover";
@@ -35,6 +36,7 @@ import { TabNotificationBell } from "@/components/erp/notifications/TabNotificat
 import { WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
 import {
   useDeleteLibraryBook,
@@ -44,6 +46,7 @@ import {
   useManageLibraryLoans,
   useRejectLibraryLoan,
   useReturnLibraryLoan,
+  useUpdateLibraryBook,
 } from "@/hooks/use-library";
 import { useSubTabNotificationCounts } from "@/hooks/use-tab-notification-bells";
 import { addDateKey, colomboDateKey } from "@/lib/bookings";
@@ -54,6 +57,7 @@ import {
   type LibraryLoan,
 } from "@/lib/library";
 import { downloadLibraryRecordsExcel } from "@/lib/library-excel";
+import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import { cn } from "@/lib/utils";
 
 type ManageTab = "books" | "borrow" | "records";
@@ -64,13 +68,37 @@ function diffDays(fromIso: string, toIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
+function useModalEffects(onClose: () => void) {
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+}
+
 export function ManageLibraryWorkspace() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const paramTab = searchParams.get("tab");
-  const initialTab: ManageTab =
+  const tab: ManageTab =
     paramTab === "borrow" || paramTab === "records" ? paramTab : "books";
-  const [pickedTab, setPickedTab] = useState<ManageTab | null>(null);
-  const tab = pickedTab ?? initialTab;
+
+  const setTab = (next: ManageTab) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "books") params.delete("tab");
+    else params.set("tab", next);
+    const qs = params.toString();
+    router.replace(qs ? `/library/manage?${qs}` : "/library/manage", {
+      scroll: false,
+    });
+  };
 
   const actor = useDashboardActor();
   const { view } = useDashboardView();
@@ -79,14 +107,17 @@ export function ManageLibraryWorkspace() {
 
   // Book Mgt filters & modal state
   const [bookSearch, setBookSearch] = useState("");
+  const debouncedBookSearch = useDebouncedValue(bookSearch, 300);
   const [bookCategory, setBookCategory] = useState("ALL");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LibraryBook | null>(null);
 
   // Borrow / Return filters & modal state
   const [loanStatusFilter, setLoanStatusFilter] = useState("ALL");
   const [loanSearch, setLoanSearch] = useState("");
+  const debouncedLoanSearch = useDebouncedValue(loanSearch, 300);
   const [handoverTarget, setHandoverTarget] = useState<LibraryLoan | null>(null);
   const [returnTarget, setReturnTarget] = useState<LibraryLoan | null>(null);
   const [rejectTarget, setRejectTarget] = useState<LibraryLoan | null>(null);
@@ -98,18 +129,28 @@ export function ManageLibraryWorkspace() {
   const [toDate, setToDate] = useState("");
   const [deptId, setDeptId] = useState("ALL");
   const [empNo, setEmpNo] = useState("");
+  const debouncedEmpNo = useDebouncedValue(empNo, 300);
   const [recordStatus, setRecordStatus] = useState("ALL");
   const [recordSearch, setRecordSearch] = useState("");
+  const debouncedRecordSearch = useDebouncedValue(recordSearch, 300);
   const [exporting, setExporting] = useState(false);
 
-  const departmentsQuery = useDepartments();
+  const authorized = Boolean(actor.user?.id) && isLibrarian;
+
+  const departmentsQuery = useDepartments({
+    enabled: authorized && tab === "records",
+  });
   const booksQuery = useLibraryBooks(
-    { search: bookSearch, category: bookCategory, includeArchived },
-    Boolean(actor.user?.id) && isLibrarian,
+    {
+      search: debouncedBookSearch,
+      category: bookCategory,
+      includeArchived,
+    },
+    authorized,
   );
   const manageLoansQuery = useManageLibraryLoans(
-    { status: loanStatusFilter, search: loanSearch },
-    Boolean(actor.user?.id) && isLibrarian,
+    { status: loanStatusFilter, search: debouncedLoanSearch },
+    authorized,
   );
   const recordsQuery = useLibraryRecords(
     {
@@ -118,13 +159,13 @@ export function ManageLibraryWorkspace() {
       from: dateMode === "range" ? fromDate || undefined : undefined,
       to: dateMode === "range" ? toDate || undefined : undefined,
       departmentId: deptId,
-      employeeNo: empNo.trim() || undefined,
-      search: recordSearch.trim() || undefined,
+      employeeNo: debouncedEmpNo.trim() || undefined,
+      search: debouncedRecordSearch.trim() || undefined,
     },
-    Boolean(actor.user?.id) && isLibrarian && tab === "records",
+    authorized && tab === "records",
   );
 
-  const deleteBook = useDeleteLibraryBook();
+  const updateBook = useUpdateLibraryBook();
 
   const departments = useMemo(
     () =>
@@ -134,7 +175,21 @@ export function ManageLibraryWorkspace() {
     [departmentsQuery.data],
   );
 
-  if (actor.user && !isLibrarian) {
+  // Avoid flashing the librarian console before actor identity loads
+  if (!actor.user) {
+    return (
+      <div className="space-y-5">
+        <PageHeader eyebrow="Campus Library" title="Manage Library" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!isLibrarian) {
     return (
       <div className="space-y-6">
         <PageHeader eyebrow="Campus Library" title="Manage Library" />
@@ -208,7 +263,7 @@ export function ManageLibraryWorkspace() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader eyebrow="Librarian Console · Emp 147" title="Manage Library">
         <div className="flex flex-wrap items-center gap-2">
           <Link
@@ -233,12 +288,12 @@ export function ManageLibraryWorkspace() {
       </PageHeader>
 
       {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         <ManageKpi
           icon={BookOpen}
           label="Catalog Titles"
           value={booksQuery.data?.summary.totalTitles ?? 0}
-          sub={`${booksQuery.data?.summary.availableCopies ?? 0} / ${booksQuery.data?.summary.totalCopies ?? 0} copies available`}
+          sub={`${booksQuery.data?.summary.availableCopies ?? 0} / ${booksQuery.data?.summary.totalCopies ?? 0} avail`}
           tone="bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
         />
         <ManageKpi
@@ -251,16 +306,16 @@ export function ManageLibraryWorkspace() {
         />
         <ManageKpi
           icon={ArrowLeftRight}
-          label="Currently Borrowed"
+          label="Borrowed"
           value={loanSummary?.activeIssued ?? 0}
           sub={`${loanSummary?.dueTomorrow ?? 0} due tomorrow`}
           tone="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
         />
         <ManageKpi
           icon={AlertTriangle}
-          label="Overdue Books"
+          label="Overdue"
           value={loanSummary?.overdue ?? 0}
-          sub={`${loanSummary?.returnedTotal ?? 0} completed returns`}
+          sub={`${loanSummary?.returnedTotal ?? 0} completed`}
           tone={
             (loanSummary?.overdue ?? 0) > 0
               ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
@@ -274,7 +329,7 @@ export function ManageLibraryWorkspace() {
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 dark:border-border">
         <button
           type="button"
-          onClick={() => setPickedTab("books")}
+          onClick={() => setTab("books")}
           className={cn(
             "inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all",
             tab === "books"
@@ -285,13 +340,13 @@ export function ManageLibraryWorkspace() {
           <BookOpen className="size-3.5" />
           Book Mgt
           <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] tabular-nums">
-            {books.length}
+            {booksQuery.data?.summary.totalTitles ?? books.length}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setPickedTab("borrow")}
+          onClick={() => setTab("borrow")}
           className={cn(
             "inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all",
             tab === "borrow"
@@ -311,7 +366,7 @@ export function ManageLibraryWorkspace() {
 
         <button
           type="button"
-          onClick={() => setPickedTab("records")}
+          onClick={() => setTab("records")}
           className={cn(
             "inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all",
             tab === "records"
@@ -328,21 +383,24 @@ export function ManageLibraryWorkspace() {
       {tab === "books" && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[200px] flex-1 sm:max-w-sm">
+            <div className="relative w-full min-w-0 sm:max-w-sm sm:flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={bookSearch}
                 onChange={(e) => setBookSearch(e.target.value)}
                 placeholder="Search code, title, author, ISBN…"
-                className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-9 w-full rounded-lg border border-input bg-card pr-8 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               />
+              {booksQuery.isFetching && !booksQuery.isLoading && (
+                <Loader2 className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 animate-spin text-slate-400" />
+              )}
             </div>
             <select
               value={bookCategory}
               onChange={(e) => setBookCategory(e.target.value)}
               aria-label="Filter books by category"
-              className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring sm:w-48"
+              className="h-9 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:w-48 sm:text-xs"
             >
               <option value="ALL">All Categories</option>
               {categories.map((c) => (
@@ -373,17 +431,24 @@ export function ManageLibraryWorkspace() {
           {booksQuery.isLoading ? (
             <div className="space-y-2.5">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />
+                <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />
               ))}
             </div>
+          ) : booksQuery.isError ? (
+            <ManageErrorBanner
+              message="Could not load library books."
+              onRetry={() => void booksQuery.refetch()}
+            />
           ) : books.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-14 text-center dark:border-border dark:bg-card/70">
               <BookOpen className="mx-auto size-10 text-slate-400" />
               <p className="mt-3 font-sans text-sm font-semibold text-slate-800 dark:text-slate-100">
-                No books in the catalog yet
+                No books found
               </p>
               <p className="mt-1 font-sans text-xs text-slate-500">
-                Click &ldquo;Add Book&rdquo; to add books with cover images, descriptions, and available quantities.
+                {bookSearch || bookCategory !== "ALL"
+                  ? "Try clearing your search or category filter."
+                  : 'Click "Add Book" to add books with cover images, descriptions, and available quantities.'}
               </p>
             </div>
           ) : (
@@ -392,92 +457,116 @@ export function ManageLibraryWorkspace() {
                 <div
                   key={book.id}
                   className={cn(
-                    "flex flex-col gap-3 rounded-2xl border bg-white/90 p-4 shadow-sm sm:flex-row sm:items-start dark:bg-card/90",
+                    "flex flex-col gap-3 rounded-2xl border bg-white/90 p-3.5 shadow-sm sm:p-4 dark:bg-card/90",
                     !book.isActive
-                      ? "border-slate-200/70 opacity-65 dark:border-border/60"
+                      ? "border-slate-200/70 opacity-75 dark:border-border/60"
                       : "border-slate-200/80 dark:border-border",
                   )}
                 >
-                  <BookCover
-                    title={book.title}
-                    author={book.author}
-                    category={book.category}
-                    coverImageUrl={book.coverImageUrl}
-                    size="thumb"
-                    dull={!book.isActive}
-                    className="h-20 w-15"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[11px] font-semibold text-steel dark:text-primary">
-                        {book.bookCode}
-                      </span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
-                        {book.category}
-                      </span>
-                      {!book.isActive && (
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                          Archived
+                  <div className="flex items-start gap-3">
+                    <BookCover
+                      title={book.title}
+                      author={book.author}
+                      category={book.category}
+                      coverImageUrl={book.coverImageUrl}
+                      size="list"
+                      dull={!book.isActive}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-semibold text-steel dark:text-primary">
+                          {book.bookCode}
                         </span>
-                      )}
-                    </div>
-                    <h3 className="mt-1 truncate font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-                      {book.title}
-                    </h3>
-                    <p className="truncate font-sans text-xs text-slate-500">
-                      {book.author}
-                      {book.shelfLocation ? ` · ${book.shelfLocation}` : ""}
-                    </p>
-                    {book.description && (
-                      <p className="mt-1 line-clamp-2 font-sans text-xs text-slate-600 dark:text-slate-300">
-                        {book.description}
-                      </p>
-                    )}
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-border/60">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span
-                          className={cn(
-                            "rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold",
-                            book.availableQty > 0
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
-                          )}
-                        >
-                          {book.availableQty} / {book.totalQty} avail
+                        <span className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                          {book.category}
                         </span>
-                        {book.issuedQty > 0 && (
-                          <span className="text-[11px] text-slate-500">
-                            {book.issuedQty} borrowed
+                        {!book.isActive && (
+                          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            Archived
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
+                      <h3 className="mt-1 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {book.title}
+                      </h3>
+                      <p className="truncate font-sans text-xs text-slate-500">
+                        {book.author}
+                        {book.shelfLocation ? ` · ${book.shelfLocation}` : ""}
+                      </p>
+                      {book.description && (
+                        <p className="mt-1 line-clamp-2 break-words font-sans text-xs text-slate-600 dark:text-slate-300">
+                          {book.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-border/60">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold",
+                          book.availableQty > 0
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+                        )}
+                      >
+                        {book.availableQty} / {book.totalQty} avail
+                      </span>
+                      {book.issuedQty > 0 && (
+                        <span className="text-[11px] text-slate-500">
+                          {book.issuedQty} borrowed
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!book.isActive ? (
+                        <WriteButton
                           type="button"
-                          onClick={() => {
-                            setEditingBook(book);
-                            setFormOpen(true);
-                          }}
-                          className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
-                        >
-                          <Edit3 className="size-3.5" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deleteBook.isPending || book.issuedQty > 0}
-                          title={
-                            book.issuedQty > 0
-                              ? "Return all borrowed copies first"
-                              : "Remove or archive book"
+                          pending={
+                            updateBook.isPending &&
+                            updateBook.variables?.id === book.id
                           }
-                          onClick={() => deleteBook.mutate(book.id)}
-                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                          onClick={() =>
+                            updateBook.mutate({
+                              id: book.id,
+                              payload: { isActive: true },
+                            })
+                          }
+                          className="btn-outline inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                         >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </div>
+                          <ArchiveRestore className="size-3.5" />
+                          Restore
+                        </WriteButton>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBook(book);
+                              setFormOpen(true);
+                            }}
+                            className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+                          >
+                            <Edit3 className="size-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={book.issuedQty > 0}
+                            aria-label={`Remove or archive ${book.title}`}
+                            title={
+                              book.issuedQty > 0
+                                ? "Return all borrowed copies first"
+                                : "Remove or archive book"
+                            }
+                            onClick={() => setDeleteTarget(book)}
+                            className="inline-flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -490,24 +579,36 @@ export function ManageLibraryWorkspace() {
       {/* ────────────────── TAB 2: BORROW / RETURN ────────────────── */}
       {tab === "borrow" && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1 sm:max-w-sm">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative w-full min-w-0 sm:max-w-sm sm:flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={loanSearch}
                 onChange={(e) => setLoanSearch(e.target.value)}
                 placeholder="Search employee name, Emp No, book…"
-                className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-9 w-full rounded-lg border border-input bg-card pr-8 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               />
+              {manageLoansQuery.isFetching && !manageLoansQuery.isLoading && (
+                <Loader2 className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 animate-spin text-slate-400" />
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-muted p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:inline-flex sm:flex-wrap sm:items-center">
               {(
                 [
                   { id: "ALL", label: "All Active" },
-                  { id: "REQUESTED", label: `Requests (${loanSummary?.pendingRequests ?? 0})` },
-                  { id: "ISSUED", label: `Borrowed (${loanSummary?.activeIssued ?? 0})` },
-                  { id: "OVERDUE", label: `Overdue (${loanSummary?.overdue ?? 0})` },
+                  {
+                    id: "REQUESTED",
+                    label: `Requests (${loanSummary?.pendingRequests ?? 0})`,
+                  },
+                  {
+                    id: "ISSUED",
+                    label: `Borrowed (${loanSummary?.activeIssued ?? 0})`,
+                  },
+                  {
+                    id: "OVERDUE",
+                    label: `Overdue (${loanSummary?.overdue ?? 0})`,
+                  },
                 ] as const
               ).map((pill) => (
                 <button
@@ -515,7 +616,7 @@ export function ManageLibraryWorkspace() {
                   type="button"
                   onClick={() => setLoanStatusFilter(pill.id)}
                   className={cn(
-                    "cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                    "min-h-9 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
                     loanStatusFilter === pill.id
                       ? "bg-card text-slate-900 shadow-xs dark:text-slate-100"
                       : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
@@ -533,6 +634,11 @@ export function ManageLibraryWorkspace() {
                 <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />
               ))}
             </div>
+          ) : manageLoansQuery.isError ? (
+            <ManageErrorBanner
+              message="Could not load borrow and return requests."
+              onRetry={() => void manageLoansQuery.refetch()}
+            />
           ) : loans.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-14 text-center dark:border-border dark:bg-card/70">
               <BookOpenCheck className="mx-auto size-10 text-slate-400" />
@@ -549,7 +655,7 @@ export function ManageLibraryWorkspace() {
                 <div
                   key={loan.id}
                   className={cn(
-                    "flex flex-col gap-4 rounded-2xl border bg-white/95 p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between dark:bg-card/95",
+                    "flex flex-col gap-3.5 rounded-2xl border bg-white/95 p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between dark:bg-card/95",
                     loan.isOverdue
                       ? "border-rose-300 dark:border-rose-800"
                       : loan.status === "REQUESTED"
@@ -566,28 +672,25 @@ export function ManageLibraryWorkspace() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[11px] font-semibold text-slate-500">
-                          {loan.loanNo}
+                          {loan.loanNo} · {loan.book.bookCode}
                         </span>
                         <LoanStatusBadge loan={loan} />
                         {loan.isDueTomorrow && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
-                            <Bell className="size-2.5" />
+                            <Bell className="size-2.5 shrink-0" />
                             Due Tomorrow
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 truncate font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {loan.book.title}{" "}
-                        <span className="font-mono text-xs font-normal text-slate-500">
-                          ({loan.book.bookCode})
-                        </span>
+                      <p className="mt-1 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {loan.book.title}
                       </p>
                       <p className="mt-0.5 break-words font-sans text-xs text-slate-600 dark:text-slate-300">
                         <strong>{loan.employeeName}</strong>
                         {loan.employeeNo ? ` · Emp ${loan.employeeNo}` : ""}
                         {loan.departmentName ? ` · ${loan.departmentName}` : ""}
                       </p>
-                      <p className="mt-1 font-sans text-[11px] text-slate-500">
+                      <p className="mt-1 break-words font-sans text-[11px] text-slate-500">
                         {loan.status === "REQUESTED" ? (
                           <>
                             Requested {formatLibraryDate(loan.requestedAt)} · Stock:{" "}
@@ -613,38 +716,36 @@ export function ManageLibraryWorkspace() {
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {loan.status === "REQUESTED" ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setRejectTarget(loan)}
-                          className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-rose-700 hover:border-rose-300 hover:bg-rose-50 dark:text-rose-300"
-                        >
-                          <XCircle className="size-3.5" />
-                          Decline
-                        </button>
-                        <button
-                          type="button"
-                          disabled={loan.book.availableQty <= 0}
-                          onClick={() => setHandoverTarget(loan)}
-                          className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-4 text-xs font-semibold disabled:opacity-50"
-                        >
-                          <BookOpenCheck className="size-3.5" />
-                          Handover Book
-                        </button>
-                      </>
-                    ) : loan.status === "ISSUED" ? (
+                  {loan.status === "REQUESTED" ? (
+                    <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
                       <button
                         type="button"
-                        onClick={() => setReturnTarget(loan)}
-                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                        onClick={() => setRejectTarget(loan)}
+                        className="btn-outline inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium text-rose-700 hover:border-rose-300 hover:bg-rose-50 dark:text-rose-300"
                       >
-                        <CheckCircle2 className="size-3.5" />
-                        Return Complete
+                        <XCircle className="size-3.5" />
+                        Decline
                       </button>
-                    ) : null}
-                  </div>
+                      <button
+                        type="button"
+                        disabled={loan.book.availableQty <= 0}
+                        onClick={() => setHandoverTarget(loan)}
+                        className="btn-primary inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold disabled:opacity-50"
+                      >
+                        <BookOpenCheck className="size-3.5" />
+                        Handover
+                      </button>
+                    </div>
+                  ) : loan.status === "ISSUED" ? (
+                    <button
+                      type="button"
+                      onClick={() => setReturnTarget(loan)}
+                      className="inline-flex h-9 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 sm:w-auto"
+                    >
+                      <CheckCircle2 className="size-3.5" />
+                      Return Complete
+                    </button>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -655,20 +756,20 @@ export function ManageLibraryWorkspace() {
       {/* ────────────────── TAB 3: RECORDS & EXCEL EXPORT ────────────────── */}
       {tab === "records" && (
         <section className="space-y-4">
-          <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-border dark:bg-card/90">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-3.5 shadow-sm sm:p-4 dark:border-border dark:bg-card/90">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
                 <Filter className="size-3.5 text-steel dark:text-primary" />
                 Filter Borrow &amp; Return Transactions
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 {hasRecordFilters && (
                   <button
                     type="button"
                     onClick={resetRecordFilters}
-                    className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
+                    className="btn-outline inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-3 text-xs font-medium sm:flex-none"
                   >
-                    <RotateCcw className="size-3" />
+                    <RotateCcw className="size-3.5" />
                     Reset
                   </button>
                 )}
@@ -676,7 +777,7 @@ export function ManageLibraryWorkspace() {
                   type="button"
                   disabled={exporting || recordsQuery.isLoading || records.length === 0}
                   onClick={() => void handleDownloadExcel()}
-                  className="btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold disabled:opacity-50"
+                  className="btn-primary inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold disabled:opacity-50 sm:flex-none"
                 >
                   {exporting ? (
                     <Loader2 className="size-3.5 animate-spin" />
@@ -698,7 +799,7 @@ export function ManageLibraryWorkspace() {
                     setSingleDate("");
                   }}
                   className={cn(
-                    "h-7 flex-1 cursor-pointer rounded-md text-xs font-medium",
+                    "h-9 flex-1 cursor-pointer rounded-md text-xs font-medium sm:h-7",
                     dateMode === "range"
                       ? "bg-card text-slate-900 shadow-xs dark:text-slate-100"
                       : "text-slate-500",
@@ -714,7 +815,7 @@ export function ManageLibraryWorkspace() {
                     setToDate("");
                   }}
                   className={cn(
-                    "h-7 flex-1 cursor-pointer rounded-md text-xs font-medium",
+                    "h-9 flex-1 cursor-pointer rounded-md text-xs font-medium sm:h-7",
                     dateMode === "single"
                       ? "bg-card text-slate-900 shadow-xs dark:text-slate-100"
                       : "text-slate-500",
@@ -730,24 +831,32 @@ export function ManageLibraryWorkspace() {
                   value={singleDate}
                   onChange={(e) => setSingleDate(e.target.value)}
                   aria-label="Specific date"
-                  className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  className="h-9 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
                 />
               ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(e) => setFromDate(e.target.value)}
-                    aria-label="From date"
-                    className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
-                  />
-                  <input
-                    type="date"
-                    value={toDate}
-                    onChange={(e) => setToDate(e.target.value)}
-                    aria-label="To date"
-                    className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
-                  />
+                <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+                  <label className="min-w-0">
+                    <span className="sr-only">From date</span>
+                    <input
+                      type="date"
+                      value={fromDate}
+                      max={toDate || undefined}
+                      onChange={(e) => setFromDate(e.target.value)}
+                      aria-label="From date"
+                      className="h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
+                    />
+                  </label>
+                  <label className="min-w-0">
+                    <span className="sr-only">To date</span>
+                    <input
+                      type="date"
+                      value={toDate}
+                      min={fromDate || undefined}
+                      onChange={(e) => setToDate(e.target.value)}
+                      aria-label="To date"
+                      className="h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
+                    />
+                  </label>
                 </div>
               )}
 
@@ -755,7 +864,7 @@ export function ManageLibraryWorkspace() {
                 value={deptId}
                 onChange={(e) => setDeptId(e.target.value)}
                 aria-label="Filter by department"
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               >
                 <option value="ALL">All Departments</option>
                 {departments.map((d) => (
@@ -770,14 +879,14 @@ export function ManageLibraryWorkspace() {
                 value={empNo}
                 onChange={(e) => setEmpNo(e.target.value)}
                 placeholder="Employee No (e.g. 147)"
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-9 w-full rounded-lg border border-input bg-card px-3 font-mono text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               />
 
               <select
                 value={recordStatus}
                 onChange={(e) => setRecordStatus(e.target.value)}
                 aria-label="Filter by status"
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="REQUESTED">Requested</option>
@@ -795,35 +904,52 @@ export function ManageLibraryWorkspace() {
                   value={recordSearch}
                   onChange={(e) => setRecordSearch(e.target.value)}
                   placeholder="Search loan no, employee name, book title, author, book code…"
-                  className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-8 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  className="h-9 w-full rounded-lg border border-input bg-card pr-8 pl-8 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
                 />
+                {recordsQuery.isFetching && !recordsQuery.isLoading && (
+                  <Loader2 className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 animate-spin text-slate-400" />
+                )}
               </div>
             </div>
 
             {recordSummary && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-[11px] dark:border-border/60">
-                <span className="font-semibold text-slate-700 dark:text-slate-200">
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 text-[11px] dark:border-border/60">
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700 dark:bg-muted dark:text-slate-200">
                   Total: {recordSummary.total}
                 </span>
-                <span className="text-slate-300">|</span>
-                <span className="text-indigo-600 dark:text-indigo-300">
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
                   Requested: {recordSummary.requested}
                 </span>
-                <span className="text-blue-600 dark:text-blue-300">
+                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
                   Issued: {recordSummary.issued}
                 </span>
-                <span className="text-rose-600 dark:text-rose-300">
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
                   Overdue: {recordSummary.overdue}
                 </span>
-                <span className="text-emerald-600 dark:text-emerald-300">
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                   Returned: {recordSummary.returned}
                 </span>
+                {recordSummary.rejected > 0 && (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                    Declined: {recordSummary.rejected}
+                  </span>
+                )}
+                {recordSummary.cancelled > 0 && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-muted dark:text-slate-400">
+                    Cancelled: {recordSummary.cancelled}
+                  </span>
+                )}
               </div>
             )}
           </div>
 
           {recordsQuery.isLoading ? (
             <div className="h-48 animate-pulse rounded-2xl bg-muted" />
+          ) : recordsQuery.isError ? (
+            <ManageErrorBanner
+              message="Could not load library transaction records."
+              onRetry={() => void recordsQuery.refetch()}
+            />
           ) : records.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-12 text-center dark:border-border dark:bg-card/70">
               <p className="font-sans text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -832,10 +958,10 @@ export function ManageLibraryWorkspace() {
             </div>
           ) : (
             <>
-              {/* Desktop table */}
-              <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-sm md:block dark:border-border dark:bg-card/95">
+              {/* Desktop table (lg+ so tablet 768px uses clean stacked cards without forced scroll) */}
+              <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-sm lg:block dark:border-border dark:bg-card/95">
                 <div className="overflow-x-auto">
-                  <table className="min-w-[920px] w-full text-left text-xs">
+                  <table className="min-w-[880px] w-full text-left text-xs">
                     <thead className="border-b border-slate-200/80 bg-slate-50/90 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-border dark:bg-muted/40">
                       <tr>
                         <th className="px-3.5 py-2.5">Loan No</th>
@@ -851,11 +977,11 @@ export function ManageLibraryWorkspace() {
                     <tbody className="divide-y divide-slate-100 dark:divide-border/70">
                       {records.map((item) => (
                         <tr key={item.id} className="hover:bg-muted/35">
-                          <td className="px-3.5 py-2.5 font-mono font-medium text-slate-600 dark:text-slate-300">
+                          <td className="whitespace-nowrap px-3.5 py-2.5 font-mono font-medium text-slate-600 dark:text-slate-300">
                             {item.loanNo}
                           </td>
-                          <td className="px-3.5 py-2.5">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          <td className="max-w-[200px] px-3.5 py-2.5">
+                            <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                               {item.employeeName}
                             </p>
                             {item.employeeNo && (
@@ -864,27 +990,27 @@ export function ManageLibraryWorkspace() {
                               </p>
                             )}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-300">
+                          <td className="max-w-[160px] truncate px-3.5 py-2.5 text-slate-600 dark:text-slate-300">
                             {item.departmentName ?? "—"}
                           </td>
-                          <td className="px-3.5 py-2.5">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          <td className="max-w-[240px] px-3.5 py-2.5">
+                            <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                               {item.book.title}
                             </p>
-                            <p className="font-mono text-[10px] text-slate-500">
+                            <p className="truncate font-mono text-[10px] text-slate-500">
                               {item.book.bookCode} · {item.book.author}
                             </p>
                           </td>
-                          <td className="px-3.5 py-2.5">
+                          <td className="whitespace-nowrap px-3.5 py-2.5">
                             <LoanStatusBadge loan={item} />
                           </td>
-                          <td className="px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300">
+                          <td className="whitespace-nowrap px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300">
                             {formatLibraryDate(item.handoverDate)}
                           </td>
-                          <td className="px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300">
+                          <td className="whitespace-nowrap px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300">
                             {formatLibraryDate(item.dueDate)}
                           </td>
-                          <td className="px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300">
+                          <td className="whitespace-nowrap px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300">
                             {formatLibraryDate(item.returnedDate)}
                           </td>
                         </tr>
@@ -894,8 +1020,8 @@ export function ManageLibraryWorkspace() {
                 </div>
               </div>
 
-              {/* Mobile cards */}
-              <div className="space-y-2.5 md:hidden">
+              {/* Mobile & Tablet cards */}
+              <div className="space-y-2.5 lg:hidden">
                 {records.map((item) => (
                   <div
                     key={item.id}
@@ -906,7 +1032,7 @@ export function ManageLibraryWorkspace() {
                         <p className="font-mono text-[11px] text-slate-500">
                           {item.loanNo} · {item.book.bookCode}
                         </p>
-                        <p className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                        <p className="mt-0.5 line-clamp-2 break-words text-sm font-bold text-slate-900 dark:text-slate-100">
                           {item.book.title}
                         </p>
                         <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-300">
@@ -944,6 +1070,11 @@ export function ManageLibraryWorkspace() {
         }}
       />
 
+      <DeleteBookDialog
+        book={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+      />
+
       <HandoverDialog
         loan={handoverTarget}
         onClose={() => setHandoverTarget(null)}
@@ -963,6 +1094,113 @@ export function ManageLibraryWorkspace() {
 }
 
 /* ─────────────────────────── Action Modals ─────────────────────────── */
+
+function DeleteBookDialog({
+  book,
+  onClose,
+}: {
+  book: LibraryBook | null;
+  onClose: () => void;
+}) {
+  return (
+    <ModalPortal>
+      <AnimatePresence>
+        {book && <DeleteBookDialogInner key={book.id} book={book} onClose={onClose} />}
+      </AnimatePresence>
+    </ModalPortal>
+  );
+}
+
+function DeleteBookDialogInner({
+  book,
+  onClose,
+}: {
+  book: LibraryBook;
+  onClose: () => void;
+}) {
+  useModalEffects(onClose);
+  const deleteBook = useDeleteLibraryBook();
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        initial={{ scale: 0.98, y: 24, opacity: 0 }}
+        animate={{ scale: 1, y: 0, opacity: 1 }}
+        exit={{ scale: 0.98, y: 16, opacity: 0 }}
+        className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl"
+      >
+        <MobileSheetHandle />
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+              Remove or Archive Book?
+            </h2>
+            <p className="mt-0.5 truncate text-xs text-slate-500">
+              {book.bookCode} · {book.title}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
+            aria-label="Close"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 text-xs leading-relaxed text-slate-600 sm:p-5 dark:text-slate-300">
+          <p>
+            Are you sure you want to remove{" "}
+            <strong className="text-slate-900 dark:text-slate-100">
+              {book.title}
+            </strong>
+            ?
+          </p>
+          <p className="mt-2 text-slate-500">
+            Books with past borrow/return records will be{" "}
+            <strong>archived</strong> (hidden from employees while preserving transaction history, and restorable anytime). Books with no history will be permanently deleted.
+          </p>
+        </div>
+
+        <div className={cn(modalSheetFooterClass, "bg-muted/40")}>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-outline px-4 text-xs font-medium"
+          >
+            Cancel
+          </button>
+          <WriteButton
+            type="button"
+            pending={deleteBook.isPending}
+            onClick={async () => {
+              try {
+                await deleteBook.mutateAsync(book.id);
+                onClose();
+              } catch {
+                // toast handled
+              }
+            }}
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 sm:w-auto"
+          >
+            <Trash2 className="size-3.5" />
+            Remove / Archive
+          </WriteButton>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
 
 function HandoverDialog({
   loan,
@@ -987,6 +1225,7 @@ function HandoverDialogInner({
   loan: LibraryLoan;
   onClose: () => void;
 }) {
+  useModalEffects(onClose);
   const today = colomboDateKey();
   const [handoverDate, setHandoverDate] = useState(today);
   const [durationDays, setDurationDays] = useState("14");
@@ -1005,7 +1244,7 @@ function HandoverDialogInner({
   const handleDurationChange = (nextDuration: string) => {
     setDurationDays(nextDuration);
     const d = Number(nextDuration);
-    if (handoverDate && Number.isInteger(d) && d > 0) {
+    if (handoverDate && Number.isInteger(d) && d > 0 && d <= 365) {
       setDueDate(addDateKey(handoverDate, d));
     }
   };
@@ -1014,7 +1253,7 @@ function HandoverDialogInner({
     setDueDate(nextDue);
     if (handoverDate && nextDue) {
       const days = diffDays(handoverDate, nextDue);
-      if (days > 0) setDurationDays(String(days));
+      setDurationDays(days > 0 ? String(days) : "");
     }
   };
 
@@ -1024,8 +1263,8 @@ function HandoverDialogInner({
       return;
     }
     const days = diffDays(handoverDate, dueDate);
-    if (days < 1) {
-      toast.error("Return due date must be at least 1 day after handover date");
+    if (days < 1 || days > 365) {
+      toast.error("Return due date must be 1 to 365 days after handover date");
       return;
     }
     try {
@@ -1074,7 +1313,7 @@ function HandoverDialogInner({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
+            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
             aria-label="Close"
           >
             <X className="size-4" />
@@ -1097,7 +1336,7 @@ function HandoverDialogInner({
                 type="date"
                 value={handoverDate}
                 onChange={(e) => handleHandoverDateChange(e.target.value)}
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-10 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:text-xs"
               />
             </label>
             <label className="block space-y-1">
@@ -1108,7 +1347,7 @@ function HandoverDialogInner({
                 max={365}
                 value={durationDays}
                 onChange={(e) => handleDurationChange(e.target.value)}
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-10 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:text-xs"
               />
             </label>
           </div>
@@ -1118,8 +1357,9 @@ function HandoverDialogInner({
             <input
               type="date"
               value={dueDate}
+              min={handoverDate ? addDateKey(handoverDate, 1) : undefined}
               onChange={(e) => handleDueDateChange(e.target.value)}
-              className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+              className="h-10 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:text-xs"
             />
             <p className="text-[11px] text-slate-500">
               The employee will automatically receive a Bell reminder notification one day before{" "}
@@ -1134,20 +1374,24 @@ function HandoverDialogInner({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Good condition, handed over at library counter"
-              className="w-full rounded-lg border border-input bg-card p-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+              className="w-full rounded-lg border border-input bg-card p-2.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
             />
           </label>
         </div>
 
-        <div className="flex shrink-0 flex-col gap-2 border-t bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
-          <button type="button" onClick={onClose} className="btn-outline px-4 text-xs font-medium">
+        <div className={cn(modalSheetFooterClass, "bg-muted/40")}>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-outline px-4 text-xs font-medium"
+          >
             Cancel
           </button>
           <WriteButton
             type="button"
             pending={handover.isPending}
             onClick={() => void submit()}
-            className="btn-primary px-4 text-xs font-semibold"
+            className="btn-primary w-full px-4 text-xs font-semibold sm:w-auto"
           >
             Confirm Handover
           </WriteButton>
@@ -1180,6 +1424,7 @@ function ReturnDialogInner({
   loan: LibraryLoan;
   onClose: () => void;
 }) {
+  useModalEffects(onClose);
   const [returnedDate, setReturnedDate] = useState(colomboDateKey());
   const [condition, setCondition] = useState<"GOOD" | "FAIR" | "DAMAGED">("GOOD");
   const [notes, setNotes] = useState("");
@@ -1231,7 +1476,7 @@ function ReturnDialogInner({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
+            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
             aria-label="Close"
           >
             <X className="size-4" />
@@ -1256,8 +1501,9 @@ function ReturnDialogInner({
               <input
                 type="date"
                 value={returnedDate}
+                min={loan.handoverDate || undefined}
                 onChange={(e) => setReturnedDate(e.target.value)}
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-10 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:text-xs"
               />
             </label>
             <label className="block space-y-1">
@@ -1267,7 +1513,7 @@ function ReturnDialogInner({
                 onChange={(e) =>
                   setCondition(e.target.value as "GOOD" | "FAIR" | "DAMAGED")
                 }
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                className="h-10 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:text-xs"
               >
                 <option value="GOOD">Good</option>
                 <option value="FAIR">Fair</option>
@@ -1283,20 +1529,24 @@ function ReturnDialogInner({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional note on book return…"
-              className="w-full rounded-lg border border-input bg-card p-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+              className="w-full rounded-lg border border-input bg-card p-2.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
             />
           </label>
         </div>
 
-        <div className="flex shrink-0 flex-col gap-2 border-t bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
-          <button type="button" onClick={onClose} className="btn-outline px-4 text-xs font-medium">
+        <div className={cn(modalSheetFooterClass, "bg-muted/40")}>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-outline px-4 text-xs font-medium"
+          >
             Cancel
           </button>
           <WriteButton
             type="button"
             pending={completeReturn.isPending}
             onClick={() => void submit()}
-            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 sm:w-auto"
           >
             <CheckCircle2 className="size-3.5" />
             Return Complete
@@ -1314,101 +1564,131 @@ function RejectDialog({
   loan: LibraryLoan | null;
   onClose: () => void;
 }) {
-  const [reason, setReason] = useState("");
-  const reject = useRejectLibraryLoan();
-
-  const handleClose = () => {
-    setReason("");
-    onClose();
-  };
-
   return (
     <ModalPortal>
       <AnimatePresence>
-        {loan && (
-          <motion.div
-            className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={handleClose}
-          >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
-              initial={{ scale: 0.98, y: 24, opacity: 0 }}
-              animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.98, y: 16, opacity: 0 }}
-              className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl"
-            >
-              <MobileSheetHandle />
-              <div className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-5 sm:py-4">
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Decline Book Request
-                  </h2>
-                  <p className="mt-0.5 truncate text-xs text-slate-500">
-                    {loan.book.title} · {loan.employeeName}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
-                  aria-label="Close"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-              <div className="p-4 sm:p-5">
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium">Reason (optional)</span>
-                  <textarea
-                    rows={3}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="e.g. Copy reserved for reference section"
-                    className="w-full rounded-lg border border-input bg-card p-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
-                  />
-                </label>
-              </div>
-              <div className="flex shrink-0 flex-col gap-2 border-t bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-5 sm:pb-3 [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="btn-outline px-4 text-xs font-medium"
-                >
-                  Cancel
-                </button>
-                <WriteButton
-                  type="button"
-                  pending={reject.isPending}
-                  onClick={async () => {
-                    try {
-                      await reject.mutateAsync({
-                        loanId: loan.id,
-                        reason: reason.trim() || undefined,
-                      });
-                      handleClose();
-                    } catch {
-                      // toast handled
-                    }
-                  }}
-                  className="inline-flex cursor-pointer items-center justify-center rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
-                >
-                  Decline Request
-                </WriteButton>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
+        {loan && <RejectDialogInner key={loan.id} loan={loan} onClose={onClose} />}
       </AnimatePresence>
     </ModalPortal>
   );
 }
 
+function RejectDialogInner({
+  loan,
+  onClose,
+}: {
+  loan: LibraryLoan;
+  onClose: () => void;
+}) {
+  useModalEffects(onClose);
+  const [reason, setReason] = useState("");
+  const reject = useRejectLibraryLoan();
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-[100] grid items-end justify-items-center bg-navy/50 p-0 backdrop-blur-sm sm:place-items-center sm:p-4 dark:bg-black/70"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        initial={{ scale: 0.98, y: 24, opacity: 0 }}
+        animate={{ scale: 1, y: 0, opacity: 1 }}
+        exit={{ scale: 0.98, y: 16, opacity: 0 }}
+        className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl"
+      >
+        <MobileSheetHandle />
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+              Decline Book Request
+            </h2>
+            <p className="mt-0.5 truncate text-xs text-slate-500">
+              {loan.book.title} · {loan.employeeName}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
+            aria-label="Close"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+          <label className="block space-y-1">
+            <span className="text-xs font-medium">Reason (optional)</span>
+            <textarea
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Copy reserved for reference section"
+              className="w-full rounded-lg border border-input bg-card p-2.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
+            />
+          </label>
+        </div>
+        <div className={cn(modalSheetFooterClass, "bg-muted/40")}>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-outline px-4 text-xs font-medium"
+          >
+            Cancel
+          </button>
+          <WriteButton
+            type="button"
+            pending={reject.isPending}
+            onClick={async () => {
+              try {
+                await reject.mutateAsync({
+                  loanId: loan.id,
+                  reason: reason.trim() || undefined,
+                });
+                onClose();
+              } catch {
+                // toast handled
+              }
+            }}
+            className="inline-flex w-full cursor-pointer items-center justify-center rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 sm:w-auto"
+          >
+            Decline Request
+          </WriteButton>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 /* ─────────────────────────── Shared Badges / Cards ─────────────────────────── */
+
+function ManageErrorBanner({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 px-5 py-8 text-center dark:border-rose-900 dark:bg-rose-950/35">
+      <p className="font-sans text-sm font-medium text-rose-700 dark:text-rose-300">
+        {message}
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+      >
+        <RotateCcw className="size-3.5" />
+        Retry
+      </button>
+    </div>
+  );
+}
 
 function LoanStatusBadge({ loan }: { loan: LibraryLoan }) {
   const styles: Record<string, { label: string; cls: string }> = {
@@ -1463,20 +1743,25 @@ function ManageKpi({
   return (
     <div
       className={cn(
-        "flex items-center gap-3 rounded-2xl border bg-white/90 p-3.5 shadow-sm dark:bg-card/90",
+        "flex flex-col items-start gap-2 rounded-2xl border bg-white/90 p-3 shadow-sm sm:flex-row sm:items-center sm:gap-3 sm:p-3.5 dark:bg-card/90",
         highlight
           ? "border-amber-300 dark:border-amber-700"
           : "border-slate-200/80 dark:border-border",
       )}
     >
-      <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", tone)}>
+      <span
+        className={cn(
+          "grid size-8 shrink-0 place-items-center rounded-xl sm:size-10",
+          tone,
+        )}
+      >
         <Icon className="size-4" />
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-sans text-[11px] font-medium text-slate-500 uppercase">
+      <div className="w-full min-w-0 flex-1">
+        <p className="truncate font-sans text-[10px] font-semibold text-slate-500 uppercase sm:text-[11px]">
           {label}
         </p>
-        <p className="font-sans text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+        <p className="font-sans text-lg font-bold tabular-nums text-slate-900 sm:text-xl dark:text-slate-100">
           {value}
         </p>
         <p className="truncate font-sans text-[11px] text-slate-400">{sub}</p>

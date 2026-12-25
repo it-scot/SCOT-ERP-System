@@ -5,16 +5,20 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Query,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   InternalAccessGuard,
+  PublicRoute,
   type RequestWithActor,
 } from '../common/guards/internal-access.guard';
 import {
@@ -28,6 +32,8 @@ import {
   UpdateBookDto,
 } from './dto/library.dto';
 import { LibraryService } from './library.service';
+
+const ALLOWED_COVER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 @Controller('library')
 @UseGuards(InternalAccessGuard)
@@ -43,6 +49,43 @@ export class LibraryController {
   @Get('books')
   listBooks(@Req() req: RequestWithActor, @Query() query: FindBooksQueryDto) {
     return this.library.listBooks(this.actorId(req), query);
+  }
+
+  /**
+   * Cacheable binary book cover endpoint. Uses `@PublicRoute()` because browser
+   * `<img>` elements cannot attach custom auth headers; covers are non-PII and
+   * keyed by 128-bit UUID book IDs + content-addressed SHA-256 ETag.
+   */
+  @Get('books/:id/cover')
+  @PublicRoute()
+  async getBookCover(
+    @Param('id') id: string,
+    @Query('v') version: string | undefined,
+    @Req() req: RequestWithActor,
+    @Res() res: Response,
+  ) {
+    const cover = await this.library.getBookCover(id);
+    if (!cover || !ALLOWED_COVER_MIMES.has(cover.mime)) {
+      throw new NotFoundException('Book cover not found');
+    }
+
+    const etag = `"${cover.etag}"`;
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (ifNoneMatch === etag) {
+      res.status(HttpStatus.NOT_MODIFIED).end();
+      return;
+    }
+
+    res.setHeader('Content-Type', cover.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('ETag', etag);
+    res.setHeader(
+      'Cache-Control',
+      version && version === cover.etag
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600',
+    );
+    res.send(cover.bytes);
   }
 
   @Post('books')

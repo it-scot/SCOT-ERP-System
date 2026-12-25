@@ -1,5 +1,6 @@
 import {
   addDaysIso,
+  assertValidIsoDate,
   diffDaysIso,
   isLibrarianEmployee,
   normalizeEmployeeNo,
@@ -20,6 +21,14 @@ describe('library.service helpers', () => {
     expect(normalizeEmployeeNo('00147')).toBe('147');
     expect(normalizeEmployeeNo('SO-102')).toBe('SO-102');
     expect(normalizeEmployeeNo('')).toBe('');
+  });
+
+  it('validates real calendar ISO dates and rejects overflow dates', () => {
+    expect(assertValidIsoDate('2026-12-25')).toBe('2026-12-25');
+    expect(assertValidIsoDate('2028-02-29')).toBe('2028-02-29');
+    expect(() => assertValidIsoDate('2026-02-30')).toThrow();
+    expect(() => assertValidIsoDate('2026-02-29')).toThrow();
+    expect(() => assertValidIsoDate('2026-13-01')).toThrow();
   });
 
   it('computes due dates and durations accurately', () => {

@@ -1,6 +1,8 @@
 "use client";
 
 import { BookOpen } from "lucide-react";
+import { useState } from "react";
+import { resolveLibraryCoverUrl } from "@/lib/library";
 import { cn } from "@/lib/utils";
 
 const COVER_GRADIENTS = [
@@ -20,6 +22,16 @@ function hashPick(seed: string) {
   return COVER_GRADIENTS[h % COVER_GRADIENTS.length]!;
 }
 
+export type BookCoverSize = "thumb" | "list" | "preview" | "card" | "detail";
+
+const SIZE_CLASSES: Record<BookCoverSize, string> = {
+  thumb: "h-16 w-12 rounded-lg",
+  list: "h-20 w-[3.75rem] rounded-lg",
+  preview: "h-24 w-[4.5rem] rounded-xl",
+  card: "h-44 w-full rounded-xl",
+  detail: "h-56 w-40 rounded-2xl sm:h-64 sm:w-44",
+};
+
 export function BookCover({
   title,
   author,
@@ -33,31 +45,30 @@ export function BookCover({
   author?: string | null;
   category?: string | null;
   coverImageUrl?: string | null;
-  size?: "thumb" | "card" | "detail";
+  size?: BookCoverSize;
   dull?: boolean;
   className?: string;
 }) {
-  const sizeClass =
-    size === "thumb"
-      ? "h-16 w-12 rounded-lg"
-      : size === "detail"
-        ? "h-56 w-40 rounded-2xl sm:h-64 sm:w-44"
-        : "h-44 w-full rounded-xl";
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const resolved = resolveLibraryCoverUrl(coverImageUrl);
+  const showImage = Boolean(resolved) && failedSrc !== resolved;
+  const compact = size === "thumb" || size === "list" || size === "preview";
 
-  if (coverImageUrl) {
+  if (showImage && resolved) {
     return (
       <div
         className={cn(
           "relative shrink-0 overflow-hidden border border-slate-200/80 bg-slate-100 dark:border-border dark:bg-muted",
-          sizeClass,
+          SIZE_CLASSES[size],
           dull && "grayscale-[55%] opacity-80",
           className,
         )}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={coverImageUrl}
+          src={resolved}
           alt={title}
+          onError={() => setFailedSrc(resolved)}
           className="size-full object-cover"
           loading="lazy"
         />
@@ -70,7 +81,7 @@ export function BookCover({
       className={cn(
         "relative flex shrink-0 flex-col justify-between overflow-hidden bg-gradient-to-br p-3 text-white shadow-inner",
         hashPick(title || category || "book"),
-        sizeClass,
+        SIZE_CLASSES[size],
         dull && "grayscale-[65%] opacity-75",
         className,
       )}
@@ -79,19 +90,19 @@ export function BookCover({
         aria-hidden
         className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-black/25"
       />
-      {size === "thumb" ? (
+      {compact ? (
         <div className="grid size-full place-items-center">
           <BookOpen className="size-5 text-[#f4b700]" />
         </div>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-1 pl-1">
-            <span className="truncate rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#f9d65c] uppercase">
+          <div className="flex items-center justify-between gap-2 pl-1">
+            <span className="max-w-[75%] truncate rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#f9d65c] uppercase">
               {category || "Library"}
             </span>
             <BookOpen className="size-3.5 shrink-0 text-white/70" />
           </div>
-          <div className="pl-1">
+          <div className="pb-6 pl-1">
             <p className="line-clamp-3 font-sans text-sm font-bold leading-snug text-white">
               {title}
             </p>

@@ -39,7 +39,7 @@ export class LibraryDbService implements OnModuleDestroy {
       try {
         this.pool = new Pool({
           ...pgPoolConfig(explicitUrl),
-          max: 8,
+          max: 5,
           connectionTimeoutMillis: 5_000,
           idleTimeoutMillis: 30_000,
           statement_timeout: 10_000,
@@ -67,7 +67,7 @@ export class LibraryDbService implements OnModuleDestroy {
     try {
       this.pool = new Pool({
         ...pgPoolConfigForDatabase(mainUrl, dbName),
-        max: 8,
+        max: 5,
         connectionTimeoutMillis: 5_000,
         idleTimeoutMillis: 30_000,
         statement_timeout: 10_000,

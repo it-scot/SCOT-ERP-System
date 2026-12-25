@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   cancelLibraryRequest,
@@ -20,15 +25,51 @@ import {
   type UpdateBookPayload,
 } from "@/lib/library";
 
+function normStr(val: string | undefined) {
+  const s = val?.trim();
+  return s && s !== "ALL" ? s : undefined;
+}
+
 export const libraryKeys = {
   all: ["library"] as const,
-  books: (params?: { search?: string; category?: string; includeArchived?: boolean }) =>
-    [...libraryKeys.all, "books", params ?? {}] as const,
+  booksRoot: () => [...libraryKeys.all, "books"] as const,
+  books: (params?: {
+    search?: string;
+    category?: string;
+    includeArchived?: boolean;
+  }) =>
+    [
+      ...libraryKeys.booksRoot(),
+      {
+        search: normStr(params?.search),
+        category: normStr(params?.category),
+        includeArchived: Boolean(params?.includeArchived),
+      },
+    ] as const,
   myBooks: () => [...libraryKeys.all, "my-books"] as const,
+  manageLoansRoot: () => [...libraryKeys.all, "manage-loans"] as const,
   manageLoans: (params?: { status?: string; search?: string }) =>
-    [...libraryKeys.all, "manage-loans", params ?? {}] as const,
+    [
+      ...libraryKeys.manageLoansRoot(),
+      {
+        status: normStr(params?.status),
+        search: normStr(params?.search),
+      },
+    ] as const,
+  recordsRoot: () => [...libraryKeys.all, "records"] as const,
   records: (params?: RecordsFilterParams) =>
-    [...libraryKeys.all, "records", params ?? {}] as const,
+    [
+      ...libraryKeys.recordsRoot(),
+      {
+        status: normStr(params?.status),
+        date: normStr(params?.date),
+        from: normStr(params?.from),
+        to: normStr(params?.to),
+        departmentId: normStr(params?.departmentId),
+        employeeNo: normStr(params?.employeeNo),
+        search: normStr(params?.search),
+      },
+    ] as const,
 };
 
 export function useLibraryBooks(
@@ -40,6 +81,7 @@ export function useLibraryBooks(
     queryFn: () => fetchLibraryBooks(params),
     enabled,
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -61,6 +103,7 @@ export function useManageLibraryLoans(
     queryFn: () => fetchManageLibraryLoans(params),
     enabled,
     staleTime: 15_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -70,6 +113,7 @@ export function useLibraryRecords(params?: RecordsFilterParams, enabled = true) 
     queryFn: () => fetchLibraryRecords(params),
     enabled,
     staleTime: 20_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -79,7 +123,7 @@ export function useCreateLibraryBook() {
     mutationFn: (payload: CreateBookPayload) => createLibraryBook(payload),
     onSuccess: (book) => {
       toast.success(`Added "${book.title}" (${book.bookCode}) to the library`);
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not add book");
@@ -94,7 +138,9 @@ export function useUpdateLibraryBook() {
       updateLibraryBook(id, payload),
     onSuccess: (book) => {
       toast.success(`Updated "${book.title}"`);
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.manageLoansRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.myBooks() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not update book");
@@ -108,7 +154,7 @@ export function useDeleteLibraryBook() {
     mutationFn: (id: string) => deleteLibraryBook(id),
     onSuccess: (res) => {
       toast.success(res.message);
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not remove book");
@@ -123,7 +169,9 @@ export function useRequestLibraryBook() {
       requestLibraryBook(payload),
     onSuccess: (loan) => {
       toast.success(`Book request sent to the Librarian (${loan.loanNo})`);
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.myBooks() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.manageLoansRoot() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not send book request");
@@ -137,7 +185,9 @@ export function useCancelLibraryRequest() {
     mutationFn: (loanId: string) => cancelLibraryRequest(loanId),
     onSuccess: () => {
       toast.success("Book request cancelled");
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.myBooks() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.manageLoansRoot() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not cancel request");
@@ -154,7 +204,10 @@ export function useHandoverLibraryLoan() {
       toast.success(
         `Handed over "${loan.book.title}" to ${loan.employeeName} (due ${loan.dueDate})`,
       );
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.manageLoansRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.recordsRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.myBooks() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not complete handover");
@@ -169,7 +222,10 @@ export function useReturnLibraryLoan() {
       returnLibraryLoan(loanId, payload),
     onSuccess: (loan) => {
       toast.success(`Marked "${loan.book.title}" returned complete`);
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.booksRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.manageLoansRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.recordsRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.myBooks() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not mark return complete");
@@ -184,7 +240,9 @@ export function useRejectLibraryLoan() {
       rejectLibraryLoan(loanId, reason),
     onSuccess: () => {
       toast.success("Book request declined");
-      void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.invalidateQueries({ queryKey: libraryKeys.manageLoansRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.recordsRoot() });
+      void qc.invalidateQueries({ queryKey: libraryKeys.myBooks() });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Could not decline request");

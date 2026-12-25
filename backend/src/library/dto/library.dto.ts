@@ -10,17 +10,24 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const BOOK_CODE_RE = /^[A-Za-z0-9._-]{1,40}$/;
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class FindBooksQueryDto {
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(120)
   search?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(80)
   category?: string;
@@ -37,68 +44,87 @@ export class FindBooksQueryDto {
 
 export class CreateBookDto {
   @IsOptional()
+  @Transform(trimString)
+  @ValidateIf((_, v) => v !== undefined && v !== '')
   @IsString()
-  @MaxLength(40)
+  @Matches(BOOK_CODE_RE, {
+    message: 'Book code may contain only letters, numbers, ., _, and -',
+  })
   bookCode?: string;
 
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Book title is required' })
   @MaxLength(200)
   title!: string;
 
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Author name is required' })
   @MaxLength(160)
   author!: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(40)
   isbn?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(80)
   category?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(120)
   publisher?: string;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) =>
+    value === null || value === '' || value === undefined
+      ? undefined
+      : Number(value),
+  )
+  @ValidateIf((_, v) => v !== undefined)
   @IsInt()
   @Min(1450)
   @Max(2100)
   publicationYear?: number;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(60)
   edition?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(60)
   language?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(80)
   shelfLocation?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(2000)
   description?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(6_000_000)
+  @MaxLength(4_000_000)
   coverImageUrl?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(200)
   coverFileName?: string;
@@ -112,70 +138,92 @@ export class CreateBookDto {
 
 export class UpdateBookDto {
   @IsOptional()
+  @Transform(trimString)
+  @ValidateIf((_, v) => v !== undefined && v !== '')
   @IsString()
-  @MaxLength(40)
+  @Matches(BOOK_CODE_RE, {
+    message: 'Book code may contain only letters, numbers, ., _, and -',
+  })
   bookCode?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Book title cannot be empty' })
   @MaxLength(200)
   title?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Author name cannot be empty' })
   @MaxLength(160)
   author?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(40)
   isbn?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(80)
   category?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(120)
   publisher?: string;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) =>
+    value === null || value === ''
+      ? null
+      : value === undefined
+        ? undefined
+        : Number(value),
+  )
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsInt()
   @Min(1450)
   @Max(2100)
   publicationYear?: number | null;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(60)
   edition?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(60)
   language?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(80)
   shelfLocation?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(2000)
   description?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
-  @MaxLength(6_000_000)
+  @MaxLength(4_000_000)
   coverImageUrl?: string | null;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(200)
   coverFileName?: string;
@@ -193,12 +241,14 @@ export class UpdateBookDto {
 }
 
 export class CreateLoanRequestDto {
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
   bookId!: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(500)
   notes?: string;
@@ -222,6 +272,7 @@ export class HandoverLoanDto {
   durationDays?: number;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(1000)
   notes?: string;
@@ -238,6 +289,7 @@ export class ReturnLoanDto {
   returnCondition?: 'GOOD' | 'FAIR' | 'DAMAGED';
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(1000)
   notes?: string;
@@ -245,6 +297,7 @@ export class ReturnLoanDto {
 
 export class RejectLoanDto {
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(500)
   reason?: string;
@@ -279,16 +332,19 @@ export class FindLoansQueryDto {
   to?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(64)
   departmentId?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(40)
   employeeNo?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(120)
   search?: string;

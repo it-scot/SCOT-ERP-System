@@ -1,8 +1,8 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ImagePlus, Trash2, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { ImagePlus, Loader2, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BookCover } from "@/components/erp/library/BookCover";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
@@ -12,13 +12,14 @@ import {
   useCreateLibraryBook,
   useUpdateLibraryBook,
 } from "@/hooks/use-library";
-import {
-  LIBRARY_CATEGORIES,
-  type LibraryBook,
-} from "@/lib/library";
+import { assertPhotoFile, PHOTO_ACCEPT } from "@/lib/files";
+import { LIBRARY_CATEGORIES, type LibraryBook } from "@/lib/library";
+import { modalSheetFooterClass } from "@/lib/modal-sheet";
+import { fileToCompressedDataUrl } from "@/lib/profile";
+import { cn } from "@/lib/utils";
 
 const inputClass =
-  "h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
+  "h-10 sm:h-9 w-full rounded-lg border border-input bg-card px-3 text-base sm:text-sm text-foreground outline-none focus:ring-2 focus:ring-ring";
 
 export function BookFormDialog({
   open,
@@ -74,6 +75,27 @@ function BookFormInner({
     book?.coverImageUrl ?? null,
   );
   const [coverFileName, setCoverFileName] = useState<string>("");
+  const [coverDirty, setCoverDirty] = useState(false);
+  const [compressing, setCompressing] = useState(false);
+
+  const categoryOptions: string[] =
+    book?.category &&
+    !(LIBRARY_CATEGORIES as readonly string[]).includes(book.category)
+      ? [book.category, ...LIBRARY_CATEGORIES]
+      : [...LIBRARY_CATEGORIES];
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
 
   const issuedQty = book ? Math.max(0, book.totalQty - book.availableQty) : 0;
   const parsedTotal = Number(totalQty);
@@ -82,26 +104,27 @@ function BookFormInner({
       ? parsedTotal - issuedQty
       : null;
 
-  const pending = createBook.isPending || updateBook.isPending;
+  const pending = createBook.isPending || updateBook.isPending || compressing;
 
-  const handleImagePick = (file: File | null) => {
+  const handleImagePick = async (file: File | null) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file (JPG, PNG, or WebP)");
-      return;
+    setCompressing(true);
+    try {
+      assertPhotoFile(file, 5);
+      const compressed = await fileToCompressedDataUrl(file, 480, 680, 0.78, {
+        background: "#ffffff",
+        outputType: "image/jpeg",
+      });
+      setCoverImageUrl(compressed);
+      setCoverFileName(file.name.replace(/\.[^.]+$/, "") + ".jpg");
+      setCoverDirty(true);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not process cover image",
+      );
+    } finally {
+      setCompressing(false);
     }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("Cover image must be 2 MB or smaller");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCoverImageUrl(reader.result);
-        setCoverFileName(file.name);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async () => {
@@ -147,8 +170,12 @@ function BookFormInner({
             language: language.trim() || "English",
             shelfLocation: shelfLocation.trim(),
             description: description.trim(),
-            coverImageUrl,
-            coverFileName: coverFileName || undefined,
+            ...(coverDirty
+              ? {
+                  coverImageUrl,
+                  coverFileName: coverFileName || undefined,
+                }
+              : {}),
             totalQty: qty,
           },
         });
@@ -211,7 +238,7 @@ function BookFormInner({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
+            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-muted"
             aria-label="Close"
           >
             <X className="size-4" />
@@ -220,37 +247,49 @@ function BookFormInner({
 
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
           {/* Cover Image Upload Row */}
-          <div className="mb-5 flex flex-col gap-4 rounded-xl border border-slate-200/80 bg-muted/30 p-3.5 sm:flex-row sm:items-center dark:border-border">
+          <div className="mb-5 flex flex-row items-center gap-3.5 rounded-xl border border-slate-200/80 bg-muted/30 p-3.5 dark:border-border">
             <BookCover
               title={title || "Book Cover"}
               author={author || "Author"}
               category={category}
               coverImageUrl={coverImageUrl}
-              size="thumb"
-              className="h-24 w-18 rounded-xl"
+              size="preview"
             />
             <div className="min-w-0 flex-1">
               <p className="font-sans text-xs font-semibold text-slate-800 dark:text-slate-100">
                 Book Cover Image
               </p>
               <p className="mt-0.5 font-sans text-[11px] text-slate-500">
-                JPG, PNG, or WebP up to 2 MB. Displayed in the employee Library catalog.
+                JPG, PNG, or WebP (auto-optimized for fast loading).
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept={PHOTO_ACCEPT}
                   className="hidden"
-                  onChange={(e) => handleImagePick(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0] ?? null;
+                    e.target.value = "";
+                    void handleImagePick(picked);
+                  }}
                 />
                 <button
                   type="button"
+                  disabled={compressing}
                   onClick={() => fileRef.current?.click()}
-                  className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+                  className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:opacity-60"
                 >
-                  <ImagePlus className="size-3.5" />
-                  {coverImageUrl ? "Change image" : "Upload cover"}
+                  {compressing ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="size-3.5" />
+                  )}
+                  {compressing
+                    ? "Optimizing…"
+                    : coverImageUrl
+                      ? "Change image"
+                      : "Upload cover"}
                 </button>
                 {coverImageUrl && (
                   <button
@@ -258,8 +297,9 @@ function BookFormInner({
                     onClick={() => {
                       setCoverImageUrl(null);
                       setCoverFileName("");
+                      setCoverDirty(true);
                     }}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
                   >
                     <Trash2 className="size-3.5" />
                     Remove
@@ -301,7 +341,7 @@ function BookFormInner({
                 onChange={(e) => setCategory(e.target.value)}
                 className={inputClass}
               >
-                {LIBRARY_CATEGORIES.map((c) => (
+                {categoryOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -418,13 +458,13 @@ function BookFormInner({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Brief overview of what this book covers and who will find it helpful…"
-                className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-lg border border-input bg-card p-3 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
               />
             </label>
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200/80 bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-6 sm:pb-3 dark:border-border [&>*]:h-11 [&>*]:w-full [&>*]:rounded-xl sm:[&>*]:h-9 sm:[&>*]:w-auto sm:[&>*]:rounded-lg">
+        <div className={cn(modalSheetFooterClass, "bg-muted/40")}>
           <button
             type="button"
             onClick={onClose}
@@ -436,7 +476,7 @@ function BookFormInner({
             type="button"
             pending={pending}
             onClick={() => void handleSubmit()}
-            className="btn-primary px-5 text-sm font-semibold"
+            className="btn-primary w-full px-5 text-sm font-semibold sm:w-auto"
           >
             {isEdit ? "Save Changes" : "Add Book"}
           </WriteButton>

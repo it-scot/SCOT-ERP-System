@@ -79,7 +79,7 @@ export async function downloadLibraryRecordsExcel(
   sheet.mergeCells("A3:Q3");
   const countCell = sheet.getCell("A3");
   const s = payload.summary;
-  countCell.value = `Total: ${s.total}   |   Requested: ${s.requested}   |   Issued: ${s.issued}   |   Overdue: ${s.overdue}   |   Returned: ${s.returned}   |   Declined: ${s.rejected}`;
+  countCell.value = `Total: ${s.total}   |   Requested: ${s.requested}   |   Issued: ${s.issued}   |   Overdue: ${s.overdue}   |   Returned: ${s.returned}   |   Declined: ${s.rejected}   |   Cancelled: ${s.cancelled}`;
   countCell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF071B3C" } };
   countCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF3C7" } };
   countCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
@@ -202,7 +202,7 @@ export async function downloadLibraryRecordsExcel(
 
   // Sheet 2: Department Summary
   const summarySheet = wb.addWorksheet("Summary");
-  summarySheet.mergeCells("A1:G1");
+  summarySheet.mergeCells("A1:H1");
   const sTitle = summarySheet.getCell("A1");
   sTitle.value = "SCOT LIBRARY — TRANSACTIONS BY DEPARTMENT";
   sTitle.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FFFFFFFF" } };
@@ -218,6 +218,7 @@ export async function downloadLibraryRecordsExcel(
     "Overdue",
     "Returned",
     "Declined",
+    "Cancelled",
     "Total",
   ];
   sHeader.height = 22;
@@ -229,7 +230,15 @@ export async function downloadLibraryRecordsExcel(
 
   const byDept = new Map<
     string,
-    { requested: number; issued: number; overdue: number; returned: number; rejected: number; total: number }
+    {
+      requested: number;
+      issued: number;
+      overdue: number;
+      returned: number;
+      rejected: number;
+      cancelled: number;
+      total: number;
+    }
   >();
   for (const item of payload.items) {
     const dept = item.departmentName || "Unassigned";
@@ -239,6 +248,7 @@ export async function downloadLibraryRecordsExcel(
       overdue: 0,
       returned: 0,
       rejected: 0,
+      cancelled: 0,
       total: 0,
     };
     bucket.total += 1;
@@ -247,6 +257,7 @@ export async function downloadLibraryRecordsExcel(
     else if (item.effectiveStatus === "ISSUED") bucket.issued += 1;
     else if (item.effectiveStatus === "RETURNED") bucket.returned += 1;
     else if (item.effectiveStatus === "REJECTED") bucket.rejected += 1;
+    else if (item.effectiveStatus === "CANCELLED") bucket.cancelled += 1;
     byDept.set(dept, bucket);
   }
 
@@ -260,16 +271,18 @@ export async function downloadLibraryRecordsExcel(
       counts.overdue,
       counts.returned,
       counts.rejected,
+      counts.cancelled,
       counts.total,
     ]);
     r.eachCell((cell, col) => {
-      cell.font = { name: "Calibri", size: 10, bold: col === 7 };
+      cell.font = { name: "Calibri", size: 10, bold: col === 8 };
       cell.alignment = { horizontal: col === 1 ? "left" : "center", vertical: "middle" };
       cell.border = { bottom: { style: "thin", color: { argb: "FFE2E8F0" } } };
     });
   }
   summarySheet.columns = [
     { width: 28 },
+    { width: 13 },
     { width: 13 },
     { width: 13 },
     { width: 13 },
@@ -289,5 +302,5 @@ export async function downloadLibraryRecordsExcel(
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

@@ -1,12 +1,14 @@
+import { createHash } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { EmploymentStatus, NotificationType } from '@prisma/client';
-import { assertUpload } from '../files/file-policy';
+import { assertUpload, decodeDataUrl } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -23,6 +25,8 @@ import {
 import { LibraryDbService } from './library-db.service';
 
 export const LIBRARIAN_EMPLOYEE_NO = '147';
+const CATEGORIES_CACHE_TTL_MS = 5 * 60_000;
+const LIBRARIAN_CACHE_TTL_MS = 60_000;
 
 export function normalizeEmployeeNo(value: string | null | undefined): string {
   const trimmed = (value ?? '').trim().toUpperCase();
@@ -48,6 +52,17 @@ export function colomboDateToday(): string {
   }).format(new Date());
 }
 
+export function assertValidIsoDate(value: string, label = 'date'): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new BadRequestException(`${label} must be YYYY-MM-DD`);
+  }
+  const dt = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== value) {
+    throw new BadRequestException(`${label} (${value}) is not a valid date`);
+  }
+  return value;
+}
+
 export function addDaysIso(isoDate: string, days: number): string {
   const dt = new Date(`${isoDate}T00:00:00.000Z`);
   dt.setUTCDate(dt.getUTCDate() + days);
@@ -60,7 +75,28 @@ export function diffDaysIso(fromIso: string, toIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-type BookRow = {
+function escapeLike(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
+}
+
+function isPgUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: string }).code === '23505'
+  );
+}
+
+function coverEndpointUrl(
+  bookId: string,
+  coverEtag: string | null | undefined,
+): string | null {
+  if (!coverEtag) return null;
+  return `/api/library/books/${bookId}/cover?v=${coverEtag}`;
+}
+
+type BookMetaRow = {
   id: string;
   book_code: string;
   title: string;
@@ -73,7 +109,7 @@ type BookRow = {
   language: string;
   shelf_location: string | null;
   description: string | null;
-  cover_image_url: string | null;
+  cover_etag: string | null;
   total_qty: number;
   available_qty: number;
   is_active: boolean;
@@ -91,7 +127,7 @@ type LoanJoinRow = {
   book_category: string;
   book_isbn: string | null;
   book_shelf_location: string | null;
-  book_cover_image_url: string | null;
+  book_cover_etag: string | null;
   book_available_qty: number;
   book_total_qty: number;
   user_id: string;
@@ -103,15 +139,15 @@ type LoanJoinRow = {
   status: string;
   request_notes: string | null;
   requested_at: Date | string;
-  handover_date: Date | string | null;
-  due_date: Date | string | null;
+  handover_date: string | null;
+  due_date: string | null;
   duration_days: number | null;
   issued_at: Date | string | null;
   issued_by_id: string | null;
   issued_by_name: string | null;
   handover_notes: string | null;
   reminder_sent_at: Date | string | null;
-  returned_date: Date | string | null;
+  returned_date: string | null;
   returned_at: Date | string | null;
   returned_by_id: string | null;
   returned_by_name: string | null;
@@ -120,17 +156,6 @@ type LoanJoinRow = {
   rejected_at: Date | string | null;
   rejection_reason: string | null;
 };
-
-function toDateOnly(value: Date | string | null | undefined): string | null {
-  if (!value) return null;
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime())
-      ? null
-      : value.toISOString().slice(0, 10);
-  }
-  const s = String(value).trim();
-  return s.length >= 10 ? s.slice(0, 10) : s || null;
-}
 
 function toIso(value: Date | string | null | undefined): string | null {
   if (!value) return null;
@@ -141,11 +166,74 @@ function toIso(value: Date | string | null | undefined): string | null {
   return s || null;
 }
 
-function mapBook(
-  row: BookRow,
-  myActiveLoanStatus?: string | null,
-  activeIssuedCount?: number,
-) {
+const BOOK_META_COLS = `
+  b.id,
+  b.book_code,
+  b.title,
+  b.author,
+  b.isbn,
+  b.category,
+  b.publisher,
+  b.publication_year,
+  b.edition,
+  b.language,
+  b.shelf_location,
+  b.description,
+  b.cover_etag,
+  b.total_qty,
+  b.available_qty,
+  b.is_active,
+  b.created_at,
+  b.updated_at
+`;
+
+const LOAN_WITH_COVER_COLS = `
+  l.id,
+  l.loan_no,
+  l.book_id,
+  b.book_code,
+  b.title AS book_title,
+  b.author AS book_author,
+  b.category AS book_category,
+  b.isbn AS book_isbn,
+  b.shelf_location AS book_shelf_location,
+  b.cover_etag AS book_cover_etag,
+  b.available_qty AS book_available_qty,
+  b.total_qty AS book_total_qty,
+  l.user_id,
+  l.employee_no,
+  l.employee_name,
+  l.employee_email,
+  l.department_id,
+  l.department_name,
+  l.status,
+  l.request_notes,
+  l.requested_at,
+  to_char(l.handover_date, 'YYYY-MM-DD') AS handover_date,
+  to_char(l.due_date, 'YYYY-MM-DD') AS due_date,
+  l.duration_days,
+  l.issued_at,
+  l.issued_by_id,
+  l.issued_by_name,
+  l.handover_notes,
+  l.reminder_sent_at,
+  to_char(l.returned_date, 'YYYY-MM-DD') AS returned_date,
+  l.returned_at,
+  l.returned_by_id,
+  l.returned_by_name,
+  l.return_condition,
+  l.return_notes,
+  l.rejected_at,
+  l.rejection_reason
+`;
+
+/** Records/export never render book cover thumbnails — omit cover columns completely. */
+const LOAN_RECORDS_COLS = LOAN_WITH_COVER_COLS.replace(
+  'b.cover_etag AS book_cover_etag,',
+  'NULL::text AS book_cover_etag,',
+);
+
+function mapBook(row: BookMetaRow, myActiveLoanStatus?: string | null) {
   return {
     id: row.id,
     bookCode: row.book_code,
@@ -159,12 +247,10 @@ function mapBook(
     language: row.language,
     shelfLocation: row.shelf_location,
     description: row.description,
-    coverImageUrl: row.cover_image_url,
+    coverImageUrl: coverEndpointUrl(row.id, row.cover_etag),
     totalQty: Number(row.total_qty),
     availableQty: Number(row.available_qty),
-    issuedQty:
-      activeIssuedCount ??
-      Math.max(0, Number(row.total_qty) - Number(row.available_qty)),
+    issuedQty: Math.max(0, Number(row.total_qty) - Number(row.available_qty)),
     isActive: Boolean(row.is_active),
     myActiveLoanStatus: myActiveLoanStatus ?? null,
     createdAt: toIso(row.created_at),
@@ -173,9 +259,9 @@ function mapBook(
 }
 
 function mapLoan(row: LoanJoinRow, today: string) {
-  const dueDate = toDateOnly(row.due_date);
-  const handoverDate = toDateOnly(row.handover_date);
-  const returnedDate = toDateOnly(row.returned_date);
+  const dueDate = row.due_date ?? null;
+  const handoverDate = row.handover_date ?? null;
+  const returnedDate = row.returned_date ?? null;
   const daysRemaining =
     row.status === 'ISSUED' && dueDate ? diffDaysIso(today, dueDate) : null;
   const isOverdue = daysRemaining !== null && daysRemaining < 0;
@@ -194,7 +280,7 @@ function mapLoan(row: LoanJoinRow, today: string) {
       category: row.book_category,
       isbn: row.book_isbn,
       shelfLocation: row.book_shelf_location,
-      coverImageUrl: row.book_cover_image_url,
+      coverImageUrl: coverEndpointUrl(row.book_id, row.book_cover_etag),
       availableQty: Number(row.book_available_qty),
       totalQty: Number(row.book_total_qty),
     },
@@ -232,51 +318,18 @@ function mapLoan(row: LoanJoinRow, today: string) {
   };
 }
 
-const LOAN_SELECT_SQL = `
-  SELECT
-    l.id,
-    l.loan_no,
-    l.book_id,
-    b.book_code,
-    b.title AS book_title,
-    b.author AS book_author,
-    b.category AS book_category,
-    b.isbn AS book_isbn,
-    b.shelf_location AS book_shelf_location,
-    b.cover_image_url AS book_cover_image_url,
-    b.available_qty AS book_available_qty,
-    b.total_qty AS book_total_qty,
-    l.user_id,
-    l.employee_no,
-    l.employee_name,
-    l.employee_email,
-    l.department_id,
-    l.department_name,
-    l.status,
-    l.request_notes,
-    l.requested_at,
-    to_char(l.handover_date, 'YYYY-MM-DD') AS handover_date,
-    to_char(l.due_date, 'YYYY-MM-DD') AS due_date,
-    l.duration_days,
-    l.issued_at,
-    l.issued_by_id,
-    l.issued_by_name,
-    l.handover_notes,
-    l.reminder_sent_at,
-    to_char(l.returned_date, 'YYYY-MM-DD') AS returned_date,
-    l.returned_at,
-    l.returned_by_id,
-    l.returned_by_name,
-    l.return_condition,
-    l.return_notes,
-    l.rejected_at,
-    l.rejection_reason
-  FROM library_loans l
-  JOIN library_books b ON b.id = l.book_id
-`;
+type DecodedCover = {
+  bytes: Buffer;
+  mime: string;
+  etag: string;
+};
 
 @Injectable()
 export class LibraryService {
+  private readonly logger = new Logger(LibraryService.name);
+  private categoriesCache: { expires: number; values: string[] } | null = null;
+  private librarianIdsCache: { expires: number; ids: string[] } | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly libraryDb: LibraryDbService,
@@ -284,7 +337,47 @@ export class LibraryService {
     private readonly settings: SettingsService,
   ) {}
 
-  private async requireActor(actorUserId: string) {
+  private invalidateCategoriesCache() {
+    this.categoriesCache = null;
+  }
+
+  private async safeNotify(
+    task: () => Promise<unknown>,
+    context: string,
+  ): Promise<void> {
+    try {
+      await task();
+    } catch (err) {
+      this.logger.warn(
+        `Library notification failed (${context}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /** Slim actor check for read-only routes (no department JOIN). */
+  private async requireActorBrief(actorUserId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: {
+        id: true,
+        employeeId: true,
+        fullName: true,
+        status: true,
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    if (
+      user.status === EmploymentStatus.RESIGNED ||
+      user.status === EmploymentStatus.TERMINATED ||
+      user.status === EmploymentStatus.DISMISSED
+    ) {
+      throw new ForbiddenException('Inactive accounts cannot access Library');
+    }
+    return user;
+  }
+
+  /** Full actor profile for creating loan requests with department snapshot. */
+  private async requireActorFull(actorUserId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: actorUserId },
       select: {
@@ -292,9 +385,6 @@ export class LibraryService {
         email: true,
         employeeId: true,
         fullName: true,
-        firstName: true,
-        lastName: true,
-        role: true,
         status: true,
         departmentId: true,
         department: { select: { id: true, name: true } },
@@ -312,7 +402,7 @@ export class LibraryService {
   }
 
   private async requireLibrarian(actorUserId: string) {
-    const actor = await this.requireActor(actorUserId);
+    const actor = await this.requireActorBrief(actorUserId);
     if (!isLibrarianEmployee(actor.employeeId)) {
       throw new ForbiddenException(
         'Only the Campus Librarian (Emp No 147) can manage the library',
@@ -322,9 +412,12 @@ export class LibraryService {
   }
 
   private async findLibrarianIds(): Promise<string[]> {
-    const users = await this.prisma.user.findMany({
+    if (this.librarianIdsCache && this.librarianIdsCache.expires > Date.now()) {
+      return this.librarianIdsCache.ids;
+    }
+    const candidates = await this.prisma.user.findMany({
       where: {
-        employeeId: { in: ['147', '0147', '00147'] },
+        employeeId: { contains: LIBRARIAN_EMPLOYEE_NO },
         status: {
           notIn: [
             EmploymentStatus.RESIGNED,
@@ -333,48 +426,93 @@ export class LibraryService {
           ],
         },
       },
-      select: { id: true },
+      select: { id: true, employeeId: true },
     });
-    return users.map((u) => u.id);
+    const ids = candidates
+      .filter((u) => isLibrarianEmployee(u.employeeId))
+      .map((u) => u.id);
+    this.librarianIdsCache = {
+      expires: Date.now() + LIBRARIAN_CACHE_TTL_MS,
+      ids,
+    };
+    return ids;
   }
 
-  private async validateCoverImage(
+  private async getActiveCategories(): Promise<string[]> {
+    if (this.categoriesCache && this.categoriesCache.expires > Date.now()) {
+      return this.categoriesCache.values;
+    }
+    const res = await this.libraryDb.query<{ category: string }>(
+      `SELECT DISTINCT category FROM library_books WHERE is_active = TRUE ORDER BY category ASC`,
+    );
+    const values = res.rows.map((r) => r.category);
+    this.categoriesCache = {
+      expires: Date.now() + CATEGORIES_CACHE_TTL_MS,
+      values,
+    };
+    return values;
+  }
+
+  /**
+   * Validates uploaded cover data URL via shared file-policy (MIME, magic bytes,
+   * size cap, ClamAV) and returns raw bytes + MIME + SHA-256 ETag.
+   * Arbitrary external http(s) URLs are rejected to prevent SSRF/tracking/CSP issues.
+   */
+  private async decodeAndValidateCover(
     coverImageUrl: string | null | undefined,
     fileName?: string,
-  ): Promise<string | null> {
+  ): Promise<DecodedCover | null> {
     const trimmed = coverImageUrl?.trim() ?? '';
     if (!trimmed) return null;
-    if (/^https?:\/\//i.test(trimmed)) {
-      return trimmed;
+    if (!trimmed.startsWith('data:')) {
+      throw new BadRequestException(
+        'Book cover must be an uploaded JPG, PNG, or WebP image',
+      );
     }
+    const decoded = decodeDataUrl(trimmed);
+    if (!decoded) {
+      throw new BadRequestException('Invalid book cover image data');
+    }
+    const extByMime: Record<string, string> = {
+      'image/jpeg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+    };
+    const ext = extByMime[decoded.mime.toLowerCase()];
+    if (!ext) {
+      throw new BadRequestException(
+        'Book cover must be a JPG, PNG, or WebP image',
+      );
+    }
+    const baseName = (fileName?.trim() || 'book-cover').replace(/\.[^.]+$/, '');
+    const normalizedFileName = `${baseName || 'book-cover'}${ext}`;
     const limits = await this.settings.get();
     await assertUpload({
       kind: 'photo',
-      fileName: fileName?.trim() || 'book-cover.jpg',
+      fileName: normalizedFileName,
       dataUrl: trimmed,
       maxSizeMB: limits.maxPhotoSizeMB,
     });
-    return trimmed;
+    const etag = createHash('sha256')
+      .update(decoded.bytes)
+      .digest('hex')
+      .slice(0, 16);
+    return {
+      bytes: decoded.bytes,
+      mime: decoded.mime,
+      etag,
+    };
   }
 
   private async nextBookCode(
     queryFn: (
       sql: string,
       params?: unknown[],
-    ) => Promise<{ rows: Array<{ max_num: number | null }> }>,
-  ) {
-    const res = await queryFn(
-      `SELECT MAX(
-         CASE
-           WHEN book_code ~ '^LIB-[0-9]+$'
-             THEN substring(book_code FROM '^LIB-([0-9]+)$')::int
-           ELSE 0
-         END
-       ) AS max_num
-       FROM library_books`,
-    );
-    const next = (Number(res.rows[0]?.max_num ?? 0) || 0) + 1;
-    return `LIB-${String(next).padStart(4, '0')}`;
+    ) => Promise<{ rows: Array<{ seq: string | number }> }>,
+  ): Promise<string> {
+    const res = await queryFn(`SELECT nextval('library_book_code_seq') AS seq`);
+    const num = Number(res.rows[0]?.seq ?? 1);
+    return `LIB-${String(num).padStart(4, '0')}`;
   }
 
   private async nextLoanNo(
@@ -382,28 +520,67 @@ export class LibraryService {
     queryFn: (
       sql: string,
       params?: unknown[],
-    ) => Promise<{ rows: Array<{ max_num: number | null }> }>,
-  ) {
-    const prefix = `LN-${year}-`;
+    ) => Promise<{ rows: Array<{ last_seq: number }> }>,
+  ): Promise<string> {
     const res = await queryFn(
-      `SELECT MAX(
-         CASE
-           WHEN loan_no LIKE $1
-             THEN NULLIF(regexp_replace(substring(loan_no FROM length($2) + 1), '[^0-9]', '', 'g'), '')::int
-           ELSE 0
-         END
-       ) AS max_num
-       FROM library_loans`,
-      [`${prefix}%`, prefix],
+      `INSERT INTO library_loan_counters (year, last_seq)
+       VALUES ($1, 1)
+       ON CONFLICT (year) DO UPDATE
+         SET last_seq = library_loan_counters.last_seq + 1
+       RETURNING last_seq`,
+      [year],
     );
-    const next = (Number(res.rows[0]?.max_num ?? 0) || 0) + 1;
-    return `${prefix}${String(next).padStart(4, '0')}`;
+    const num = Number(res.rows[0]?.last_seq ?? 1);
+    return `LN-${year}-${String(num).padStart(4, '0')}`;
+  }
+
+  // ────────────────────────────── Binary Cover Endpoint ──────────────────────────────
+
+  async getBookCover(bookId: string): Promise<{
+    bytes: Buffer;
+    mime: string;
+    etag: string;
+  } | null> {
+    const res = await this.libraryDb.query<{
+      cover_data: Buffer | null;
+      cover_mime: string | null;
+      cover_etag: string | null;
+      cover_image_url: string | null;
+    }>(
+      `SELECT cover_data, cover_mime, cover_etag, cover_image_url
+       FROM library_books
+       WHERE id = $1
+       LIMIT 1`,
+      [bookId],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+
+    if (row.cover_data && row.cover_mime && row.cover_etag) {
+      return {
+        bytes: row.cover_data,
+        mime: row.cover_mime,
+        etag: row.cover_etag,
+      };
+    }
+
+    // Legacy fallback if a row still has data URL in cover_image_url
+    if (row.cover_image_url?.startsWith('data:')) {
+      const decoded = decodeDataUrl(row.cover_image_url);
+      if (decoded) {
+        const etag =
+          row.cover_etag ||
+          createHash('sha256').update(decoded.bytes).digest('hex').slice(0, 16);
+        return { bytes: decoded.bytes, mime: decoded.mime, etag };
+      }
+    }
+    return null;
   }
 
   // ────────────────────────────── Books Catalog ──────────────────────────────
 
   async listBooks(actorUserId: string, query: FindBooksQueryDto) {
-    const actor = await this.requireActor(actorUserId);
+    const actor = await this.requireActorBrief(actorUserId);
     const librarian = isLibrarianEmployee(actor.employeeId);
     const includeArchived = librarian && Boolean(query.includeArchived);
 
@@ -418,35 +595,46 @@ export class LibraryService {
       conditions.push(`LOWER(b.category) = LOWER($${params.length})`);
     }
     if (query.search?.trim()) {
-      params.push(`%${query.search.trim()}%`);
+      params.push(`%${escapeLike(query.search.trim())}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `(b.title ILIKE ${p} OR b.author ILIKE ${p} OR b.book_code ILIKE ${p} OR COALESCE(b.isbn, '') ILIKE ${p} OR COALESCE(b.category, '') ILIKE ${p} OR COALESCE(b.description, '') ILIKE ${p})`,
+        `((b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category) ILIKE ${p} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
     const whereSql =
       conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-    const [booksRes, categoriesRes, myLoansRes] = await Promise.all([
-      this.libraryDb.query<BookRow>(
-        `SELECT b.*
-         FROM library_books b
-         ${whereSql}
-         ORDER BY b.is_active DESC, b.created_at DESC, b.title ASC
-         LIMIT 500`,
-        params,
-      ),
-      this.libraryDb.query<{ category: string }>(
-        `SELECT DISTINCT category FROM library_books WHERE is_active = TRUE ORDER BY category ASC`,
-      ),
-      this.libraryDb.query<{ book_id: string; status: string }>(
-        `SELECT book_id, status
-         FROM library_loans
-         WHERE user_id = $1 AND status IN ('REQUESTED', 'ISSUED')`,
-        [actor.id],
-      ),
-    ]);
+    const [booksRes, categories, myLoansRes, catalogTotalsRes] =
+      await Promise.all([
+        this.libraryDb.query<BookMetaRow>(
+          `SELECT ${BOOK_META_COLS}
+           FROM library_books b
+           ${whereSql}
+           ORDER BY b.is_active DESC, b.created_at DESC, b.title ASC
+           LIMIT 500`,
+          params,
+        ),
+        this.getActiveCategories(),
+        this.libraryDb.query<{ book_id: string; status: string }>(
+          `SELECT book_id, status
+           FROM library_loans
+           WHERE user_id = $1 AND status IN ('REQUESTED', 'ISSUED')`,
+          [actor.id],
+        ),
+        this.libraryDb.query<{
+          total_titles: string;
+          total_copies: string;
+          available_copies: string;
+        }>(
+          `SELECT
+             COUNT(*)::text AS total_titles,
+             COALESCE(SUM(total_qty), 0)::text AS total_copies,
+             COALESCE(SUM(available_qty), 0)::text AS available_copies
+           FROM library_books
+           WHERE is_active = TRUE`,
+        ),
+      ]);
 
     const myLoanMap = new Map<string, string>();
     for (const row of myLoansRes.rows) {
@@ -456,15 +644,17 @@ export class LibraryService {
     const books = booksRes.rows.map((row) =>
       mapBook(row, myLoanMap.get(row.id) ?? null),
     );
-    const totalCopies = books.reduce((s, b) => s + b.totalQty, 0);
-    const availableCopies = books.reduce((s, b) => s + b.availableQty, 0);
+    const totals = catalogTotalsRes.rows[0];
+    const totalTitles = Number(totals?.total_titles ?? 0);
+    const totalCopies = Number(totals?.total_copies ?? 0);
+    const availableCopies = Number(totals?.available_copies ?? 0);
 
     return {
       isLibrarian: librarian,
       books,
-      categories: categoriesRes.rows.map((r) => r.category),
+      categories,
       summary: {
-        totalTitles: books.length,
+        totalTitles,
         totalCopies,
         availableCopies,
         issuedCopies: Math.max(0, totalCopies - availableCopies),
@@ -474,126 +664,138 @@ export class LibraryService {
 
   async createBook(actorUserId: string, dto: CreateBookDto) {
     const actor = await this.requireLibrarian(actorUserId);
-    const coverImageUrl = await this.validateCoverImage(
+    const cover = await this.decodeAndValidateCover(
       dto.coverImageUrl,
       dto.coverFileName,
     );
 
-    const book = await this.libraryDb.withTransaction(async (client) => {
-      const code =
-        dto.bookCode?.trim().toUpperCase() ||
-        (await this.nextBookCode((s, p) => client.query(s, p)));
+    try {
+      const book = await this.libraryDb.withTransaction(async (client) => {
+        const manualCode = dto.bookCode?.trim().toUpperCase();
+        const code =
+          manualCode || (await this.nextBookCode((s, p) => client.query(s, p)));
 
-      const duplicate = await client.query<{ id: string }>(
-        `SELECT id FROM library_books WHERE UPPER(book_code) = UPPER($1)`,
-        [code],
-      );
-      if (duplicate.rows.length > 0) {
-        throw new ConflictException(`Book code ${code} already exists`);
+        const inserted = await client.query<BookMetaRow>(
+          `INSERT INTO library_books (
+             book_code, title, author, isbn, category, publisher,
+             publication_year, edition, language, shelf_location,
+             description, cover_image_url, cover_etag, cover_mime, cover_data,
+             total_qty, available_qty, created_by_id, updated_by_id
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6,
+             $7, $8, $9, $10,
+             $11, NULL, $12, $13, $14,
+             $15, $15, $16, $16
+           )
+           RETURNING ${BOOK_META_COLS.replace(/b\./g, '')}`,
+          [
+            code,
+            dto.title.trim(),
+            dto.author.trim(),
+            dto.isbn?.trim() || null,
+            dto.category?.trim() || 'General',
+            dto.publisher?.trim() || null,
+            dto.publicationYear ?? null,
+            dto.edition?.trim() || null,
+            dto.language?.trim() || 'English',
+            dto.shelfLocation?.trim() || null,
+            dto.description?.trim() || null,
+            cover?.etag ?? null,
+            cover?.mime ?? null,
+            cover?.bytes ?? null,
+            dto.totalQty,
+            actor.id,
+          ],
+        );
+        return inserted.rows[0];
+      });
+
+      this.invalidateCategoriesCache();
+      return mapBook(book, null);
+    } catch (err) {
+      if (isPgUniqueViolation(err)) {
+        throw new ConflictException(
+          `Book code ${dto.bookCode?.trim().toUpperCase() || ''} already exists`,
+        );
       }
-
-      const inserted = await client.query<BookRow>(
-        `INSERT INTO library_books (
-           book_code, title, author, isbn, category, publisher,
-           publication_year, edition, language, shelf_location,
-           description, cover_image_url, total_qty, available_qty,
-           created_by_id, updated_by_id
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6,
-           $7, $8, $9, $10,
-           $11, $12, $13, $13,
-           $14, $14
-         )
-         RETURNING *`,
-        [
-          code,
-          dto.title.trim(),
-          dto.author.trim(),
-          dto.isbn?.trim() || null,
-          dto.category?.trim() || 'General',
-          dto.publisher?.trim() || null,
-          dto.publicationYear ?? null,
-          dto.edition?.trim() || null,
-          dto.language?.trim() || 'English',
-          dto.shelfLocation?.trim() || null,
-          dto.description?.trim() || null,
-          coverImageUrl,
-          dto.totalQty,
-          actor.id,
-        ],
-      );
-      return inserted.rows[0];
-    });
-
-    return mapBook(book, null);
+      throw err;
+    }
   }
 
   async updateBook(actorUserId: string, bookId: string, dto: UpdateBookDto) {
     const actor = await this.requireLibrarian(actorUserId);
-    const coverImageUrl =
-      dto.coverImageUrl === undefined
-        ? undefined
-        : await this.validateCoverImage(dto.coverImageUrl, dto.coverFileName);
 
-    const updated = await this.libraryDb.withTransaction(async (client) => {
-      const existingRes = await client.query<BookRow>(
-        `SELECT * FROM library_books WHERE id = $1 FOR UPDATE`,
-        [bookId],
-      );
-      const existing = existingRes.rows[0];
-      if (!existing) throw new NotFoundException('Book not found');
+    // Treat existing cover endpoint URL as "unchanged" during edits
+    const incomingCover = dto.coverImageUrl;
+    const isUnchangedEndpointUrl =
+      typeof incomingCover === 'string' &&
+      incomingCover.includes(`/api/library/books/${bookId}/cover`);
 
-      const issuedNow = Math.max(
-        0,
-        Number(existing.total_qty) - Number(existing.available_qty),
-      );
+    let coverUpdate: {
+      changed: boolean;
+      cover: DecodedCover | null;
+    } = { changed: false, cover: null };
 
-      let nextTotal = Number(existing.total_qty);
-      let nextAvailable = Number(existing.available_qty);
-      if (dto.totalQty !== undefined) {
-        if (dto.totalQty < issuedNow) {
-          throw new BadRequestException(
-            `Total quantity cannot be less than ${issuedNow} currently issued copy(ies)`,
-          );
-        }
-        nextTotal = dto.totalQty;
-        nextAvailable = dto.totalQty - issuedNow;
-      }
+    if (incomingCover !== undefined && !isUnchangedEndpointUrl) {
+      coverUpdate = {
+        changed: true,
+        cover: await this.decodeAndValidateCover(
+          incomingCover,
+          dto.coverFileName,
+        ),
+      };
+    }
 
-      const nextCode = dto.bookCode?.trim()
-        ? dto.bookCode.trim().toUpperCase()
-        : existing.book_code;
-      if (nextCode.toUpperCase() !== existing.book_code.toUpperCase()) {
-        const dup = await client.query<{ id: string }>(
-          `SELECT id FROM library_books WHERE UPPER(book_code) = UPPER($1) AND id <> $2`,
-          [nextCode, bookId],
+    try {
+      const updated = await this.libraryDb.withTransaction(async (client) => {
+        const existingRes = await client.query<BookMetaRow>(
+          `SELECT ${BOOK_META_COLS} FROM library_books b WHERE b.id = $1 FOR UPDATE`,
+          [bookId],
         );
-        if (dup.rows.length > 0) {
-          throw new ConflictException(`Book code ${nextCode} already exists`);
-        }
-      }
+        const existing = existingRes.rows[0];
+        if (!existing) throw new NotFoundException('Book not found');
 
-      const res = await client.query<BookRow>(
-        `UPDATE library_books
-         SET book_code = $1,
-             title = $2,
-             author = $3,
-             isbn = $4,
-             category = $5,
-             publisher = $6,
-             publication_year = $7,
-             edition = $8,
-             language = $9,
-             shelf_location = $10,
-             description = $11,
-             cover_image_url = $12,
-             total_qty = $13,
-             available_qty = $14,
-             is_active = $15,
-             updated_by_id = $16
-         WHERE id = $17
-         RETURNING *`,
-        [
+        const issuedNow = Math.max(
+          0,
+          Number(existing.total_qty) - Number(existing.available_qty),
+        );
+
+        let nextTotal = Number(existing.total_qty);
+        let nextAvailable = Number(existing.available_qty);
+        if (dto.totalQty !== undefined) {
+          if (dto.totalQty < issuedNow) {
+            throw new BadRequestException(
+              `Total quantity cannot be less than ${issuedNow} currently issued copy(ies)`,
+            );
+          }
+          nextTotal = dto.totalQty;
+          nextAvailable = dto.totalQty - issuedNow;
+        }
+
+        if (dto.isActive === false && existing.is_active) {
+          const activeRes = await client.query<{ has_active: boolean }>(
+            `SELECT EXISTS(
+               SELECT 1 FROM library_loans
+               WHERE book_id = $1 AND status IN ('REQUESTED', 'ISSUED')
+             ) AS has_active`,
+            [bookId],
+          );
+          if (activeRes.rows[0]?.has_active) {
+            throw new BadRequestException(
+              'Cannot archive a book with pending requests or currently borrowed copies',
+            );
+          }
+        }
+
+        const nextCode = dto.bookCode?.trim()
+          ? dto.bookCode.trim().toUpperCase()
+          : existing.book_code;
+
+        const coverClause = coverUpdate.changed
+          ? `, cover_image_url = NULL, cover_etag = $16, cover_mime = $17, cover_data = $18`
+          : '';
+
+        const params: unknown[] = [
           nextCode,
           dto.title !== undefined ? dto.title.trim() : existing.title,
           dto.author !== undefined ? dto.author.trim() : existing.author,
@@ -619,49 +821,102 @@ export class LibraryService {
           dto.description !== undefined
             ? dto.description.trim() || null
             : existing.description,
-          coverImageUrl !== undefined
-            ? coverImageUrl
-            : existing.cover_image_url,
           nextTotal,
           nextAvailable,
           dto.isActive !== undefined ? dto.isActive : existing.is_active,
           actor.id,
-          bookId,
-        ],
-      );
-      return res.rows[0];
-    });
+        ];
 
-    return mapBook(updated, null);
+        if (coverUpdate.changed) {
+          params.push(
+            coverUpdate.cover?.etag ?? null,
+            coverUpdate.cover?.mime ?? null,
+            coverUpdate.cover?.bytes ?? null,
+          );
+        }
+        params.push(bookId);
+        const idParam = `$${params.length}`;
+
+        const res = await client.query<BookMetaRow>(
+          `UPDATE library_books
+           SET book_code = $1,
+               title = $2,
+               author = $3,
+               isbn = $4,
+               category = $5,
+               publisher = $6,
+               publication_year = $7,
+               edition = $8,
+               language = $9,
+               shelf_location = $10,
+               description = $11,
+               total_qty = $12,
+               available_qty = $13,
+               is_active = $14,
+               updated_by_id = $15
+               ${coverClause}
+           WHERE id = ${idParam}
+           RETURNING ${BOOK_META_COLS.replace(/b\./g, '')}`,
+          params,
+        );
+        return res.rows[0];
+      });
+
+      this.invalidateCategoriesCache();
+      return mapBook(updated, null);
+    } catch (err) {
+      if (isPgUniqueViolation(err)) {
+        throw new ConflictException(
+          `Book code ${dto.bookCode?.trim().toUpperCase() || ''} already exists`,
+        );
+      }
+      throw err;
+    }
   }
 
   async deleteBook(actorUserId: string, bookId: string) {
     const actor = await this.requireLibrarian(actorUserId);
-    return this.libraryDb.withTransaction(async (client) => {
-      const existingRes = await client.query<BookRow>(
-        `SELECT * FROM library_books WHERE id = $1 FOR UPDATE`,
-        [bookId],
-      );
+    const result = await this.libraryDb.withTransaction(async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        is_active: boolean;
+      }>(`SELECT id, is_active FROM library_books WHERE id = $1 FOR UPDATE`, [
+        bookId,
+      ]);
       const existing = existingRes.rows[0];
       if (!existing) throw new NotFoundException('Book not found');
 
-      const activeLoans = await client.query<{ cnt: string }>(
-        `SELECT COUNT(*)::text AS cnt
-         FROM library_loans
-         WHERE book_id = $1 AND status IN ('REQUESTED', 'ISSUED')`,
+      const flagsRes = await client.query<{
+        has_active: boolean;
+        has_any: boolean;
+      }>(
+        `SELECT
+           EXISTS(
+             SELECT 1 FROM library_loans
+             WHERE book_id = $1 AND status IN ('REQUESTED', 'ISSUED')
+           ) AS has_active,
+           EXISTS(
+             SELECT 1 FROM library_loans WHERE book_id = $1
+           ) AS has_any`,
         [bookId],
       );
-      if (Number(activeLoans.rows[0]?.cnt ?? 0) > 0) {
+      const flags = flagsRes.rows[0];
+      if (flags?.has_active) {
         throw new BadRequestException(
           'Cannot remove a book with pending requests or currently borrowed copies',
         );
       }
 
-      const anyLoans = await client.query<{ cnt: string }>(
-        `SELECT COUNT(*)::text AS cnt FROM library_loans WHERE book_id = $1`,
-        [bookId],
-      );
-      if (Number(anyLoans.rows[0]?.cnt ?? 0) > 0) {
+      if (flags?.has_any) {
+        if (!existing.is_active) {
+          return {
+            id: bookId,
+            archived: true,
+            deleted: false,
+            message:
+              'Book is already archived to preserve borrow/return history',
+          };
+        }
         await client.query(
           `UPDATE library_books SET is_active = FALSE, updated_by_id = $1 WHERE id = $2`,
           [actor.id, bookId],
@@ -682,19 +937,35 @@ export class LibraryService {
         message: 'Book deleted',
       };
     });
+
+    this.invalidateCategoriesCache();
+    return result;
   }
 
   // ────────────────────────────── Employee Loans ──────────────────────────────
 
   async requestBook(actorUserId: string, dto: CreateLoanRequestDto) {
-    const actor = await this.requireActor(actorUserId);
+    const actor = await this.requireActorFull(actorUserId);
     const today = colomboDateToday();
     const year = Number(today.slice(0, 4));
 
-    const { loan, bookTitle, bookCode } = await this.libraryDb.withTransaction(
-      async (client) => {
-        const bookRes = await client.query<BookRow>(
-          `SELECT * FROM library_books WHERE id = $1 FOR UPDATE`,
+    let loan: ReturnType<typeof mapLoan>;
+    let bookTitle = '';
+    let bookCode = '';
+
+    try {
+      const result = await this.libraryDb.withTransaction(async (client) => {
+        const bookRes = await client.query<{
+          id: string;
+          book_code: string;
+          title: string;
+          is_active: boolean;
+          available_qty: number;
+        }>(
+          `SELECT id, book_code, title, is_active, available_qty
+           FROM library_books
+           WHERE id = $1
+           FOR UPDATE`,
           [dto.bookId],
         );
         const book = bookRes.rows[0];
@@ -707,8 +978,8 @@ export class LibraryService {
           );
         }
 
-        const dupRes = await client.query<{ id: string; status: string }>(
-          `SELECT id, status FROM library_loans
+        const dupRes = await client.query<{ status: string }>(
+          `SELECT status FROM library_loans
            WHERE book_id = $1 AND user_id = $2 AND status IN ('REQUESTED', 'ISSUED')
            LIMIT 1`,
           [dto.bookId, actor.id],
@@ -725,13 +996,18 @@ export class LibraryService {
           client.query(s, p),
         );
 
-        const inserted = await client.query<{ id: string }>(
-          `INSERT INTO library_loans (
-             loan_no, book_id, user_id, employee_no, employee_name,
-             employee_email, department_id, department_name,
-             status, request_notes
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'REQUESTED', $9)
-           RETURNING id`,
+        const inserted = await client.query<LoanJoinRow>(
+          `WITH created AS (
+             INSERT INTO library_loans (
+               loan_no, book_id, user_id, employee_no, employee_name,
+               employee_email, department_id, department_name,
+               status, request_notes, requested_date
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'REQUESTED', $9, $10::date)
+             RETURNING *
+           )
+           SELECT ${LOAN_WITH_COVER_COLS}
+           FROM created l
+           JOIN library_books b ON b.id = l.book_id`,
           [
             loanNo,
             book.id,
@@ -742,41 +1018,50 @@ export class LibraryService {
             actor.department?.id ?? actor.departmentId ?? null,
             actor.department?.name ?? null,
             dto.notes?.trim() || null,
+            today,
           ],
         );
 
-        const joined = await client.query<LoanJoinRow>(
-          `${LOAN_SELECT_SQL} WHERE l.id = $1`,
-          [inserted.rows[0].id],
-        );
-
         return {
-          loan: mapLoan(joined.rows[0], today),
+          loan: mapLoan(inserted.rows[0], today),
           bookTitle: book.title,
           bookCode: book.book_code,
         };
-      },
-    );
+      });
 
-    // Notify Librarian (Harshani, Emp No 147) in real time
-    const librarianIds = await this.findLibrarianIds();
-    const recipients = librarianIds.filter((id) => id !== actor.id);
-    if (recipients.length > 0) {
-      await this.notifications.createMany(
-        recipients.map((userId) => ({
-          userId,
-          type: NotificationType.LIBRARY_BOOK_REQUESTED,
-          title: 'New library book request',
-          message: `${actor.fullName}${actor.employeeId ? ` (Emp ${actor.employeeId})` : ''} requested "${bookTitle}" (${bookCode}).`,
-        })),
-      );
+      loan = result.loan;
+      bookTitle = result.bookTitle;
+      bookCode = result.bookCode;
+    } catch (err) {
+      if (isPgUniqueViolation(err)) {
+        throw new ConflictException(
+          'You already have an active request or borrow for this book',
+        );
+      }
+      throw err;
     }
+
+    // Best-effort real-time notification to Librarian (Harshani, Emp No 147)
+    await this.safeNotify(async () => {
+      const librarianIds = await this.findLibrarianIds();
+      const recipients = librarianIds.filter((id) => id !== actor.id);
+      if (recipients.length > 0) {
+        await this.notifications.createMany(
+          recipients.map((userId) => ({
+            userId,
+            type: NotificationType.LIBRARY_BOOK_REQUESTED,
+            title: 'New library book request',
+            message: `${actor.fullName}${actor.employeeId ? ` (Emp ${actor.employeeId})` : ''} requested "${bookTitle}" (${bookCode}).`,
+          })),
+        );
+      }
+    }, 'requestBook');
 
     return loan;
   }
 
   async cancelMyRequest(actorUserId: string, loanId: string) {
-    const actor = await this.requireActor(actorUserId);
+    const actor = await this.requireActorBrief(actorUserId);
     const today = colomboDateToday();
 
     return this.libraryDb.withTransaction(async (client) => {
@@ -797,25 +1082,27 @@ export class LibraryService {
         throw new BadRequestException('Only pending requests can be cancelled');
       }
 
-      await client.query(
-        `UPDATE library_loans SET status = 'CANCELLED' WHERE id = $1`,
+      const updated = await client.query<LoanJoinRow>(
+        `WITH changed AS (
+           UPDATE library_loans SET status = 'CANCELLED' WHERE id = $1 RETURNING *
+         )
+         SELECT ${LOAN_WITH_COVER_COLS}
+         FROM changed l
+         JOIN library_books b ON b.id = l.book_id`,
         [loanId],
       );
-
-      const joined = await client.query<LoanJoinRow>(
-        `${LOAN_SELECT_SQL} WHERE l.id = $1`,
-        [loanId],
-      );
-      return mapLoan(joined.rows[0], today);
+      return mapLoan(updated.rows[0], today);
     });
   }
 
   async getMyBooks(actorUserId: string) {
-    const actor = await this.requireActor(actorUserId);
+    const actor = await this.requireActorBrief(actorUserId);
     const today = colomboDateToday();
 
     const res = await this.libraryDb.query<LoanJoinRow>(
-      `${LOAN_SELECT_SQL}
+      `SELECT ${LOAN_WITH_COVER_COLS}
+       FROM library_loans l
+       JOIN library_books b ON b.id = l.book_id
        WHERE l.user_id = $1
        ORDER BY
          CASE l.status
@@ -869,10 +1156,10 @@ export class LibraryService {
     }
 
     if (query.search?.trim()) {
-      params.push(`%${query.search.trim()}%`);
+      params.push(`%${escapeLike(query.search.trim())}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `(l.loan_no ILIKE ${p} OR l.employee_name ILIKE ${p} OR COALESCE(l.employee_no, '') ILIKE ${p} OR COALESCE(l.department_name, '') ILIKE ${p} OR b.title ILIKE ${p} OR b.book_code ILIKE ${p})`,
+        `((l.loan_no || ' ' || l.employee_name || ' ' || COALESCE(l.employee_no, '') || ' ' || COALESCE(l.department_name, '')) ILIKE ${p} ESCAPE '\\' OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category) ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
@@ -881,7 +1168,9 @@ export class LibraryService {
 
     const [rowsRes, countsRes] = await Promise.all([
       this.libraryDb.query<LoanJoinRow>(
-        `${LOAN_SELECT_SQL}
+        `SELECT ${LOAN_WITH_COVER_COLS}
+         FROM library_loans l
+         JOIN library_books b ON b.id = l.book_id
          ${whereSql}
          ORDER BY
            CASE l.status WHEN 'REQUESTED' THEN 1 WHEN 'ISSUED' THEN 2 ELSE 3 END ASC,
@@ -930,22 +1219,21 @@ export class LibraryService {
     const librarian = await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
 
-    const handoverDate = dto.handoverDate;
-    let dueDate = dto.dueDate;
-    let durationDays = dto.durationDays;
+    const handoverDate = assertValidIsoDate(dto.handoverDate, 'handoverDate');
+    let dueDate: string;
+    let durationDays: number;
 
-    if (!dueDate && !durationDays) {
-      durationDays = 14;
-      dueDate = addDaysIso(handoverDate, durationDays);
-    } else if (dueDate && !durationDays) {
+    if (dto.dueDate) {
+      dueDate = assertValidIsoDate(dto.dueDate, 'dueDate');
       durationDays = diffDaysIso(handoverDate, dueDate);
-    } else if (!dueDate && durationDays) {
+    } else {
+      durationDays = dto.durationDays ?? 14;
       dueDate = addDaysIso(handoverDate, durationDays);
     }
 
-    if (!dueDate || !durationDays || durationDays < 1) {
+    if (durationDays < 1 || durationDays > 365) {
       throw new BadRequestException(
-        'Return due date must be at least 1 day after the handover date',
+        'Return due date must be between 1 and 365 days after the handover date',
       );
     }
 
@@ -966,12 +1254,19 @@ export class LibraryService {
         );
       }
 
-      const bookRes = await client.query<BookRow>(
-        `SELECT * FROM library_books WHERE id = $1 FOR UPDATE`,
+      const bookRes = await client.query<{
+        id: string;
+        is_active: boolean;
+        available_qty: number;
+      }>(
+        `SELECT id, is_active, available_qty FROM library_books WHERE id = $1 FOR UPDATE`,
         [current.book_id],
       );
       const book = bookRes.rows[0];
-      if (!book || Number(book.available_qty) <= 0) {
+      if (!book || !book.is_active) {
+        throw new BadRequestException('This book is no longer active');
+      }
+      if (Number(book.available_qty) <= 0) {
         throw new BadRequestException(
           'No available copies left in stock for this book',
         );
@@ -985,18 +1280,24 @@ export class LibraryService {
         [librarian.id, book.id],
       );
 
-      await client.query(
-        `UPDATE library_loans
-         SET status = 'ISSUED',
-             handover_date = $1::date,
-             due_date = $2::date,
-             duration_days = $3,
-             issued_at = NOW(),
-             issued_by_id = $4,
-             issued_by_name = $5,
-             handover_notes = $6,
-             reminder_sent_at = NULL
-         WHERE id = $7`,
+      const updated = await client.query<LoanJoinRow>(
+        `WITH changed AS (
+           UPDATE library_loans
+           SET status = 'ISSUED',
+               handover_date = $1::date,
+               due_date = $2::date,
+               duration_days = $3,
+               issued_at = NOW(),
+               issued_by_id = $4,
+               issued_by_name = $5,
+               handover_notes = $6,
+               reminder_sent_at = NULL
+           WHERE id = $7
+           RETURNING *
+         )
+         SELECT ${LOAN_WITH_COVER_COLS}
+         FROM changed l
+         JOIN library_books b ON b.id = l.book_id`,
         [
           handoverDate,
           dueDate,
@@ -1007,20 +1308,19 @@ export class LibraryService {
           loanId,
         ],
       );
-
-      const joined = await client.query<LoanJoinRow>(
-        `${LOAN_SELECT_SQL} WHERE l.id = $1`,
-        [loanId],
-      );
-      return mapLoan(joined.rows[0], today);
+      return mapLoan(updated.rows[0], today);
     });
 
-    await this.notifications.create({
-      userId: loan.userId,
-      type: NotificationType.LIBRARY_BOOK_ISSUED,
-      title: 'Library book handed over',
-      message: `"${loan.book.title}" (${loan.book.bookCode}) has been handed over to you on ${handoverDate}. Please return it by ${dueDate} (${durationDays} day${durationDays === 1 ? '' : 's'}).`,
-    });
+    await this.safeNotify(
+      () =>
+        this.notifications.create({
+          userId: loan.userId,
+          type: NotificationType.LIBRARY_BOOK_ISSUED,
+          title: 'Library book handed over',
+          message: `"${loan.book.title}" (${loan.book.bookCode}) has been handed over to you on ${handoverDate}. Please return it by ${dueDate} (${durationDays} day${durationDays === 1 ? '' : 's'}).`,
+        }),
+      'handoverLoan',
+    );
 
     return loan;
   }
@@ -1032,15 +1332,21 @@ export class LibraryService {
   ) {
     const librarian = await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
-    const returnedDate = dto.returnedDate || today;
+    const returnedDate = dto.returnedDate
+      ? assertValidIsoDate(dto.returnedDate, 'returnedDate')
+      : today;
 
     const loan = await this.libraryDb.withTransaction(async (client) => {
       const loanRes = await client.query<{
         id: string;
         book_id: string;
         status: string;
+        handover_date: string | null;
       }>(
-        `SELECT id, book_id, status FROM library_loans WHERE id = $1 FOR UPDATE`,
+        `SELECT id, book_id, status, to_char(handover_date, 'YYYY-MM-DD') AS handover_date
+         FROM library_loans
+         WHERE id = $1
+         FOR UPDATE`,
         [loanId],
       );
       const current = loanRes.rows[0];
@@ -1050,11 +1356,11 @@ export class LibraryService {
           `Only currently issued books can be marked returned (status: ${current.status})`,
         );
       }
-
-      await client.query(
-        `SELECT id FROM library_books WHERE id = $1 FOR UPDATE`,
-        [current.book_id],
-      );
+      if (current.handover_date && returnedDate < current.handover_date) {
+        throw new BadRequestException(
+          `Return date (${returnedDate}) cannot be earlier than handover date (${current.handover_date})`,
+        );
+      }
 
       await client.query(
         `UPDATE library_books
@@ -1064,16 +1370,22 @@ export class LibraryService {
         [librarian.id, current.book_id],
       );
 
-      await client.query(
-        `UPDATE library_loans
-         SET status = 'RETURNED',
-             returned_date = $1::date,
-             returned_at = NOW(),
-             returned_by_id = $2,
-             returned_by_name = $3,
-             return_condition = $4,
-             return_notes = $5
-         WHERE id = $6`,
+      const updated = await client.query<LoanJoinRow>(
+        `WITH changed AS (
+           UPDATE library_loans
+           SET status = 'RETURNED',
+               returned_date = $1::date,
+               returned_at = NOW(),
+               returned_by_id = $2,
+               returned_by_name = $3,
+               return_condition = $4,
+               return_notes = $5
+           WHERE id = $6
+           RETURNING *
+         )
+         SELECT ${LOAN_WITH_COVER_COLS}
+         FROM changed l
+         JOIN library_books b ON b.id = l.book_id`,
         [
           returnedDate,
           librarian.id,
@@ -1083,20 +1395,19 @@ export class LibraryService {
           loanId,
         ],
       );
-
-      const joined = await client.query<LoanJoinRow>(
-        `${LOAN_SELECT_SQL} WHERE l.id = $1`,
-        [loanId],
-      );
-      return mapLoan(joined.rows[0], today);
+      return mapLoan(updated.rows[0], today);
     });
 
-    await this.notifications.create({
-      userId: loan.userId,
-      type: NotificationType.LIBRARY_BOOK_RETURNED,
-      title: 'Library book return completed',
-      message: `Thank you! Your return of "${loan.book.title}" (${loan.book.bookCode}) was marked complete on ${returnedDate}.`,
-    });
+    await this.safeNotify(
+      () =>
+        this.notifications.create({
+          userId: loan.userId,
+          type: NotificationType.LIBRARY_BOOK_RETURNED,
+          title: 'Library book return completed',
+          message: `Thank you! Your return of "${loan.book.title}" (${loan.book.bookCode}) was marked complete on ${returnedDate}.`,
+        }),
+      'completeReturn',
+    );
 
     return loan;
   }
@@ -1116,29 +1427,34 @@ export class LibraryService {
         throw new ConflictException('Only pending requests can be declined');
       }
 
-      await client.query(
-        `UPDATE library_loans
-         SET status = 'REJECTED',
-             rejected_at = NOW(),
-             rejected_by_id = $1,
-             rejection_reason = $2
-         WHERE id = $3`,
+      const updated = await client.query<LoanJoinRow>(
+        `WITH changed AS (
+           UPDATE library_loans
+           SET status = 'REJECTED',
+               rejected_at = NOW(),
+               rejected_by_id = $1,
+               rejection_reason = $2
+           WHERE id = $3
+           RETURNING *
+         )
+         SELECT ${LOAN_WITH_COVER_COLS}
+         FROM changed l
+         JOIN library_books b ON b.id = l.book_id`,
         [librarian.id, dto.reason?.trim() || null, loanId],
       );
-
-      const joined = await client.query<LoanJoinRow>(
-        `${LOAN_SELECT_SQL} WHERE l.id = $1`,
-        [loanId],
-      );
-      return mapLoan(joined.rows[0], today);
+      return mapLoan(updated.rows[0], today);
     });
 
-    await this.notifications.create({
-      userId: loan.userId,
-      type: NotificationType.LIBRARY_REQUEST_REJECTED,
-      title: 'Library book request declined',
-      message: `Your request for "${loan.book.title}" (${loan.book.bookCode}) was declined${loan.rejectionReason ? `: ${loan.rejectionReason}` : '.'}`,
-    });
+    await this.safeNotify(
+      () =>
+        this.notifications.create({
+          userId: loan.userId,
+          type: NotificationType.LIBRARY_REQUEST_REJECTED,
+          title: 'Library book request declined',
+          message: `Your request for "${loan.book.title}" (${loan.book.bookCode}) was declined${loan.rejectionReason ? `: ${loan.rejectionReason}` : '.'}`,
+        }),
+      'rejectLoan',
+    );
 
     return loan;
   }
@@ -1148,6 +1464,16 @@ export class LibraryService {
   async getRecords(actorUserId: string, query: FindLoansQueryDto) {
     await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
+
+    const date = query.date ? assertValidIsoDate(query.date, 'date') : null;
+    const from = query.from ? assertValidIsoDate(query.from, 'from') : null;
+    const to = query.to ? assertValidIsoDate(query.to, 'to') : null;
+
+    if (from && to && from > to) {
+      throw new BadRequestException(
+        'Start date (from) must be on or before end date (to)',
+      );
+    }
 
     const conditions: string[] = [];
     const params: unknown[] = [];
@@ -1172,40 +1498,41 @@ export class LibraryService {
     if (query.employeeNo?.trim()) {
       const norm = normalizeEmployeeNo(query.employeeNo);
       params.push(norm);
-      const p = `$${params.length}`;
-      conditions.push(
-        `(UPPER(TRIM(COALESCE(l.employee_no, ''))) = ${p} OR COALESCE(NULLIF(LTRIM(UPPER(TRIM(COALESCE(l.employee_no, ''))), '0'), ''), '0') = ${p})`,
-      );
+      conditions.push(`l.employee_no_norm = $${params.length}`);
     }
 
-    if (query.date) {
-      params.push(query.date);
+    if (date) {
+      params.push(date);
       const p = `$${params.length}::date`;
       conditions.push(
-        `((l.requested_at AT TIME ZONE 'Asia/Colombo')::date = ${p} OR l.handover_date = ${p} OR l.due_date = ${p} OR l.returned_date = ${p})`,
+        `(l.requested_date = ${p} OR l.handover_date = ${p} OR l.due_date = ${p} OR l.returned_date = ${p})`,
       );
-    } else {
-      if (query.from) {
-        params.push(query.from);
-        const p = `$${params.length}::date`;
-        conditions.push(
-          `(COALESCE(l.handover_date, (l.requested_at AT TIME ZONE 'Asia/Colombo')::date) >= ${p} OR l.returned_date >= ${p})`,
-        );
-      }
-      if (query.to) {
-        params.push(query.to);
-        const p = `$${params.length}::date`;
-        conditions.push(
-          `(COALESCE(l.handover_date, (l.requested_at AT TIME ZONE 'Asia/Colombo')::date) <= ${p} OR l.returned_date <= ${p})`,
-        );
-      }
+    } else if (from && to) {
+      params.push(from, to);
+      const pFrom = `$${params.length - 1}::date`;
+      const pTo = `$${params.length}::date`;
+      conditions.push(
+        `(l.requested_date BETWEEN ${pFrom} AND ${pTo} OR l.handover_date BETWEEN ${pFrom} AND ${pTo} OR l.returned_date BETWEEN ${pFrom} AND ${pTo})`,
+      );
+    } else if (from) {
+      params.push(from);
+      const pFrom = `$${params.length}::date`;
+      conditions.push(
+        `(l.requested_date >= ${pFrom} OR l.handover_date >= ${pFrom} OR l.returned_date >= ${pFrom})`,
+      );
+    } else if (to) {
+      params.push(to);
+      const pTo = `$${params.length}::date`;
+      conditions.push(
+        `(l.requested_date <= ${pTo} OR l.handover_date <= ${pTo} OR l.returned_date <= ${pTo})`,
+      );
     }
 
     if (query.search?.trim()) {
-      params.push(`%${query.search.trim()}%`);
+      params.push(`%${escapeLike(query.search.trim())}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `(l.loan_no ILIKE ${p} OR l.employee_name ILIKE ${p} OR COALESCE(l.employee_no, '') ILIKE ${p} OR COALESCE(l.department_name, '') ILIKE ${p} OR b.title ILIKE ${p} OR b.author ILIKE ${p} OR b.book_code ILIKE ${p})`,
+        `((l.loan_no || ' ' || l.employee_name || ' ' || COALESCE(l.employee_no, '') || ' ' || COALESCE(l.department_name, '')) ILIKE ${p} ESCAPE '\\' OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category) ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
@@ -1213,7 +1540,9 @@ export class LibraryService {
       conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const res = await this.libraryDb.query<LoanJoinRow>(
-      `${LOAN_SELECT_SQL}
+      `SELECT ${LOAN_RECORDS_COLS}
+       FROM library_loans l
+       JOIN library_books b ON b.id = l.book_id
        ${whereSql}
        ORDER BY COALESCE(l.issued_at, l.requested_at) DESC
        LIMIT 2500`,
@@ -1236,9 +1565,9 @@ export class LibraryService {
       today,
       filters: {
         status: query.status ?? 'ALL',
-        date: query.date ?? null,
-        from: query.from ?? null,
-        to: query.to ?? null,
+        date,
+        from,
+        to,
         departmentId: query.departmentId ?? null,
         employeeNo: query.employeeNo ?? null,
         search: query.search ?? null,
@@ -1250,51 +1579,59 @@ export class LibraryService {
 
   // ────────────────────────────── Due-Tomorrow Reminder Sweep ──────────────────────────────
 
+  /**
+   * Atomically claims due-tomorrow issued loans with `FOR UPDATE SKIP LOCKED`
+   * BEFORE dispatching notifications so multi-replica deployments never double-send.
+   */
   async sendDueTomorrowReminders(): Promise<number> {
     if (!this.libraryDb.isConfigured()) return 0;
     const today = colomboDateToday();
     const tomorrow = addDaysIso(today, 1);
 
-    const dueRes = await this.libraryDb.query<{
+    const claimedRes = await this.libraryDb.query<{
       id: string;
       loan_no: string;
       user_id: string;
-      due_date: Date | string;
+      due_date: string;
       book_code: string;
       book_title: string;
     }>(
-      `SELECT l.id, l.loan_no, l.user_id, to_char(l.due_date, 'YYYY-MM-DD') AS due_date, b.book_code, b.title AS book_title
-       FROM library_loans l
-       JOIN library_books b ON b.id = l.book_id
-       WHERE l.status = 'ISSUED'
-         AND l.due_date = $1::date
-         AND l.reminder_sent_at IS NULL
-       LIMIT 200`,
+      `WITH claimed AS (
+         UPDATE library_loans l
+         SET reminder_sent_at = NOW()
+         WHERE l.id IN (
+           SELECT id
+           FROM library_loans
+           WHERE status = 'ISSUED'
+             AND due_date = $1::date
+             AND reminder_sent_at IS NULL
+           ORDER BY id
+           FOR UPDATE SKIP LOCKED
+           LIMIT 200
+         )
+         RETURNING l.id, l.loan_no, l.user_id, l.book_id,
+                   to_char(l.due_date, 'YYYY-MM-DD') AS due_date
+       )
+       SELECT c.id, c.loan_no, c.user_id, c.due_date, b.book_code, b.title AS book_title
+       FROM claimed c
+       JOIN library_books b ON b.id = c.book_id`,
       [tomorrow],
     );
 
-    if (dueRes.rows.length === 0) return 0;
+    if (claimedRes.rows.length === 0) return 0;
 
-    const ids: string[] = [];
-    const notices = dueRes.rows.map((row) => {
-      ids.push(row.id);
-      const dueStr = toDateOnly(row.due_date) ?? tomorrow;
-      return {
-        userId: row.user_id,
-        type: NotificationType.LIBRARY_BOOK_DUE_REMINDER,
-        title: 'Library return reminder — Due tomorrow',
-        message: `Reminder: "${row.book_title}" (${row.book_code}) is due back tomorrow (${dueStr}). Please hand it over to the Library.`,
-      };
-    });
+    const notices = claimedRes.rows.map((row) => ({
+      userId: row.user_id,
+      type: NotificationType.LIBRARY_BOOK_DUE_REMINDER,
+      title: 'Library return reminder — Due tomorrow',
+      message: `Reminder: "${row.book_title}" (${row.book_code}) is due back tomorrow (${row.due_date || tomorrow}). Please hand it over to the Library.`,
+    }));
 
-    await this.notifications.createMany(notices);
-    await this.libraryDb.query(
-      `UPDATE library_loans
-       SET reminder_sent_at = NOW()
-       WHERE id = ANY($1::text[])`,
-      [ids],
+    await this.safeNotify(
+      () => this.notifications.createMany(notices),
+      'sendDueTomorrowReminders',
     );
 
-    return ids.length;
+    return claimedRes.rows.length;
   }
 }

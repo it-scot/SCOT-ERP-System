@@ -32,7 +32,7 @@ function contentSecurityPolicy() {
     `script-src ${scriptSrc.join(" ")}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https://api.dicebear.com https://images.unsplash.com",
+    `img-src 'self' ${origin} data: blob: https://api.dicebear.com https://images.unsplash.com`,
     `connect-src ${connectSrc.join(" ")}`,
     "object-src 'none'",
     "frame-src 'none'",
