@@ -82,11 +82,18 @@ const departmentSelect = {
   code: true,
 } satisfies Prisma.DepartmentSelect;
 
+const classroomSelect = {
+  id: true,
+  name: true,
+  location: true,
+} satisfies Prisma.ClassroomSelect;
+
 const assignmentSelect = {
   id: true,
   assetId: true,
   userId: true,
   departmentId: true,
+  classroomId: true,
   assignedAt: true,
   returnedAt: true,
   isTemporary: true,
@@ -98,6 +105,7 @@ const assignmentSelect = {
   createdAt: true,
   user: { select: staffSelect },
   department: { select: departmentSelect },
+  classroom: { select: classroomSelect },
   assignedBy: { select: staffSelect },
   linkedTicket: { select: ticketSelect },
   returnTicket: { select: ticketSelect },
@@ -662,6 +670,7 @@ export class AssetsService {
               },
             },
             department: { select: { name: true } },
+            classroom: { select: { name: true, location: true } },
             linkedTicket: { select: { ticketNo: true } },
           },
         },
@@ -721,10 +730,15 @@ export class AssetsService {
         ? formatPersonName(empUser)
         : activeAsg?.department?.name
           ? `${activeAsg.department.name} (Dept)`
-          : null;
+          : activeAsg?.classroom?.name
+            ? `${activeAsg.classroom.name} · ${activeAsg.classroom.location} (Room)`
+            : null;
       const department =
         empUser?.department?.name ??
         activeAsg?.department?.name ??
+        (activeAsg?.classroom
+          ? `${activeAsg.classroom.location} · ${activeAsg.classroom.name}`
+          : null) ??
         asset.currentDepartment?.name ??
         (asset.category === AssetCategory.IT ? 'Stock - DI' : 'Stock - Admin');
 
@@ -1020,9 +1034,13 @@ export class AssetsService {
 
     const userId = dto.userId?.trim() || null;
     const departmentId = dto.departmentId?.trim() || null;
-    if ((userId && departmentId) || (!userId && !departmentId)) {
+    const classroomId = dto.classroomId?.trim() || null;
+    const targetCount = [userId, departmentId, classroomId].filter(
+      Boolean,
+    ).length;
+    if (targetCount !== 1) {
       throw new BadRequestException(
-        'Assign to either an employee or a department, not both',
+        'Assign to exactly one target: an employee, a department, or a room',
       );
     }
 
@@ -1035,6 +1053,14 @@ export class AssetsService {
       }
       await this.requireDepartment(departmentId);
       nextDepartmentId = departmentId;
+    } else if (classroomId) {
+      if (dto.isTemporary) {
+        throw new BadRequestException(
+          'Temporary loans must be assigned to an employee',
+        );
+      }
+      await this.requireClassroom(classroomId);
+      nextDepartmentId = await this.stockDepartmentId(asset.category);
     } else if (userId) {
       const assignee = await this.requireUserWithDepartment(userId);
       nextDepartmentId = assignee.departmentId;
@@ -1139,6 +1165,7 @@ export class AssetsService {
           assetId,
           userId,
           departmentId,
+          classroomId,
           assignedById: dto.actorUserId,
           isTemporary: dto.isTemporary ?? false,
           repairRecordId: dto.repairRecordId || null,
@@ -1159,9 +1186,11 @@ export class AssetsService {
 
       const targetLabel = created.department?.name
         ? `department ${created.department.name}`
-        : created.user
-          ? formatPersonName(created.user)
-          : 'staff';
+        : created.classroom
+          ? `room ${created.classroom.name} (${created.classroom.location})`
+          : created.user
+            ? formatPersonName(created.user)
+            : 'staff';
       const ticketSuffix = linkedTicket ? ` (${linkedTicket.ticketNo})` : '';
 
       await tx.assetMovement.create({
@@ -1175,6 +1204,7 @@ export class AssetsService {
           metadata: {
             userId,
             departmentId,
+            classroomId,
             isTemporary: dto.isTemporary ?? false,
             repairRecordId: dto.repairRecordId || null,
             linkedTicketId: linkedTicket?.id ?? null,
@@ -1224,6 +1254,8 @@ export class AssetsService {
         asset: {
           select: { id: true, assetCode: true, category: true, status: true },
         },
+        department: { select: { name: true } },
+        classroom: { select: { name: true, location: true } },
       },
     });
     if (!assignment) {
@@ -1306,16 +1338,27 @@ export class AssetsService {
       return updated;
     });
 
+    const stockPoolLabel =
+      assignment.asset.category === AssetCategory.IT
+        ? 'Stock - DI'
+        : 'Stock - Admin';
+    const returnedFromLabel = assignment.department?.name
+      ? ` from department ${assignment.department.name}`
+      : assignment.classroom
+        ? ` from room ${assignment.classroom.name} (${assignment.classroom.location})`
+        : '';
+
     await this.recordMovement({
       assetId: assignment.assetId,
       type: AssetMovementType.RETURNED,
       description: returnTicket
-        ? `Returned ${assignment.asset.assetCode} (${returnTicket.ticketNo})`
-        : `Returned ${assignment.asset.assetCode}`,
+        ? `Returned ${assignment.asset.assetCode}${returnedFromLabel} to ${stockPoolLabel} (${returnTicket.ticketNo})`
+        : `Returned ${assignment.asset.assetCode}${returnedFromLabel} to ${stockPoolLabel}`,
       actorId: dto.actorUserId,
       metadata: {
         userId: assignment.userId,
         departmentId: assignment.departmentId,
+        classroomId: assignment.classroomId,
         condition: dto.condition ?? null,
         assignmentId,
         isTemporary: assignment.isTemporary,
@@ -1888,6 +1931,7 @@ export class AssetsService {
           assetId: syntheticId,
           userId: user.id,
           departmentId: null,
+          classroomId: null,
           assignedAt: timestamp,
           returnedAt: null,
           isTemporary: false,
@@ -1897,6 +1941,7 @@ export class AssetsService {
           createdAt: timestamp,
           user,
           department: null,
+          classroom: null,
           assignedBy: user,
           asset: {
             id: syntheticId,
@@ -2421,6 +2466,20 @@ export class AssetsService {
       throw new BadRequestException('That department is inactive');
     }
     return department;
+  }
+
+  private async requireClassroom(classroomId: string) {
+    const classroom = await this.prisma.classroom.findUnique({
+      where: { id: classroomId },
+      select: { id: true, name: true, location: true, isActive: true },
+    });
+    if (!classroom) {
+      throw new BadRequestException('Room not found');
+    }
+    if (!classroom.isActive) {
+      throw new BadRequestException('That room is inactive');
+    }
+    return classroom;
   }
 
   private async requireUserWithDepartment(userId: string) {

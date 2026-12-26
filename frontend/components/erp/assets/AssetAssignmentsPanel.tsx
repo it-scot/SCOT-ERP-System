@@ -7,9 +7,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  DoorOpen,
   Eye,
-  Package,
   Plus,
+  RotateCcw,
   Search,
   Users,
   type LucideIcon,
@@ -20,8 +21,10 @@ import {
   EmployeeAssetsDrawer,
   type EmployeeAssignmentRow,
 } from "@/components/erp/assets/EmployeeAssetsDrawer";
+import { ReturnToStockDialog } from "@/components/erp/assets/ReturnToStockDialog";
 import { StaffAvatar } from "@/components/erp/staff/StaffAvatar";
 import { StatusPill } from "@/components/erp/StatusPill";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useDepartments } from "@/hooks/use-departments";
 import { useUsers } from "@/hooks/use-users";
@@ -44,6 +47,15 @@ type DepartmentGroup = {
   code: string | null;
   rows: AssetAssignment[];
 };
+
+type RoomGroup = {
+  classroomId: string;
+  name: string;
+  location: string;
+  rows: AssetAssignment[];
+};
+
+const roomCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 export function AssetAssignmentsPanel({
   assignments,
@@ -69,6 +81,8 @@ export function AssetAssignmentsPanel({
   onClearance: (userId: string) => void;
 }) {
   const noun = scope === "IT" ? "IT" : "Non-IT";
+  const stockPoolLabel = scope === "IT" ? "Stock - DI" : "Stock - Admin";
+  const actor = useDashboardActor();
   const usersQuery = useUsers();
   const departmentsQuery = useDepartments();
   const [search, setSearch] = useState("");
@@ -76,6 +90,8 @@ export function AssetAssignmentsPanel({
   const [page, setPage] = useState(1);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [openDeptId, setOpenDeptId] = useState<string | null>(null);
+  const [openRoomId, setOpenRoomId] = useState<string | null>(null);
+  const [returningAssignment, setReturningAssignment] = useState<AssetAssignment | null>(null);
   const debouncedSearch = useDebouncedValue(search, 250);
 
   const assetById = useMemo(
@@ -148,7 +164,21 @@ export function AssetAssignmentsPanel({
       });
     }
 
+    const q = debouncedSearch.trim().toLowerCase();
     return Array.from(byDept.values())
+      .filter((group) => {
+        if (departmentId !== "ALL" && group.departmentId !== departmentId) {
+          return false;
+        }
+        if (!q) return true;
+        if (`${group.name} ${group.code ?? ""}`.toLowerCase().includes(q)) return true;
+        return group.rows.some((row) => {
+          const asset = assetById.get(row.assetId);
+          return `${row.asset?.assetCode ?? asset?.assetCode ?? ""} ${row.asset?.name ?? asset?.name ?? ""} ${asset?.type ?? ""}`
+            .toLowerCase()
+            .includes(q);
+        });
+      })
       .map((group) => ({
         ...group,
         rows: [...group.rows].sort((a, b) =>
@@ -156,7 +186,52 @@ export function AssetAssignmentsPanel({
         ),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [scopedActive]);
+  }, [assetById, debouncedSearch, departmentId, scopedActive]);
+
+  const roomGroups = useMemo(() => {
+    const holdings = scopedActive.filter(
+      (row) => row.classroomId && !row.userId && !row.departmentId,
+    );
+    const byRoom = new Map<string, RoomGroup>();
+
+    for (const row of holdings) {
+      const id = row.classroomId!;
+      const existing = byRoom.get(id);
+      if (existing) {
+        existing.rows.push(row);
+        continue;
+      }
+      byRoom.set(id, {
+        classroomId: id,
+        name: row.classroom?.name ?? "Room",
+        location: row.classroom?.location ?? "Campus",
+        rows: [row],
+      });
+    }
+
+    const q = debouncedSearch.trim().toLowerCase();
+    return Array.from(byRoom.values())
+      .filter((group) => {
+        if (!q) return true;
+        if (`${group.name} ${group.location}`.toLowerCase().includes(q)) return true;
+        return group.rows.some((row) => {
+          const asset = assetById.get(row.assetId);
+          return `${row.asset?.assetCode ?? asset?.assetCode ?? ""} ${row.asset?.name ?? asset?.name ?? ""} ${asset?.type ?? ""}`
+            .toLowerCase()
+            .includes(q);
+        });
+      })
+      .map((group) => ({
+        ...group,
+        rows: [...group.rows].sort((a, b) =>
+          (a.asset?.assetCode ?? "").localeCompare(b.asset?.assetCode ?? ""),
+        ),
+      }))
+      .sort((a, b) => {
+        const byLoc = roomCollator.compare(a.location, b.location);
+        return byLoc !== 0 ? byLoc : roomCollator.compare(a.name, b.name);
+      });
+  }, [assetById, debouncedSearch, scopedActive]);
 
   const filteredEmployees = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -203,8 +278,13 @@ export function AssetAssignmentsPanel({
     setOpenDeptId((prev) => (prev === id ? null : id));
   };
 
+  const toggleRoom = (id: string) => {
+    setOpenRoomId((prev) => (prev === id ? null : id));
+  };
+
   const dataLoading = loading || usersQuery.isLoading;
   const totalDeptAssets = departmentGroups.reduce((sum, group) => sum + group.rows.length, 0);
+  const totalRoomAssets = roomGroups.reduce((sum, group) => sum + group.rows.length, 0);
 
   if (dataLoading) {
     return (
@@ -234,7 +314,7 @@ export function AssetAssignmentsPanel({
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by name or staff ID…"
+            placeholder="Search employee, department, room, or building…"
             className="h-9 w-full rounded-lg border border-input bg-card pr-3 pl-9 text-xs outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -441,7 +521,7 @@ export function AssetAssignmentsPanel({
             <p className="mt-0.5 font-sans text-xs text-slate-500">
               {totalDeptAssets} {noun} asset{totalDeptAssets === 1 ? "" : "s"} across{" "}
               {departmentGroups.length} department{departmentGroups.length === 1 ? "" : "s"} ·
-              expand a department to browse
+              expand a department to inspect or return to {stockPoolLabel}
             </p>
           </div>
 
@@ -499,37 +579,64 @@ export function AssetAssignmentsPanel({
                       >
                         <div className="space-y-1.5 border-t border-slate-200/80 px-3 py-3 dark:border-border">
                           {group.rows.map((row) => {
-                            const asset = assets.find((item) => item.id === row.assetId);
+                            const asset = assetById.get(row.assetId);
                             const type = asset?.type ?? "";
                             const Icon = assetTypeIcon(type);
                             return (
-                              <button
+                              <div
                                 key={row.id}
-                                type="button"
-                                onClick={() => onOpen(row.assetId)}
-                                className="flex w-full items-center gap-3 rounded-xl border border-transparent px-2 py-2 text-left transition-colors hover:border-slate-200/80 hover:bg-muted/50 dark:hover:border-border"
+                                className="flex flex-wrap items-center gap-2 rounded-xl border border-transparent px-2 py-2 transition-colors hover:border-slate-200/80 hover:bg-muted/50 sm:flex-nowrap dark:hover:border-border"
                               >
-                                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300">
-                                  <Icon className="size-3.5" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
-                                    <span className="font-mono text-xs text-slate-500">
-                                      {row.asset?.assetCode ?? asset?.assetCode}
-                                    </span>
-                                    <span className="mx-1.5 text-slate-300 dark:text-slate-600">
-                                      ·
-                                    </span>
-                                    {row.asset?.name ?? asset?.name}
-                                  </p>
-                                  <p className="mt-0.5 font-sans text-[11px] text-slate-500">
-                                    {type || "Asset"} · Issued{" "}
-                                    {formatAssetDateTime(row.assignedAt)}
-                                  </p>
+                                <button
+                                  type="button"
+                                  onClick={() => onOpen(row.assetId)}
+                                  className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
+                                >
+                                  <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300">
+                                    <Icon className="size-3.5" />
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                                      <span className="font-mono text-xs text-slate-500">
+                                        {row.asset?.assetCode ?? asset?.assetCode}
+                                      </span>
+                                      <span className="mx-1.5 text-slate-300 dark:text-slate-600">
+                                        ·
+                                      </span>
+                                      {row.asset?.name ?? asset?.name}
+                                    </p>
+                                    <p className="mt-0.5 font-sans text-[11px] text-slate-500">
+                                      {type || "Asset"} · Issued{" "}
+                                      {formatAssetDateTime(row.assignedAt)}
+                                    </p>
+                                  </div>
+                                  {row.isTemporary && <StatusPill status="Temporary" />}
+                                </button>
+                                <div className="flex shrink-0 items-center gap-1.5 pl-11 sm:pl-0">
+                                  {actor.user?.id && (
+                                    <button
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setReturningAssignment(row);
+                                      }}
+                                      title={`Return to ${stockPoolLabel}`}
+                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-2.5 text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200 dark:hover:bg-violet-950/70 cursor-pointer"
+                                    >
+                                      <RotateCcw className="size-3.5" />
+                                      <span>Return to {stockPoolLabel}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpen(row.assetId)}
+                                    aria-label="Inspect asset"
+                                    className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-muted hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                  >
+                                    <ChevronRight className="size-4" />
+                                  </button>
                                 </div>
-                                {row.isTemporary && <StatusPill status="Temporary" />}
-                                <ChevronRight className="size-4 shrink-0 text-slate-300" />
-                              </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -541,6 +648,157 @@ export function AssetAssignmentsPanel({
             })}
           </div>
         </section>
+      )}
+
+      {roomGroups.length > 0 && (
+        <section className="space-y-3 pt-1">
+          <div>
+            <h3 className="flex items-center gap-2 font-sans text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <DoorOpen className="size-4 text-steel" />
+              Room holdings
+            </h3>
+            <p className="mt-0.5 font-sans text-xs text-slate-500">
+              {totalRoomAssets} {noun} asset{totalRoomAssets === 1 ? "" : "s"} across{" "}
+              {roomGroups.length} room{roomGroups.length === 1 ? "" : "s"} · expand a room
+              to inspect or return to {stockPoolLabel}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            {roomGroups.map((group) => {
+              const isOpen = openRoomId === group.classroomId;
+              return (
+                <div
+                  key={group.classroomId}
+                  className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md dark:border-border dark:bg-card/90"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleRoom(group.classroomId)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 cursor-pointer"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-slate-200 bg-card text-steel dark:border-border">
+                        <DoorOpen className="size-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-sans text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {group.name}
+                        </p>
+                        <p className="font-sans text-[11px] text-slate-500">
+                          {group.location}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-card px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:border-border dark:text-slate-300">
+                        <ClipboardList className="size-3" />
+                        {group.rows.length}
+                      </span>
+                      <motion.span
+                        animate={{ rotate: isOpen ? 180 : 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="grid size-7 place-items-center rounded-md text-slate-500"
+                      >
+                        <ChevronDown className="size-4" />
+                      </motion.span>
+                    </div>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        key="room-content"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.22, ease: "easeInOut" }}
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-1.5 border-t border-slate-200/80 px-3 py-3 dark:border-border">
+                          {group.rows.map((row) => {
+                            const asset = assetById.get(row.assetId);
+                            const type = asset?.type ?? "";
+                            const Icon = assetTypeIcon(type);
+                            return (
+                              <div
+                                key={row.id}
+                                className="flex flex-wrap items-center gap-2 rounded-xl border border-transparent px-2 py-2 transition-colors hover:border-slate-200/80 hover:bg-muted/50 sm:flex-nowrap dark:hover:border-border"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => onOpen(row.assetId)}
+                                  className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
+                                >
+                                  <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted/40 dark:text-slate-300">
+                                    <Icon className="size-3.5" />
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate font-sans text-sm font-medium text-slate-900 dark:text-slate-100">
+                                      <span className="font-mono text-xs text-slate-500">
+                                        {row.asset?.assetCode ?? asset?.assetCode}
+                                      </span>
+                                      <span className="mx-1.5 text-slate-300 dark:text-slate-600">
+                                        ·
+                                      </span>
+                                      {row.asset?.name ?? asset?.name}
+                                    </p>
+                                    <p className="mt-0.5 font-sans text-[11px] text-slate-500">
+                                      {type || "Asset"} · Issued{" "}
+                                      {formatAssetDateTime(row.assignedAt)}
+                                    </p>
+                                  </div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-1.5 pl-11 sm:pl-0">
+                                  {actor.user?.id && (
+                                    <button
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setReturningAssignment(row);
+                                      }}
+                                      title={`Return to ${stockPoolLabel}`}
+                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-2.5 text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200 dark:hover:bg-violet-950/70 cursor-pointer"
+                                    >
+                                      <RotateCcw className="size-3.5" />
+                                      <span>Return to {stockPoolLabel}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpen(row.assetId)}
+                                    aria-label="Inspect asset"
+                                    className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-muted hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                  >
+                                    <ChevronRight className="size-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {actor.user?.id && (
+        <ReturnToStockDialog
+          open={Boolean(returningAssignment)}
+          assignment={returningAssignment}
+          asset={
+            returningAssignment ? assetById.get(returningAssignment.assetId) ?? null : null
+          }
+          scope={scope}
+          actorUserId={actor.user.id}
+          onClose={() => setReturningAssignment(null)}
+        />
       )}
 
       <EmployeeAssetsDrawer

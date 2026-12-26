@@ -12,19 +12,26 @@ import {
 import { AssetCondition, Role } from '@prisma/client';
 
 export class AssignAssetDto {
-  @ValidateIf((dto: AssignAssetDto) => !dto.departmentId)
+  @ValidateIf((dto: AssignAssetDto) => !dto.departmentId && !dto.classroomId)
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   userId?: string;
 
-  @ValidateIf((dto: AssignAssetDto) => !dto.userId)
+  @ValidateIf((dto: AssignAssetDto) => !dto.userId && !dto.classroomId)
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   departmentId?: string;
+
+  @ValidateIf((dto: AssignAssetDto) => !dto.userId && !dto.departmentId)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  classroomId?: string;
 
   @IsOptional()
   @Transform(({ value }) =>

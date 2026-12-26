@@ -41,6 +41,7 @@ import {
 } from "@/components/erp/assets/AssetStatusBadge";
 import { AssetWarrantyPanels } from "@/components/erp/assets/AssetWarrantyPanels";
 import { IssueScotSealDialog } from "@/components/erp/assets/IssueScotSealDialog";
+import { ReturnToStockDialog } from "@/components/erp/assets/ReturnToStockDialog";
 import { StatusPill } from "@/components/erp/StatusPill";
 import {
   DrawerDarkHeader,
@@ -157,6 +158,7 @@ export function AssetDrawer({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
   const [issueSealOpen, setIssueSealOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
   const activeAssetId = open && display ? display.id : null;
   const detailQuery = useAsset(activeAssetId);
   const historyQuery = useAssetHistory(activeAssetId);
@@ -174,6 +176,9 @@ export function AssetDrawer({
   const TypeIcon = resolveAssetTypeIcon(detail.type);
   const canDelete = detail.status === "AVAILABLE" && Boolean(actor.user?.id);
   const canIssueSeal = detail.status !== "RETIRED" && Boolean(actor.user?.id);
+  const canReturnToStock =
+    Boolean(assignee) && detail.status !== "RETIRED" && Boolean(actor.user?.id);
+  const stockPoolLabel = detail.category === "IT" ? "Stock - DI" : "Stock - Admin";
 
   const handleConfirmDelete = async () => {
     if (!actor.user?.id) return;
@@ -237,6 +242,14 @@ export function AssetDrawer({
               label="Assign"
               onClick={onAssign}
               variant="primary"
+            />
+          )}
+          {canReturnToStock && (
+            <ActionButton
+              icon={RotateCcw}
+              label={`Return to ${stockPoolLabel}`}
+              onClick={() => setReturnOpen(true)}
+              variant="warning"
             />
           )}
           {detail.status !== "RETIRED" && (
@@ -647,6 +660,17 @@ export function AssetDrawer({
           void handleIssueSeal(values);
         }}
       />
+
+      {actor.user?.id && (
+        <ReturnToStockDialog
+          open={returnOpen && open && Boolean(assignee)}
+          assignment={assignee}
+          asset={detail}
+          scope={detail.category}
+          actorUserId={actor.user.id}
+          onClose={() => setReturnOpen(false)}
+        />
+      )}
     </TooltipProvider>
   );
 }

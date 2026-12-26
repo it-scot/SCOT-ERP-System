@@ -55,11 +55,18 @@ export type AssetDepartmentRef = {
   code: string | null;
 };
 
+export type AssetClassroomRef = {
+  id: string;
+  name: string;
+  location: string;
+};
+
 export type AssetAssignment = {
   id: string;
   assetId: string;
   userId: string | null;
   departmentId: string | null;
+  classroomId?: string | null;
   assignedAt: string;
   returnedAt: string | null;
   isTemporary: boolean;
@@ -71,6 +78,7 @@ export type AssetAssignment = {
   createdAt: string;
   user: AssetStaff | null;
   department: AssetDepartmentRef | null;
+  classroom?: AssetClassroomRef | null;
   assignedBy: AssetStaff;
   linkedTicket?: AssetTicketRef | null;
   returnTicket?: AssetTicketRef | null;
@@ -322,6 +330,7 @@ export type UpdateAssetPayload = {
 export type AssignAssetPayload = {
   userId?: string;
   departmentId?: string;
+  classroomId?: string;
   isTemporary?: boolean;
   repairRecordId?: string;
   linkedTicketId?: string;
@@ -813,6 +822,11 @@ export function assignmentLabel(assignment: AssetAssignment | null | undefined) 
   if (assignment.department?.name) {
     return `${assignment.department.name} (Dept)`;
   }
+  if (assignment.classroom?.name) {
+    return assignment.classroom.location
+      ? `${assignment.classroom.name} · ${assignment.classroom.location} (Room)`
+      : `${assignment.classroom.name} (Room)`;
+  }
   return assignment.user ? formatStaffCardName(assignment.user) : "—";
 }
 
@@ -822,11 +836,16 @@ export function assignmentDepartmentId(assignment: AssetAssignment | null | unde
   return assignment.departmentId ?? assignment.user?.department?.id ?? null;
 }
 
-/** Label for where the asset currently sits (stock pool vs holding department). */
+/** Label for where the asset currently sits (stock pool vs holding department/room). */
 export function currentDepartmentLabel(asset: Asset) {
   const assignee = currentAssignee(asset);
   if (!assignee) {
     return asset.managedBy === "DI" ? "Stock - DI" : "Stock - Admin";
+  }
+  if (assignee.classroom?.name) {
+    return assignee.classroom.location
+      ? `${assignee.classroom.name} (${assignee.classroom.location})`
+      : assignee.classroom.name;
   }
   return asset.currentDepartment?.name ?? "—";
 }

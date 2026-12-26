@@ -1162,12 +1162,15 @@ model AssetAssignment {
   id             String        @id @default(cuid())
   asset          Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
   assetId        String
-  /// Employee assignee (IT always; Non-IT optional). Exactly one of userId / departmentId.
+  /// Employee assignee. Exactly one of userId / departmentId / classroomId.
   user           User?         @relation("AssetAssignee", fields: [userId], references: [id])
   userId         String?
-  /// Department assignee (Non-IT only).
+  /// Department assignee.
   department     Department?   @relation(fields: [departmentId], references: [id])
   departmentId   String?
+  /// Campus room assignee (Building 1 / Building 2 room).
+  classroom      Classroom?    @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  classroomId    String?
   assignedAt     DateTime      @default(now())
   returnedAt     DateTime?
   isTemporary    Boolean       @default(false)
@@ -1188,6 +1191,7 @@ model AssetAssignment {
   @@index([returnedAt, assignedAt])
   @@index([userId, returnedAt])
   @@index([departmentId, returnedAt])
+  @@index([classroomId, returnedAt])
   @@index([repairRecordId, returnedAt])
   @@index([linkedTicketId])
   @@index([returnTicketId])
@@ -1513,8 +1517,9 @@ model Classroom {
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
-  builtInFacilities FacilityType[] @relation("ClassroomBuiltInFacilities")
+  builtInFacilities FacilityType[]    @relation("ClassroomBuiltInFacilities")
   bookings          Booking[]
+  assetAssignments  AssetAssignment[]
 
   @@unique([name, location])
   @@index([isActive, location])

@@ -387,18 +387,27 @@ export function useReturnAssignment() {
   return useMutation({
     mutationFn: (payload: {
       assignmentId: string;
+      condition?: AssetCondition;
+      linkedTicketId?: string;
       notes?: string;
+      stockLabel?: string;
       actorUserId: string;
       actorRole: Role;
     }) =>
       returnAssignment(payload.assignmentId, {
+        condition: payload.condition,
+        linkedTicketId: payload.linkedTicketId,
         notes: payload.notes,
         actorUserId: payload.actorUserId,
         actorRole: payload.actorRole,
       }),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       invalidateAssets(queryClient);
-      toast.success("Asset returned");
+      toast.success(
+        variables.stockLabel
+          ? `Asset returned to ${variables.stockLabel}`
+          : "Asset returned to stock",
+      );
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Could not return asset");
