@@ -265,11 +265,15 @@ export function AssetDocumentDialog({
       setDraft(document);
       const pdfAssets = (document.assets ?? selectedRows.map((row) => row.asset)).map((asset) => {
         const full = assetById.get(asset.id);
+        const activeSeal = full?.scotSeals?.find((s) => s.isActive);
         return {
           assetCode: asset.assetCode,
           name: asset.name,
           type: full?.type ?? asset.type ?? "—",
+          brand: full?.brand ?? null,
+          model: full?.model ?? null,
           serialNumber: asset.serialNumber,
+          sealNo: activeSeal?.sealNumber ?? null,
           condition:
             conditions[asset.id] ??
             (document.conditions?.[asset.id] as AssetCondition | undefined) ??
@@ -287,14 +291,19 @@ export function AssetDocumentDialog({
         )
         .map((row) => {
           const full = assetById.get(row.assetId);
+          const activeSeal = full?.scotSeals?.find((s) => s.isActive);
           return {
             assignmentId: row.id,
             assetId: row.assetId,
             assetCode: row.asset?.assetCode ?? full?.assetCode ?? "—",
             name: row.asset?.name ?? full?.name ?? "Asset",
             type: full?.type ?? "—",
+            brand: full?.brand ?? null,
+            model: full?.model ?? null,
             serialNumber: full?.serialNumber ?? "N/A",
+            sealNo: activeSeal?.sealNumber ?? null,
             condition: full?.condition ?? ("GOOD" as AssetCondition),
+            isTemporary: row.isTemporary,
           };
         });
 
@@ -302,13 +311,19 @@ export function AssetDocumentDialog({
       if (kind === "HANDOVER") {
         const existingAssetIds = new Set(existingEmployeeRows.map((r) => r.assetId));
         currentAssignedAfter = [
-          ...existingEmployeeRows.map(({ assetCode, name, type, serialNumber, condition }) => ({
-            assetCode,
-            name,
-            type,
-            serialNumber,
-            condition,
-          })),
+          ...existingEmployeeRows.map(
+            ({ assetCode, name, type, brand, model, serialNumber, sealNo, condition, isTemporary }) => ({
+              assetCode,
+              name,
+              type,
+              brand,
+              model,
+              serialNumber,
+              sealNo,
+              condition,
+              isTemporary,
+            }),
+          ),
           ...pdfAssets.filter(
             (_, idx) => !existingAssetIds.has(selectedRows[idx]?.assetId ?? ""),
           ),
@@ -319,13 +334,19 @@ export function AssetDocumentDialog({
         );
         currentAssignedAfter = existingEmployeeRows
           .filter((r) => !returningAssignmentIds.has(r.assignmentId))
-          .map(({ assetCode, name, type, serialNumber, condition }) => ({
-            assetCode,
-            name,
-            type,
-            serialNumber,
-            condition,
-          }));
+          .map(
+            ({ assetCode, name, type, brand, model, serialNumber, sealNo, condition, isTemporary }) => ({
+              assetCode,
+              name,
+              type,
+              brand,
+              model,
+              serialNumber,
+              sealNo,
+              condition,
+              isTemporary,
+            }),
+          );
       }
 
       const linkedTicketObj =

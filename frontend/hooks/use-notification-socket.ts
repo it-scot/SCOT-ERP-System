@@ -134,6 +134,9 @@ export function useNotificationSocket(userId: string | null) {
           item.type.startsWith("HR_MEETING_")
         ) {
           void queryClient.invalidateQueries({ queryKey: ["staff-requests"] });
+          if (item.resignationRequestId || item.type.startsWith("RESIGNATION_")) {
+            void queryClient.invalidateQueries({ queryKey: ["assets"] });
+          }
         } else if (item.type.startsWith("BOOKING_")) {
           void queryClient.invalidateQueries({ queryKey: ["bookings"] });
         } else if (item.taskId || item.type.startsWith("TASK_")) {

@@ -91,10 +91,14 @@ function invalidateAssets(queryClient: ReturnType<typeof useQueryClient>) {
 }
 
 export function useAssets(filters?: AssetsFilters, options?: { enabled?: boolean }) {
+  const isEmployeeProfileQuery = Boolean(filters?.userId);
   return useQuery({
     queryKey: assetKeys.list(filters),
     queryFn: () => fetchAssets(filters),
     enabled: options?.enabled ?? true,
+    ...(isEmployeeProfileQuery
+      ? { refetchOnMount: "always" as const, refetchOnWindowFocus: true }
+      : {}),
   });
 }
 
@@ -103,6 +107,7 @@ export function useAsset(id: string | null) {
     queryKey: assetKeys.detail(id ?? ""),
     queryFn: () => fetchAsset(id!),
     enabled: Boolean(id),
+    refetchOnMount: "always",
   });
 }
 

@@ -1832,6 +1832,28 @@ export class AssetsService {
     const existingCodes = new Set(
       rows.map((row) => row.assetCode.trim().toUpperCase()),
     );
+
+    // Exclude any assetCode already tracked in scot-database (whether returned to
+    // Stock - DI, reassigned to another person/room/department, or retired) so
+    // legacy scot-assets rows never resurrect onto an employee's profile after return.
+    const candidateCodes = [
+      ...new Set(
+        ext.rows.flatMap((item) => {
+          const raw = item.assetCode.trim();
+          return raw ? [raw, raw.toUpperCase()] : [];
+        }),
+      ),
+    ];
+    if (candidateCodes.length > 0) {
+      const tracked = await this.prisma.asset.findMany({
+        where: { assetCode: { in: candidateCodes } },
+        select: { assetCode: true },
+      });
+      for (const row of tracked) {
+        existingCodes.add(row.assetCode.trim().toUpperCase());
+      }
+    }
+
     const search = query.search?.trim().toLowerCase();
 
     const extras = ext.rows

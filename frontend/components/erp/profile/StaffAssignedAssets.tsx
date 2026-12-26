@@ -35,9 +35,13 @@ export function StaffAssignedAssets({
     { enabled: Boolean(userId) && enabled },
   );
   const [filter, setFilter] = useState<Filter>("ALL");
-  const [selected, setSelected] = useState<Asset | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const assets = useMemo(() => assetsQuery.data ?? [], [assetsQuery.data]);
+  const selected = useMemo(
+    () => (selectedId ? assets.find((a) => a.id === selectedId) ?? null : null),
+    [assets, selectedId],
+  );
   const itAssets = useMemo(
     () => assets.filter((a) => a.category === "IT"),
     [assets],
@@ -125,7 +129,7 @@ export function StaffAssignedAssets({
                 icon={Laptop}
                 tone="text-blue-600 dark:text-blue-400"
                 assets={visibleIt}
-                onSelect={setSelected}
+                onSelect={(asset) => setSelectedId(asset.id)}
               />
             )}
             {visibleNonIt.length > 0 && (
@@ -134,7 +138,7 @@ export function StaffAssignedAssets({
                 icon={Armchair}
                 tone="text-amber-600 dark:text-amber-400"
                 assets={visibleNonIt}
-                onSelect={setSelected}
+                onSelect={(asset) => setSelectedId(asset.id)}
               />
             )}
           </div>
@@ -143,7 +147,7 @@ export function StaffAssignedAssets({
 
       <MyAssetDrawer
         asset={selected}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         stacked
       />
     </>

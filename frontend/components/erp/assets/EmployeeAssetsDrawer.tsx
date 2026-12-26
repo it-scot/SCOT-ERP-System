@@ -101,13 +101,18 @@ export function EmployeeAssetsDrawer({
             : "Admin & Logistics",
         assets: display.assignments.map((row) => {
           const asset = assetById.get(row.assetId);
+          const activeSeal = asset?.scotSeals?.find((s) => s.isActive);
           return {
             assetCode: row.asset?.assetCode ?? asset?.assetCode ?? "—",
             name: row.asset?.name ?? asset?.name ?? "Asset",
             type: asset?.type ?? "—",
+            brand: asset?.brand ?? null,
+            model: asset?.model ?? null,
             serialNumber: asset?.serialNumber ?? "N/A",
+            sealNo: activeSeal?.sealNumber ?? null,
             condition: asset?.condition ?? "GOOD",
             assignedAt: row.assignedAt,
+            isTemporary: row.isTemporary,
           };
         }),
         categoryLabel: noun,

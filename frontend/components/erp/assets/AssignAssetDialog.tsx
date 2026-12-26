@@ -296,13 +296,19 @@ export function AssignAssetDialog({
                 : scope === "IT"
                   ? "Digital Infrastructure"
                   : "Admin & Logistics",
-              assets: selectedAssets.map((asset) => ({
-                assetCode: asset.assetCode,
-                name: asset.name,
-                type: asset.type,
-                serialNumber: asset.serialNumber,
-                condition: conditions[asset.id] ?? defaultHandoverCondition(asset),
-              })),
+              assets: selectedAssets.map((asset) => {
+                const activeSeal = asset.scotSeals?.find((s) => s.isActive);
+                return {
+                  assetCode: asset.assetCode,
+                  name: asset.name,
+                  type: asset.type,
+                  brand: asset.brand,
+                  model: asset.model,
+                  serialNumber: asset.serialNumber,
+                  sealNo: activeSeal?.sealNumber ?? null,
+                  condition: conditions[asset.id] ?? defaultHandoverCondition(asset),
+                };
+              }),
               notes: notes.trim() || undefined,
               categoryLabel: noun,
             });
