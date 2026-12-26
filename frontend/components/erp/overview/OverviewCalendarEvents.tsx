@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useCampusCalendar } from "@/hooks/use-staff-requests";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { monthEndKey, monthStartKey, colomboDateKey } from "@/lib/bookings";
@@ -25,11 +26,21 @@ const EVENT_LABELS: Record<CampusCalendarEvent["kind"], { label: string; badge: 
   },
 };
 
-export function OverviewCalendarEvents({ monthDate }: { monthDate?: string }) {
+export function OverviewCalendarEvents({
+  monthDate,
+  now,
+}: {
+  monthDate?: string;
+  now?: number;
+}) {
   const actor = useDashboardActor();
   const month = monthDate ?? colomboDateKey();
   const query = useCampusCalendar(actor.user?.id ?? null, monthStartKey(month), monthEndKey(month));
-  const events = query.data ?? [];
+  const [fallbackNow] = useState(() => Date.now());
+  const cutoff = now ?? fallbackNow;
+  const events = (query.data ?? []).filter(
+    (event) => new Date(event.endAt).getTime() >= cutoff,
+  );
 
   if (query.isLoading) {
     return <div className="mt-3 h-16 animate-pulse rounded-xl bg-muted" />;
@@ -58,8 +69,16 @@ export function OverviewCalendarEvents({ monthDate }: { monthDate?: string }) {
                   {event.title}
                 </p>
                 <p className="font-sans text-[11px] text-slate-500">
-                  {new Date(event.startAt).toLocaleString()} –{" "}
-                  {new Date(event.endAt).toLocaleTimeString()}
+                  {new Date(event.startAt).toLocaleString("en-LK", {
+                    timeZone: "Asia/Colombo",
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}{" "}
+                  –{" "}
+                  {new Date(event.endAt).toLocaleTimeString("en-LK", {
+                    timeZone: "Asia/Colombo",
+                    timeStyle: "short",
+                  })}
                 </p>
               </div>
               <span

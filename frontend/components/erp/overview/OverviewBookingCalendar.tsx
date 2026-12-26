@@ -183,7 +183,7 @@ export function OverviewBookingCalendar() {
         />
       </div>
 
-      <OverviewCalendarEvents monthDate={monthDate} />
+      <OverviewCalendarEvents monthDate={monthDate} now={nowMs} />
 
       <BookingDetailDialog
         booking={focus}
