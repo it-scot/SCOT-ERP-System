@@ -47,6 +47,7 @@ import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { NewEmployeeWelcomeModal } from "@/components/erp/onboarding/NewEmployeeWelcomeModal";
+import { SidebarCatMascot } from "@/components/erp/SidebarCatMascot";
 import { useNotificationSocket } from "@/hooks/use-notification-socket";
 import { useTabNotificationBells } from "@/hooks/use-tab-notification-bells";
 import {
@@ -467,6 +468,7 @@ function SidebarNav({
           );
         })}
       </nav>
+      <SidebarCatMascot collapsed={collapsed} />
     </>
   );
 }
