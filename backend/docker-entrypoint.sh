@@ -12,4 +12,10 @@ until ./node_modules/.bin/prisma db push --skip-generate; do
   sleep 3
 done
 
+# Re-apply native PostgreSQL sequences, partial unique indexes, and CHECK constraints
+# (prisma db push does not track partial unique indexes or sequences natively).
+if [ -f /app/scripts/harden-databases.mjs ]; then
+  node /app/scripts/harden-databases.mjs || echo "Warning: harden-databases.mjs exited non-zero; continuing boot"
+fi
+
 exec node dist/src/main.js

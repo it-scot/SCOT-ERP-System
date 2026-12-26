@@ -367,11 +367,38 @@ export class AttendanceService {
         1,
       );
 
-      const bio = await this.biometricDb.fetchPunches({
-        start: monthBounds.start,
-        end: monthBounds.end,
-        pins: pins.length > 0 ? pins : undefined,
-      });
+      // Batch biometric PIN queries (50 staff per chunk) so large campuses
+      // never hit the 10,000-row per-query ceiling and silently lose month-end punches.
+      const PIN_CHUNK = 50;
+      let bioAvailable = false;
+      const bioRows: RawBiometricPunch[] = [];
+      if (pins.length === 0) {
+        const single = await this.biometricDb.fetchPunches({
+          start: monthBounds.start,
+          end: monthBounds.end,
+        });
+        bioAvailable = single.available;
+        bioRows.push(...single.rows);
+      } else {
+        const chunks: string[][] = [];
+        for (let i = 0; i < pins.length; i += PIN_CHUNK) {
+          chunks.push(pins.slice(i, i + PIN_CHUNK));
+        }
+        const results = await Promise.all(
+          chunks.map((chunk) =>
+            this.biometricDb.fetchPunches({
+              start: monthBounds.start,
+              end: monthBounds.end,
+              pins: chunk,
+            }),
+          ),
+        );
+        bioAvailable = results.every((r) => r.available);
+        for (const r of results) {
+          bioRows.push(...r.rows);
+        }
+      }
+      const bio = { available: bioAvailable, rows: bioRows };
 
       if (bio.available) {
         const startDate = new Date(Date.UTC(year, month - 1, 1));

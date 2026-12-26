@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,9 +10,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
-import { InternalWriteGuard } from '../common/guards/internal-access.guard';
+import { Role } from '@prisma/client';
+import {
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { BookingsService } from './bookings.service';
 import { AddLinkedFacilitiesDto } from './dto/add-linked-facilities.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -33,7 +39,16 @@ export class BookingsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  create(@Body() dto: CreateBookingDto) {
+  create(@Req() req: RequestWithActor, @Body() dto: CreateBookingDto) {
+    if (
+      req.actor &&
+      dto.userId !== req.actor.id &&
+      req.actor.role !== Role.ADMIN_LOGISTICS
+    ) {
+      throw new ForbiddenException(
+        'Booking user ID does not match verified account',
+      );
+    }
     return this.bookings.create(dto);
   }
 

@@ -54,6 +54,12 @@ export class ReportsService {
         'End date must be on or after the start date',
       );
     }
+    const maxRangeMs = 366 * 24 * 60 * 60 * 1000;
+    if (ticketToExclusive.getTime() - ticketFrom.getTime() > maxRangeMs) {
+      throw new BadRequestException(
+        'Report date range cannot exceed 366 days',
+      );
+    }
 
     const includeTickets =
       query.type === ReportScope.TICKETS || query.type === ReportScope.BOTH;

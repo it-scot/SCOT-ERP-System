@@ -1,16 +1,41 @@
 # One public site. API calls stay on /api and live notifications on /socket.io.
 {$SITE_ADDRESS} {
-	encode gzip
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	request_body {
+		max_size 15MB
+	}
 
 	handle /api/* {
-		reverse_proxy backend:3001
+		reverse_proxy backend:3001 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
 	}
 
 	handle /socket.io/* {
-		reverse_proxy backend:3001
+		reverse_proxy backend:3001 {
+			transport http {
+				dial_timeout 5s
+			}
+		}
 	}
 
 	handle {
-		reverse_proxy frontend:3000
+		reverse_proxy frontend:3000 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
 	}
 }

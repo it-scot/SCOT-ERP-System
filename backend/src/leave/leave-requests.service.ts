@@ -188,14 +188,24 @@ export class LeaveRequestsService {
       );
     }
 
-    // Heal missing employee → department HOD link so the queue + notify work.
+    // Heal missing/inactive employee → supervisor link so the queue + notify work.
     await this.ensureApplicantSupervisorLink(applicant.id);
+
+    // Pre-provision yearly leave balance rows outside the transaction so we never
+    // acquire a second pool connection while holding the FOR UPDATE user lock.
+    for (const year of parsed.hoursByYear.keys()) {
+      await this.leaveBalances.ensureBalances(
+        applicant.id,
+        applicant.joinedAt,
+        year,
+      );
+    }
 
     const created = await this.prisma.$transaction(async (tx) => {
       if (typeof tx.$executeRaw === 'function') {
         await tx.$executeRaw`SELECT id FROM "users" WHERE id = ${applicant.id} FOR UPDATE`;
       }
-      await this.assertCreateRules(applicant, parsed);
+      await this.assertCreateRules(applicant, parsed, tx);
       return tx.leaveRequest.create({
         data: {
           userId: applicant.id,
@@ -418,10 +428,23 @@ export class LeaveRequestsService {
   }
 
   async findPendingForHod(hodUserId: string) {
-    await this.loadActor(hodUserId);
+    const actor = await this.loadActor(hodUserId);
     await this.migrateLegacyPendingStatuses();
 
-    const reportFilter: Prisma.UserWhereInput = { supervisorId: hodUserId };
+    const reportFilter: Prisma.UserWhereInput =
+      actor.role === Role.COO
+        ? {
+            OR: [
+              { supervisorId: hodUserId },
+              { supervisorId: null },
+              {
+                supervisor: {
+                  status: { in: [...INACTIVE_EMPLOYMENT_STATUSES] },
+                },
+              },
+            ],
+          }
+        : { supervisorId: hodUserId };
 
     const [subordinateCount, rows] = await Promise.all([
       this.prisma.user.count({ where: reportFilter }),
@@ -470,6 +493,19 @@ export class LeaveRequestsService {
   async approveByHod(id: string, actorUserId: string) {
     const row = await this.requirePendingForSupervisor(id, actorUserId);
     const actor = await this.loadActor(actorUserId);
+
+    // Pre-provision balance rows outside the transaction so deductBalances never
+    // acquires a second pool connection while holding the FOR UPDATE lock.
+    const preApplicant = await this.loadApplicant(row.userId);
+    const startYear = row.startDate.getUTCFullYear();
+    const endYear = row.endDate.getUTCFullYear();
+    for (let y = startYear; y <= endYear; y += 1) {
+      await this.leaveBalances.ensureBalances(
+        row.userId,
+        preApplicant.joinedAt,
+        y,
+      );
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (typeof tx.$executeRaw === 'function') {
@@ -770,6 +806,7 @@ export class LeaveRequestsService {
   private async assertCreateRules(
     applicant: Applicant,
     parsed: ReturnType<LeaveRequestsService['parseCreateInput']>,
+    db: TxClient | PrismaService = this.prisma,
   ) {
     const today = todayInColombo();
     const consecutive = calendarDaysInclusive(parsed.startDate, parsed.endDate);
@@ -799,7 +836,7 @@ export class LeaveRequestsService {
       const year = parsed.startDate.getUTCFullYear();
       const yearStart = parseDateOnly(`${year}-01-01`);
       const yearEnd = parseDateOnly(`${year}-12-31`);
-      const existing = await this.prisma.leaveRequest.count({
+      const existing = await db.leaveRequest.count({
         where: {
           userId: applicant.id,
           type: LeaveType.ANNUAL,
@@ -836,15 +873,15 @@ export class LeaveRequestsService {
       }
     }
 
-    await this.assertNoOverlap(applicant.id, parsed);
+    await this.assertNoOverlap(applicant.id, parsed, db);
 
     for (const [year, hours] of parsed.hoursByYear) {
-      await this.leaveBalances.ensureBalances(
+      const pending = await this.pendingDaysByType(
         applicant.id,
-        applicant.joinedAt,
         year,
+        applicant,
+        db,
       );
-      const pending = await this.pendingDaysByType(applicant.id, year);
 
       const bucket = balanceBucket(parsed.type);
       const neededDays = hoursToDays(hours);
@@ -855,6 +892,7 @@ export class LeaveRequestsService {
           year,
           LeaveType.CASUAL,
           pending.get(LeaveType.CASUAL) ?? 0,
+          db,
         );
         if (casualRemaining > 0) {
           throw new BadRequestException(
@@ -869,6 +907,7 @@ export class LeaveRequestsService {
           applicant.id,
           year,
           pending.get(LeaveType.COMP_OFF) ?? 0,
+          db,
         );
         if (remaining + 1e-6 < neededDays) {
           throw new BadRequestException(
@@ -883,6 +922,7 @@ export class LeaveRequestsService {
         year,
         bucket,
         pending.get(bucket) ?? 0,
+        db,
       );
       if (remaining + 1e-6 < neededDays) {
         throw new BadRequestException(
@@ -895,8 +935,9 @@ export class LeaveRequestsService {
   private async assertNoOverlap(
     userId: string,
     parsed: ReturnType<LeaveRequestsService['parseCreateInput']>,
+    db: TxClient | PrismaService = this.prisma,
   ) {
-    const overlapping = await this.prisma.leaveRequest.findMany({
+    const overlapping = await db.leaveRequest.findMany({
       where: {
         userId,
         status: { in: [...ACTIVE_LEAVE_STATUSES] },
@@ -968,8 +1009,9 @@ export class LeaveRequestsService {
     year: number,
     leaveType: LeaveType,
     pendingDays: number,
+    db: TxClient | PrismaService = this.prisma,
   ) {
-    const row = await this.prisma.leaveBalance.findUnique({
+    const row = await db.leaveBalance.findUnique({
       where: {
         userId_year_leaveType: { userId, year, leaveType },
       },
@@ -984,15 +1026,26 @@ export class LeaveRequestsService {
     userId: string,
     year: number,
     pendingDays: number,
+    db: TxClient | PrismaService = this.prisma,
   ) {
-    const row = await this.leaveBalances.ensureCompOffBalance(userId, year);
+    const row = await db.compOffBalance.findUnique({
+      where: { userId_year: { userId, year } },
+    });
+    if (!row) {
+      return round4(-pendingDays);
+    }
     return round4(row.earnedDays - row.usedDays - pendingDays);
   }
 
-  private async pendingDaysByType(userId: string, year: number) {
+  private async pendingDaysByType(
+    userId: string,
+    year: number,
+    existingApplicant?: Applicant,
+    db: TxClient | PrismaService = this.prisma,
+  ) {
     const yearStart = parseDateOnly(`${year}-01-01`);
     const yearEnd = parseDateOnly(`${year}-12-31`);
-    const rows = await this.prisma.leaveRequest.findMany({
+    const rows = await db.leaveRequest.findMany({
       where: {
         userId,
         status: {
@@ -1015,10 +1068,14 @@ export class LeaveRequestsService {
       },
     });
 
-    const [applicant, managedHolidayKeys] = await Promise.all([
-      this.loadApplicant(userId),
-      this.loadManagedHolidayKeys(yearStart, yearEnd),
-    ]);
+    const applicant =
+      existingApplicant ?? (await this.loadApplicant(userId, db));
+    const managedHolidayKeys = await this.loadManagedHolidayKeys(
+      yearStart,
+      yearEnd,
+      db,
+      applicant.staffType,
+    );
     const pending = new Map<LeaveType, number>();
     for (const row of rows) {
       const hoursByYear = billedHoursByYear({
@@ -1075,11 +1132,6 @@ export class LeaveRequestsService {
     for (const [year, hours] of hoursByYear) {
       const days = hoursToDays(hours);
       if (days <= 0) continue;
-      await this.leaveBalances.ensureBalances(
-        row.userId,
-        applicant.joinedAt,
-        year,
-      );
       if (typeof tx.$executeRaw === 'function') {
         await tx.$executeRaw`SELECT id FROM "leave_balances" WHERE "userId" = ${row.userId} AND year = ${year} AND "leaveType"::text = ${bucket} FOR UPDATE`;
       }
@@ -1120,13 +1172,10 @@ export class LeaveRequestsService {
       });
 
       if (bucket === LeaveType.COMP_OFF) {
-        const current = await this.leaveBalances.ensureCompOffBalance(
-          row.userId,
-          year,
-        );
-        await tx.compOffBalance.update({
-          where: { id: current.id },
-          data: { usedDays: { increment: days } },
+        await tx.compOffBalance.upsert({
+          where: { userId_year: { userId: row.userId, year } },
+          create: { userId: row.userId, year, earnedDays: 0, usedDays: days },
+          update: { usedDays: { increment: days } },
         });
       }
     }
@@ -1148,6 +1197,7 @@ export class LeaveRequestsService {
       row.startDate,
       row.endDate,
       tx,
+      applicant.staffType,
     );
     const hoursByYear = billedHoursByYear({
       type: row.type,
@@ -1165,7 +1215,10 @@ export class LeaveRequestsService {
       const days = hoursToDays(hours);
       if (days <= 0) continue;
 
-      await tx.leaveBalance.update({
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM "leave_balances" WHERE "userId" = ${row.userId} AND year = ${year} AND "leaveType"::text = ${bucket} FOR UPDATE`;
+      }
+      const existingBalance = await tx.leaveBalance.findUnique({
         where: {
           userId_year_leaveType: {
             userId: row.userId,
@@ -1173,18 +1226,33 @@ export class LeaveRequestsService {
             leaveType: bucket,
           },
         },
-        data: { used: { decrement: days } },
+        select: { used: true },
       });
+      if (existingBalance) {
+        const nextUsed = Math.max(0, round4(existingBalance.used - days));
+        await tx.leaveBalance.update({
+          where: {
+            userId_year_leaveType: {
+              userId: row.userId,
+              year,
+              leaveType: bucket,
+            },
+          },
+          data: { used: nextUsed },
+        });
+      }
 
       if (bucket === LeaveType.COMP_OFF) {
-        const current = await this.leaveBalances.ensureCompOffBalance(
-          row.userId,
-          year,
-        );
-        await tx.compOffBalance.update({
-          where: { id: current.id },
-          data: { usedDays: { decrement: days } },
+        const current = await tx.compOffBalance.findUnique({
+          where: { userId_year: { userId: row.userId, year } },
+          select: { id: true, usedDays: true },
         });
+        if (current) {
+          await tx.compOffBalance.update({
+            where: { id: current.id },
+            data: { usedDays: Math.max(0, round4(current.usedDays - days)) },
+          });
+        }
       }
     }
   }
@@ -1203,6 +1271,7 @@ export class LeaveRequestsService {
             role: true,
             status: true,
             supervisorId: true,
+            supervisor: { select: { status: true } },
             departmentId: true,
           },
         },
@@ -1222,7 +1291,13 @@ export class LeaveRequestsService {
     if (row.userId === actorUserId) {
       throw new ForbiddenException('You cannot approve your own leave');
     }
-    if (row.user.supervisorId !== actorUserId) {
+    const supervisorMissingOrInactive =
+      !row.user.supervisorId ||
+      (row.user.supervisor?.status &&
+        INACTIVE_EMPLOYMENT_STATUSES.includes(row.user.supervisor.status));
+    const canActAsFallbackCoo =
+      actor.role === Role.COO && supervisorMissingOrInactive;
+    if (row.user.supervisorId !== actorUserId && !canActAsFallbackCoo) {
       throw new ForbiddenException(
         'You can only act on leave from staff who report to you',
       );
@@ -1258,8 +1333,8 @@ export class LeaveRequestsService {
   }
 
   /**
-   * If an employee/deputy has no supervisor, attach the active department HOD.
-   * No-op for HODs (they report to COO) and when the department has no HOD yet.
+   * If an employee/deputy/HOD has no active supervisor, attach the active department HOD
+   * (or Deputy HOD / COO fallback) so leave approvals are never deadlocked.
    */
   private async ensureApplicantSupervisorLink(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -1268,29 +1343,60 @@ export class LeaveRequestsService {
         id: true,
         role: true,
         supervisorId: true,
+        supervisor: { select: { status: true } },
         departmentId: true,
         isSystemAdmin: true,
       },
     });
-    if (!user || user.isSystemAdmin || user.supervisorId) return;
-    if (!reportsToDepartmentHod(user.role)) return;
+    if (!user || user.isSystemAdmin) return;
+    const hasActiveSupervisor =
+      Boolean(user.supervisorId) &&
+      (!user.supervisor?.status ||
+        !INACTIVE_EMPLOYMENT_STATUSES.includes(user.supervisor.status));
+    if (hasActiveSupervisor) return;
 
-    const hodId = await findActiveDepartmentHodId(
-      this.prisma,
-      user.departmentId,
-      user.id,
-    );
-    if (!hodId) return;
+    let nextSupervisorId: string | null = null;
+    if (reportsToDepartmentHod(user.role)) {
+      nextSupervisorId = await findActiveDepartmentHodId(
+        this.prisma,
+        user.departmentId,
+        user.id,
+      );
+      if (!nextSupervisorId && user.departmentId) {
+        const deputy = await this.prisma.user.findFirst({
+          where: {
+            departmentId: user.departmentId,
+            role: Role.DEPUTY_HOD,
+            status: { notIn: [...INACTIVE_EMPLOYMENT_STATUSES] },
+            id: { not: user.id },
+          },
+          select: { id: true },
+        });
+        nextSupervisorId = deputy?.id ?? null;
+      }
+    }
+    if (!nextSupervisorId) {
+      const coo = await this.prisma.user.findFirst({
+        where: {
+          role: Role.COO,
+          status: { notIn: [...INACTIVE_EMPLOYMENT_STATUSES] },
+          id: { not: user.id },
+        },
+        select: { id: true },
+      });
+      nextSupervisorId = coo?.id ?? null;
+    }
+    if (!nextSupervisorId) return;
 
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { supervisorId: hodId },
+      data: { supervisorId: nextSupervisorId },
     });
   }
 
   private async rejectPending(
     id: string,
-    row: {
+    _row: {
       userId: string;
       type: LeaveType;
       startDate: Date;
@@ -1303,9 +1409,25 @@ export class LeaveRequestsService {
     rejectedByHodId?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      if (row.balanceDeducted) {
-        const applicant = await this.loadApplicant(row.userId, tx);
-        await this.reverseDeduction(tx, row, applicant);
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM "leave_requests" WHERE id = ${id} FOR UPDATE`;
+      }
+      const locked = await tx.leaveRequest.findUnique({
+        where: { id },
+      });
+      if (
+        !locked ||
+        (locked.status !== LeaveStatus.PENDING_SUPERVISOR &&
+          locked.status !== LeaveStatus.PENDING_HOD &&
+          locked.status !== LeaveStatus.PENDING_HR)
+      ) {
+        throw new BadRequestException(
+          'This leave request has already been processed',
+        );
+      }
+      if (locked.balanceDeducted) {
+        const applicant = await this.loadApplicant(locked.userId, tx);
+        await this.reverseDeduction(tx, locked, applicant);
       }
       return tx.leaveRequest.update({
         where: { id },

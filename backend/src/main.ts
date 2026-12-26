@@ -76,10 +76,13 @@ async function bootstrap() {
   const server = (await app.listen(env.port, '0.0.0.0')) as {
     keepAliveTimeout?: number;
     headersTimeout?: number;
+    requestTimeout?: number;
   };
   // Keep Node keep-alive timeout above Caddy's 60s upstream idle timeout to prevent 502 races under burst load.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+  // Cap hung HTTP requests at 35s (above Caddy's 30s upstream timeout).
+  server.requestTimeout = 35_000;
   logger.log(`API listening on port ${env.port}`);
 }
 

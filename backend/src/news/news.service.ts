@@ -62,12 +62,14 @@ export class NewsService {
         take: limit,
       }),
     ]);
+    const pageCount = Math.max(1, Math.ceil(total / limit));
     return {
       items: rows.map((row) => this.serialize(row)),
       page,
       limit,
       total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
+      pageCount,
+      totalPages: pageCount,
     };
   }
 

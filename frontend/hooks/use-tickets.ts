@@ -77,7 +77,8 @@ export function useTickets(filters: TicketsFilters | null) {
     queryKey: ticketKeys.list(filters ?? { actorUserId: "", actorRole: "EMPLOYEE" }),
     queryFn: () => fetchTickets(filters!),
     enabled: Boolean(filters?.actorUserId && filters.actorRole),
-    refetchInterval: 25_000,
+    // Live ticket updates arrive via Socket.IO; keep a 2m fallback poll.
+    refetchInterval: 120_000,
   });
 }
 
@@ -90,7 +91,7 @@ export function useTicketsPage(
     ),
     queryFn: () => fetchTicketsPage(filters!),
     enabled: Boolean(filters?.actorUserId && filters.actorRole),
-    refetchInterval: 25_000,
+    refetchInterval: 120_000,
     placeholderData: (previous) => previous,
   });
 }
@@ -104,7 +105,7 @@ export function useTicket(
     queryKey: ticketKeys.detail(id ?? "", actorUserId ?? ""),
     queryFn: () => fetchTicket(id!, actorUserId!, actorRole!),
     enabled: Boolean(id && actorUserId && actorRole),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -113,7 +114,7 @@ export function useTicketBoard(actorUserId: string | null, actorRole: Role | nul
     queryKey: ticketKeys.board(actorUserId ?? ""),
     queryFn: () => fetchTicketBoard(actorUserId!, actorRole!),
     enabled: Boolean(actorUserId && actorRole),
-    refetchInterval: 25_000,
+    refetchInterval: 120_000,
   });
 }
 
@@ -134,7 +135,7 @@ export function useTicketSummary(actorUserId: string | null, actorRole: Role | n
     queryKey: ticketKeys.summary(actorUserId ?? ""),
     queryFn: () => fetchTicketSummary(actorUserId!, actorRole!),
     enabled: Boolean(actorUserId && actorRole === "DI"),
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
   });
 }
 

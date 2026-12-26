@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -8,9 +9,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
-import { InternalWriteGuard } from '../common/guards/internal-access.guard';
+import {
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { AssignTicketDto } from './dto/assign-ticket.dto';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { CreateTicketFeedbackDto } from './dto/create-ticket-feedback.dto';
@@ -102,7 +107,16 @@ export class TicketsController {
 
   @Post(':id/messages')
   @HttpCode(HttpStatus.CREATED)
-  addMessage(@Param('id') id: string, @Body() dto: CreateTicketMessageDto) {
+  addMessage(
+    @Req() req: RequestWithActor,
+    @Param('id') id: string,
+    @Body() dto: CreateTicketMessageDto,
+  ) {
+    if (req.actor && dto.senderId !== req.actor.id) {
+      throw new ForbiddenException(
+        'Message sender ID does not match verified account',
+      );
+    }
     return this.ticketsService.addMessage(id, dto);
   }
 

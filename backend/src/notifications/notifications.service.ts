@@ -199,33 +199,41 @@ export class NotificationsService {
       }
     }
 
-    const created = await db.notification.create({
-      data: {
-        userId,
-        type: data.type,
-        title: data.title,
-        message: data.message,
-        ticketId,
-        leaveRequestId,
-        taskId,
-        interDeptRequestId,
-        procurementRequestId,
-        assetDocumentId,
-        assetId,
-        policyDocumentId,
-        onboardingCandidateId,
-        staffRequestId,
-        resignationRequestId,
-      },
-      select: notificationSelect,
-    });
+    try {
+      const created = await db.notification.create({
+        data: {
+          userId,
+          type: data.type,
+          title: data.title,
+          message: data.message,
+          ticketId,
+          leaveRequestId,
+          taskId,
+          interDeptRequestId,
+          procurementRequestId,
+          assetDocumentId,
+          assetId,
+          policyDocumentId,
+          onboardingCandidateId,
+          staffRequestId,
+          resignationRequestId,
+        },
+        select: notificationSelect,
+      });
 
-    // A transaction client has not committed yet; callers can push after commit via emitLive().
-    if (db === this.prisma) {
-      this.emitLive([created]);
+      // A transaction client has not committed yet; callers can push after commit via emitLive().
+      if (db === this.prisma) {
+        this.emitLive([created]);
+      }
+
+      return created;
+    } catch (error) {
+      if (db !== this.prisma) throw error;
+      this.logger.warn(
+        `Post-commit notification create failed (${data.type}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
     }
-
-    return created;
   }
 
   /** Best-effort wrapper around create() so post-commit notifications never fail a business write. */
@@ -340,31 +348,39 @@ export class NotificationsService {
       : await this.keepLinkedNotifications(pending, db);
     if (kept.length === 0) return [];
 
-    const rows = await db.notification.createManyAndReturn({
-      data: kept.map((item) => ({
-        userId: item.userId.trim(),
-        type: item.type,
-        title: item.title,
-        message: item.message,
-        ticketId: item.ticketId?.trim() || null,
-        leaveRequestId: item.leaveRequestId?.trim() || null,
-        taskId: item.taskId?.trim() || null,
-        interDeptRequestId: item.interDeptRequestId?.trim() || null,
-        procurementRequestId: item.procurementRequestId?.trim() || null,
-        assetDocumentId: item.assetDocumentId?.trim() || null,
-        assetId: item.assetId?.trim() || null,
-        policyDocumentId: item.policyDocumentId?.trim() || null,
-        onboardingCandidateId: item.onboardingCandidateId?.trim() || null,
-        staffRequestId: item.staffRequestId?.trim() || null,
-        resignationRequestId: item.resignationRequestId?.trim() || null,
-      })),
-    });
+    try {
+      const rows = await db.notification.createManyAndReturn({
+        data: kept.map((item) => ({
+          userId: item.userId.trim(),
+          type: item.type,
+          title: item.title,
+          message: item.message,
+          ticketId: item.ticketId?.trim() || null,
+          leaveRequestId: item.leaveRequestId?.trim() || null,
+          taskId: item.taskId?.trim() || null,
+          interDeptRequestId: item.interDeptRequestId?.trim() || null,
+          procurementRequestId: item.procurementRequestId?.trim() || null,
+          assetDocumentId: item.assetDocumentId?.trim() || null,
+          assetId: item.assetId?.trim() || null,
+          policyDocumentId: item.policyDocumentId?.trim() || null,
+          onboardingCandidateId: item.onboardingCandidateId?.trim() || null,
+          staffRequestId: item.staffRequestId?.trim() || null,
+          resignationRequestId: item.resignationRequestId?.trim() || null,
+        })),
+      });
 
-    if (db === this.prisma) {
-      this.emitLive(rows);
+      if (db === this.prisma) {
+        this.emitLive(rows);
+      }
+
+      return rows;
+    } catch (error) {
+      if (db !== this.prisma) throw error;
+      this.logger.warn(
+        `Post-commit notification batch failed (${kept.length} items): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
     }
-
-    return rows;
   }
 
   private async keepLinkedNotifications<
@@ -578,9 +594,6 @@ export class NotificationsService {
     },
   ) {
     const entityFilters: Prisma.NotificationWhereInput[] = [];
-    if (target.types && target.types.length > 0) {
-      entityFilters.push({ type: { in: target.types } });
-    }
     if (target.ticketId) entityFilters.push({ ticketId: target.ticketId });
     if (target.leaveRequestId)
       entityFilters.push({ leaveRequestId: target.leaveRequestId });
@@ -603,12 +616,16 @@ export class NotificationsService {
     if (target.resignationRequestId)
       entityFilters.push({ resignationRequestId: target.resignationRequestId });
 
-    if (entityFilters.length > 0) {
+    const hasTypes = Boolean(target.types && target.types.length > 0);
+    if (hasTypes || entityFilters.length > 0) {
       await this.prisma.notification.updateMany({
         where: {
           userId,
           isRead: false,
-          OR: entityFilters,
+          // When both types and entity IDs are supplied, AND them so scoped
+          // entity reads never wipe unread notifications of the same type on other entities.
+          ...(hasTypes ? { type: { in: target.types } } : {}),
+          ...(entityFilters.length > 0 ? { OR: entityFilters } : {}),
         },
         data: { isRead: true },
       });

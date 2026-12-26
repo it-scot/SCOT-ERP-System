@@ -91,6 +91,13 @@ async function parseError(response: Response) {
   throw new ApiError(response.status, message, errors);
 }
 
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+  return undefined;
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -98,6 +105,7 @@ async function request<T>(
     params?: Record<string, string | undefined>;
     body?: unknown;
     actorUserId?: string;
+    timeoutMs?: number;
   },
 ): Promise<T> {
   const actorHeaders = resolveActorHeaders();
@@ -112,6 +120,7 @@ async function request<T>(
       ...(options?.body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: timeoutSignal(options?.timeoutMs ?? 30_000),
   });
 
   if (!response.ok) {
@@ -146,6 +155,7 @@ export async function apiPostFormData<T>(path: string, formData: FormData): Prom
       ...resolveActorHeaders(),
     },
     body: formData,
+    signal: timeoutSignal(60_000),
   });
 
   if (!response.ok) {

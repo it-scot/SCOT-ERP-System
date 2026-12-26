@@ -17,6 +17,7 @@ RUN npm ci --omit=dev && npm install prisma@6.16.3 --omit=dev --no-save
 COPY prisma ./prisma
 RUN npx prisma generate
 COPY --from=build /app/dist ./dist
+COPY scripts/harden-databases.mjs ./scripts/harden-databases.mjs
 COPY docker-entrypoint.sh ./
 RUN sed -i 's/\r$//' docker-entrypoint.sh \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \

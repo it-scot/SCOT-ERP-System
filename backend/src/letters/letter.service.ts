@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { NotificationType, Prisma, Role } from '@prisma/client';
+import type { VerifiedActor } from '../common/guards/internal-access.guard';
 import { assertUpload } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -56,7 +57,17 @@ export class LetterService {
     @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
-  async findByUser(userId: string) {
+  private assertCanRead(targetUserId: string, actor?: VerifiedActor) {
+    if (!actor) return;
+    if (actor.id === targetUserId) return;
+    if (LETTER_UPLOAD_ROLES.has(actor.role)) return;
+    throw new ForbiddenException(
+      'You are not authorized to access these official letters',
+    );
+  }
+
+  async findByUser(userId: string, actor?: VerifiedActor) {
+    this.assertCanRead(userId, actor);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true },
@@ -74,15 +85,16 @@ export class LetterService {
     return rows.map((row) => ({ ...row, fileUrl: null }));
   }
 
-  async findFile(id: string) {
+  async findFile(id: string, actor?: VerifiedActor) {
     const row = await this.prisma.letter.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true, fileName: true, fileUrl: true },
+      select: { id: true, userId: true, fileName: true, fileUrl: true },
     });
     if (!row) {
       throw new NotFoundException(`Letter ${id} not found`);
     }
-    return row;
+    this.assertCanRead(row.userId, actor);
+    return { id: row.id, fileName: row.fileName, fileUrl: row.fileUrl };
   }
 
   async create(dto: CreateLetterDto) {
@@ -118,12 +130,17 @@ export class LetterService {
       maxSizeMB: limits.maxDocumentSizeMB,
     });
 
+    const trimmedUrl = dto.fileUrl?.trim();
+    if (!trimmedUrl) {
+      throw new BadRequestException('A valid document file is required');
+    }
+
     const created = await this.prisma.letter.create({
       data: {
         type: dto.type,
         title: dto.title.trim(),
         issuedAt: new Date(dto.issuedAt),
-        fileUrl: dto.fileUrl?.trim() || `mock://letters/${dto.fileName.trim()}`,
+        fileUrl: trimmedUrl,
         fileName: dto.fileName.trim(),
         notes: dto.notes?.trim(),
         user: { connect: { id: dto.userId } },
@@ -162,10 +179,11 @@ export class LetterService {
       throw new NotFoundException(`Letter ${id} not found`);
     }
 
-    return this.prisma.letter.update({
+    const deleted = await this.prisma.letter.update({
       where: { id },
       data: { deletedAt: new Date() },
-      select: letterSelect,
+      select: letterListSelect,
     });
+    return { ...deleted, fileUrl: null };
   }
 }

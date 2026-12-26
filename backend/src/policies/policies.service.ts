@@ -348,25 +348,36 @@ export class PoliciesService implements OnModuleInit {
       throw new BadRequestException('Only pending policies can be approved');
     }
 
-    const updated = await this.prisma.policyDocument.update({
-      where: { id },
-      data: {
-        status: PolicyStatus.APPROVED,
-        approvedAt: new Date(),
-        rejectedAt: null,
-        rejectionReason: null,
-        reviewedById: coo.id,
-      },
-      select: policySelect,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.policyDocument.updateMany({
+        where: { id, status: PolicyStatus.PENDING },
+        data: {
+          status: PolicyStatus.APPROVED,
+          approvedAt: new Date(),
+          rejectedAt: null,
+          rejectionReason: null,
+          reviewedById: coo.id,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('Only pending policies can be approved');
+      }
+      return tx.policyDocument.findUniqueOrThrow({
+        where: { id },
+        select: policySelect,
+      });
     });
 
-    await this.notifications.create({
-      userId: policy.uploadedById,
-      type: NotificationType.POLICY_APPROVED,
-      title: 'Policy approved',
-      message: `"${policy.title}" (v${policy.version}) was approved by ${formatPersonName(coo)}.`,
-      policyDocumentId: policy.id,
-    });
+    await this.notifications.safeCreate(
+      {
+        userId: policy.uploadedById,
+        type: NotificationType.POLICY_APPROVED,
+        title: 'Policy approved',
+        message: `"${policy.title}" (v${policy.version}) was approved by ${formatPersonName(coo)}.`,
+        policyDocumentId: policy.id,
+      },
+      { skipEntityCheck: true, context: 'policies.approve' },
+    );
 
     const recipients = await this.prisma.user.findMany({
       where: {
@@ -377,7 +388,7 @@ export class PoliciesService implements OnModuleInit {
     });
 
     if (recipients.length > 0) {
-      await this.notifications.createMany(
+      await this.notifications.safeCreateMany(
         recipients.map((recipient) => ({
           userId: recipient.id,
           type: NotificationType.POLICY_APPROVED,
@@ -385,6 +396,7 @@ export class PoliciesService implements OnModuleInit {
           message: `A new policy "${policy.title}" (v${policy.version}) has been released. Please review it in Policies.`,
           policyDocumentId: policy.id,
         })),
+        { skipEntityCheck: true, context: 'policies.releaseBroadcast' },
       );
     }
 
@@ -404,25 +416,36 @@ export class PoliciesService implements OnModuleInit {
     }
 
     const reason = dto.reason.trim();
-    const updated = await this.prisma.policyDocument.update({
-      where: { id },
-      data: {
-        status: PolicyStatus.REJECTED,
-        rejectedAt: new Date(),
-        approvedAt: null,
-        rejectionReason: reason,
-        reviewedById: coo.id,
-      },
-      select: policySelect,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.policyDocument.updateMany({
+        where: { id, status: PolicyStatus.PENDING },
+        data: {
+          status: PolicyStatus.REJECTED,
+          rejectedAt: new Date(),
+          approvedAt: null,
+          rejectionReason: reason,
+          reviewedById: coo.id,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('Only pending policies can be rejected');
+      }
+      return tx.policyDocument.findUniqueOrThrow({
+        where: { id },
+        select: policySelect,
+      });
     });
 
-    await this.notifications.create({
-      userId: policy.uploadedById,
-      type: NotificationType.POLICY_REJECTED,
-      title: 'Policy rejected',
-      message: `"${policy.title}" (v${policy.version}) was rejected by ${formatPersonName(coo)}: ${reason}`,
-      policyDocumentId: policy.id,
-    });
+    await this.notifications.safeCreate(
+      {
+        userId: policy.uploadedById,
+        type: NotificationType.POLICY_REJECTED,
+        title: 'Policy rejected',
+        message: `"${policy.title}" (v${policy.version}) was rejected by ${formatPersonName(coo)}: ${reason}`,
+        policyDocumentId: policy.id,
+      },
+      { skipEntityCheck: true, context: 'policies.reject' },
+    );
 
     return updated;
   }

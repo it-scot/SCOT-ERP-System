@@ -3,6 +3,7 @@ import {
   type AssetExportPayload,
 } from "@/lib/assets";
 import { buildPdfFilename } from "@/lib/pdf-filename";
+import { sanitizeSpreadsheetCell } from "@/lib/spreadsheet-sanitize";
 
 const STATE_FILL: Record<string, { bg: string; fg: string }> = {
   Assigned: { bg: "FFDBEAFE", fg: "FF1D4ED8" },
@@ -123,17 +124,17 @@ export async function downloadAssetsExcel(payload: AssetExportPayload) {
   // Data Rows (starting at row 5)
   payload.rows.forEach((row, index) => {
     const excelRow = sheet.addRow({
-      employeeNo: row.employeeNo ?? "—",
-      employeeName: row.employeeName ?? "Unassigned / Stock",
-      department: row.department,
-      assetType: row.assetType,
-      assetCode: row.assetCode,
-      assetName: row.assetName,
-      serialNumber: row.serialNumber || "N/A",
-      stateLabel: row.stateLabel,
+      employeeNo: sanitizeSpreadsheetCell(row.employeeNo ?? "—"),
+      employeeName: sanitizeSpreadsheetCell(row.employeeName ?? "Unassigned / Stock"),
+      department: sanitizeSpreadsheetCell(row.department),
+      assetType: sanitizeSpreadsheetCell(row.assetType),
+      assetCode: sanitizeSpreadsheetCell(row.assetCode),
+      assetName: sanitizeSpreadsheetCell(row.assetName),
+      serialNumber: sanitizeSpreadsheetCell(row.serialNumber || "N/A"),
+      stateLabel: sanitizeSpreadsheetCell(row.stateLabel),
       condition: ASSET_CONDITION_LABELS[row.condition] ?? row.condition,
-      sealNo: row.sealNo || "—",
-      history: row.history || "—",
+      sealNo: sanitizeSpreadsheetCell(row.sealNo || "—"),
+      history: sanitizeSpreadsheetCell(row.history || "—"),
     });
 
     const lineCount = Math.min(

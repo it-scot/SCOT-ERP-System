@@ -5,6 +5,7 @@ import {
   type AttendanceRegisterStaff,
 } from "@/lib/attendance";
 import { buildPdfFilename } from "@/lib/pdf-filename";
+import { sanitizeSpreadsheetCell } from "@/lib/spreadsheet-sanitize";
 import { formatStaffCardName } from "@/lib/users";
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -133,8 +134,8 @@ export async function downloadAttendanceExcel(input: {
       const exception = resolveException({ isWorkingDay: schedule.isWorking, record });
 
       const added = sheet.addRow({
-        empId,
-        name,
+        empId: sanitizeSpreadsheetCell(empId),
+        name: sanitizeSpreadsheetCell(name),
         date: formatExcelDate(input.year, input.month, day),
         onDuty: schedule.isWorking ? schedule.startTime : "",
         offDuty: schedule.isWorking ? schedule.endTime : "",
@@ -154,8 +155,8 @@ export async function downloadAttendanceExcel(input: {
           record && (record.workedMinutes ?? 0) > 0
             ? formatHhMm(record.workedMinutes!)
             : "",
-        exception,
-        department: dept,
+        exception: sanitizeSpreadsheetCell(exception),
+        department: sanitizeSpreadsheetCell(dept),
       });
 
       added.height = 19;

@@ -807,12 +807,14 @@ export class BookingsService {
       }),
     ]);
 
+    const pageCount = Math.max(1, Math.ceil(total / limit));
     return {
       items: items.map(withBookingDepartment),
       total,
       page,
       limit,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
+      pageCount,
+      totalPages: pageCount,
     };
   }
 
@@ -1495,6 +1497,9 @@ export class BookingsService {
     }
 
     const bookings = await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM "bookings" WHERE id = ${classroomBookingId} FOR UPDATE`;
+      }
       const parent = await tx.booking.findUnique({
         where: { id: classroomBookingId },
         select: {

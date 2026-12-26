@@ -8,16 +8,26 @@ import {
 import { ThrottlerGuard } from '@nestjs/throttler';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const ACTOR_FIELDS = [
-  'actorUserId',
-  'userId',
-  'senderId',
-  'createdById',
-  'uploadedById',
-] as const;
 
 export const RATE_LIMIT_MESSAGE =
   'Too many requests. Please wait a moment before trying again.';
+
+/** Public or heavy GET routes that must still be rate-limited. */
+export function isPublicOrHeavyReadRequest(
+  method: string | undefined,
+  url: string | undefined,
+): boolean {
+  const verb = method?.toUpperCase() ?? '';
+  if (verb !== 'GET') return false;
+  const path = (url ?? '').split('?')[0] ?? '';
+  if (/\/onboarding\/public\//.test(path)) return true;
+  if (/\/bookings\/public$/.test(path)) return true;
+  if (/\/library\/books\/[^/]+\/cover$/.test(path)) return true;
+  if (/\/(assets|users)\/export$/.test(path)) return true;
+  if (/\/reports\/department$/.test(path)) return true;
+  if (/\/attendance\/register$/.test(path)) return true;
+  return false;
+}
 
 /** POST /api/tickets/:id/messages */
 export function isChatMessageRequest(
@@ -94,16 +104,6 @@ export function isStrictRateLimitedRequest(
   return false;
 }
 
-function readActorId(source: unknown): string | undefined {
-  if (!source || typeof source !== 'object') return undefined;
-  const record = source as Record<string, unknown>;
-  for (const field of ACTOR_FIELDS) {
-    const value = record[field];
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return undefined;
-}
-
 @Injectable()
 export class WriteThrottlerGuard extends ThrottlerGuard {
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
@@ -111,26 +111,28 @@ export class WriteThrottlerGuard extends ThrottlerGuard {
     const { req } = this.getRequestResponse(context);
     const method =
       typeof req.method === 'string' ? req.method.toUpperCase() : '';
-    if (READ_METHODS.has(method)) return true;
+    const url =
+      typeof req.originalUrl === 'string'
+        ? req.originalUrl
+        : typeof req.url === 'string'
+          ? req.url
+          : '';
+    if (READ_METHODS.has(method)) {
+      if (isPublicOrHeavyReadRequest(method, url)) {
+        return super.shouldSkip(context);
+      }
+      return true;
+    }
     return super.shouldSkip(context);
   }
 
   protected async getTracker(req: Record<string, unknown>): Promise<string> {
+    // Only trust server-verified actor attached by auth guard; never trust raw
+    // client-supplied headers/body/query (prevents trivial throttle bypass by rotating IDs).
     const actorObj = req.actor as { id?: unknown } | undefined;
     if (typeof actorObj?.id === 'string' && actorObj.id.trim()) {
       return `user:${actorObj.id.trim()}`;
     }
-    const headers = req.headers as
-      Record<string, string | string[] | undefined> | undefined;
-    const headerVal = headers?.['x-actor-user-id'];
-    const headerActorId = Array.isArray(headerVal)
-      ? headerVal[0]?.trim()
-      : typeof headerVal === 'string'
-        ? headerVal.trim()
-        : undefined;
-    if (headerActorId) return `user:${headerActorId}`;
-    const actorId = readActorId(req.body) ?? readActorId(req.query);
-    if (actorId) return `user:${actorId}`;
     const ip = typeof req.ip === 'string' && req.ip ? req.ip : 'unknown';
     return `ip:${ip}`;
   }

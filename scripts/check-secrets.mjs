@@ -76,7 +76,18 @@ function fileText(file) {
 
 function allowedPassword(value) {
   if (ALLOWED_PASSWORDS.has(value)) return true;
-  if (value.includes('${') || value.includes('YOUR_') || value.startsWith('<')) return true;
+  if (
+    value.includes('${') ||
+    value.includes('YOUR_') ||
+    value.startsWith('<') ||
+    value.startsWith('replace-with-') ||
+    value === '%s\\n' ||
+    value === '%s' ||
+    value === '-}' ||
+    value.startsWith('-')
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -99,7 +110,7 @@ function scanText(file, text, checkAssignments = true) {
     }
     if (!checkAssignments) return;
     const assigned = line.match(
-      /\b(?:POSTGRES_PASSWORD|DATABASE_PASSWORD|VM_SSH_KEY|SECRET_KEY|API_KEY)\b\s*[:=]\s*['"]?([^'"\s#]+)/i,
+      /\b(?:POSTGRES_PASSWORD|DATABASE_PASSWORD|VM_SSH_KEY|SECRET_KEY|API_KEY|INTERNAL_API_SECRET|JWT_SECRET|SESSION_SECRET|CLIENT_SECRET)\b\s*[:=]\s*['"]?([^'"\s#]+)/i,
     );
     if (assigned && !allowedPassword(assigned[1])) {
       findings.push({ file, line: index + 1, name: 'secret assignment' });

@@ -1359,12 +1359,16 @@ export class TicketsService {
 
   private async nextTicketNo() {
     if (typeof this.prisma.$queryRaw === 'function') {
-      const rows = await this.prisma.$queryRaw<
-        Array<{ seq: bigint | number | string }>
-      >`SELECT nextval('ticket_no_seq') AS seq`;
-      const seq = Number(rows[0]?.seq ?? 1001);
-      if (Number.isFinite(seq) && seq > 0) {
-        return `TK-${seq}`;
+      try {
+        const rows = await this.prisma.$queryRaw<
+          Array<{ seq: bigint | number | string }>
+        >`SELECT nextval('ticket_no_seq') AS seq`;
+        const seq = Number(rows[0]?.seq ?? 1001);
+        if (Number.isFinite(seq) && seq > 0) {
+          return `TK-${seq}`;
+        }
+      } catch {
+        // Fallback for fresh local databases where ticket_no_seq has not been initialized yet.
       }
     }
     const latest = await this.prisma.ticket.findMany({

@@ -171,6 +171,14 @@ export function detectSignature(bytes: Buffer): FileSignature | null {
     const sample = bytes
       .subarray(0, Math.min(bytes.length, 131072))
       .toString('latin1');
+    const lowerSample = sample.toLowerCase();
+    // Reject macro-enabled / ActiveX OOXML archives.
+    if (
+      lowerSample.includes('vbaproject.bin') ||
+      lowerSample.includes('activex/')
+    ) {
+      return null;
+    }
     if (sample.includes('word/')) return 'docx';
     if (sample.includes('xl/')) return 'xlsx';
     return null;

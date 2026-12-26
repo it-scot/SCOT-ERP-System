@@ -1,4 +1,5 @@
 import type { LibraryRecordsResponse } from "@/lib/library";
+import { sanitizeSpreadsheetCell } from "@/lib/spreadsheet-sanitize";
 
 const STATUS_LABELS: Record<string, string> = {
   REQUESTED: "Requested",
@@ -151,23 +152,23 @@ export async function downloadLibraryRecordsExcel(
     ].filter(Boolean);
 
     const row = sheet.addRow([
-      item.loanNo,
-      item.employeeNo ?? "",
-      item.employeeName,
-      item.departmentName ?? "Unassigned",
-      item.book.bookCode,
-      item.book.title,
-      item.book.author,
-      item.book.category,
+      sanitizeSpreadsheetCell(item.loanNo),
+      sanitizeSpreadsheetCell(item.employeeNo ?? ""),
+      sanitizeSpreadsheetCell(item.employeeName),
+      sanitizeSpreadsheetCell(item.departmentName ?? "Unassigned"),
+      sanitizeSpreadsheetCell(item.book.bookCode),
+      sanitizeSpreadsheetCell(item.book.title),
+      sanitizeSpreadsheetCell(item.book.author),
+      sanitizeSpreadsheetCell(item.book.category),
       STATUS_LABELS[item.effectiveStatus] ?? item.effectiveStatus,
       formatDateCell(item.requestedAt),
       formatDateCell(item.handoverDate),
       formatDateCell(item.dueDate),
       item.durationDays ?? "",
       formatDateCell(item.returnedDate),
-      item.returnCondition ?? "",
-      item.issuedByName ?? "",
-      notesParts.join(" | "),
+      sanitizeSpreadsheetCell(item.returnCondition ?? ""),
+      sanitizeSpreadsheetCell(item.issuedByName ?? ""),
+      sanitizeSpreadsheetCell(notesParts.join(" | ")),
     ]);
 
     const zebraBg = idx % 2 === 1 ? "FFF8FAFC" : "FFFFFFFF";

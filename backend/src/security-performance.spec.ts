@@ -476,8 +476,8 @@ describe('Security & Performance Hardening', () => {
         join(repoRoot, 'frontend', 'hooks', 'use-tickets.ts'),
         'utf8',
       );
-      expect(ticketHook).toContain('refetchInterval: 15_000');
-      expect(ticketHook).toContain('refetchInterval: 25_000');
+      expect(ticketHook).toContain('refetchInterval: 60_000');
+      expect(ticketHook).toContain('refetchInterval: 120_000');
       expect(ticketHook).not.toContain('refetchInterval: 3_000');
       expect(ticketHook).not.toContain('refetchInterval: 8_000');
     });

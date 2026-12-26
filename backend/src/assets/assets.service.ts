@@ -1286,13 +1286,19 @@ export class AssetsService {
     );
 
     const returned = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.assetAssignment.update({
-        where: { id: assignmentId },
+      const claimed = await tx.assetAssignment.updateMany({
+        where: { id: assignmentId, returnedAt: null },
         data: {
           returnedAt: new Date(),
           returnTicketId: returnTicket?.id ?? null,
           notes: dto.notes?.trim() || assignment.notes,
         },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('This assignment has already been returned');
+      }
+      const updated = await tx.assetAssignment.findUniqueOrThrow({
+        where: { id: assignmentId },
         select: assignmentSelect,
       });
 
@@ -1413,6 +1419,11 @@ export class AssetsService {
     const asset = await this.requireAsset(assetId);
     await this.requireActor(dto.actorUserId);
     this.assertManager(dto.actorRole, asset.category);
+    if (asset.status === AssetStatus.RETIRED) {
+      throw new BadRequestException(
+        'Cannot record a repair on a retired asset',
+      );
+    }
     await this.assertTicket(dto.linkedTicketId);
 
     const status = dto.status ?? RepairStatus.PENDING;
@@ -1497,6 +1508,26 @@ export class AssetsService {
     }
 
     const nextStatus = dto.status ?? repair.status;
+    if (dto.status && dto.status !== repair.status) {
+      const allowedNext: Record<RepairStatus, RepairStatus[]> = {
+        [RepairStatus.PENDING]: [
+          RepairStatus.IN_PROGRESS,
+          RepairStatus.COMPLETED,
+          RepairStatus.CANNOT_REPAIR,
+        ],
+        [RepairStatus.IN_PROGRESS]: [
+          RepairStatus.COMPLETED,
+          RepairStatus.CANNOT_REPAIR,
+        ],
+        [RepairStatus.COMPLETED]: [],
+        [RepairStatus.CANNOT_REPAIR]: [],
+      };
+      if (!allowedNext[repair.status].includes(dto.status)) {
+        throw new BadRequestException(
+          `Cannot transition repair from ${repair.status} to ${dto.status}`,
+        );
+      }
+    }
     const applyingSeal = Boolean(dto.sealNumber?.trim());
     if (applyingSeal) {
       if (nextStatus !== RepairStatus.COMPLETED) {

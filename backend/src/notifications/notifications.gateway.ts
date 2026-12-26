@@ -64,8 +64,14 @@ export class NotificationsGateway implements OnGatewayConnection {
 
     const handshakeActorId =
       typeof auth.actorUserId === 'string' ? auth.actorUserId.trim() : '';
-    const userId = body.userId.trim();
-    if (!handshakeActorId || handshakeActorId !== userId) {
+    const userId =
+      typeof body?.userId === 'string' ? body.userId.trim() : '';
+    if (
+      !userId ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(userId) ||
+      !handshakeActorId ||
+      handshakeActorId !== userId
+    ) {
       return { ok: false, error: 'Forbidden' };
     }
 

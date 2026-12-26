@@ -17,6 +17,9 @@ export function useSettings() {
   return useQuery({
     queryKey: settingsKeys.all,
     queryFn: fetchSettings,
+    // Settings (logo, policy PDF, upload limits) change rarely; cache for 10m to avoid re-fetching across 27 consumers.
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
   });
 }
 

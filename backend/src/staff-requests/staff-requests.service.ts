@@ -1558,11 +1558,16 @@ export class StaffRequestsService {
       const locked = await tx.resignationRequest.findUnique({
         where: { id },
         select: {
+          status: true,
+          workHandoverStatus: true,
           adminHandoverStatus: true,
           itHandoverStatus: true,
         },
       });
       if (!locked) throw new NotFoundException('Resignation not found');
+      if (locked.status === ResignationStatus.WITHDRAWN) {
+        throw new ConflictException('Resignation has been withdrawn');
+      }
       if (
         category === AssetCategory.NON_IT &&
         locked.adminHandoverStatus === HandoverStageStatus.COMPLETED
@@ -1731,13 +1736,13 @@ export class StaffRequestsService {
       const adminDone =
         category === AssetCategory.NON_IT
           ? HandoverStageStatus.COMPLETED
-          : resignation.adminHandoverStatus;
+          : locked.adminHandoverStatus;
       const itDone =
         category === AssetCategory.IT
           ? HandoverStageStatus.COMPLETED
-          : resignation.itHandoverStatus;
+          : locked.itHandoverStatus;
       const allDone =
-        resignation.workHandoverStatus === HandoverStageStatus.COMPLETED &&
+        locked.workHandoverStatus === HandoverStageStatus.COMPLETED &&
         adminDone === HandoverStageStatus.COMPLETED &&
         itDone === HandoverStageStatus.COMPLETED;
 
@@ -1749,7 +1754,7 @@ export class StaffRequestsService {
                 adminHandoverStatus: HandoverStageStatus.COMPLETED,
                 adminHandoverCompletedAt: new Date(),
                 adminHandoverById: actor.id,
-                ...(resignation.itHandoverStatus === HandoverStageStatus.PENDING
+                ...(locked.itHandoverStatus === HandoverStageStatus.PENDING
                   ? { itHandoverStatus: HandoverStageStatus.INITIATED }
                   : {}),
               }
@@ -1758,7 +1763,7 @@ export class StaffRequestsService {
                 itHandoverCompletedAt: new Date(),
                 itHandoverById: actor.id,
               }),
-          ...(allDone && resignation.status !== ResignationStatus.RESIGNED
+          ...(allDone && locked.status !== ResignationStatus.RESIGNED
             ? { status: ResignationStatus.COMPLETED, readyAt: new Date() }
             : {}),
         },

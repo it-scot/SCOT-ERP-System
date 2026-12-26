@@ -76,7 +76,14 @@ export class LibraryController {
       return;
     }
 
+    const ext =
+      cover.mime === 'image/png'
+        ? 'png'
+        : cover.mime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
     res.setHeader('Content-Type', cover.mime);
+    res.setHeader('Content-Disposition', `inline; filename="cover.${ext}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('ETag', etag);
     res.setHeader(

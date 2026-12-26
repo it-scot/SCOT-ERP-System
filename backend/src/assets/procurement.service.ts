@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -691,69 +692,79 @@ export class ProcurementService {
       throw new ForbiddenException('Only COO can approve procurement');
     }
 
-    const updated = await this.prisma.procurementRequest.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        ...(dto.status === ProcurementStatus.SENT_TO_DI
-          ? {
-              sentToDiAt: new Date(),
-              rejectionReason: null,
-              verifiedById: null,
-              verifiedAt: null,
-              cooApprovedById: null,
-              cooApprovedAt: null,
-              purchasedAt: null,
-              handedOverAt: null,
-            }
-          : {}),
-        ...(dto.status === ProcurementStatus.PENDING_COO
-          ? {
-              verifiedById: dto.actorUserId,
-              verifiedAt: new Date(),
-              rejectionReason: null,
-              cooApprovedById: null,
-              cooApprovedAt: null,
-            }
-          : {}),
-        ...(dto.status === ProcurementStatus.APPROVED_BY_COO
-          ? {
-              cooApprovedById: dto.actorUserId,
-              cooApprovedAt: new Date(),
-              rejectionReason: null,
-            }
-          : {}),
-        ...(dto.status === ProcurementStatus.REJECTED
-          ? {
-              rejectionReason: dto.rejectionReason!.trim(),
-              verifiedById: null,
-              verifiedAt: null,
-              sentToDiAt: null,
-              cooApprovedById: null,
-              cooApprovedAt: null,
-            }
-          : {}),
-        ...(isCooReject
-          ? {
-              rejectionReason: dto.rejectionReason!.trim(),
-              sentToDiAt: null,
-              verifiedById: null,
-              verifiedAt: null,
-              cooApprovedById: null,
-              cooApprovedAt: null,
-            }
-          : {}),
-        ...(dto.status === ProcurementStatus.QUOTATIONS_ADDED && !isCooReject
-          ? { rejectionReason: null }
-          : {}),
-        ...(dto.status === ProcurementStatus.PURCHASED
-          ? { purchasedAt: new Date() }
-          : {}),
-        ...(dto.status === ProcurementStatus.HANDED_OVER
-          ? { handedOverAt: new Date() }
-          : {}),
-      },
-      select: requestSelect,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.procurementRequest.updateMany({
+        where: { id, status: request.status },
+        data: {
+          status: dto.status,
+          ...(dto.status === ProcurementStatus.SENT_TO_DI
+            ? {
+                sentToDiAt: new Date(),
+                rejectionReason: null,
+                verifiedById: null,
+                verifiedAt: null,
+                cooApprovedById: null,
+                cooApprovedAt: null,
+                purchasedAt: null,
+                handedOverAt: null,
+              }
+            : {}),
+          ...(dto.status === ProcurementStatus.PENDING_COO
+            ? {
+                verifiedById: dto.actorUserId,
+                verifiedAt: new Date(),
+                rejectionReason: null,
+                cooApprovedById: null,
+                cooApprovedAt: null,
+              }
+            : {}),
+          ...(dto.status === ProcurementStatus.APPROVED_BY_COO
+            ? {
+                cooApprovedById: dto.actorUserId,
+                cooApprovedAt: new Date(),
+                rejectionReason: null,
+              }
+            : {}),
+          ...(dto.status === ProcurementStatus.REJECTED
+            ? {
+                rejectionReason: dto.rejectionReason!.trim(),
+                verifiedById: null,
+                verifiedAt: null,
+                sentToDiAt: null,
+                cooApprovedById: null,
+                cooApprovedAt: null,
+              }
+            : {}),
+          ...(isCooReject
+            ? {
+                rejectionReason: dto.rejectionReason!.trim(),
+                sentToDiAt: null,
+                verifiedById: null,
+                verifiedAt: null,
+                cooApprovedById: null,
+                cooApprovedAt: null,
+              }
+            : {}),
+          ...(dto.status === ProcurementStatus.QUOTATIONS_ADDED && !isCooReject
+            ? { rejectionReason: null }
+            : {}),
+          ...(dto.status === ProcurementStatus.PURCHASED
+            ? { purchasedAt: new Date() }
+            : {}),
+          ...(dto.status === ProcurementStatus.HANDED_OVER
+            ? { handedOverAt: new Date() }
+            : {}),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException(
+          'Procurement status was changed concurrently; please refresh and try again',
+        );
+      }
+      return tx.procurementRequest.findUniqueOrThrow({
+        where: { id },
+        select: requestSelect,
+      });
     });
 
     const statusLabel =

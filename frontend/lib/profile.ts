@@ -10,11 +10,38 @@ export function downloadNamedFile(fileName: string, contents: string, mime = "te
   URL.revokeObjectURL(url);
 }
 
-function dataUrlToBlob(dataUrl: string): Blob | null {
+const SAFE_INLINE_PREVIEW_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+function isSafeExternalOrRelativeUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function dataUrlToBlob(
+  dataUrl: string,
+  options?: { allowInlineMimeOnly?: boolean },
+): { blob: Blob; safeForInlinePreview: boolean } | null {
   const comma = dataUrl.indexOf(",");
   if (!dataUrl.startsWith("data:") || comma < 0) return null;
   const header = dataUrl.slice(5, comma);
-  const mime = header.split(";")[0]?.trim() || "application/octet-stream";
+  const rawMime = (header.split(";")[0]?.trim() || "application/octet-stream").toLowerCase();
+  const safeForInlinePreview = SAFE_INLINE_PREVIEW_MIMES.has(rawMime);
+  const mime =
+    options?.allowInlineMimeOnly && !safeForInlinePreview
+      ? "application/octet-stream"
+      : rawMime;
   const base64 = dataUrl.slice(comma + 1);
   try {
     const binary = atob(base64);
@@ -22,7 +49,7 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
     for (let i = 0; i < binary.length; i += 1) {
       bytes[i] = binary.charCodeAt(i);
     }
-    return new Blob([bytes], { type: mime });
+    return { blob: new Blob([bytes], { type: mime }), safeForInlinePreview };
   } catch {
     return null;
   }
@@ -30,9 +57,9 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
 
 export function downloadFromUrl(url: string, fileName: string) {
   if (url.startsWith("data:")) {
-    const blob = dataUrlToBlob(url);
-    if (blob) {
-      const objectUrl = URL.createObjectURL(blob);
+    const decoded = dataUrlToBlob(url, { allowInlineMimeOnly: true });
+    if (decoded) {
+      const objectUrl = URL.createObjectURL(decoded.blob);
       const link = document.createElement("a");
       link.href = objectUrl;
       link.download = fileName;
@@ -42,12 +69,14 @@ export function downloadFromUrl(url: string, fileName: string) {
       setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
       return;
     }
+    return;
   }
+  if (!isSafeExternalOrRelativeUrl(url)) return;
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
   link.target = "_blank";
-  link.rel = "noreferrer";
+  link.rel = "noopener noreferrer";
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -55,9 +84,13 @@ export function downloadFromUrl(url: string, fileName: string) {
 
 export function openFileInNewTab(url: string, fileName: string) {
   if (url.startsWith("data:")) {
-    const blob = dataUrlToBlob(url);
-    if (blob) {
-      const objectUrl = URL.createObjectURL(blob);
+    const decoded = dataUrlToBlob(url, { allowInlineMimeOnly: true });
+    if (decoded) {
+      if (!decoded.safeForInlinePreview) {
+        downloadFromUrl(url, fileName);
+        return;
+      }
+      const objectUrl = URL.createObjectURL(decoded.blob);
       const opened = window.open(objectUrl, "_blank", "noopener,noreferrer");
       if (!opened) {
         downloadFromUrl(url, fileName);
@@ -65,7 +98,9 @@ export function openFileInNewTab(url: string, fileName: string) {
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       return;
     }
+    return;
   }
+  if (!isSafeExternalOrRelativeUrl(url)) return;
   window.open(url, "_blank", "noopener,noreferrer");
 }
 

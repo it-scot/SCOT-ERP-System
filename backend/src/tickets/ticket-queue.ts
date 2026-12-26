@@ -63,6 +63,9 @@ export class TicketQueueService {
   }
 
   async resetIfNeeded(tx: DbClient): Promise<QueueNotificationRow[]> {
+    if (typeof tx.$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(781234)`;
+    }
     const date = currentQueueDate();
     const stale = await tx.ticket.findFirst({
       where: this.staleQueueWhere(date),

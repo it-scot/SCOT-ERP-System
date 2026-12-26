@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -320,18 +321,22 @@ export class AttendanceNotesService {
       );
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      const saved = await tx.offDayWorkRequest.update({
-        where: { id },
+      const nextStatus =
+        status === 'APPROVED'
+          ? OffDayWorkStatus.APPROVED
+          : OffDayWorkStatus.REJECTED;
+      const claimed = await tx.offDayWorkRequest.updateMany({
+        where: { id, status: OffDayWorkStatus.PENDING },
         data: {
-          status:
-            status === 'APPROVED'
-              ? OffDayWorkStatus.APPROVED
-              : OffDayWorkStatus.REJECTED,
+          status: nextStatus,
           decidedById: actor.id,
           decidedAt: new Date(),
           decisionNote: dto.decisionNote?.trim() || null,
         },
       });
+      if (claimed.count === 0) {
+        throw new ConflictException('This request has already been decided');
+      }
       if (status === 'APPROVED') {
         const year = row.date.getUTCFullYear();
         await tx.compOffBalance.upsert({
@@ -357,20 +362,23 @@ export class AttendanceNotesService {
           update: { entitled: { increment: 1 } },
         });
       }
-      return saved;
+      return tx.offDayWorkRequest.findUniqueOrThrow({ where: { id } });
     });
-    await this.notifications.create({
-      userId: row.userId,
-      type:
-        status === 'APPROVED'
-          ? NotificationType.OFF_DAY_WORK_APPROVED
-          : NotificationType.OFF_DAY_WORK_REJECTED,
-      title:
-        status === 'APPROVED'
-          ? 'Off-day work approved'
-          : 'Off-day work rejected',
-      message: `Your off-day work request for ${this.dateKey(row.date)} was ${status.toLowerCase()}.`,
-    });
+    await this.notifications.safeCreate(
+      {
+        userId: row.userId,
+        type:
+          status === 'APPROVED'
+            ? NotificationType.OFF_DAY_WORK_APPROVED
+            : NotificationType.OFF_DAY_WORK_REJECTED,
+        title:
+          status === 'APPROVED'
+            ? 'Off-day work approved'
+            : 'Off-day work rejected',
+        message: `Your off-day work request for ${this.dateKey(row.date)} was ${status.toLowerCase()}.`,
+      },
+      { skipEntityCheck: true, context: 'attendance.decideOffDayWork' },
+    );
     return this.serializeOffDay(updated);
   }
 

@@ -20,6 +20,7 @@ export class StaffRequestsScheduler implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => {
       void this.tick();
     }, 10 * 60_000);
+    this.timer.unref?.();
     void this.tick();
   }
 

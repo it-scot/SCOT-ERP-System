@@ -6,11 +6,18 @@ import {
   HttpStatus,
   Post,
   Query,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
+import {
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { ActivityService } from './activity.service';
 import { ActivityYearQueryDto, RecordVisitDto } from './dto/activity-query.dto';
 
 @Controller('activity')
+@UseGuards(InternalWriteGuard)
 export class ActivityController {
   constructor(private readonly activity: ActivityService) {}
 
@@ -26,7 +33,7 @@ export class ActivityController {
 
   @Post('visit')
   @HttpCode(HttpStatus.OK)
-  visit(@Body() dto: RecordVisitDto) {
-    return this.activity.recordVisit(dto.actorUserId);
+  visit(@Req() req: RequestWithActor, @Body() dto: RecordVisitDto) {
+    return this.activity.recordVisit(req.actor?.id ?? dto.actorUserId);
   }
 }

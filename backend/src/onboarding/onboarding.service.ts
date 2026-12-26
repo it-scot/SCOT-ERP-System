@@ -294,7 +294,9 @@ export class OnboardingService {
       orderBy: [{ joiningDate: 'asc' }, { createdAt: 'desc' }],
       take: 200,
     });
-    return rows.map((row) => this.serializeList(row));
+    return rows.map((row) =>
+      this.serializeList(row, query.actorRole === Role.HR),
+    );
   }
 
   async findOne(id: string, actorUserId: string, actorRole: Role) {
@@ -1306,35 +1308,61 @@ export class OnboardingService {
 
     const created = await this.users.create(createDto);
 
-    await this.prisma.$transaction(async (tx) => {
-      if (documents.length) {
-        await tx.employeeDocument.createMany({
-          data: documents.map((doc) => ({
-            userId: created.id,
-            kind: doc.kind,
-            fileUrl: doc.fileUrl,
-            fileName: doc.fileName,
-          })),
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT id FROM "onboarding_candidates" WHERE id = ${id} FOR UPDATE`;
+        }
+        const locked = await tx.onboardingCandidate.findUnique({
+          where: { id },
+          select: { status: true, enrolledUserId: true, confirmedAt: true, confirmedById: true },
         });
-      }
-      await this.convertHolds(
-        id,
-        created.id,
-        dto.actorUserId,
-        created.departmentId ?? null,
-        tx,
-      );
-      await tx.onboardingCandidate.update({
-        where: { id },
-        data: {
-          status: OnboardingStatus.ENROLLED,
-          enrolledAt: new Date(),
-          enrolledUserId: created.id,
-          confirmedAt: candidate.confirmedAt ?? new Date(),
-          confirmedById: candidate.confirmedById ?? dto.actorUserId,
-        },
+        if (
+          !locked ||
+          locked.enrolledUserId ||
+          (locked.status !== OnboardingStatus.CONFIRMED &&
+            locked.status !== OnboardingStatus.SUBMITTED)
+        ) {
+          throw new ConflictException(
+            'This onboarding candidate has already been enrolled or cancelled',
+          );
+        }
+
+        if (documents.length) {
+          await tx.employeeDocument.createMany({
+            data: documents.map((doc) => ({
+              userId: created.id,
+              kind: doc.kind,
+              fileUrl: doc.fileUrl,
+              fileName: doc.fileName,
+            })),
+          });
+        }
+        await this.convertHolds(
+          id,
+          created.id,
+          dto.actorUserId,
+          created.departmentId ?? null,
+          tx,
+        );
+        await tx.onboardingCandidate.update({
+          where: { id },
+          data: {
+            status: OnboardingStatus.ENROLLED,
+            enrolledAt: new Date(),
+            enrolledUserId: created.id,
+            confirmedAt: locked.confirmedAt ?? new Date(),
+            confirmedById: locked.confirmedById ?? dto.actorUserId,
+          },
+        });
       });
-    });
+    } catch (error) {
+      // Compensating cleanup so partial enrollment failures never leave orphan User rows.
+      await this.prisma.user
+        .delete({ where: { id: created.id } })
+        .catch(() => undefined);
+      throw error;
+    }
 
     const name = formatPersonName(created);
     const enrolledRecipients = await this.prisma.user.findMany({
@@ -2208,12 +2236,13 @@ export class OnboardingService {
         createdAt: Date;
       }>;
     },
+    includeToken = false,
   ) {
     const documents = row.documents ?? [];
     const documentCount = row._count?.documents ?? documents.length;
     return {
       id: row.id,
-      token: row.token,
+      token: includeToken ? row.token : undefined,
       status: row.status,
       expectedName: row.expectedName,
       expectedEmail: row.expectedEmail,

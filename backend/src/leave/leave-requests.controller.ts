@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -8,9 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
-import { InternalWriteGuard } from '../common/guards/internal-access.guard';
+import { Role } from '@prisma/client';
+import {
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { AddCompOffDto } from './dto/add-comp-off.dto';
 import { ApproveLeaveDto } from './dto/approve-leave.dto';
 import { CancelLeaveRequestDto } from './dto/cancel-leave-request.dto';
@@ -67,7 +73,20 @@ export class LeaveRequestsController {
   }
 
   @Patch(':id/cancel')
-  cancel(@Param('id') id: string, @Body() dto: CancelLeaveRequestDto) {
+  cancel(
+    @Req() req: RequestWithActor,
+    @Param('id') id: string,
+    @Body() dto: CancelLeaveRequestDto,
+  ) {
+    if (
+      req.actor &&
+      dto.userId !== req.actor.id &&
+      req.actor.role !== Role.HR
+    ) {
+      throw new ForbiddenException(
+        'You can only cancel your own leave requests',
+      );
+    }
     return this.leaveRequests.cancel(id, dto.userId);
   }
 

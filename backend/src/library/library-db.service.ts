@@ -8,6 +8,8 @@ import { Pool, type PoolClient, type QueryResult } from 'pg';
 import { pgPoolConfig, pgPoolConfigForDatabase } from '../config/database-url';
 
 const DEFAULT_LIBRARY_DB = 'scot-library';
+const CONNECT_COOLDOWN_MS = 60_000;
+const QUERY_COOLDOWN_MS = 15_000;
 
 /**
  * Connector for the dedicated `scot-library` PostgreSQL database on the same
@@ -17,6 +19,7 @@ const DEFAULT_LIBRARY_DB = 'scot-library';
 export class LibraryDbService implements OnModuleDestroy {
   private readonly logger = new Logger(LibraryDbService.name);
   private pool: Pool | null = null;
+  private unavailableUntil = 0;
 
   constructor() {
     this.initPool();
@@ -27,7 +30,24 @@ export class LibraryDbService implements OnModuleDestroy {
       this.logger.warn(
         `SCOT Library DB idle pool error: ${err instanceof Error ? err.message : String(err)}`,
       );
+      this.unavailableUntil = Date.now() + QUERY_COOLDOWN_MS;
     });
+  }
+
+  private recordFailure(err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const code =
+      err && typeof err === 'object'
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const isConnError =
+      /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|password authentication|no pg_hba/i.test(
+        msg,
+      ) || code.startsWith('08');
+    if (isConnError || code === '57014' || code === '53300') {
+      this.unavailableUntil =
+        Date.now() + (isConnError ? CONNECT_COOLDOWN_MS : QUERY_COOLDOWN_MS);
+    }
   }
 
   private initPool() {
@@ -99,24 +119,41 @@ export class LibraryDbService implements OnModuleDestroy {
         'Library database (scot-library) is not configured',
       );
     }
+    if (Date.now() < this.unavailableUntil) {
+      throw new ServiceUnavailableException(
+        'Library database is temporarily unavailable. Please try again shortly.',
+      );
+    }
     return this.pool;
   }
 
-  query<R = Record<string, unknown>>(
+  async query<R = Record<string, unknown>>(
     text: string,
     values?: unknown[],
   ): Promise<QueryResult<R>> {
-    return this.requirePool().query<R>(text, values);
+    try {
+      return await this.requirePool().query<R>(text, values);
+    } catch (err) {
+      this.recordFailure(err);
+      throw err;
+    }
   }
 
   async withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.requirePool().connect();
+    let client: PoolClient;
+    try {
+      client = await this.requirePool().connect();
+    } catch (err) {
+      this.recordFailure(err);
+      throw err;
+    }
     try {
       await client.query('BEGIN');
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
     } catch (err) {
+      this.recordFailure(err);
       await client.query('ROLLBACK').catch(() => undefined);
       throw err;
     } finally {

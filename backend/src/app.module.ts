@@ -34,6 +34,7 @@ import { LibraryModule } from './library/library.module';
 import {
   isChatMessageRequest,
   isOnboardingPublicWrite,
+  isPublicOrHeavyReadRequest,
   isStrictRateLimitedRequest,
   WriteThrottlerGuard,
 } from './throttler/write-throttler.guard';
@@ -53,7 +54,25 @@ import {
               originalUrl?: string;
               url?: string;
             }>();
-            return isOnboardingPublicWrite(
+            const url = req.originalUrl ?? req.url;
+            return (
+              isOnboardingPublicWrite(req.method, url) ||
+              isPublicOrHeavyReadRequest(req.method, url)
+            );
+          },
+        },
+        {
+          name: 'publicRead',
+          ttl: 60_000,
+          limit: 90,
+          skipIf: (context) => {
+            if (context.getType() !== 'http') return true;
+            const req = context.switchToHttp().getRequest<{
+              method?: string;
+              originalUrl?: string;
+              url?: string;
+            }>();
+            return !isPublicOrHeavyReadRequest(
               req.method,
               req.originalUrl ?? req.url,
             );

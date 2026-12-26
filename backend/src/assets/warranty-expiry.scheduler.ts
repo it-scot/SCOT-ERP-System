@@ -33,6 +33,7 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => {
       void this.tick();
     }, 60_000);
+    this.timer.unref?.();
     void this.tick();
   }
 
@@ -92,76 +93,105 @@ export class WarrantyExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     if (diUsers.length > 0) allowedCategories.push(AssetCategory.IT);
     if (adminUsers.length > 0) allowedCategories.push(AssetCategory.NON_IT);
 
-    // Atomically claim expiring assets BEFORE dispatching notifications so
-    // multi-replica deployments never double-notify.
-    const claimed = await this.prisma.$queryRaw<
-      Array<{
-        id: string;
-        assetCode: string;
-        name: string;
-        category: AssetCategory;
-        warrantyEndDate: Date | null;
-        warrantyVendor: string | null;
-      }>
-    >`
-      WITH claimed AS (
-        UPDATE "assets"
-        SET "warrantyExpiryNotifiedAt" = NOW()
-        WHERE id IN (
-          SELECT id
-          FROM "assets"
-          WHERE "hasManufacturerWarranty" = TRUE
-            AND "warrantyEndDate" >= ${todayIso}::date
-            AND "warrantyEndDate" <= ${targetIso}::date
-            AND "warrantyExpiryNotifiedAt" IS NULL
-            AND status <> 'RETIRED'
-            AND category::text = ANY(${allowedCategories}::text[])
-          ORDER BY id
-          FOR UPDATE SKIP LOCKED
-          LIMIT 200
-        )
-        RETURNING id, "assetCode", name, category, "warrantyEndDate", "warrantyVendor"
-      )
-      SELECT * FROM claimed
-    `;
+    let totalNotified = 0;
 
-    if (claimed.length === 0) return;
+    // Loop until fewer than 200 rows remain (prevents >200 assets/day starvation),
+    // claiming assets and inserting Notification rows inside the SAME transaction
+    // so a crash or DB blip can never lose alerts after claiming.
+    while (true) {
+      const batch = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.$queryRaw<
+          Array<{
+            id: string;
+            assetCode: string;
+            name: string;
+            category: AssetCategory;
+            warrantyEndDate: Date | null;
+            warrantyVendor: string | null;
+          }>
+        >`
+          WITH claimed AS (
+            UPDATE "assets"
+            SET "warrantyExpiryNotifiedAt" = NOW()
+            WHERE id IN (
+              SELECT id
+              FROM "assets"
+              WHERE "hasManufacturerWarranty" = TRUE
+                AND "warrantyEndDate" >= ${todayIso}::date
+                AND "warrantyEndDate" <= ${targetIso}::date
+                AND "warrantyExpiryNotifiedAt" IS NULL
+                AND status <> 'RETIRED'
+                AND category::text = ANY(${allowedCategories}::text[])
+              ORDER BY id
+              FOR UPDATE SKIP LOCKED
+              LIMIT 200
+            )
+            RETURNING id, "assetCode", name, category, "warrantyEndDate", "warrantyVendor"
+          )
+          SELECT * FROM claimed
+        `;
 
-    const notices = claimed.flatMap((asset) => {
-      const targets =
-        asset.category === AssetCategory.IT ? diUsers : adminUsers;
-      if (targets.length === 0) return [];
-      const end = asset.warrantyEndDate
-        ? asset.warrantyEndDate.toISOString().slice(0, 10)
-        : todayIso;
-      const daysLeft = Math.max(
-        0,
-        Math.round(
-          (new Date(`${end}T00:00:00.000Z`).getTime() -
-            new Date(`${todayIso}T00:00:00.000Z`).getTime()) /
-            86_400_000,
-        ),
+        if (claimed.length === 0) {
+          return { claimedCount: 0, created: [] };
+        }
+
+        const notices = claimed.flatMap((asset) => {
+          const targets =
+            asset.category === AssetCategory.IT ? diUsers : adminUsers;
+          if (targets.length === 0) return [];
+          const end = asset.warrantyEndDate
+            ? asset.warrantyEndDate.toISOString().slice(0, 10)
+            : todayIso;
+          const daysLeft = Math.max(
+            0,
+            Math.round(
+              (new Date(`${end}T00:00:00.000Z`).getTime() -
+                new Date(`${todayIso}T00:00:00.000Z`).getTime()) /
+                86_400_000,
+            ),
+          );
+          const message = `${asset.assetCode} (${asset.name}) warranty ends in ${daysLeft} day${
+            daysLeft === 1 ? '' : 's'
+          }${asset.warrantyVendor ? ` · ${asset.warrantyVendor}` : ''}.`;
+          return targets.map((recipient) => ({
+            userId: recipient.id,
+            type: NotificationType.ASSET_WARRANTY_EXPIRING,
+            title: 'Manufacturer warranty expiring soon',
+            message,
+            assetId: asset.id,
+          }));
+        });
+
+        const created = notices.length
+          ? await tx.notification.createManyAndReturn({
+              data: notices,
+              select: {
+                id: true,
+                userId: true,
+                type: true,
+                title: true,
+                message: true,
+                assetId: true,
+                isRead: true,
+                createdAt: true,
+              },
+            })
+          : [];
+
+        return { claimedCount: claimed.length, created };
+      });
+
+      if (batch.created.length > 0) {
+        this.notifications.emitLive(batch.created);
+      }
+      totalNotified += batch.claimedCount;
+      if (batch.claimedCount < 200) break;
+    }
+
+    if (totalNotified > 0) {
+      this.logger.log(
+        `Notified DI/Admin about ${totalNotified} warranty expiry(s) within 30 days`,
       );
-      const message = `${asset.assetCode} (${asset.name}) warranty ends in ${daysLeft} day${
-        daysLeft === 1 ? '' : 's'
-      }${asset.warrantyVendor ? ` · ${asset.warrantyVendor}` : ''}.`;
-      return targets.map((recipient) => ({
-        userId: recipient.id,
-        type: NotificationType.ASSET_WARRANTY_EXPIRING,
-        title: 'Manufacturer warranty expiring soon',
-        message,
-        assetId: asset.id,
-      }));
-    });
-
-    if (notices.length === 0) return;
-    await this.notifications.safeCreateMany(notices, {
-      skipEntityCheck: true,
-      context: 'warranty-expiry.scheduler',
-    });
-
-    this.logger.log(
-      `Notified DI/Admin about ${claimed.length} warranty expiry(s) within 30 days`,
-    );
+    }
   }
 }
