@@ -30,7 +30,17 @@ function coworkerCaption(role: string) {
   return "Punch times for people you supervise.";
 }
 
-export function CoworkerAttendancePanel({ year, month }: { year: number; month: number }) {
+export function CoworkerAttendancePanel({
+  year,
+  month,
+  highlightDate,
+  highlightFocus,
+}: {
+  year: number;
+  month: number;
+  highlightDate?: string | null;
+  highlightFocus?: string | null;
+}) {
   const actor = useDashboardActor();
   const [employeeId, setEmployeeId] = useState(ALL);
   const [exporting, setExporting] = useState(false);
@@ -170,6 +180,8 @@ export function CoworkerAttendancePanel({ year, month }: { year: number; month: 
         key={`${actor.user.id}-${selectedId}-${year}-${month}`}
         records={records}
         showStaff
+        highlightDate={highlightDate}
+        highlightFocus={highlightFocus}
         emptyTitle="No coworker attendance for this month"
         emptyHint="Try another coworker or month."
       />

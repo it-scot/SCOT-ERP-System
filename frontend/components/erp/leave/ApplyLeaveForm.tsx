@@ -67,16 +67,41 @@ export function ApplyLeaveForm({
   initialAnnualYear?: number | null;
   onSuccess?: () => void;
 }) {
-  const year = initialAnnualYear ?? new Date().getFullYear();
+  const [type, setType] = useState<LeaveType>(
+    initialType ?? (initialAnnualQuarter ? "ANNUAL" : "CASUAL"),
+  );
+  const [selectedQuarterIdx, setSelectedQuarterIdx] = useState<number | null>(
+    initialAnnualQuarter ?? null,
+  );
+  const [casualDuration, setCasualDuration] = useState<CasualDurationOption>("FULL_DAY");
+  const [halfDayPeriod, setHalfDayPeriod] = useState<HalfDayPeriod>("MORNING");
+  const [startDate, setStartDate] = useState(isoDate());
+  const [endDate, setEndDate] = useState(isoDate());
+  const [startTime, setStartTime] = useState("");
+  const [reason, setReason] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [drag, setDrag] = useState(false);
+
+  const currentYear = new Date().getFullYear();
+  const parsedStartYear = Number(startDate.slice(0, 4));
+  const year =
+    type === "ANNUAL" && initialAnnualYear && selectedQuarterIdx === initialAnnualQuarter
+      ? initialAnnualYear
+      : Number.isFinite(parsedStartYear) && parsedStartYear >= 2024
+        ? parsedStartYear
+        : (initialAnnualYear ?? currentYear);
+
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
   const annualPlanQuery = useMyAnnualLeavePlan(userId, year);
   const apply = useApplyLeave(userId);
   const settingsQuery = useSettings();
   const actor = useDashboardActor();
+  const minHolidayYear = Math.min(currentYear, year);
+  const maxHolidayYear = Math.max(currentYear + 1, year + 1);
   const managedHolidaysQuery = useManagedHolidays({
-    from: `${year}-01-01`,
-    to: `${year + 1}-12-31`,
+    from: `${minHolidayYear}-01-01`,
+    to: `${maxHolidayYear}-12-31`,
   });
   const managedHolidayKeys = useMemo(
     () =>
@@ -109,27 +134,31 @@ export function ApplyLeaveForm({
   );
   const visible = options.filter((row) => !row.hidden);
 
-  const [type, setType] = useState<LeaveType>(
-    initialType ?? (initialAnnualQuarter ? "ANNUAL" : "CASUAL"),
-  );
-  const [selectedQuarterIdx, setSelectedQuarterIdx] = useState<number | null>(
-    initialAnnualQuarter ?? null,
-  );
-  const [casualDuration, setCasualDuration] = useState<CasualDurationOption>("FULL_DAY");
-  const [halfDayPeriod, setHalfDayPeriod] = useState<HalfDayPeriod>("MORNING");
-  const [startDate, setStartDate] = useState(isoDate());
-  const [endDate, setEndDate] = useState(isoDate());
-  const [startTime, setStartTime] = useState("");
-  const [reason, setReason] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [drag, setDrag] = useState(false);
-
   const availableAnnualQuarters = useMemo<AnnualLeaveQuarterBlock[]>(() => {
     if (annualPlanQuery.data?.submission?.status !== "APPROVED") return [];
     return (annualPlanQuery.data.quarters ?? []).filter(
-      (q) => q.status !== "COMPLETED" && q.status !== "CONFIRMED",
+      (q) =>
+        q.status !== "COMPLETED" &&
+        q.status !== "CONFIRMED" &&
+        q.status !== "CHANGE_PENDING",
     );
   }, [annualPlanQuery.data]);
+
+  const approvedAnnualPlanDates = useMemo(() => {
+    if (annualPlanQuery.data?.submission?.status !== "APPROVED") return undefined;
+    return new Set(annualPlanQuery.data.submission.dates ?? []);
+  }, [annualPlanQuery.data]);
+
+  const pendingReplacementOldDates = useMemo(() => {
+    const pc = annualPlanQuery.data?.submission?.pendingChange;
+    if (pc?.status !== "PENDING") return undefined;
+    return new Set(pc.oldDates ?? []);
+  }, [annualPlanQuery.data]);
+
+  const blockedAnnualDateSet = useMemo(
+    () => new Set(annualPlanQuery.data?.blockedDates ?? []),
+    [annualPlanQuery.data?.blockedDates],
+  );
 
   const applyPlannedQuarter = (quarter: AnnualLeaveQuarterBlock) => {
     setSelectedQuarterIdx(quarter.quarterIndex);
@@ -230,9 +259,16 @@ export function ApplyLeaveForm({
         managedHolidayKeys,
         balances: balancesQuery.data?.balances,
         compOffRemaining,
+        approvedAnnualPlanDates,
+        pendingReplacementOldDates,
+        blockedAnnualMonths: annualPlanQuery.data?.blockedMonths ?? [],
+        blockedAnnualDates: blockedAnnualDateSet,
       }),
     [
+      annualPlanQuery.data?.blockedMonths,
+      approvedAnnualPlanDates,
       balancesQuery.data?.balances,
+      blockedAnnualDateSet,
       compOffRemaining,
       endDate,
       endTime,
@@ -240,6 +276,7 @@ export function ApplyLeaveForm({
       isHalfDay,
       isShort,
       managedHolidayKeys,
+      pendingReplacementOldDates,
       reason,
       requestsQuery.data,
       schedules,
@@ -453,12 +490,27 @@ export function ApplyLeaveForm({
           <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
             {singleDay ? "Date" : "Start date"}
           </span>
-          <DatePicker value={startDate} onChange={setStartDate} className={field} />
+          <DatePicker
+            value={startDate}
+            onChange={(val) => {
+              setSelectedQuarterIdx(null);
+              setStartDate(val);
+            }}
+            className={field}
+          />
         </label>
         {!singleDay && (
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-slate-600 dark:text-slate-300">End date</span>
-            <DatePicker value={endDate} min={startDate} onChange={setEndDate} className={field} />
+            <DatePicker
+              value={endDate}
+              min={startDate}
+              onChange={(val) => {
+                setSelectedQuarterIdx(null);
+                setEndDate(val);
+              }}
+              className={field}
+            />
           </label>
         )}
 

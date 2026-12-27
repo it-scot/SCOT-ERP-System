@@ -149,12 +149,14 @@ export function NotificationBell({ userId }: { userId: string | null }) {
     const role = actor.user?.role ?? null;
 
     if (item.leaveRequestId || isLeaveNotification(item.type)) {
+      const yearMatch = /\b(20\d{2})\b/.exec(`${item.title} ${item.message}`);
+      const yearQs = yearMatch ? `&year=${yearMatch[1]}` : "";
       if (
         item.type === "ANNUAL_LEAVE_SUBMISSION_SUBMITTED" ||
         item.type === "ANNUAL_LEAVE_CHANGE_REQUESTED"
       ) {
         if (role === "HR") setView("HR");
-        router.push("/leaves/approvals?tab=annual");
+        router.push(`/leaves/approvals?tab=annual${yearQs}`);
         return;
       }
       if (
@@ -167,14 +169,14 @@ export function NotificationBell({ userId }: { userId: string | null }) {
         if (item.title.startsWith("Team ")) {
           if (role === "COO") {
             setView("COO");
-            router.push("/approvals?tab=leave");
+            router.push(`/approvals?tab=leave&subtab=annual${yearQs}`);
             return;
           }
           if (role === "HOD") setView("HOD");
-          router.push("/leaves/approvals?tab=annual");
+          router.push(`/leaves/approvals?tab=annual${yearQs}`);
           return;
         }
-        router.push("/leaves?annual=1");
+        router.push(`/leaves?annual=1${yearQs}`);
         return;
       }
       if (item.type === "ANNUAL_LEAVE_QUARTER_REMINDER") {

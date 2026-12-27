@@ -531,6 +531,86 @@ describe('computeDailyAttendance', () => {
       expect(afternoonResult!.leaveDiscrepancy).toBe(
         'ON_TIME_ADJUSTED_SCHEDULE',
       );
+
+      // Afternoon leave with early exit (12:00 vs 12:30) is NOT marked ON_TIME_ADJUSTED_SCHEDULE
+      const afternoonEarlyExit = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T07:55:00'),
+          punch('2', '2026-12-22T12:00:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave: afternoonHalf,
+        isHoliday: false,
+        now: new Date('2026-12-22T18:00:00+05:30'),
+      });
+      expect(afternoonEarlyExit!.earlyLeaveMinutes).toBe(30);
+      expect(afternoonEarlyExit!.leaveDiscrepancy).toBeNull();
+    });
+
+    it('does not mark weekend off-days as ON_LEAVE or isLeavePunch for multi-day leaves, and subtracts mid-day short leave from intermediate time', () => {
+      const fullDayLeave: DailyLeaveInfo = {
+        id: 'leave-weekend',
+        type: LeaveType.ANNUAL,
+        status: LeaveStatus.APPROVED,
+        isApproved: true,
+        isFullDay: true,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: null,
+        startTime: null,
+        endTime: null,
+        durationMinutes: null,
+        durationLabel: 'Full Day',
+      };
+
+      // 2026-12-26 is Saturday (non-working day in defaultSchedules)
+      const saturdayNoPunch = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-26',
+        rawPunches: [],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: true,
+        dayLeave: fullDayLeave,
+        isHoliday: false,
+        now: new Date('2026-12-27T10:00:00+05:30'),
+      });
+      expect(saturdayNoPunch).toBeNull();
+
+      // Mid-day short leave 10:00-11:00 (60 min) subtracted from 60-min mid-out -> 0 intermediate mins
+      const middayShort: DailyLeaveInfo = {
+        id: 'leave-mid',
+        type: LeaveType.SHORT_LEAVE,
+        status: LeaveStatus.APPROVED,
+        isApproved: true,
+        isFullDay: false,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: ShortLeaveDuration.HOUR_1,
+        startTime: '10:00',
+        endTime: '11:00',
+        durationMinutes: 60,
+        durationLabel: '1 hour',
+      };
+      const middayRes = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:00:00'),
+          punch('2', '2026-12-22T10:00:00'),
+          punch('3', '2026-12-22T11:00:00'),
+          punch('4', '2026-12-22T17:00:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave: middayShort,
+        isHoliday: false,
+        now: new Date('2026-12-22T18:00:00+05:30'),
+      });
+      expect(middayRes!.intermediateMinutes).toBe(0);
+      expect(middayRes!.lateMinutes).toBe(0);
     });
   });
 });

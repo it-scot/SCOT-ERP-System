@@ -373,6 +373,19 @@ describe('Annual Leave Submission — Rules & Service', () => {
       });
       expect(afterChangeUsed[1].isReminderDue).toBe(true);
       expect(afterChangeUsed.every((q) => !q.canRequestChange)).toBe(true);
+
+      // Partial LeaveRequest overlap on a quarter blocks canRequestChange for that quarter
+      const partialConfirmed = computeAnnualLeaveQuarters({
+        targetYear: 2027,
+        dates,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        todayKey: '2027-06-19',
+        confirmedAnnualDateSet: new Set(['2027-07-19', '2027-07-20']),
+        changeCount: 0,
+      });
+      expect(partialConfirmed[0].canRequestChange).toBe(false);
+      expect(partialConfirmed[0].status).toBe('ACTION_REQUIRED');
     });
 
     it('validates 1-time quarter change: disables previous months & HR non-leave periods, preserves other quarters', () => {

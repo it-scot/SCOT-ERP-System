@@ -90,6 +90,7 @@ export function ApplyLeaveDialog({
             </div>
             <div className="flex-1 overflow-y-auto p-5 sm:p-6">
               <ApplyLeaveForm
+                key={`${userId}-${initialType ?? "default"}-${initialAnnualYear ?? "cur"}-${initialAnnualQuarter ?? "none"}`}
                 userId={userId}
                 gender={gender}
                 maritalStatus={maritalStatus}

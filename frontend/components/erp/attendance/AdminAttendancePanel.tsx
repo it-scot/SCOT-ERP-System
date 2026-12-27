@@ -182,14 +182,14 @@ export function AdminAttendancePanel({
   };
 
   const exportPdf = async () => {
-    if (registerRows.length === 0) {
+    if (filteredRows.length === 0) {
       toast.error("No attendance records to export");
       return;
     }
     setExporting(true);
     try {
       await downloadAttendancePdf({
-        rows: registerRows,
+        rows: filteredRows,
         year,
         month,
         departmentLabel,
@@ -457,6 +457,7 @@ export function AdminAttendancePanel({
           <LeaveBalanceCards
             joinedAt={leaveQuery.data?.user.joinedAt ?? selectedStaff?.joinedAt}
             balances={leaveQuery.data?.balances ?? []}
+            year={year}
           />
         ))}
 

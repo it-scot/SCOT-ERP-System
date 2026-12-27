@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AnnualLeaveSubmissionStatus,
   EmploymentStatus,
   Gender,
   HalfDayPeriod,
@@ -52,9 +53,11 @@ import {
   billedHoursForRequest,
   calendarDaysInclusive,
   datesOverlap,
+  eachUtcDate,
   halfDayTimeWindow,
   hoursToDays,
   isShortDurationLeave,
+  isWorkingDate,
   occupiesFullDay,
   parseDateOnly,
   round4,
@@ -820,33 +823,118 @@ export class LeaveRequestsService {
       );
     }
 
-    if (
-      parsed.type === LeaveType.ANNUAL ||
-      parsed.type === LeaveType.PATERNITY
-    ) {
+    if (parsed.type === LeaveType.ANNUAL) {
+      const requestedYears = [...parsed.hoursByYear.keys()];
+      const requestedWorkingKeys = eachUtcDate(parsed.startDate, parsed.endDate)
+        .filter((d) =>
+          isWorkingDate(d, applicant.staffType, applicant.workSchedules),
+        )
+        .map((d) => utcDateKey(d));
+
+      const [approvedPlans, annualWindows] = await Promise.all([
+        typeof db.annualLeaveSubmission?.findMany === 'function'
+          ? db.annualLeaveSubmission.findMany({
+              where: {
+                userId: applicant.id,
+                targetYear: { in: requestedYears },
+                status: AnnualLeaveSubmissionStatus.APPROVED,
+              },
+              select: {
+                targetYear: true,
+                dates: true,
+                pendingChangeStatus: true,
+                pendingChangeOldDates: true,
+              },
+            })
+          : Promise.resolve([]),
+        typeof db.annualLeaveWindow?.findMany === 'function'
+          ? db.annualLeaveWindow.findMany({
+              where: { targetYear: { in: requestedYears } },
+              select: {
+                targetYear: true,
+                blockedMonths: true,
+                blockedDates: true,
+              },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      const approvedPlanDateSet = new Set<string>();
+      const pendingReplacementOldSet = new Set<string>();
+      for (const plan of approvedPlans) {
+        for (const d of plan.dates ?? []) approvedPlanDateSet.add(d);
+        if (plan.pendingChangeStatus === AnnualLeaveSubmissionStatus.PENDING) {
+          for (const d of plan.pendingChangeOldDates ?? []) {
+            pendingReplacementOldSet.add(d);
+          }
+        }
+      }
+
+      if (requestedWorkingKeys.some((k) => pendingReplacementOldSet.has(k))) {
+        throw new BadRequestException(
+          'These annual leave dates currently have a 1-time change request pending HR review',
+        );
+      }
+
+      const coveredByApprovedPlan =
+        requestedWorkingKeys.length > 0 &&
+        requestedWorkingKeys.every((k) => approvedPlanDateSet.has(k));
+
+      if (!coveredByApprovedPlan) {
+        // Enforce HR non-leave periods for ad-hoc annual leave requests
+        const windowByYear = new Map(
+          annualWindows.map((w) => [w.targetYear, w]),
+        );
+        for (const key of requestedWorkingKeys) {
+          const y = Number(key.slice(0, 4));
+          const m = Number(key.slice(5, 7));
+          const win = windowByYear.get(y);
+          if (!win) continue;
+          if ((win.blockedMonths ?? []).includes(m)) {
+            throw new BadRequestException(
+              `${key} falls within an HR non-leave period and cannot be selected for annual leave`,
+            );
+          }
+          if ((win.blockedDates ?? []).includes(key)) {
+            throw new BadRequestException(
+              `${key} is marked by HR as a non-leave date and cannot be selected for annual leave`,
+            );
+          }
+        }
+
+        const minStart = addUtcDays(today, ADVANCE_NOTICE_DAYS);
+        if (parsed.startDate.getTime() < minStart.getTime()) {
+          throw new BadRequestException(
+            'Annual and paternity leave must be applied at least 30 days in advance',
+          );
+        }
+
+        const year = parsed.startDate.getUTCFullYear();
+        const yearStart = parseDateOnly(`${year}-01-01`);
+        const yearEnd = parseDateOnly(`${year}-12-31`);
+        const existing = await db.leaveRequest.count({
+          where: {
+            userId: applicant.id,
+            type: LeaveType.ANNUAL,
+            status: { in: [...ACTIVE_LEAVE_STATUSES] },
+            startDate: { gte: yearStart, lte: yearEnd },
+          },
+        });
+        if (existing >= ANNUAL_MAX_APPLICATIONS_PER_YEAR) {
+          throw new BadRequestException(
+            'Annual leave can be applied a maximum of 3 times per year',
+          );
+        }
+      } else if (parsed.startDate.getTime() < today.getTime()) {
+        throw new BadRequestException(
+          'Cannot apply for annual leave dates that have already passed',
+        );
+      }
+    } else if (parsed.type === LeaveType.PATERNITY) {
       const minStart = addUtcDays(today, ADVANCE_NOTICE_DAYS);
       if (parsed.startDate.getTime() < minStart.getTime()) {
         throw new BadRequestException(
           'Annual and paternity leave must be applied at least 30 days in advance',
-        );
-      }
-    }
-
-    if (parsed.type === LeaveType.ANNUAL) {
-      const year = parsed.startDate.getUTCFullYear();
-      const yearStart = parseDateOnly(`${year}-01-01`);
-      const yearEnd = parseDateOnly(`${year}-12-31`);
-      const existing = await db.leaveRequest.count({
-        where: {
-          userId: applicant.id,
-          type: LeaveType.ANNUAL,
-          status: { in: [...ACTIVE_LEAVE_STATUSES] },
-          startDate: { gte: yearStart, lte: yearEnd },
-        },
-      });
-      if (existing >= ANNUAL_MAX_APPLICATIONS_PER_YEAR) {
-        throw new BadRequestException(
-          'Annual leave can be applied a maximum of 3 times per year',
         );
       }
     }

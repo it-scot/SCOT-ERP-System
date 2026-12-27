@@ -249,11 +249,20 @@ export function AnnualLeaveSubmissionDialog({
     );
   }, [changeQuarter, isChangeMode, selected]);
 
+  const invalidSelectedDates = useMemo(
+    () =>
+      readOnly
+        ? []
+        : selected.filter((iso) => !isDateSelectable(iso)),
+    [isDateSelectable, readOnly, selected],
+  );
+
   const exceedsEntitlement = effectiveTotalDates.length > entitledDays;
   const exceedsConsecutive = maxConsecutive > MAX_CONSECUTIVE;
   const canContinue =
     !readOnly &&
     selected.length > 0 &&
+    invalidSelectedDates.length === 0 &&
     !exceedsEntitlement &&
     !exceedsConsecutive &&
     !unchangedQuarter;
@@ -285,13 +294,13 @@ export function AnnualLeaveSubmissionDialog({
 
   const toggleDate = (iso: string) => {
     if (readOnly) return;
+    // Always allow deselecting a previously selected date even if HR later blocked it
+    if (selectedSet.has(iso)) {
+      setSelected((prev) => prev.filter((d) => d !== iso));
+      return;
+    }
     if (!isDateSelectable(iso)) return;
-    setSelected((prev) => {
-      if (prev.includes(iso)) {
-        return prev.filter((d) => d !== iso);
-      }
-      return [...prev, iso].sort();
-    });
+    setSelected((prev) => [...prev, iso].sort());
   };
 
   const handleSubmit = async () => {
@@ -436,10 +445,20 @@ export function AnnualLeaveSubmissionDialog({
           </div>
 
           {/* Live validation warnings */}
-          {(exceedsEntitlement || exceedsConsecutive || unchangedQuarter) && (
+          {(exceedsEntitlement ||
+            exceedsConsecutive ||
+            unchangedQuarter ||
+            invalidSelectedDates.length > 0) && (
             <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div className="space-y-0.5">
+                {invalidSelectedDates.length > 0 && (
+                  <p>
+                    {invalidSelectedDates.length} selected date
+                    {invalidSelectedDates.length === 1 ? " is" : "s are"} now blocked (HR non-leave period, holiday, or past date). Remove{" "}
+                    {invalidSelectedDates.map((d) => formatShortIsoDate(d)).join(", ")} below to continue.
+                  </p>
+                )}
                 {exceedsEntitlement && (
                   <p>
                     Total planned days ({effectiveTotalDates.length}) exceed your {targetYear} annual leave entitlement ({entitledDays} days).

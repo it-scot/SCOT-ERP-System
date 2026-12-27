@@ -70,10 +70,35 @@ export function LeaveApprovalsWorkspace({
   const [held, setHeld] = useState<LeaveRequest | null>(null);
   const selectedId = searchParams.get("id");
   const hrTab = isHr && searchParams.get("tab") === "annual" ? "annual" : "register";
-  const [teamTab, setTeamTab] = useState<"requests" | "annual">(() =>
-    searchParams.get("tab") === "annual" ? "annual" : "requests",
+  const urlTeamAnnual = embedded
+    ? searchParams.get("subtab") === "annual"
+    : searchParams.get("tab") === "annual";
+  const [teamTab, setTeamTab] = useState<"requests" | "annual">(
+    urlTeamAnnual ? "annual" : "requests",
   );
   const activeTab = isHr ? hrTab : teamTab === "annual" ? "annual" : "register";
+
+  useEffect(() => {
+    if (isHr) return;
+    setTeamTab(urlTeamAnnual ? "annual" : "requests");
+  }, [isHr, urlTeamAnnual]);
+
+  const switchTeamTab = (next: "requests" | "annual") => {
+    setTeamTab(next);
+    if (embedded) {
+      router.replace(
+        next === "annual"
+          ? "/approvals?tab=leave&subtab=annual"
+          : "/approvals?tab=leave",
+      );
+    } else {
+      router.replace(
+        next === "annual"
+          ? "/leaves/approvals?tab=annual"
+          : "/leaves/approvals",
+      );
+    }
+  };
 
   const supervisorQuery = useHodPendingLeaves(isSupervisorQueue ? userId : null);
   const hrQuery = useHrPendingLeaves(isHr ? userId : null, {
@@ -284,7 +309,7 @@ export function LeaveApprovalsWorkspace({
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 dark:border-border">
           <button
             type="button"
-            onClick={() => setTeamTab("requests")}
+            onClick={() => switchTeamTab("requests")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
               teamTab === "requests"
                 ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
@@ -292,10 +317,14 @@ export function LeaveApprovalsWorkspace({
             }`}
           >
             Leave Requests
+            <TabNotificationBell
+              count={subTabCounts["leaves-approvals:register"] ?? 0}
+              variant="inline"
+            />
           </button>
           <button
             type="button"
-            onClick={() => setTeamTab("annual")}
+            onClick={() => switchTeamTab("annual")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
               teamTab === "annual"
                 ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
@@ -303,6 +332,10 @@ export function LeaveApprovalsWorkspace({
             }`}
           >
             Team Annual Leave Plans
+            <TabNotificationBell
+              count={subTabCounts["leaves-approvals:annual"] ?? 0}
+              variant="inline"
+            />
           </button>
         </div>
       )}

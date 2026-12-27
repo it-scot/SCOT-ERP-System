@@ -116,6 +116,8 @@ export function useSubmitAnnualLeavePlan() {
     mutationFn: submitAnnualLeavePlan,
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: annualLeavePlanKeys.all });
+      void qc.invalidateQueries({ queryKey: ["leave"] });
+      void qc.invalidateQueries({ queryKey: ["attendance"] });
       toast.success(
         `${res.targetYear} annual leave submitted (${res.totalDays} day${res.totalDays === 1 ? "" : "s"}) for HR review`,
       );
@@ -131,6 +133,8 @@ export function useApproveAnnualLeaveSubmission() {
       approveAnnualLeaveSubmission(id, { actorUserId, actorRole: "HR" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: annualLeavePlanKeys.all });
+      void qc.invalidateQueries({ queryKey: ["leave"] });
+      void qc.invalidateQueries({ queryKey: ["attendance"] });
       toast.success("Annual leave submission approved");
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Could not approve submission")),
@@ -186,6 +190,8 @@ export function useRequestAnnualLeaveQuarterChange() {
       }),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: annualLeavePlanKeys.all });
+      void qc.invalidateQueries({ queryKey: ["leave"] });
+      void qc.invalidateQueries({ queryKey: ["attendance"] });
       toast.success(
         `Quarter ${res.pendingChange?.quarterIndex ?? ""} change request submitted for HR review`,
       );
@@ -202,6 +208,8 @@ export function useApproveAnnualLeaveQuarterChange() {
       approveAnnualLeaveQuarterChange(id, { actorUserId, actorRole: "HR" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: annualLeavePlanKeys.all });
+      void qc.invalidateQueries({ queryKey: ["leave"] });
+      void qc.invalidateQueries({ queryKey: ["attendance"] });
       toast.success(
         "Annual leave quarter change approved — employee calendar & attendance updated",
       );

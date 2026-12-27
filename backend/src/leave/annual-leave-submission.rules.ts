@@ -56,9 +56,9 @@ export function describeAnnualEntitlement(
   }
   const entitledDays = annualEntitlement(joinedAt, targetYear);
   const serviceYear = calendarServiceYear(joinedAt, targetYear);
-  const month = joinedAt.getMonth(); // 0..11
+  const month = joinedAt.getUTCMonth(); // 0..11 (UTC matches stored @db.Date)
   const joiningQuarter = (Math.floor(month / 3) + 1) as 1 | 2 | 3 | 4;
-  const joinedYear = joinedAt.getFullYear();
+  const joinedYear = joinedAt.getUTCFullYear();
   const joinedDate = utcDateKey(joinedAt);
   const qRanges: Record<1 | 2 | 3 | 4, string> = {
     1: 'Jan–Mar',
@@ -194,14 +194,15 @@ export function computeAnnualLeaveQuarters(input: {
       isWorking(parseDateOnly(iso, 'date')),
     ).length;
     const reminderDate = subtractOneCalendarMonth(startDate);
-    const reminderKey = `${input.targetYear}-Q${quarterIndex}-${startDate}`;
+    // Stable key independent of quarter re-indexing when another quarter shifts earlier
+    const reminderKey = `${input.targetYear}-${startDate}`;
 
     const confirmedMatches = input.confirmedAnnualDateSet
       ? groupDates.filter((d) => input.confirmedAnnualDateSet!.has(d)).length
       : 0;
+    const hasAnyConfirmedDate = confirmedMatches > 0;
     const isConfirmed =
-      confirmedMatches > 0 &&
-      confirmedMatches >= Math.ceil(groupDates.length / 2);
+      groupDates.length > 0 && confirmedMatches >= groupDates.length;
     const isCompleted = input.todayKey > endDate;
     const isChangePending =
       input.pendingChangeStatus === AnnualLeaveSubmissionStatus.PENDING &&
@@ -223,7 +224,7 @@ export function computeAnnualLeaveQuarters(input: {
       input.pendingChangeStatus === AnnualLeaveSubmissionStatus.PENDING;
     const canRequestChange =
       !isCompleted &&
-      !isConfirmed &&
+      !hasAnyConfirmedDate &&
       !hasAnyPendingChange &&
       input.changeCount < 1 &&
       input.todayKey < startDate;

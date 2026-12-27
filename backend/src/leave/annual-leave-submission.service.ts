@@ -211,25 +211,35 @@ export class AnnualLeaveSubmissionService {
 
     const nextKeys = [...alreadySent, ...toNotify.map((q) => q.reminderKey)];
     try {
-      await this.prisma.annualLeaveSubmission.update({
-        where: { id: input.submissionId },
-        data: { notifiedReminderKeys: nextKeys },
-      });
+      // Atomic optimistic claim so concurrent GET /mine + GET /reminders never double-notify
+      if (typeof this.prisma.annualLeaveSubmission?.updateMany === 'function') {
+        const claimed = await this.prisma.annualLeaveSubmission.updateMany({
+          where: {
+            id: input.submissionId,
+            notifiedReminderKeys: { equals: input.notifiedReminderKeys ?? [] },
+          },
+          data: { notifiedReminderKeys: nextKeys },
+        });
+        if (claimed.count === 0) return;
+      } else {
+        await this.prisma.annualLeaveSubmission.update({
+          where: { id: input.submissionId },
+          data: { notifiedReminderKeys: nextKeys },
+        });
+      }
     } catch {
       return;
     }
 
-    for (const q of toNotify) {
-      await this.notifications.safeCreate(
-        {
-          userId: input.userId,
-          type: NotificationType.ANNUAL_LEAVE_QUARTER_REMINDER,
-          title: `Annual Leave Reminder — ${q.label}`,
-          message: `Your annual leave (${q.label}) starts on ${q.startDate} (${q.workingDays} working day${q.workingDays === 1 ? '' : 's'}). Please proceed to apply for Quarter ${q.quarterIndex} in My Leaves, or request your 1-time change if needed.`,
-        },
-        { skipEntityCheck: true, context: 'annual-leave.quarterReminder' },
-      );
-    }
+    await this.notifications.safeCreateMany(
+      toNotify.map((q) => ({
+        userId: input.userId,
+        type: NotificationType.ANNUAL_LEAVE_QUARTER_REMINDER,
+        title: `Annual Leave Reminder — ${q.label}`,
+        message: `Your annual leave (${q.label}) starts on ${q.startDate} (${q.workingDays} working day${q.workingDays === 1 ? '' : 's'}). Please proceed to apply for Quarter ${q.quarterIndex} in My Leaves, or request your 1-time change if needed.`,
+      })),
+      { skipEntityCheck: true, context: 'annual-leave.quarterReminder' },
+    );
   }
 
   async getWindow(targetYear?: number) {
@@ -772,7 +782,10 @@ export class AnnualLeaveSubmissionService {
                   ? [{ departmentId: actor.departmentId }]
                   : []),
                 ...(actor.role === Role.COO
-                  ? [{ role: { in: [Role.HOD, Role.DEPUTY_HOD] } }]
+                  ? [
+                      { role: { in: [Role.HOD, Role.DEPUTY_HOD] } },
+                      { supervisorId: null },
+                    ]
                   : []),
               ],
             },
@@ -780,21 +793,24 @@ export class AnnualLeaveSubmissionService {
           });
 
     const teamIds = teamMembers.map((m) => m.id);
-    const [windowInfo, rows, managed] = await Promise.all([
-      this.getWindow(year),
-      teamIds.length > 0
-        ? this.prisma.annualLeaveSubmission.findMany({
-            where: {
-              userId: { in: teamIds },
-              targetYear: year,
-              ...(status ? { status } : {}),
-            },
-            include: submissionInclude,
-            orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
-          })
-        : Promise.resolve([]),
-      this.loadManagedHolidaysForYear(year),
-    ]);
+    const [windowInfo, rows, managedAll, managedAcademic, managedNonAcademic] =
+      await Promise.all([
+        this.getWindow(year),
+        teamIds.length > 0
+          ? this.prisma.annualLeaveSubmission.findMany({
+              where: {
+                userId: { in: teamIds },
+                targetYear: year,
+                ...(status ? { status } : {}),
+              },
+              include: submissionInclude,
+              orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+            })
+          : Promise.resolve([]),
+        this.loadManagedHolidaysForYear(year),
+        this.loadManagedHolidaysForYear(year, StaffType.ACADEMIC),
+        this.loadManagedHolidaysForYear(year, StaffType.NON_ACADEMIC),
+      ]);
 
     const confirmedByUser = new Map<string, Set<string>>();
     if (teamIds.length > 0 && this.prisma.leaveRequest?.findMany) {
@@ -833,19 +849,23 @@ export class AnnualLeaveSubmissionService {
       holidayNames[entry.date] = entry.name;
       holidayKinds[entry.date] = entry.kind;
     }
-    for (const [dateKey, name] of Object.entries(managed.namesByDate)) {
+    for (const [dateKey, name] of Object.entries(managedAll.namesByDate)) {
       holidayNames[dateKey] = holidayNames[dateKey]
         ? `${holidayNames[dateKey]} · ${name}`
         : name;
-      holidayKinds[dateKey] = managed.kindsByDate[dateKey] ?? 'company';
+      holidayKinds[dateKey] = managedAll.kindsByDate[dateKey] ?? 'company';
     }
     const holidays = [
-      ...new Set([...statutoryEntries.map((e) => e.date), ...managed.keys]),
+      ...new Set([...statutoryEntries.map((e) => e.date), ...managedAll.keys]),
     ].sort();
 
     const todayKey = utcDateKey(todayInColombo());
     const items = rows.map((row) => {
       const serialized = this.serializeSubmission(row);
+      const staffHolidayKeys =
+        row.user?.staffType === StaffType.ACADEMIC
+          ? managedAcademic.keys
+          : managedNonAcademic.keys;
       const quarters =
         row.dates.length > 0 && row.user
           ? computeAnnualLeaveQuarters({
@@ -853,7 +873,7 @@ export class AnnualLeaveSubmissionService {
               dates: row.dates,
               staffType: row.user.staffType,
               schedules: row.user.workSchedules,
-              managedHolidayKeys: managed.keys,
+              managedHolidayKeys: staffHolidayKeys,
               todayKey,
               confirmedAnnualDateSet: confirmedByUser.get(row.userId),
               changeCount: row.changeCount ?? 0,
@@ -891,13 +911,19 @@ export class AnnualLeaveSubmissionService {
       select: {
         id: true,
         supervisorId: true,
+        supervisor: { select: { id: true, status: true } },
         departmentId: true,
         role: true,
       },
     });
     if (!emp) return;
     const recipients = new Set<string>();
-    if (emp.supervisorId && emp.supervisorId !== emp.id) {
+    if (
+      emp.supervisorId &&
+      emp.supervisorId !== emp.id &&
+      (!emp.supervisor ||
+        !INACTIVE_EMPLOYMENT_STATUSES.includes(emp.supervisor.status))
+    ) {
       recipients.add(emp.supervisorId);
     }
     if (emp.role !== Role.HOD && emp.role !== Role.COO && emp.departmentId) {
@@ -907,6 +933,22 @@ export class AnnualLeaveSubmissionService {
         emp.id,
       );
       if (hodId) recipients.add(hodId);
+    }
+    if (
+      recipients.size === 0 &&
+      emp.role !== Role.COO &&
+      typeof this.prisma.user?.findFirst === 'function'
+    ) {
+      const coo = await this.prisma.user.findFirst({
+        where: {
+          role: Role.COO,
+          status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+          isSystemAdmin: false,
+          id: { not: emp.id },
+        },
+        select: { id: true },
+      });
+      if (coo) recipients.add(coo.id);
     }
     if (recipients.size === 0) return;
     await this.notifications.safeCreateMany(
@@ -1024,6 +1066,15 @@ export class AnnualLeaveSubmissionService {
         'You can only request changes for your own annual leave plan',
       );
     }
+    if (
+      submission.user.isSystemAdmin ||
+      (submission.user.status &&
+        INACTIVE_EMPLOYMENT_STATUSES.includes(submission.user.status))
+    ) {
+      throw new ForbiddenException(
+        'Inactive or system accounts cannot request annual leave changes',
+      );
+    }
     if (submission.status !== AnnualLeaveSubmissionStatus.APPROVED) {
       throw new BadRequestException(
         'Quarter change requests are only available for HR-approved annual leave plans',
@@ -1118,18 +1169,50 @@ export class AnnualLeaveSubmissionService {
       throw new BadRequestException(check.error);
     }
 
-    const updated = await this.prisma.annualLeaveSubmission.update({
+    if (typeof this.prisma.annualLeaveSubmission?.updateMany === 'function') {
+      const claimed = await this.prisma.annualLeaveSubmission.updateMany({
+        where: {
+          id,
+          status: AnnualLeaveSubmissionStatus.APPROVED,
+          changeCount: { lt: 1 },
+          OR: [
+            { pendingChangeStatus: null },
+            { pendingChangeStatus: AnnualLeaveSubmissionStatus.REJECTED },
+          ],
+        },
+        data: {
+          pendingChangeQuarter: dto.quarterIndex,
+          pendingChangeOldDates: targetQuarter.dates,
+          pendingChangeNewDates: check.newDates,
+          pendingChangeNote: dto.note?.trim() || null,
+          pendingChangeStatus: AnnualLeaveSubmissionStatus.PENDING,
+          pendingChangeRejectNote: null,
+          pendingChangeRequestedAt: new Date(),
+          pendingChangeReviewedAt: null,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException(
+          'A change request is already pending or your 1-time change attempt has already been used',
+        );
+      }
+    } else {
+      await this.prisma.annualLeaveSubmission.update({
+        where: { id },
+        data: {
+          pendingChangeQuarter: dto.quarterIndex,
+          pendingChangeOldDates: targetQuarter.dates,
+          pendingChangeNewDates: check.newDates,
+          pendingChangeNote: dto.note?.trim() || null,
+          pendingChangeStatus: AnnualLeaveSubmissionStatus.PENDING,
+          pendingChangeRejectNote: null,
+          pendingChangeRequestedAt: new Date(),
+          pendingChangeReviewedAt: null,
+        },
+      });
+    }
+    const updated = await this.prisma.annualLeaveSubmission.findUniqueOrThrow({
       where: { id },
-      data: {
-        pendingChangeQuarter: dto.quarterIndex,
-        pendingChangeOldDates: targetQuarter.dates,
-        pendingChangeNewDates: check.newDates,
-        pendingChangeNote: dto.note?.trim() || null,
-        pendingChangeStatus: AnnualLeaveSubmissionStatus.PENDING,
-        pendingChangeRejectNote: null,
-        pendingChangeRequestedAt: new Date(),
-        pendingChangeReviewedAt: null,
-      },
       include: submissionInclude,
     });
 
@@ -1171,6 +1254,25 @@ export class AnnualLeaveSubmissionService {
         'No pending annual leave change request found on this submission',
       );
     }
+    if ((row.changeCount ?? 0) >= 1) {
+      throw new BadRequestException(
+        `This employee has already used their 1-time annual leave change for ${row.targetYear}`,
+      );
+    }
+
+    // Re-check that no LeaveRequest was submitted for the old dates while change was pending
+    const confirmedSet = await this.loadConfirmedAnnualDateSet(
+      row.userId,
+      row.targetYear,
+    );
+    const conflictingOld = (row.pendingChangeOldDates ?? []).find((d) =>
+      confirmedSet.has(d),
+    );
+    if (conflictingOld) {
+      throw new BadRequestException(
+        `Cannot approve change because an annual leave request already exists for ${conflictingOld}`,
+      );
+    }
 
     const oldSet = new Set(row.pendingChangeOldDates ?? []);
     const remainingDates = row.dates.filter((d) => !oldSet.has(d));
@@ -1178,18 +1280,58 @@ export class AnnualLeaveSubmissionService {
       ...new Set([...remainingDates, ...(row.pendingChangeNewDates ?? [])]),
     ].sort();
 
-    const updated = await this.prisma.annualLeaveSubmission.update({
-      where: { id },
-      data: {
-        dates: combinedDates,
-        totalDays: combinedDates.length,
-        changeCount: { increment: 1 },
-        pendingChangeStatus: AnnualLeaveSubmissionStatus.APPROVED,
-        pendingChangeRejectNote: null,
-        pendingChangeReviewedAt: new Date(),
-        reviewedById: actor.id,
-        reviewedAt: new Date(),
+    // Prune reminder keys for removed dates so reminders fire cleanly for the new schedule
+    const combinedSet = new Set(combinedDates);
+    const prunedReminderKeys = (row.notifiedReminderKeys ?? []).filter(
+      (key) => {
+        const datePart = key.slice(-10);
+        return combinedSet.has(datePart);
       },
+    );
+
+    if (typeof this.prisma.annualLeaveSubmission?.updateMany === 'function') {
+      const claimed = await this.prisma.annualLeaveSubmission.updateMany({
+        where: {
+          id,
+          pendingChangeStatus: AnnualLeaveSubmissionStatus.PENDING,
+          changeCount: { lt: 1 },
+        },
+        data: {
+          dates: combinedDates,
+          totalDays: combinedDates.length,
+          changeCount: { increment: 1 },
+          pendingChangeStatus: AnnualLeaveSubmissionStatus.APPROVED,
+          pendingChangeRejectNote: null,
+          pendingChangeReviewedAt: new Date(),
+          notifiedReminderKeys: prunedReminderKeys,
+          reviewedById: actor.id,
+          reviewedAt: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException(
+          'This quarter change request has already been reviewed',
+        );
+      }
+    } else {
+      await this.prisma.annualLeaveSubmission.update({
+        where: { id },
+        data: {
+          dates: combinedDates,
+          totalDays: combinedDates.length,
+          changeCount: { increment: 1 },
+          pendingChangeStatus: AnnualLeaveSubmissionStatus.APPROVED,
+          pendingChangeRejectNote: null,
+          pendingChangeReviewedAt: new Date(),
+          notifiedReminderKeys: prunedReminderKeys,
+          reviewedById: actor.id,
+          reviewedAt: new Date(),
+        },
+      });
+    }
+
+    const updated = await this.prisma.annualLeaveSubmission.findUniqueOrThrow({
+      where: { id },
       include: submissionInclude,
     });
 

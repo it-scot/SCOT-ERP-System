@@ -534,13 +534,18 @@ export function computeDailyAttendance(input: {
   const scheduledEndTime = schedule.isWorking ? schedule.endTime : null;
 
   const dayLeave = input.dayLeave ?? null;
-  const hasFullDayLeave = dayLeave
-    ? dayLeave.isFullDay
-    : Boolean(input.isOnApprovedLeave);
-  const hasApprovedFullDayLeave = dayLeave
-    ? dayLeave.isFullDay && dayLeave.isApproved
-    : Boolean(input.isOnApprovedLeave);
-  const hasTimeBasedLeave = Boolean(dayLeave && !dayLeave.isFullDay);
+  const isScheduledWorkDay = schedule.isWorking && !input.isHoliday;
+  const hasFullDayLeave =
+    isScheduledWorkDay &&
+    (dayLeave ? dayLeave.isFullDay : Boolean(input.isOnApprovedLeave));
+  const hasApprovedFullDayLeave =
+    isScheduledWorkDay &&
+    (dayLeave
+      ? dayLeave.isFullDay && dayLeave.isApproved
+      : Boolean(input.isOnApprovedLeave));
+  const hasTimeBasedLeave = Boolean(
+    isScheduledWorkDay && dayLeave && !dayLeave.isFullDay,
+  );
 
   const timeLeaveAdjustment =
     hasTimeBasedLeave && dayLeave && schedule.isWorking
@@ -624,7 +629,22 @@ export function computeDailyAttendance(input: {
   const offDayWorkApproved = Boolean(input.isOffDayWorkApproved);
   const isOffDayPunch =
     (!schedule.isWorking || input.isHoliday) && !offDayWorkApproved;
-  const intermediateMinutes = intermediateMinutesFromPunches(punches);
+  let intermediateMinutes = intermediateMinutesFromPunches(punches);
+  // Subtract mid-day approved/applied short-leave window from intermediate out time
+  // so an employee stepping out during their approved 10:00-11:00 short leave is not penalized.
+  if (
+    hasTimeBasedLeave &&
+    !isOffDayPunch &&
+    timeLeaveAdjustment &&
+    !timeLeaveAdjustment.adjustedStartTime &&
+    !timeLeaveAdjustment.adjustedEndTime &&
+    timeLeaveAdjustment.resolvedDurationMinutes
+  ) {
+    intermediateMinutes = Math.max(
+      0,
+      intermediateMinutes - timeLeaveAdjustment.resolvedDurationMinutes,
+    );
+  }
 
   const effectiveShiftStartMins =
     !isOffDayPunch && timeLeaveAdjustment
@@ -682,11 +702,16 @@ export function computeDailyAttendance(input: {
       ? 'PRESENT_DURING_APPROVED_LEAVE'
       : 'PRESENT_DURING_PENDING_LEAVE';
   } else if (hasTimeBasedLeave && !isOffDayPunch && dayLeave) {
-    if (lateMinutes > 0) {
+    const adjustedStart = Boolean(timeLeaveAdjustment?.adjustedStartTime);
+    const adjustedEnd = Boolean(timeLeaveAdjustment?.adjustedEndTime);
+    if (adjustedStart && lateMinutes > 0) {
       leaveDiscrepancy = dayLeave.isApproved
         ? 'LATE_AFTER_APPROVED_LEAVE'
         : 'LATE_AFTER_PENDING_LEAVE';
-    } else {
+    } else if (
+      (adjustedStart && lateMinutes === 0) ||
+      (adjustedEnd && lateMinutes === 0 && earlyLeaveMinutes === 0)
+    ) {
       leaveDiscrepancy = 'ON_TIME_ADJUSTED_SCHEDULE';
     }
   }

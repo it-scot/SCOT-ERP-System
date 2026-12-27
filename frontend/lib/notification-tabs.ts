@@ -99,15 +99,25 @@ export function notificationTabPath(
   }
 
   if (isLeaveNotification(item.type) || item.leaveRequestId) {
+    const isTeamAnnualAlert =
+      isAnnualLeavePlanNotification(item.type) &&
+      item.title.startsWith("Team ");
     if (view === "COO") {
-      return isLeaveApprovalsNotification(item.type) ? "/approvals" : "/leaves";
+      return isLeaveApprovalsNotification(item.type) || isTeamAnnualAlert
+        ? "/approvals"
+        : "/leaves";
     }
     if (view === "HR") return "/leaves/approvals";
     if (view === "HOD") {
-      return isLeaveApprovalsNotification(item.type) ? "/leaves/approvals" : "/leaves";
+      return isLeaveApprovalsNotification(item.type) || isTeamAnnualAlert
+        ? "/leaves/approvals"
+        : "/leaves";
     }
     if (view === "EMPLOYEE") {
-      if (isLeaveApprovalsNotification(item.type) && options?.hasTeam !== false) {
+      if (
+        (isLeaveApprovalsNotification(item.type) || isTeamAnnualAlert) &&
+        options?.hasTeam !== false
+      ) {
         return "/leaves/approvals";
       }
       return "/leaves";
@@ -151,7 +161,10 @@ export function notificationSubTabKey(
   view: DashboardView,
 ): NotificationSubTabKey | null {
   if (view === "COO") {
-    if (isLeaveApprovalsNotification(item.type)) {
+    const isTeamAnnualAlert =
+      isAnnualLeavePlanNotification(item.type) &&
+      item.title.startsWith("Team ");
+    if (isLeaveApprovalsNotification(item.type) || isTeamAnnualAlert) {
       return "approvals:leave";
     }
     if (isPolicyNotification(item.type) || item.policyDocumentId) {
@@ -167,6 +180,18 @@ export function notificationSubTabKey(
       return "leaves-approvals:annual";
     }
     if (isLeaveNotification(item.type) || item.leaveRequestId) {
+      return "leaves-approvals:register";
+    }
+  }
+
+  if (view === "HOD" || view === "EMPLOYEE") {
+    if (
+      isAnnualLeavePlanNotification(item.type) &&
+      item.title.startsWith("Team ")
+    ) {
+      return "leaves-approvals:annual";
+    }
+    if (isLeaveApprovalsNotification(item.type)) {
       return "leaves-approvals:register";
     }
   }

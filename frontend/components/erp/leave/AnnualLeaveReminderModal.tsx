@@ -41,19 +41,29 @@ export function AnnualLeaveReminderModal({
   const [changingReminder, setChangingReminder] =
     useState<AnnualLeaveDueReminder | null>(null);
 
-  const firstDue = remindersQuery.data?.dueReminders?.[0] ?? null;
+  const dueReminders = remindersQuery.data?.dueReminders ?? [];
+
+  // Reset modal state cleanly when switching accounts / views
+  useEffect(() => {
+    setOpen(false);
+    setActiveReminder(null);
+    setChangingReminder(null);
+  }, [userId, enabled]);
 
   useEffect(() => {
-    if (!enabled || !userId || !firstDue) return;
-    const key = `${DISMISS_PREFIX}${userId}_${firstDue.quarter.reminderKey}`;
-    try {
-      if (window.sessionStorage.getItem(key) === "1") return;
-    } catch {
-      // Ignore storage access failures in private modes
-    }
-    setActiveReminder(firstDue);
+    if (!enabled || !userId || dueReminders.length === 0) return;
+    const nextUndismissed = dueReminders.find((rem) => {
+      const key = `${DISMISS_PREFIX}${userId}_${rem.quarter.reminderKey}`;
+      try {
+        return window.sessionStorage.getItem(key) !== "1";
+      } catch {
+        return true;
+      }
+    });
+    if (!nextUndismissed) return;
+    setActiveReminder(nextUndismissed);
     setOpen(true);
-  }, [enabled, firstDue, userId]);
+  }, [dueReminders, enabled, userId]);
 
   const dismiss = () => {
     if (userId && activeReminder) {

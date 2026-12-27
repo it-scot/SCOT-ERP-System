@@ -1906,6 +1906,7 @@ model AnnualLeaveSubmission {
   @@unique([userId, targetYear])
   @@index([windowId])
   @@index([targetYear, status])
+  @@index([targetYear, pendingChangeStatus])
   @@index([reviewedById])
   @@map("annual_leave_submissions")
 }

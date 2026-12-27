@@ -404,6 +404,20 @@ export class AttendanceService {
     const todayKey = toColomboDateKey(now);
 
     if (this.biometricDb.isConfigured()) {
+      // Short-circuit immediately when scoped userIds is empty (e.g. employee with no subordinates)
+      // so we never run an unfiltered 10,000-row campus-wide biometric query.
+      if (userIds && userIds.length === 0) {
+        return {
+          source: 'BIOMETRIC' as AttendanceSource,
+          lastSyncedAt: now.toISOString(),
+          year,
+          month,
+          staff: [],
+          records: [],
+          summary: summarize([]),
+        };
+      }
+
       const staff = await this.prisma.user.findMany({
         where: this.registerStaffWhere({ userId, departmentId, userIds }),
         orderBy: { fullName: 'asc' },
@@ -425,6 +439,18 @@ export class AttendanceService {
           },
         },
       });
+
+      if (staff.length === 0) {
+        return {
+          source: 'BIOMETRIC' as AttendanceSource,
+          lastSyncedAt: now.toISOString(),
+          year,
+          month,
+          staff: [],
+          records: [],
+          summary: summarize([]),
+        };
+      }
 
       const pins = staff.map((u) => normalizePin(u.employeeId)).filter(Boolean);
 
@@ -652,7 +678,7 @@ export class AttendanceService {
           date: { gte: start, lt: end },
           user: this.registerStaffWhere({ userId, departmentId, userIds }),
         },
-        orderBy: [{ date: 'asc' }, { user: { fullName: 'asc' } }],
+        orderBy: [{ date: 'desc' }, { user: { fullName: 'asc' } }],
         select: {
           id: true,
           userId: true,
@@ -765,7 +791,12 @@ export class AttendanceService {
           ...(leadsDepartment && actor.departmentId
             ? [{ departmentId: actor.departmentId }]
             : []),
-          ...(actor.role === Role.COO ? [{ role: Role.HOD }] : []),
+          ...(actor.role === Role.COO
+            ? [
+                { role: { in: [Role.HOD, Role.DEPUTY_HOD] } },
+                { supervisorId: null },
+              ]
+            : []),
         ],
       },
       select: { id: true },
@@ -870,7 +901,7 @@ export class AttendanceService {
     }
 
     // Fallback to Prisma attendance table
-    const [row, todayLeaves] = await Promise.all([
+    const [row, todayLeaves, todayAnnualPlans] = await Promise.all([
       this.prisma.attendance.findFirst({
         where: {
           userId,
@@ -886,16 +917,46 @@ export class AttendanceService {
         },
         select: leaveQuerySelect,
       }),
+      this.prisma.annualLeaveSubmission.findMany({
+        where: {
+          userId,
+          targetYear: y,
+          status: AnnualLeaveSubmissionStatus.APPROVED,
+        },
+        select: { id: true, userId: true, dates: true },
+      }),
     ]);
 
-    const todayLeave =
-      buildLeaveMapByDate(todayLeaves, y).get(todayKey) ?? null;
+    const todayLeaveMap = buildLeaveMapByDate(todayLeaves, y);
+    mergeAnnualPlansIntoDateMap(todayLeaveMap, todayAnnualPlans, y);
+    const todayLeave = todayLeaveMap.get(todayKey) ?? null;
     const flags = await this.notes.todayFlags(userId, todayKey);
     const [withMeta] = row
       ? await this.notes.attachMeta([
           enrichPrismaRecord(row, user.workSchedules, todayLeave),
         ])
-      : [null];
+      : todayLeave?.isFullDay && todayLeave.isApproved && !flags.isOffDay
+        ? await this.notes.attachMeta([
+            enrichPrismaRecord(
+              {
+                id: `erp-leave-${userId}-${todayKey}`,
+                userId,
+                date: todayUtc,
+                checkIn: null,
+                checkOut: null,
+                lateMinutes: 0,
+                earlyLeaveMinutes: 0,
+                otHours: 0,
+                otPay: 0,
+                isDoubleOt: false,
+                status: AttendanceStatus.ON_LEAVE,
+                isOffDayPunch: false,
+              },
+              user.workSchedules,
+              todayLeave,
+            ),
+          ])
+        : [null];
 
     return {
       source: 'ERP' as AttendanceSource,
@@ -1087,14 +1148,12 @@ export class AttendanceService {
     }
 
     // Fallback to Prisma attendance table
-    const [rows, leaves] = await Promise.all([
+    const activeIds = activeStaff.map((s) => s.id);
+    const [rows, fullDayLeaves, annualPlans] = await Promise.all([
       this.prisma.attendance.findMany({
         where: {
           date: { gte: todayUtc, lt: tomorrowUtc },
-          user: {
-            isSystemAdmin: false,
-            status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
-          },
+          userId: { in: activeIds },
         },
         select: {
           id: true,
@@ -1114,14 +1173,49 @@ export class AttendanceService {
           },
         },
       }),
-      this.prisma.leaveRequest.count({
+      this.prisma.leaveRequest.findMany({
         where: {
+          userId: { in: activeIds },
           status: LeaveStatus.APPROVED,
+          isHalfDay: false,
+          shortLeaveDuration: null,
           startDate: { lte: todayUtc },
           endDate: { gte: todayUtc },
         },
+        select: { userId: true },
+      }),
+      this.prisma.annualLeaveSubmission.findMany({
+        where: {
+          userId: { in: activeIds },
+          targetYear: y,
+          status: AnnualLeaveSubmissionStatus.APPROVED,
+        },
+        select: { userId: true, dates: true },
       }),
     ]);
+
+    const presentUserIds = new Set(
+      rows
+        .filter(
+          (r) =>
+            r.status === AttendanceStatus.PRESENT ||
+            r.status === AttendanceStatus.LATE ||
+            Boolean(r.checkIn),
+        )
+        .map((r) => r.userId),
+    );
+    const onLeaveUserIds = new Set<string>();
+    for (const l of fullDayLeaves) {
+      if (!presentUserIds.has(l.userId)) onLeaveUserIds.add(l.userId);
+    }
+    for (const plan of annualPlans) {
+      if (
+        (plan.dates ?? []).includes(todayKey) &&
+        !presentUserIds.has(plan.userId)
+      ) {
+        onLeaveUserIds.add(plan.userId);
+      }
+    }
 
     const onTime = rows.filter(
       (r) => r.status === AttendanceStatus.PRESENT,
@@ -1129,6 +1223,7 @@ export class AttendanceService {
     const late = rows.filter((r) => r.status === AttendanceStatus.LATE).length;
     const currentlyIn = rows.filter((r) => r.checkIn && !r.checkOut).length;
     const present = onTime + late;
+    const leaves = onLeaveUserIds.size;
     const notPunchedYet = Math.max(0, activeStaff.length - present - leaves);
 
     const recentPunches = rows
@@ -1265,8 +1360,10 @@ function enrichPrismaRecord(
   const scheduledEndTime = schedule.isWorking ? schedule.endTime : null;
 
   const hasAttendance = Boolean(row.checkIn || row.checkOut);
-  const hasFullDayLeave = Boolean(dayLeave?.isFullDay);
-  const hasTimeBasedLeave = Boolean(dayLeave && !dayLeave.isFullDay);
+  const hasFullDayLeave = Boolean(schedule.isWorking && dayLeave?.isFullDay);
+  const hasTimeBasedLeave = Boolean(
+    schedule.isWorking && dayLeave && !dayLeave.isFullDay,
+  );
 
   let adjustedStartTime: string | null = null;
   let adjustedEndTime: string | null = null;
@@ -1309,17 +1406,32 @@ function enrichPrismaRecord(
       }
       status =
         lateMinutes > 0 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
-      leaveDiscrepancy =
-        lateMinutes > 0
-          ? dayLeave.isApproved
-            ? 'LATE_AFTER_APPROVED_LEAVE'
-            : 'LATE_AFTER_PENDING_LEAVE'
-          : 'ON_TIME_ADJUSTED_SCHEDULE';
+      if (adj.adjustedStartTime && lateMinutes > 0) {
+        leaveDiscrepancy = dayLeave.isApproved
+          ? 'LATE_AFTER_APPROVED_LEAVE'
+          : 'LATE_AFTER_PENDING_LEAVE';
+      } else if (
+        (adj.adjustedStartTime && lateMinutes === 0) ||
+        (adj.adjustedEndTime && lateMinutes === 0 && earlyLeaveMinutes === 0)
+      ) {
+        leaveDiscrepancy = 'ON_TIME_ADJUSTED_SCHEDULE';
+      }
     }
   } else if (hasFullDayLeave && hasAttendance && dayLeave) {
+    if (status === AttendanceStatus.ON_LEAVE) {
+      status =
+        lateMinutes > 0 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
+    }
     leaveDiscrepancy = dayLeave.isApproved
       ? 'PRESENT_DURING_APPROVED_LEAVE'
       : 'PRESENT_DURING_PENDING_LEAVE';
+  } else if (
+    hasFullDayLeave &&
+    !hasAttendance &&
+    dayLeave?.isApproved &&
+    status === AttendanceStatus.ABSENT
+  ) {
+    status = AttendanceStatus.ON_LEAVE;
   }
 
   return {
@@ -1449,18 +1561,62 @@ function toDailyLeaveInfo(leave: LeaveQueryRow): DailyLeaveInfo {
   };
 }
 
-function shouldReplaceDayLeave(
+function mergeDayLeave(
   existing: DailyLeaveInfo | undefined,
   candidate: DailyLeaveInfo,
-): boolean {
-  if (!existing) return true;
+): DailyLeaveInfo {
+  if (!existing) return candidate;
+  // Combine two contiguous same-day short leaves (e.g. 08:00-08:30 + 08:30-09:00 -> 08:00-09:00)
+  if (
+    !existing.isFullDay &&
+    !candidate.isFullDay &&
+    existing.startTime &&
+    existing.endTime &&
+    candidate.startTime &&
+    candidate.endTime
+  ) {
+    if (existing.endTime === candidate.startTime) {
+      const totalMins =
+        (existing.durationMinutes ?? 0) + (candidate.durationMinutes ?? 0);
+      return {
+        ...existing,
+        isApproved: existing.isApproved && candidate.isApproved,
+        endTime: candidate.endTime,
+        durationMinutes: totalMins || existing.durationMinutes,
+        durationLabel: formatLeaveDurationLabel(
+          false,
+          false,
+          null,
+          null,
+          totalMins || null,
+        ),
+      };
+    }
+    if (candidate.endTime === existing.startTime) {
+      const totalMins =
+        (existing.durationMinutes ?? 0) + (candidate.durationMinutes ?? 0);
+      return {
+        ...candidate,
+        isApproved: existing.isApproved && candidate.isApproved,
+        endTime: existing.endTime,
+        durationMinutes: totalMins || candidate.durationMinutes,
+        durationLabel: formatLeaveDurationLabel(
+          false,
+          false,
+          null,
+          null,
+          totalMins || null,
+        ),
+      };
+    }
+  }
   if (candidate.isApproved !== existing.isApproved) {
-    return candidate.isApproved;
+    return candidate.isApproved ? candidate : existing;
   }
   if (candidate.isFullDay !== existing.isFullDay) {
-    return candidate.isFullDay;
+    return candidate.isFullDay ? candidate : existing;
   }
-  return false;
+  return existing;
 }
 
 function buildLeaveMapByDate(
@@ -1477,9 +1633,7 @@ function buildLeaveMapByDate(
     while (cursor <= end) {
       const key = dateToUtcKey(cursor);
       if (key >= minKey && key <= maxKey) {
-        if (shouldReplaceDayLeave(map.get(key), info)) {
-          map.set(key, info);
-        }
+        map.set(key, mergeDayLeave(map.get(key), info));
       }
       cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
@@ -1506,9 +1660,7 @@ function buildLeaveMapByUserDate(
     while (cursor <= end) {
       const key = dateToUtcKey(cursor);
       if (key >= minKey && key <= maxKey) {
-        if (shouldReplaceDayLeave(userMap.get(key), info)) {
-          userMap.set(key, info);
-        }
+        userMap.set(key, mergeDayLeave(userMap.get(key), info));
       }
       cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
@@ -1543,9 +1695,7 @@ function mergeAnnualPlansIntoDateMap(
     const info = makeAnnualPlanLeaveInfo(plan.id);
     for (const dateKey of plan.dates ?? []) {
       if (!dateKey.startsWith(prefix)) continue;
-      if (shouldReplaceDayLeave(map.get(dateKey), info)) {
-        map.set(dateKey, info);
-      }
+      map.set(dateKey, mergeDayLeave(map.get(dateKey), info));
     }
   }
 }
@@ -1565,9 +1715,7 @@ function mergeAnnualPlansIntoUserDateMap(
     }
     for (const dateKey of plan.dates ?? []) {
       if (!dateKey.startsWith(prefix)) continue;
-      if (shouldReplaceDayLeave(userMap.get(dateKey), info)) {
-        userMap.set(dateKey, info);
-      }
+      userMap.set(dateKey, mergeDayLeave(userMap.get(dateKey), info));
     }
   }
 }

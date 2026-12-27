@@ -6,14 +6,14 @@ import {
 } from '@prisma/client';
 
 export function calendarServiceYear(joinedAt: Date, year: number): number {
-  return year - joinedAt.getFullYear() + 1;
+  return year - joinedAt.getUTCFullYear() + 1;
 }
 
 export function annualEntitlement(joinedAt: Date, year: number): number {
   const serviceYear = calendarServiceYear(joinedAt, year);
   if (serviceYear <= 1) return 0;
   if (serviceYear === 2) {
-    const month = joinedAt.getMonth();
+    const month = joinedAt.getUTCMonth();
     if (month <= 2) return 14;
     if (month <= 5) return 10;
     if (month <= 8) return 7;
@@ -25,9 +25,9 @@ export function annualEntitlement(joinedAt: Date, year: number): number {
 export function completedTwoMonthBlocks(from: Date, to: Date): number {
   if (to < from) return 0;
   const months =
-    (to.getFullYear() - from.getFullYear()) * 12 +
-    (to.getMonth() - from.getMonth());
-  const dayAdjust = to.getDate() < from.getDate() ? -1 : 0;
+    (to.getUTCFullYear() - from.getUTCFullYear()) * 12 +
+    (to.getUTCMonth() - from.getUTCMonth());
+  const dayAdjust = to.getUTCDate() < from.getUTCDate() ? -1 : 0;
   return Math.max(0, Math.floor((months + dayAdjust) / 2));
 }
 
@@ -58,12 +58,12 @@ export function casualEntitlement(
   if (serviceYear < 1) return 0;
 
   if (isEmployeeOnProbation(probation, asOf)) {
-    const yearEnd = new Date(year, 11, 31, 23, 59, 59);
+    const yearEnd = new Date(Date.UTC(year, 11, 31, 23, 59, 59));
     const cap = asOf < yearEnd ? asOf : yearEnd;
-    if (cap.getFullYear() < year) return 0;
+    if (cap.getUTCFullYear() < year) return 0;
     const startMonth =
-      joinedAt.getFullYear() === year ? joinedAt.getMonth() : 0;
-    const endMonth = cap.getFullYear() === year ? cap.getMonth() : 11;
+      joinedAt.getUTCFullYear() === year ? joinedAt.getUTCMonth() : 0;
+    const endMonth = cap.getUTCFullYear() === year ? cap.getUTCMonth() : 11;
     if (endMonth < startMonth) return 0;
     return (endMonth - startMonth + 1) * 0.5;
   }

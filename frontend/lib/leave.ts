@@ -745,6 +745,14 @@ export function validateLeaveDraft(input: {
   balances?: LeaveBalance[];
   compOffRemaining?: number;
   excludeId?: string;
+  /** HR-approved annual leave plan dates for the target year (exempt from 30-day advance notice). */
+  approvedAnnualPlanDates?: ReadonlySet<string>;
+  /** Old quarter dates currently awaiting HR review of a 1-time change request. */
+  pendingReplacementOldDates?: ReadonlySet<string>;
+  /** HR non-leave months (1-12) for the target year. */
+  blockedAnnualMonths?: readonly number[];
+  /** HR non-leave specific dates (YYYY-MM-DD) for the target year. */
+  blockedAnnualDates?: ReadonlySet<string>;
 }): string[] {
   const errors: string[] = [];
   if (!input.startDate) errors.push("Choose a start date");
@@ -807,6 +815,7 @@ export function validateLeaveDraft(input: {
     }
   }
 
+  let coveredByApprovedAnnualPlan = false;
   if (input.startDate && input.endDate && input.endDate >= input.startDate) {
     const consecutive = calendarDaysInclusive(input.startDate, input.endDate);
     if (input.type !== "MATERNITY" && consecutive > MAX_CONSECUTIVE_DAYS) {
@@ -814,7 +823,55 @@ export function validateLeaveDraft(input: {
     }
 
     const today = isoDate();
-    if (input.type === "ANNUAL" || input.type === "PATERNITY") {
+    if (input.type === "ANNUAL") {
+      const workingKeys: string[] = [];
+      const cur = parseLocalDate(input.startDate);
+      const endDt = parseLocalDate(input.endDate);
+      while (cur <= endDt) {
+        const key = toDateKey(cur);
+        if (isWorkingDate(key, input.schedules, input.managedHolidayKeys)) {
+          workingKeys.push(key);
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
+
+      if (
+        input.pendingReplacementOldDates &&
+        workingKeys.some((k) => input.pendingReplacementOldDates!.has(k))
+      ) {
+        errors.push(
+          "These annual leave dates currently have a 1-time change request pending HR review",
+        );
+      }
+
+      coveredByApprovedAnnualPlan =
+        Boolean(input.approvedAnnualPlanDates) &&
+        workingKeys.length > 0 &&
+        workingKeys.every((k) => input.approvedAnnualPlanDates!.has(k));
+
+      if (coveredByApprovedAnnualPlan) {
+        if (input.startDate < today) {
+          errors.push("Cannot apply for annual leave dates that have already passed");
+        }
+      } else {
+        const blockedMonths = input.blockedAnnualMonths ?? [];
+        const blockedDates = input.blockedAnnualDates;
+        const blockedHit = workingKeys.find(
+          (k) =>
+            blockedMonths.includes(Number(k.slice(5, 7))) ||
+            Boolean(blockedDates?.has(k)),
+        );
+        if (blockedHit) {
+          errors.push(
+            `${blockedHit} falls within an HR non-leave period and cannot be selected for annual leave`,
+          );
+        }
+        const minStart = addDaysIso(today, ADVANCE_NOTICE_DAYS);
+        if (input.startDate < minStart) {
+          errors.push("Annual and paternity leave must be applied at least 30 days in advance");
+        }
+      }
+    } else if (input.type === "PATERNITY") {
       const minStart = addDaysIso(today, ADVANCE_NOTICE_DAYS);
       if (input.startDate < minStart) {
         errors.push("Annual and paternity leave must be applied at least 30 days in advance");
@@ -825,14 +882,14 @@ export function validateLeaveDraft(input: {
     if (overlap) errors.push(overlap);
   }
 
-  if (input.type === "ANNUAL" && input.startDate) {
+  if (input.type === "ANNUAL" && input.startDate && !coveredByApprovedAnnualPlan) {
     const year = Number(input.startDate.slice(0, 4));
     const count = input.existing.filter(
       (row) =>
         row.id !== input.excludeId &&
         row.type === "ANNUAL" &&
         ACTIVE_LEAVE_STATUSES.includes(row.status) &&
-        new Date(row.startDate).getFullYear() === year,
+        Number(row.startDate.slice(0, 4)) === year,
     ).length;
     if (count >= ANNUAL_MAX_APPLICATIONS) {
       errors.push("Annual leave can be applied a maximum of 3 times per year");

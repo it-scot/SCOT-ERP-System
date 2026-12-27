@@ -166,6 +166,7 @@ export function AttendanceWorkspace() {
             <LeaveBalanceCards
               joinedAt={leaveQuery.data?.user.joinedAt ?? actor.detail?.joinedAt}
               balances={leaveQuery.data?.balances ?? []}
+              year={year}
             />
           )}
 
@@ -207,7 +208,13 @@ export function AttendanceWorkspace() {
             </>
           ) : null}
 
-          <CoworkerAttendancePanel key={actor.user?.id ?? "none"} year={year} month={month} />
+          <CoworkerAttendancePanel
+            key={actor.user?.id ?? "none"}
+            year={year}
+            month={month}
+            highlightDate={highlightDate}
+            highlightFocus={highlightFocus}
+          />
         </>
       )}
     </div>

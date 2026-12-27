@@ -60,8 +60,11 @@ function syncLeaveCaches(
     request,
   );
 
+  const reqYears = yearsForRequest(request);
   for (const [key, current] of queryClient.getQueriesData<LeaveRequest[]>({ queryKey: ["leave", "mine"] })) {
     if (!Array.isArray(current) || key[2] !== request.userId) continue;
+    const keyYear = key[3];
+    if (typeof keyYear === "number" && !reqYears.has(keyYear)) continue;
     const exists = current.some((row) => row.id === request.id);
     queryClient.setQueryData(
       key,
@@ -121,6 +124,7 @@ async function invalidateLeave(
   const tasks: Promise<unknown>[] = [
     queryClient.invalidateQueries({ queryKey: leaveKeys.all, refetchType: "all" }),
     queryClient.invalidateQueries({ queryKey: ["annual-leave-submissions"], refetchType: "all" }),
+    queryClient.invalidateQueries({ queryKey: ["attendance"], refetchType: "all" }),
     queryClient.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" }),
   ];
 
@@ -185,7 +189,15 @@ function invalidateApplicantBalances(
     refetchType: "all",
   });
   void queryClient.invalidateQueries({
-    queryKey: leaveKeys.mine(userId),
+    queryKey: ["leave", "mine", userId],
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["annual-leave-submissions"],
+    refetchType: "all",
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["attendance"],
     refetchType: "active",
   });
   void queryClient.invalidateQueries({

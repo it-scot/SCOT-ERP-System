@@ -10,6 +10,7 @@ import {
   type LeaveBalanceEligibility,
 } from '../hr/leave-entitlement';
 import { PrismaService } from '../prisma/prisma.service';
+import { todayInColombo, utcDateKey } from './leave-rules';
 
 const userSelect = {
   id: true,
@@ -39,7 +40,7 @@ export class LeaveService {
     joinedAt: Date | null,
     eligibility: LeaveBalanceEligibility,
   ) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = utcDateKey(todayInColombo());
     return [
       userId,
       year,
@@ -54,7 +55,7 @@ export class LeaveService {
     ].join('|');
   }
 
-  async getBalances(userId: string, year = new Date().getFullYear()) {
+  async getBalances(userId: string, year = todayInColombo().getUTCFullYear()) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: userSelect,
@@ -106,7 +107,7 @@ export class LeaveService {
     };
   }
 
-  async getOverview(year = new Date().getFullYear()) {
+  async getOverview(year = todayInColombo().getUTCFullYear()) {
     const users = await this.prisma.user.findMany({
       where: {
         isSystemAdmin: false,
@@ -155,7 +156,7 @@ export class LeaveService {
   async ensureBalances(
     userId: string,
     joinedAt: Date | null,
-    year = new Date().getFullYear(),
+    year = todayInColombo().getUTCFullYear(),
     asOf: Date = new Date(),
     eligibility?: LeaveBalanceEligibility,
   ) {
@@ -207,12 +208,12 @@ export class LeaveService {
 
     for (const person of people) {
       const join = person.joinedAt ?? asOf;
-      if (person.joinedAt) {
-        const expectedAnnual = annualEntitlement(person.joinedAt, year);
-        const annualBucket = annualByExpected.get(expectedAnnual) ?? [];
-        annualBucket.push(person.userId);
-        annualByExpected.set(expectedAnnual, annualBucket);
-      }
+      const expectedAnnual = person.joinedAt
+        ? annualEntitlement(person.joinedAt, year)
+        : 0;
+      const annualBucket = annualByExpected.get(expectedAnnual) ?? [];
+      annualBucket.push(person.userId);
+      annualByExpected.set(expectedAnnual, annualBucket);
       const probation = {
         probationEndDate: person.eligibility.probationEndDate,
         status: person.eligibility.status,
@@ -334,7 +335,7 @@ export class LeaveService {
   async syncEntitlements(
     userId: string,
     joinedAt: Date | null,
-    year = new Date().getFullYear(),
+    year = todayInColombo().getUTCFullYear(),
     asOf: Date = new Date(),
     eligibility?: LeaveBalanceEligibility,
   ) {
@@ -394,7 +395,10 @@ export class LeaveService {
     }
   }
 
-  async ensureCompOffBalance(userId: string, year = new Date().getFullYear()) {
+  async ensureCompOffBalance(
+    userId: string,
+    year = todayInColombo().getUTCFullYear(),
+  ) {
     const existing = await this.prisma.compOffBalance.findUnique({
       where: { userId_year: { userId, year } },
     });

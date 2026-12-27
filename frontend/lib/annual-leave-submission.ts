@@ -380,17 +380,26 @@ export function rejectAnnualLeaveQuarterChange(
   );
 }
 
-/** Client-side description of annual entitlement from joining date for any calendar year. */
+/** Client-side description of annual entitlement from joining date for any calendar year (UTC-safe). */
 export function describeClientAnnualEntitlement(
   joinedAt: string | null | undefined,
   targetYear: number,
 ): string | null {
   if (!joinedAt) return null;
-  const parsed = new Date(joinedAt);
-  if (Number.isNaN(parsed.getTime())) return null;
-  const joinedYear = parsed.getFullYear();
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(joinedAt.trim());
+  let joinedYear: number;
+  let joinedMonthZero: number;
+  if (match) {
+    joinedYear = Number(match[1]);
+    joinedMonthZero = Number(match[2]) - 1;
+  } else {
+    const parsed = new Date(joinedAt);
+    if (Number.isNaN(parsed.getTime())) return null;
+    joinedYear = parsed.getUTCFullYear();
+    joinedMonthZero = parsed.getUTCMonth();
+  }
   const serviceYear = targetYear - joinedYear + 1;
-  const q = Math.floor(parsed.getMonth() / 3) + 1;
+  const q = Math.floor(joinedMonthZero / 3) + 1;
   const qRange = q === 1 ? "Jan–Mar" : q === 2 ? "Apr–Jun" : q === 3 ? "Jul–Sep" : "Oct–Dec";
   if (serviceYear <= 1) return `Joined Q${q} ${joinedYear} (${qRange}) · Year 1`;
   if (serviceYear === 2) {

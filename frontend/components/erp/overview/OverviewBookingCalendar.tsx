@@ -215,7 +215,8 @@ export function OverviewBookingCalendar() {
   }, [annualPlanQuery.data, leavesQuery.data, monthFrom, monthTo]);
 
   const loading = Boolean(userId) && mineQuery.isLoading;
-  const error = mineQuery.isError;
+  const error =
+    mineQuery.isError || leavesQuery.isError || annualPlanQuery.isError;
 
   return (
     <section className="mt-8">

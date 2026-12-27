@@ -215,6 +215,18 @@ export async function cleanupExitedUsers(
     },
   });
 
+  await tx.annualLeaveSubmission.updateMany({
+    where: {
+      userId: { in: userIds },
+      pendingChangeStatus: AnnualLeaveSubmissionStatus.PENDING,
+    },
+    data: {
+      pendingChangeStatus: AnnualLeaveSubmissionStatus.REJECTED,
+      pendingChangeRejectNote: reason,
+      pendingChangeReviewedAt: now,
+    },
+  });
+
   await tx.offDayWorkRequest.updateMany({
     where: {
       userId: { in: userIds },

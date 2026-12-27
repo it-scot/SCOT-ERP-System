@@ -5,6 +5,7 @@ import {
   formatClock,
   formatDurationMinutes,
   formatHours,
+  formatLeaveDiscrepancyTag,
   formatMinutes,
   type AttendanceRegisterRecord,
 } from "@/lib/attendance";
@@ -65,28 +66,48 @@ export async function downloadAttendancePdf(input: {
         "Date",
         "First IN",
         "Last OUT",
-        "Punches",
         "Worked",
-        "Late Arrival",
-        "Early Leave",
-        "OT Hours",
+        "Late",
+        "Early",
+        "OT",
         "Status",
+        "Leave / Remarks",
       ],
     ],
-    body: input.rows.map((row) => [
-      formatStaffCardName(row.user),
-      row.user.employeeId ?? "—",
-      row.user.department?.name ?? "Unassigned",
-      formatAttendanceDate(row.date),
-      formatClock(row.checkIn),
-      formatClock(row.checkOut),
-      row.punches?.length ? String(row.punches.length) : "—",
-      formatDurationMinutes(row.workedMinutes),
-      formatMinutes(row.lateMinutes),
-      formatMinutes(row.earlyLeaveMinutes),
-      row.otHours ? `${formatHours(row.otHours)}${row.isDoubleOt ? " 2×" : ""}` : "—",
-      ATTENDANCE_STATUS_LABELS[row.status],
-    ]),
+    body: input.rows.map((row) => {
+      const statusText =
+        row.status === "ON_LEAVE" && row.leaveInfo?.type === "ANNUAL"
+          ? "On Annual Leave"
+          : ATTENDANCE_STATUS_LABELS[row.status];
+      const remarkParts: string[] = [];
+      if (row.leaveDiscrepancy) {
+        remarkParts.push(formatLeaveDiscrepancyTag(row.leaveDiscrepancy));
+      } else if (row.isLeavePunch) {
+        remarkParts.push("Present During Approved Leave");
+      } else if (row.isOffDayPunch) {
+        remarkParts.push("Off-Day Punch");
+      }
+      if (row.adjustedStartTime) {
+        remarkParts.push(`Expected ${row.adjustedStartTime}`);
+      }
+      if (row.adjustedEndTime) {
+        remarkParts.push(`Out ${row.adjustedEndTime}`);
+      }
+      return [
+        formatStaffCardName(row.user),
+        row.user.employeeId ?? "—",
+        row.user.department?.name ?? "Unassigned",
+        formatAttendanceDate(row.date),
+        formatClock(row.checkIn),
+        formatClock(row.checkOut),
+        formatDurationMinutes(row.workedMinutes),
+        formatMinutes(row.lateMinutes),
+        formatMinutes(row.earlyLeaveMinutes),
+        row.otHours ? `${formatHours(row.otHours)}${row.isDoubleOt ? " 2×" : ""}` : "—",
+        statusText,
+        remarkParts.length > 0 ? remarkParts.join(" · ") : "—",
+      ];
+    }),
     styles: {
       font: "helvetica",
       fontSize: 7.5,

@@ -217,7 +217,7 @@ export function AttendanceTable({
     }
   };
 
-  if (records.length === 0) {
+  if (sorted.length === 0) {
     return (
       <motion.div
         initial={{ opacity: 0, y: 8 }}
@@ -467,6 +467,20 @@ export function AttendanceTable({
                       </td>
                       <td className="px-4 py-3 tabular-nums">
                         <div>{formatClock(row.checkOut)}</div>
+                        {row.adjustedEndTime && row.checkOut && (
+                          <p
+                            className={cn(
+                              "mt-0.5 font-sans text-[10px] font-medium",
+                              row.earlyLeaveMinutes > 0
+                                ? "text-orange-700 dark:text-orange-300"
+                                : "text-teal-700 dark:text-teal-300",
+                            )}
+                          >
+                            {row.earlyLeaveMinutes > 0
+                              ? `${formatMinutes(row.earlyLeaveMinutes)} before ${row.adjustedEndTime}`
+                              : `Expected out ${row.adjustedEndTime}`}
+                          </p>
+                        )}
                         {row.otStatus === "CONFIRMED_OUT" && (
                           <span className="mt-1 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-sans text-[10px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                             Confirmed out

@@ -104,7 +104,7 @@ export class AttendanceNotesService {
     const to = this.dateOnly(
       dates.reduce((max, key) => (key > max ? key : max)),
     );
-    const [concerns, subjects, hodUsers, cooUser] = await Promise.all([
+    const [concerns, subjects, cooUser] = await Promise.all([
       this.prisma.attendanceConcern.findMany({
         where: {
           userId: { in: userIds },
@@ -138,21 +138,6 @@ export class AttendanceNotesService {
           },
         },
       }),
-      this.prisma.user.findMany({
-        where: {
-          role: { in: [Role.HOD, Role.DEPUTY_HOD] },
-          status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
-          isSystemAdmin: false,
-        },
-        select: {
-          id: true,
-          departmentId: true,
-          role: true,
-          firstName: true,
-          lastName: true,
-          fullName: true,
-        },
-      }),
       this.prisma.user.findFirst({
         where: {
           role: Role.COO,
@@ -168,6 +153,32 @@ export class AttendanceNotesService {
       }),
     ]);
 
+    const deptIds = [
+      ...new Set(
+        subjects
+          .map((s) => s.departmentId)
+          .filter((d): d is string => Boolean(d)),
+      ),
+    ];
+    const hodUsers = deptIds.length
+      ? await this.prisma.user.findMany({
+          where: {
+            departmentId: { in: deptIds },
+            role: { in: [Role.HOD, Role.DEPUTY_HOD] },
+            status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+            isSystemAdmin: false,
+          },
+          select: {
+            id: true,
+            departmentId: true,
+            role: true,
+            firstName: true,
+            lastName: true,
+            fullName: true,
+          },
+        })
+      : [];
+
     const hodByDept = new Map<string, (typeof hodUsers)[number]>();
     for (const h of hodUsers) {
       if (!h.departmentId) continue;
@@ -179,13 +190,24 @@ export class AttendanceNotesService {
 
     const managerNameByUser = new Map<string, string | null>();
     for (const subj of subjects) {
+      const seenIds = new Set<string>();
       const names: string[] = [];
       if (
         subj.supervisor &&
         subj.supervisor.id !== subj.id &&
         !INACTIVE_EMPLOYMENT_STATUSES.includes(subj.supervisor.status)
       ) {
-        names.push(formatPersonName(subj.supervisor));
+        seenIds.add(subj.supervisor.id);
+        const supName = formatPersonName(subj.supervisor);
+        names.push(
+          subj.supervisor.role === Role.HOD
+            ? `${supName} (HOD)`
+            : subj.supervisor.role === Role.DEPUTY_HOD
+              ? `${supName} (Deputy HOD)`
+              : subj.supervisor.role === Role.COO
+                ? `${supName} (COO)`
+                : supName,
+        );
       }
       if (
         subj.role !== Role.HOD &&
@@ -193,9 +215,10 @@ export class AttendanceNotesService {
         subj.departmentId
       ) {
         const deptHod = hodByDept.get(subj.departmentId);
-        if (deptHod && deptHod.id !== subj.id) {
-          const hodName = formatPersonName(deptHod);
-          if (!names.includes(hodName)) names.push(`${hodName} (HOD)`);
+        if (deptHod && deptHod.id !== subj.id && !seenIds.has(deptHod.id)) {
+          seenIds.add(deptHod.id);
+          const roleTag = deptHod.role === Role.HOD ? 'HOD' : 'Deputy HOD';
+          names.push(`${formatPersonName(deptHod)} (${roleTag})`);
         }
       }
       if (names.length === 0 && cooUser && cooUser.id !== subj.id) {
@@ -500,25 +523,34 @@ export class AttendanceNotesService {
       throw new NotFoundException('Staff member not found');
     }
     const date = this.dateOnly(dto.date);
-    const existing = await this.prisma.attendanceConcern.findUnique({
-      where: {
-        userId_date_kind: { userId: dto.userId, date, kind: dto.kind },
-      },
-    });
-    if (existing) {
-      throw new BadRequestException(
-        'A reason was already requested for this row',
-      );
+    if (
+      Number.isNaN(date.getTime()) ||
+      this.dateKey(date) !== dto.date.slice(0, 10)
+    ) {
+      throw new BadRequestException(`Invalid calendar date: ${dto.date}`);
     }
-    const row = await this.prisma.attendanceConcern.create({
-      data: {
-        userId: dto.userId,
-        date,
-        kind: dto.kind,
-        hrNote: dto.hrNote?.trim() || null,
-        askedById: actor.id,
-      },
-    });
+    let row;
+    try {
+      row = await this.prisma.attendanceConcern.create({
+        data: {
+          userId: dto.userId,
+          date,
+          kind: dto.kind,
+          hrNote: dto.hrNote?.trim() || null,
+          askedById: actor.id,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new BadRequestException(
+          'A reason was already requested for this row',
+        );
+      }
+      throw error;
+    }
     const label = this.concernLabel(dto.kind);
     const staffName = formatPersonName(subject);
     const hierarchyNames = await this.notifySupervisorsOfConcern(subject, {
@@ -559,17 +591,20 @@ export class AttendanceNotesService {
         'You can only add a note to your own attendance row',
       );
     }
-    if (row.submittedAt || row.employeeNote) {
-      throw new BadRequestException(
-        'This note is already submitted and cannot be edited',
-      );
-    }
-    const updated = await this.prisma.attendanceConcern.update({
-      where: { id },
+    const claimed = await this.prisma.attendanceConcern.updateMany({
+      where: { id, submittedAt: null, employeeNote: null },
       data: {
         employeeNote: dto.employeeNote.trim(),
         submittedAt: new Date(),
       },
+    });
+    if (claimed.count === 0) {
+      throw new BadRequestException(
+        'This note is already submitted and cannot be edited',
+      );
+    }
+    const updated = await this.prisma.attendanceConcern.findUniqueOrThrow({
+      where: { id },
     });
     const subject = await this.prisma.user.findUnique({
       where: { id: row.userId },
@@ -681,7 +716,21 @@ export class AttendanceNotesService {
         subject.departmentId,
         subject.id,
       );
-      if (hodId) recipients.add(hodId);
+      if (hodId) {
+        recipients.add(hodId);
+      } else if (subject.departmentId) {
+        const deputy = await this.prisma.user.findFirst({
+          where: {
+            departmentId: subject.departmentId,
+            role: Role.DEPUTY_HOD,
+            status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+            isSystemAdmin: false,
+            id: { not: subject.id },
+          },
+          select: { id: true },
+        });
+        if (deputy) recipients.add(deputy.id);
+      }
     }
     // Fallback to active COO when neither direct supervisor nor department HOD is assigned
     if (recipients.size === 0 && subject.role !== Role.COO) {

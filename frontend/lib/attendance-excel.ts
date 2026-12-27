@@ -130,6 +130,7 @@ export async function downloadAttendanceExcel(input: {
     { header: "Leave Status", key: "leaveStatus", width: 34 },
     { header: "Leave Duration & Time", key: "leaveDuration", width: 24 },
     { header: "Adjusted Start", key: "adjustedStart", width: 14 },
+    { header: "Adjusted End", key: "adjustedEnd", width: 13 },
     { header: "Clock In", key: "clockIn", width: 11 },
     { header: "Clock Out", key: "clockOut", width: 11 },
     { header: "Late", key: "late", width: 10 },
@@ -217,6 +218,7 @@ export async function downloadAttendanceExcel(input: {
         leaveStatus: sanitizeSpreadsheetCell(leaveStatus),
         leaveDuration: sanitizeSpreadsheetCell(leaveDuration),
         adjustedStart: record?.adjustedStartTime ?? "",
+        adjustedEnd: record?.adjustedEndTime ?? "",
         clockIn: record?.checkIn ? formatClock(record.checkIn) : "",
         clockOut: record?.checkOut ? formatClock(record.checkOut) : "",
         late: record && record.lateMinutes > 0 ? formatHhMm(record.lateMinutes) : "",
@@ -247,8 +249,8 @@ export async function downloadAttendanceExcel(input: {
             colNumber === 3 ||
             colNumber === 7 ||
             colNumber === 8 ||
-            colNumber === 17 ||
-            colNumber === 18
+            colNumber === 18 ||
+            colNumber === 19
               ? "left"
               : "center",
         };
@@ -266,7 +268,7 @@ export async function downloadAttendanceExcel(input: {
             pattern: "solid",
             fgColor: { argb: "FFFAE8FF" },
           };
-          if (colNumber === 7 || colNumber === 17 || colNumber === 18) {
+          if (colNumber === 7 || colNumber === 18 || colNumber === 19) {
             cell.font = { size: 10, bold: true, color: { argb: "FF86198F" } };
           }
         } else if (isLateAfterLeave) {
@@ -275,7 +277,7 @@ export async function downloadAttendanceExcel(input: {
             pattern: "solid",
             fgColor: { argb: "FFFFEDD5" },
           };
-          if (colNumber === 9 || colNumber === 10 || colNumber === 12 || colNumber === 18) {
+          if (colNumber === 9 || colNumber === 11 || colNumber === 13 || colNumber === 19) {
             cell.font = { size: 10, bold: true, color: { argb: "FFC2410C" } };
           }
         } else if (isAdjustedOnTime) {
@@ -284,7 +286,7 @@ export async function downloadAttendanceExcel(input: {
             pattern: "solid",
             fgColor: { argb: "FFF0FDFA" },
           };
-          if (colNumber === 9 || colNumber === 18) {
+          if (colNumber === 9 || colNumber === 10 || colNumber === 19) {
             cell.font = { size: 10, bold: true, color: { argb: "FF0F766E" } };
           }
         } else if (isNonWorking) {
@@ -293,17 +295,17 @@ export async function downloadAttendanceExcel(input: {
             pattern: "solid",
             fgColor: { argb: isOffDayPunch ? "FFFDE68A" : "FFFEF3C7" },
           };
-          if (colNumber === 4 || colNumber === 18) {
+          if (colNumber === 4 || colNumber === 19) {
             cell.font = { size: 10, bold: true, color: { argb: "FF92400E" } };
           }
-        } else if (record?.status === "ABSENT" && colNumber === 14) {
+        } else if (record?.status === "ABSENT" && colNumber === 15) {
           cell.fill = {
             type: "pattern",
             pattern: "solid",
             fgColor: { argb: "FFFFE4E6" },
           };
           cell.font = { size: 10, bold: true, color: { argb: "FFBE123C" } };
-        } else if (record?.status === "ON_LEAVE" && (colNumber === 7 || colNumber === 18)) {
+        } else if (record?.status === "ON_LEAVE" && (colNumber === 7 || colNumber === 18 || colNumber === 19)) {
           cell.fill = {
             type: "pattern",
             pattern: "solid",
@@ -317,7 +319,7 @@ export async function downloadAttendanceExcel(input: {
 
   sheet.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: Math.max(1, sheet.rowCount), column: 18 },
+    to: { row: Math.max(1, sheet.rowCount), column: 19 },
   };
 
   const monthPad = String(input.month).padStart(2, "0");

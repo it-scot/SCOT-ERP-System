@@ -202,11 +202,19 @@ export function BookingMonthCalendar({
     if (!leaves.length) return map;
     for (const cell of cells) {
       if (!cell.inMonth) continue;
+      const isWeeklyOff =
+        personal && offDaySet.has(dateKeyToScheduleDay(cell.date));
+      const isPublic = getSriLankaHolidays(cell.date).length > 0;
+      const isCampus = managedHolidaysOnDate(managedHolidays, cell.date).length > 0;
       const matches = leaves.filter((leave) => {
         if (leave.status === "REJECTED" || leave.status === "CANCELLED") return false;
         const startKey = leave.startDate.slice(0, 10);
         const endKey = leave.endDate.slice(0, 10);
-        return startKey <= cell.date && cell.date <= endKey;
+        if (!(startKey <= cell.date && cell.date <= endKey)) return false;
+        // For multi-day leave ranges spanning weekends/holidays, do not paint off-days or holidays as leave
+        const isMultiDay = startKey !== endKey;
+        if (isMultiDay && (isWeeklyOff || isPublic || isCampus)) return false;
+        return true;
       });
       if (matches.length > 0) {
         matches.sort((a, b) => {
@@ -218,7 +226,7 @@ export function BookingMonthCalendar({
       }
     }
     return map;
-  }, [cells, leaves]);
+  }, [cells, leaves, managedHolidays, offDaySet, personal]);
 
   const [popupDate, setPopupDate] = useState<string | null>(null);
   const popupRows = popupDate ? (byDay.get(popupDate) ?? []) : [];
@@ -513,7 +521,14 @@ export function BookingMonthCalendar({
                       );
                     })}
                     {dayLeaves.length > (compact ? 1 : 2) && (
-                      <span className="px-1 font-sans text-[9px] font-medium text-emerald-700 sm:text-[10px] dark:text-emerald-300">
+                      <span
+                        className={cn(
+                          "block truncate px-1 font-sans text-[9px] font-medium sm:text-[10px]",
+                          hasApprovedLeave
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : "text-sky-700 dark:text-sky-300",
+                        )}
+                      >
                         +{dayLeaves.length - (compact ? 1 : 2)} leave
                       </span>
                     )}
@@ -553,7 +568,7 @@ export function BookingMonthCalendar({
                       );
                     })}
                     {extra > 0 && (
-                      <span className="px-1 font-sans text-[9px] font-medium text-slate-500 sm:text-[10px] dark:text-slate-400">
+                      <span className="block truncate px-1 font-sans text-[9px] font-medium text-slate-500 sm:text-[10px] dark:text-slate-400">
                         +{extra} more
                       </span>
                     )}
@@ -684,7 +699,10 @@ export function BookingMonthCalendar({
                           )}
                         >
                           <CalendarCheck2 className="size-3.5 shrink-0" />
-                          Leave application
+                          {leave.id.startsWith("annual-plan-") ||
+                          leave.id.startsWith("annual-change-pending-")
+                            ? "Annual leave plan"
+                            : "Leave application"}
                         </span>
                         <span
                           className={cn(

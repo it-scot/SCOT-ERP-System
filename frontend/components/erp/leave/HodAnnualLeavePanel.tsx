@@ -9,7 +9,8 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { AnnualLeaveReadOnlyCalendar } from "@/components/erp/leave/AnnualLeaveReadOnlyCalendar";
 import {
   Dialog,
@@ -36,8 +37,22 @@ const HR_STATUS_LABELS: Record<AnnualLeaveSubmissionStatus, string> = {
 };
 
 export function HodAnnualLeavePanel({ actorUserId }: { actorUserId: string }) {
+  const searchParams = useSearchParams();
   const currentYear = new Date().getFullYear();
-  const [targetYear, setTargetYear] = useState(currentYear);
+  const urlYear = Number(searchParams.get("year") || 0);
+  const initialYear =
+    Number.isFinite(urlYear) && urlYear >= 2024 && urlYear <= 2100
+      ? urlYear
+      : new Date().getMonth() === 11
+        ? currentYear + 1
+        : currentYear;
+  const [targetYear, setTargetYear] = useState(initialYear);
+
+  useEffect(() => {
+    if (Number.isFinite(urlYear) && urlYear >= 2024 && urlYear <= 2100) {
+      setTargetYear(urlYear);
+    }
+  }, [urlYear]);
   const [filter, setFilter] = useState<
     "ALL" | AnnualLeaveSubmissionStatus | "CHANGED"
   >("ALL");

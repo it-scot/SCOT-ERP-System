@@ -46,7 +46,7 @@ export function LeaveWorkspace() {
   const applyFromUrl = searchParams.get("apply") === "1";
   const annualFromUrl = searchParams.get("annual") === "1";
   const annualQuarterParam = Number(searchParams.get("annualQuarter") || 0) || null;
-  const annualYearParam = Number(searchParams.get("annualYear") || 0) || null;
+  const annualYearParam = Number(searchParams.get("annualYear") || searchParams.get("year") || 0) || null;
 
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
@@ -77,13 +77,24 @@ export function LeaveWorkspace() {
   }, [annualQuarterParam, annualYearParam, applyFromUrl, year]);
 
   useEffect(() => {
-    if (!annualFromUrl) return;
+    if (!annualFromUrl || annualDialog) return;
     const preferred =
-      nextAnnualPlanQuery.data?.window || nextAnnualPlanQuery.data?.submission
-        ? nextAnnualPlanQuery.data
-        : currentAnnualPlanQuery.data;
+      annualYearParam === year
+        ? currentAnnualPlanQuery.data
+        : annualYearParam === year + 1
+          ? nextAnnualPlanQuery.data
+          : nextAnnualPlanQuery.data?.window || nextAnnualPlanQuery.data?.submission
+            ? nextAnnualPlanQuery.data
+            : currentAnnualPlanQuery.data;
     if (preferred) setAnnualDialog({ plan: preferred, changeQuarter: null });
-  }, [annualFromUrl, currentAnnualPlanQuery.data, nextAnnualPlanQuery.data]);
+  }, [
+    annualDialog,
+    annualFromUrl,
+    annualYearParam,
+    currentAnnualPlanQuery.data,
+    nextAnnualPlanQuery.data,
+    year,
+  ]);
 
   const open = (row: LeaveRequest) => {
     router.push(`/leaves?id=${row.id}`);

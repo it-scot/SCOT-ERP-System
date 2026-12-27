@@ -11,7 +11,9 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { AnnualLeaveReadOnlyCalendar } from "@/components/erp/leave/AnnualLeaveReadOnlyCalendar";
 import {
@@ -58,8 +60,14 @@ type Props = {
 };
 
 export function HrAnnualLeavePanel({ actorUserId }: Props) {
+  const searchParams = useSearchParams();
   const defaultYear = new Date().getFullYear() + 1;
-  const [targetYear, setTargetYear] = useState(defaultYear);
+  const urlYear = Number(searchParams.get("year") || 0);
+  const [targetYear, setTargetYear] = useState(
+    Number.isFinite(urlYear) && urlYear >= 2024 && urlYear <= 2100
+      ? urlYear
+      : defaultYear,
+  );
   const [statusFilter, setStatusFilter] = useState<
     AnnualLeaveSubmissionStatus | "" | "CHANGE_PENDING"
   >("");
@@ -74,11 +82,14 @@ export function HrAnnualLeavePanel({ actorUserId }: Props) {
   } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  const listQuery = useHrAnnualLeaveSubmissions(
-    actorUserId,
-    targetYear,
-    statusFilter && statusFilter !== "CHANGE_PENDING" ? statusFilter : undefined,
-  );
+  useEffect(() => {
+    if (Number.isFinite(urlYear) && urlYear >= 2024 && urlYear <= 2100) {
+      setTargetYear(urlYear);
+    }
+  }, [urlYear]);
+
+  // Fetch all submissions for targetYear and filter client-side so tab pill counts stay accurate
+  const listQuery = useHrAnnualLeaveSubmissions(actorUserId, targetYear);
   const openWindowMutation = useOpenAnnualLeaveWindow();
   const approveMutation = useApproveAnnualLeaveSubmission();
   const rejectMutation = useRejectAnnualLeaveSubmission();
@@ -87,13 +98,13 @@ export function HrAnnualLeavePanel({ actorUserId }: Props) {
 
   const windowInfo = listQuery.data?.window ?? null;
   const allItems = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
-  const items = useMemo(
-    () =>
-      statusFilter === "CHANGE_PENDING"
-        ? allItems.filter((r) => r.pendingChange?.status === "PENDING")
-        : allItems,
-    [allItems, statusFilter],
-  );
+  const items = useMemo(() => {
+    if (!statusFilter) return allItems;
+    if (statusFilter === "CHANGE_PENDING") {
+      return allItems.filter((r) => r.pendingChange?.status === "PENDING");
+    }
+    return allItems.filter((r) => r.status === statusFilter);
+  }, [allItems, statusFilter]);
 
   useEffect(() => {
     if (listQuery.data?.window?.deadline) {
@@ -150,7 +161,10 @@ export function HrAnnualLeavePanel({ actorUserId }: Props) {
   };
 
   const handleSaveWindow = async (isOpen: boolean) => {
-    if (!deadline) return;
+    if (!deadline) {
+      toast.error("Please choose a submission deadline date first");
+      return;
+    }
     try {
       await openWindowMutation.mutateAsync({
         actorUserId,

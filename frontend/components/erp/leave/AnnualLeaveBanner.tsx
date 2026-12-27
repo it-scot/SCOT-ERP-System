@@ -147,8 +147,10 @@ export function AnnualLeaveBanner({
             "View Calendar"
           ) : isPending ? (
             "View / Edit Plan"
-          ) : (
+          ) : window?.isOpen ? (
             "Select Annual Leave"
+          ) : (
+            "Window Closed"
           )}
         </button>
       </div>
