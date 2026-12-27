@@ -774,6 +774,81 @@ describe('Annual Leave Submission — Rules & Service', () => {
         expect.objectContaining({ skipEntityCheck: true }),
       );
     });
+
+    it('returns department employees annual leave plans with HR status, quarters, and quarter changes for HOD', async () => {
+      const { prisma, service } = createMocks();
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'hod-1',
+        role: Role.HOD,
+        isSystemAdmin: false,
+        departmentId: 'dept-1',
+      });
+      prisma.user.findMany.mockResolvedValue([{ id: 'emp-1' }]);
+      prisma.annualLeaveWindow.findUnique.mockResolvedValue({
+        id: 'win-2027',
+        targetYear: 2027,
+        deadline: new Date('2026-12-14T00:00:00.000Z'),
+        isOpen: false,
+        blockedMonths: [8],
+        blockedDates: [],
+        openedAt: new Date('2026-12-01T00:00:00.000Z'),
+        openedBy: { id: 'hr-1', fullName: 'HR Admin' },
+        _count: { submissions: 1 },
+      });
+      prisma.annualLeaveSubmission.findMany.mockResolvedValue([
+        {
+          id: 'sub-1',
+          windowId: 'win-2027',
+          userId: 'emp-1',
+          targetYear: 2027,
+          dates: ['2027-11-01', '2027-11-02', '2027-11-03'],
+          totalDays: 3,
+          entitledDays: 14,
+          status: AnnualLeaveSubmissionStatus.APPROVED,
+          note: null,
+          rejectionReason: null,
+          changeCount: 1,
+          pendingChangeQuarter: 1,
+          pendingChangeOldDates: ['2027-07-19', '2027-07-20', '2027-07-21'],
+          pendingChangeNewDates: ['2027-11-01', '2027-11-02', '2027-11-03'],
+          pendingChangeNote: 'Shifted to November',
+          pendingChangeStatus: AnnualLeaveSubmissionStatus.APPROVED,
+          pendingChangeRejectNote: null,
+          pendingChangeRequestedAt: new Date('2027-06-19T00:00:00.000Z'),
+          pendingChangeReviewedAt: new Date('2027-06-20T00:00:00.000Z'),
+          reviewedAt: new Date('2027-06-20T00:00:00.000Z'),
+          reviewedBy: { id: 'hr-1', fullName: 'HR Admin' },
+          submittedAt: new Date('2026-12-05T00:00:00.000Z'),
+          updatedAt: new Date('2027-06-20T00:00:00.000Z'),
+          user: {
+            id: 'emp-1',
+            fullName: 'Disitha Ranasinghe',
+            employeeId: 'EMP001',
+            email: 'disitha@scot.lk',
+            joinedAt: new Date('2024-01-10T00:00:00.000Z'),
+            staffType: StaffType.NON_ACADEMIC,
+            workSchedules: [],
+            department: { id: 'dept-1', name: 'IT', code: 'IT' },
+          },
+        },
+      ]);
+
+      const result = await service.listForSupervisor('hod-1', 2027);
+      expect(result.teamCount).toBe(1);
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].status).toBe(AnnualLeaveSubmissionStatus.APPROVED);
+      expect(result.items[0].changeCount).toBe(1);
+      expect(result.items[0].pendingChange?.status).toBe(
+        AnnualLeaveSubmissionStatus.APPROVED,
+      );
+      expect(result.items[0].pendingChange?.oldDates).toEqual([
+        '2027-07-19',
+        '2027-07-20',
+        '2027-07-21',
+      ]);
+      expect(result.items[0].quarters).toHaveLength(1);
+      expect(result.items[0].quarters[0].label).toBe('Quarter 1 – November');
+    });
   });
 
   describe('Route precedence (AnnualLeaveSubmissionController before LeaveRequestsController)', () => {

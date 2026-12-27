@@ -120,6 +120,7 @@ async function invalidateLeave(
 ) {
   const tasks: Promise<unknown>[] = [
     queryClient.invalidateQueries({ queryKey: leaveKeys.all, refetchType: "all" }),
+    queryClient.invalidateQueries({ queryKey: ["annual-leave-submissions"], refetchType: "all" }),
     queryClient.invalidateQueries({ queryKey: notificationKeys.all, refetchType: "all" }),
   ];
 

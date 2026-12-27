@@ -18,6 +18,7 @@ import {
   INACTIVE_EMPLOYMENT_STATUSES,
   activeResignationLastDays,
 } from '../common/exit-cleanup';
+import { findActiveDepartmentHodId } from '../common/department-hod';
 import { holidayAudiencesForStaffType } from '../common/holiday-audience';
 import { formatPersonName } from '../common/person-name';
 import { ACTIVE_EMPLOYMENT_STATUSES } from '../common/role-limits';
@@ -724,6 +725,201 @@ export class AnnualLeaveSubmissionService {
     };
   }
 
+  /**
+   * Read-only team annual leave plans for HOD, Deputy HOD, COO, or Supervisors
+   * inside the Leave Approvals tab screen. Includes HR approval status, planned
+   * quarters, and any pending or HR-approved 1-time quarter changes.
+   */
+  async listForSupervisor(
+    actorUserId: string,
+    targetYear?: number,
+    status?: AnnualLeaveSubmissionStatus,
+  ) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: {
+        id: true,
+        role: true,
+        isSystemAdmin: true,
+        departmentId: true,
+      },
+    });
+    if (!actor) {
+      throw new NotFoundException('Approver account not found');
+    }
+
+    const year = targetYear ?? todayInColombo().getUTCFullYear();
+    const leadsDepartment =
+      actor.role === Role.HOD || actor.role === Role.DEPUTY_HOD;
+
+    const teamMembers =
+      actor.role === Role.HR
+        ? await this.prisma.user.findMany({
+            where: {
+              isSystemAdmin: false,
+              status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+            },
+            select: { id: true },
+          })
+        : await this.prisma.user.findMany({
+            where: {
+              id: { not: actor.id },
+              isSystemAdmin: false,
+              status: { notIn: ['RESIGNED', 'TERMINATED', 'DISMISSED'] },
+              OR: [
+                { supervisorId: actor.id },
+                ...(leadsDepartment && actor.departmentId
+                  ? [{ departmentId: actor.departmentId }]
+                  : []),
+                ...(actor.role === Role.COO
+                  ? [{ role: { in: [Role.HOD, Role.DEPUTY_HOD] } }]
+                  : []),
+              ],
+            },
+            select: { id: true },
+          });
+
+    const teamIds = teamMembers.map((m) => m.id);
+    const [windowInfo, rows, managed] = await Promise.all([
+      this.getWindow(year),
+      teamIds.length > 0
+        ? this.prisma.annualLeaveSubmission.findMany({
+            where: {
+              userId: { in: teamIds },
+              targetYear: year,
+              ...(status ? { status } : {}),
+            },
+            include: submissionInclude,
+            orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+          })
+        : Promise.resolve([]),
+      this.loadManagedHolidaysForYear(year),
+    ]);
+
+    const confirmedByUser = new Map<string, Set<string>>();
+    if (teamIds.length > 0 && this.prisma.leaveRequest?.findMany) {
+      const start = parseDateOnly(`${year}-01-01`);
+      const end = parseDateOnly(`${year}-12-31`);
+      const confirmedReqs = await this.prisma.leaveRequest.findMany({
+        where: {
+          userId: { in: teamIds },
+          type: LeaveType.ANNUAL,
+          status: {
+            in: [
+              LeaveStatus.APPROVED,
+              LeaveStatus.PENDING_SUPERVISOR,
+              LeaveStatus.PENDING_HOD,
+              LeaveStatus.PENDING_HR,
+            ],
+          },
+          startDate: { lte: end },
+          endDate: { gte: start },
+        },
+        select: { userId: true, startDate: true, endDate: true },
+      });
+      for (const req of confirmedReqs) {
+        const set = confirmedByUser.get(req.userId) ?? new Set<string>();
+        for (const day of eachUtcDate(req.startDate, req.endDate)) {
+          if (day.getUTCFullYear() === year) set.add(utcDateKey(day));
+        }
+        confirmedByUser.set(req.userId, set);
+      }
+    }
+
+    const statutoryEntries = statutoryHolidaysForYear(year);
+    const holidayNames: Record<string, string> = {};
+    const holidayKinds: Record<string, 'poya' | 'public' | 'company'> = {};
+    for (const entry of statutoryEntries) {
+      holidayNames[entry.date] = entry.name;
+      holidayKinds[entry.date] = entry.kind;
+    }
+    for (const [dateKey, name] of Object.entries(managed.namesByDate)) {
+      holidayNames[dateKey] = holidayNames[dateKey]
+        ? `${holidayNames[dateKey]} · ${name}`
+        : name;
+      holidayKinds[dateKey] = managed.kindsByDate[dateKey] ?? 'company';
+    }
+    const holidays = [
+      ...new Set([...statutoryEntries.map((e) => e.date), ...managed.keys]),
+    ].sort();
+
+    const todayKey = utcDateKey(todayInColombo());
+    const items = rows.map((row) => {
+      const serialized = this.serializeSubmission(row);
+      const quarters =
+        row.dates.length > 0 && row.user
+          ? computeAnnualLeaveQuarters({
+              targetYear: year,
+              dates: row.dates,
+              staffType: row.user.staffType,
+              schedules: row.user.workSchedules,
+              managedHolidayKeys: managed.keys,
+              todayKey,
+              confirmedAnnualDateSet: confirmedByUser.get(row.userId),
+              changeCount: row.changeCount ?? 0,
+              pendingChangeQuarter: row.pendingChangeQuarter ?? null,
+              pendingChangeStatus: row.pendingChangeStatus ?? null,
+            })
+          : [];
+      return {
+        ...serialized,
+        quarters,
+      };
+    });
+
+    return {
+      ...windowInfo,
+      teamCount: teamIds.length,
+      holidays,
+      holidayNames,
+      holidayKinds,
+      items,
+    };
+  }
+
+  private async notifyTeamLeadOfAnnualUpdate(
+    employeeUserId: string,
+    payload: {
+      type: NotificationType;
+      title: string;
+      message: string;
+    },
+  ) {
+    if (!this.prisma.user?.findUnique) return;
+    const emp = await this.prisma.user.findUnique({
+      where: { id: employeeUserId },
+      select: {
+        id: true,
+        supervisorId: true,
+        departmentId: true,
+        role: true,
+      },
+    });
+    if (!emp) return;
+    const recipients = new Set<string>();
+    if (emp.supervisorId && emp.supervisorId !== emp.id) {
+      recipients.add(emp.supervisorId);
+    }
+    if (emp.role !== Role.HOD && emp.role !== Role.COO && emp.departmentId) {
+      const hodId = await findActiveDepartmentHodId(
+        this.prisma,
+        emp.departmentId,
+        emp.id,
+      );
+      if (hodId) recipients.add(hodId);
+    }
+    if (recipients.size === 0) return;
+    await this.notifications.safeCreateMany(
+      [...recipients].map((userId) => ({
+        userId,
+        type: payload.type,
+        title: payload.title,
+        message: payload.message,
+      })),
+      { skipEntityCheck: true, context: 'annual-leave.notifyTeamLead' },
+    );
+  }
+
   async approve(id: string, dto: ReviewAnnualLeaveSubmissionDto) {
     const actor = await this.requireHr(dto.actorUserId, dto.actorRole);
     const row = await this.prisma.annualLeaveSubmission.findUnique({
@@ -752,6 +948,15 @@ export class AnnualLeaveSubmissionService {
       type: NotificationType.ANNUAL_LEAVE_SUBMISSION_APPROVED,
       title: `${row.targetYear} Annual Leave Approved`,
       message: `HR approved your ${row.targetYear} annual leave plan (${row.totalDays} day${row.totalDays === 1 ? '' : 's'}).`,
+    });
+
+    const empName = updated.user
+      ? formatPersonName(updated.user)
+      : 'A team member';
+    await this.notifyTeamLeadOfAnnualUpdate(row.userId, {
+      type: NotificationType.ANNUAL_LEAVE_SUBMISSION_APPROVED,
+      title: `Team ${row.targetYear} Annual Leave Approved by HR`,
+      message: `HR approved ${empName}'s ${row.targetYear} annual leave plan (${row.totalDays} day${row.totalDays === 1 ? '' : 's'}).`,
     });
 
     return this.serializeSubmission(updated);
@@ -993,6 +1198,15 @@ export class AnnualLeaveSubmissionService {
       type: NotificationType.ANNUAL_LEAVE_CHANGE_APPROVED,
       title: `${row.targetYear} Annual Leave Change Approved`,
       message: `HR approved your Quarter ${row.pendingChangeQuarter ?? ''} annual leave change. Your Overview calendar and attendance schedule now show the updated dates.`,
+    });
+
+    const empName = updated.user
+      ? formatPersonName(updated.user)
+      : 'A team member';
+    await this.notifyTeamLeadOfAnnualUpdate(row.userId, {
+      type: NotificationType.ANNUAL_LEAVE_CHANGE_APPROVED,
+      title: `Team ${row.targetYear} Annual Leave Updated by HR`,
+      message: `HR approved ${empName}'s 1-time Quarter ${row.pendingChangeQuarter ?? ''} annual leave change. View updated dates in Leave Approvals.`,
     });
 
     return this.serializeSubmission(updated);

@@ -141,6 +141,18 @@ export type HrAnnualLeaveListResponse = AnnualLeaveWindowResponse & {
   items: AnnualLeaveSubmissionItem[];
 };
 
+export type TeamAnnualLeaveItem = AnnualLeaveSubmissionItem & {
+  quarters?: AnnualLeaveQuarterBlock[];
+};
+
+export type TeamAnnualLeaveListResponse = AnnualLeaveWindowResponse & {
+  teamCount: number;
+  holidays?: string[];
+  holidayNames?: Record<string, string>;
+  holidayKinds?: Record<string, "poya" | "public" | "company">;
+  items: TeamAnnualLeaveItem[];
+};
+
 export const ANNUAL_SUBMISSION_STATUS_LABELS: Record<AnnualLeaveSubmissionStatus, string> = {
   PENDING: "Pending HR review",
   APPROVED: "Approved",
@@ -397,6 +409,17 @@ export function fetchHrAnnualLeaveSubmissions(
   if (targetYear) qs.set("targetYear", String(targetYear));
   if (status) qs.set("status", status);
   return apiGet<HrAnnualLeaveListResponse>(`/leaves/annual-submissions?${qs}`);
+}
+
+export function fetchTeamAnnualLeaveSubmissions(
+  actorUserId: string,
+  targetYear?: number,
+  status?: AnnualLeaveSubmissionStatus,
+) {
+  const qs = new URLSearchParams({ actorUserId });
+  if (targetYear) qs.set("targetYear", String(targetYear));
+  if (status) qs.set("status", status);
+  return apiGet<TeamAnnualLeaveListResponse>(`/leaves/annual-submissions/team?${qs}`);
 }
 
 export function approveAnnualLeaveSubmission(

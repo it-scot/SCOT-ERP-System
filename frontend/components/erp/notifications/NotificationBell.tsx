@@ -164,6 +164,16 @@ export function NotificationBell({ userId }: { userId: string | null }) {
         item.type === "ANNUAL_LEAVE_CHANGE_APPROVED" ||
         item.type === "ANNUAL_LEAVE_CHANGE_REJECTED"
       ) {
+        if (item.title.startsWith("Team ")) {
+          if (role === "COO") {
+            setView("COO");
+            router.push("/approvals?tab=leave");
+            return;
+          }
+          if (role === "HOD") setView("HOD");
+          router.push("/leaves/approvals?tab=annual");
+          return;
+        }
         router.push("/leaves?annual=1");
         return;
       }

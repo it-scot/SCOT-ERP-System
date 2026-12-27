@@ -14,6 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
 import { useDashboardView } from "@/components/erp/DashboardViewContext";
+import { HodAnnualLeavePanel } from "@/components/erp/leave/HodAnnualLeavePanel";
 import { HrAnnualLeavePanel } from "@/components/erp/leave/HrAnnualLeavePanel";
 import { LeaveApprovalQueue } from "@/components/erp/leave/LeaveApprovalQueue";
 import { LeaveDrawer } from "@/components/erp/leave/LeaveDrawer";
@@ -69,6 +70,10 @@ export function LeaveApprovalsWorkspace({
   const [held, setHeld] = useState<LeaveRequest | null>(null);
   const selectedId = searchParams.get("id");
   const hrTab = isHr && searchParams.get("tab") === "annual" ? "annual" : "register";
+  const [teamTab, setTeamTab] = useState<"requests" | "annual">(() =>
+    searchParams.get("tab") === "annual" ? "annual" : "requests",
+  );
+  const activeTab = isHr ? hrTab : teamTab === "annual" ? "annual" : "register";
 
   const supervisorQuery = useHodPendingLeaves(isSupervisorQueue ? userId : null);
   const hrQuery = useHrPendingLeaves(isHr ? userId : null, {
@@ -199,7 +204,13 @@ export function LeaveApprovalsWorkspace({
     return <div className="mx-auto max-w-7xl h-64 animate-pulse rounded-2xl bg-muted" />;
   }
 
-  if (isSupervisorQueue && !supervisorQuery.isLoading && subordinateCount === 0) {
+  if (
+    isSupervisorQueue &&
+    view !== "HOD" &&
+    view !== "COO" &&
+    !supervisorQuery.isLoading &&
+    subordinateCount === 0
+  ) {
     const empty = (
       <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-16 text-center dark:border-border dark:bg-card/70">
         <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -269,8 +280,39 @@ export function LeaveApprovalsWorkspace({
         </div>
       )}
 
-      {isHr && hrTab === "annual" && userId ? (
-        <HrAnnualLeavePanel actorUserId={userId} />
+      {!isHr && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 dark:border-border">
+          <button
+            type="button"
+            onClick={() => setTeamTab("requests")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+              teamTab === "requests"
+                ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-muted"
+            }`}
+          >
+            Leave Requests
+          </button>
+          <button
+            type="button"
+            onClick={() => setTeamTab("annual")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+              teamTab === "annual"
+                ? "bg-[#071b3c] text-white dark:bg-[#f4b700] dark:text-[#071b3c]"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-muted"
+            }`}
+          >
+            Team Annual Leave Plans
+          </button>
+        </div>
+      )}
+
+      {activeTab === "annual" && userId ? (
+        isHr ? (
+          <HrAnnualLeavePanel actorUserId={userId} />
+        ) : (
+          <HodAnnualLeavePanel actorUserId={userId} />
+        )
       ) : (
         <>
       {!embedded && (

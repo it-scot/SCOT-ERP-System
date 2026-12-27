@@ -10,6 +10,7 @@ import {
   fetchAnnualLeaveWindow,
   fetchHrAnnualLeaveSubmissions,
   fetchMyAnnualLeavePlan,
+  fetchTeamAnnualLeaveSubmissions,
   openAnnualLeaveWindow,
   rejectAnnualLeaveQuarterChange,
   rejectAnnualLeaveSubmission,
@@ -33,6 +34,8 @@ export const annualLeavePlanKeys = {
     [...annualLeavePlanKeys.all, "reminders", userId, year ?? "current"] as const,
   hrList: (actorUserId: string | null, year?: number, status?: AnnualLeaveSubmissionStatus) =>
     [...annualLeavePlanKeys.all, "hr-list", actorUserId, year ?? "next", status ?? "ALL"] as const,
+  teamList: (actorUserId: string | null, year?: number, status?: AnnualLeaveSubmissionStatus) =>
+    [...annualLeavePlanKeys.all, "team-list", actorUserId, year ?? "current", status ?? "ALL"] as const,
 };
 
 export function useAnnualLeaveWindow(targetYear?: number) {
@@ -69,6 +72,19 @@ export function useHrAnnualLeaveSubmissions(
   return useQuery({
     queryKey: annualLeavePlanKeys.hrList(actorUserId, targetYear, status),
     queryFn: () => fetchHrAnnualLeaveSubmissions(actorUserId!, targetYear, status),
+    enabled: Boolean(actorUserId),
+    staleTime: 30_000,
+  });
+}
+
+export function useTeamAnnualLeaveSubmissions(
+  actorUserId: string | null,
+  targetYear?: number,
+  status?: AnnualLeaveSubmissionStatus,
+) {
+  return useQuery({
+    queryKey: annualLeavePlanKeys.teamList(actorUserId, targetYear, status),
+    queryFn: () => fetchTeamAnnualLeaveSubmissions(actorUserId!, targetYear, status),
     enabled: Boolean(actorUserId),
     staleTime: 30_000,
   });

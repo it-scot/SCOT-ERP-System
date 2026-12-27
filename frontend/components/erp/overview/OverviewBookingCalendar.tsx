@@ -126,10 +126,17 @@ export function OverviewBookingCalendar() {
         reason: leave.reason,
       }));
 
-    // Merge HR-approved annual leave plan dates so approved plans (and updated quarter changes)
-    // immediately appear on the employee's Overview calendar while removing replaced old dates.
+    // Merge submitted (PENDING) and HR-approved (APPROVED) annual leave plan dates
+    // so both submitted plans and HR-approved plans (including 1-time quarter changes)
+    // immediately appear on the employee's Overview calendar.
     const plan = annualPlanQuery.data;
-    if (plan?.submission?.status === "APPROVED" && plan.submission.dates.length > 0) {
+    const sub = plan?.submission;
+    if (
+      plan &&
+      sub &&
+      (sub.status === "APPROVED" || sub.status === "PENDING") &&
+      sub.dates.length > 0
+    ) {
       const coveredAnnualDates = new Set<string>();
       for (const req of applied) {
         if (req.type !== "ANNUAL") continue;
@@ -148,14 +155,21 @@ export function OverviewBookingCalendar() {
         }
       }
 
-      for (const dateKey of plan.submission.dates) {
+      const pendingChangeOldSet = new Set(
+        sub.pendingChange?.status === "PENDING"
+          ? sub.pendingChange.oldDates
+          : [],
+      );
+
+      for (const dateKey of sub.dates) {
         if (dateKey < monthFrom || dateKey > monthTo) continue;
         if (coveredAnnualDates.has(dateKey)) continue;
         const qLabel = quarterLabelByDate.get(dateKey);
+        const beingReplaced = pendingChangeOldSet.has(dateKey);
         applied.push({
           id: `annual-plan-${plan.targetYear}-${dateKey}`,
           type: "ANNUAL",
-          status: "APPROVED",
+          status: sub.status === "APPROVED" ? "APPROVED" : "PENDING_HR",
           startDate: dateKey,
           endDate: dateKey,
           isHalfDay: false,
@@ -163,10 +177,37 @@ export function OverviewBookingCalendar() {
           shortLeaveDuration: null,
           startTime: null,
           endTime: null,
-          reason: qLabel
-            ? `HR-approved annual leave plan (${qLabel})`
-            : `HR-approved ${plan.targetYear} annual leave plan`,
+          reason:
+            sub.status === "APPROVED"
+              ? beingReplaced
+                ? `Approved annual leave (${qLabel ?? plan.targetYear}) — change request pending HR`
+                : qLabel
+                  ? `HR-approved annual leave plan (${qLabel})`
+                  : `HR-approved ${plan.targetYear} annual leave plan`
+              : `Submitted ${plan.targetYear} annual leave plan (Pending HR approval)`,
         });
+      }
+
+      // If a 1-time quarter change is pending HR review, also indicate the newly requested dates
+      if (sub.pendingChange?.status === "PENDING") {
+        const existingPlanSet = new Set(sub.dates);
+        for (const dateKey of sub.pendingChange.newDates) {
+          if (dateKey < monthFrom || dateKey > monthTo) continue;
+          if (coveredAnnualDates.has(dateKey) || existingPlanSet.has(dateKey)) continue;
+          applied.push({
+            id: `annual-change-pending-${plan.targetYear}-${dateKey}`,
+            type: "ANNUAL",
+            status: "PENDING_HR",
+            startDate: dateKey,
+            endDate: dateKey,
+            isHalfDay: false,
+            halfDayPeriod: null,
+            shortLeaveDuration: null,
+            startTime: null,
+            endTime: null,
+            reason: `Requested Quarter ${sub.pendingChange.quarterIndex} change (Pending HR approval)`,
+          });
+        }
       }
     }
 

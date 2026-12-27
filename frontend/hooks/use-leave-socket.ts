@@ -67,6 +67,7 @@ function patchLeaveViews(queryClient: QueryClient, payload: LeaveLivePayload) {
 
 function refreshLeave(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: leaveKeys.all });
+  void queryClient.invalidateQueries({ queryKey: ["annual-leave-submissions"] });
 }
 
 /**

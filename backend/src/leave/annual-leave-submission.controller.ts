@@ -48,6 +48,15 @@ export class AnnualLeaveSubmissionController {
     return this.submissions.getReminders(query.userId, query.targetYear);
   }
 
+  @Get('team')
+  listTeam(@Query() query: FindAnnualSubmissionsQueryDto) {
+    return this.submissions.listForSupervisor(
+      query.actorUserId,
+      query.targetYear,
+      query.status,
+    );
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   submit(@Body() dto: SubmitAnnualLeaveDto) {
