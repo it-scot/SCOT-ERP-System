@@ -7,8 +7,8 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
-  createHmac,
   randomBytes,
+  scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
 import { getEnv } from '../config/env';
@@ -16,6 +16,7 @@ import { getEnv } from '../config/env';
 const CIPHER_PREFIX = 'v1';
 const IV_BYTES = 12;
 const AUTH_TAG_BYTES = 16;
+const STATE_TOKEN_MAX_LEN = 2048;
 
 export type OAuthStatePayload = {
   userId: string;
@@ -28,6 +29,7 @@ export type OAuthStatePayload = {
 export class WorkspaceCryptoService {
   private readonly logger = new Logger(WorkspaceCryptoService.name);
   private warnedFallbackKey = false;
+  private cachedDevKey: Buffer | null = null;
 
   hasValidProductionKey(): boolean {
     const raw = getEnv().workspaceTokenEncryptionKey;
@@ -70,19 +72,14 @@ export class WorkspaceCryptoService {
         'WORKSPACE_TOKEN_ENCRYPTION_KEY is not set; using a development-only derived key. Set a 32-byte key before production.',
       );
     }
-    return createHash('sha256')
-      .update(
-        `scot-erp-dev-workspace-key:${env.googleClientSecret ?? 'local-dev'}`,
-      )
-      .digest();
-  }
-
-  /** Derive a separate HMAC signing key for OAuth state tokens. */
-  private resolveStateSigningKey(): Buffer {
-    return createHash('sha256')
-      .update(this.resolveMasterKey())
-      .update(':oauth-state-hmac')
-      .digest();
+    if (!this.cachedDevKey) {
+      this.cachedDevKey = scryptSync(
+        'scot-erp-dev-workspace-key',
+        'scot-erp-local-dev-salt',
+        32,
+      );
+    }
+    return this.cachedDevKey;
   }
 
   encrypt(plaintext: string): string {
@@ -105,6 +102,9 @@ export class WorkspaceCryptoService {
   }
 
   decrypt(packed: string): string {
+    if (typeof packed !== 'string') {
+      throw new Error('Malformed encrypted token payload');
+    }
     const parts = packed.split(':');
     if (parts.length !== 4 || parts[0] !== CIPHER_PREFIX) {
       throw new Error('Malformed encrypted token payload');
@@ -113,6 +113,13 @@ export class WorkspaceCryptoService {
     const iv = Buffer.from(parts[1], 'base64');
     const authTag = Buffer.from(parts[2], 'base64');
     const ciphertext = Buffer.from(parts[3], 'base64');
+    if (
+      iv.toString('base64') !== parts[1] ||
+      authTag.toString('base64') !== parts[2] ||
+      ciphertext.toString('base64') !== parts[3]
+    ) {
+      throw new Error('Malformed encrypted token payload');
+    }
     if (iv.length !== IV_BYTES || authTag.length !== AUTH_TAG_BYTES) {
       throw new Error('Invalid AES-GCM IV or authentication tag length');
     }
@@ -137,39 +144,32 @@ export class WorkspaceCryptoService {
     return { verifier, challenge };
   }
 
+  /**
+   * Authenticates and encrypts the OAuth state payload with AES-256-GCM
+   * (12-byte random IV + 16-byte GCM authentication tag).
+   */
   signOAuthState(payload: OAuthStatePayload): string {
-    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString(
-      'base64url',
-    );
-    const sig = createHmac('sha256', this.resolveStateSigningKey())
-      .update(encoded)
-      .digest('base64url');
-    return `${encoded}.${sig}`;
+    const sealed = this.encrypt(JSON.stringify(payload));
+    return Buffer.from(sealed, 'utf8').toString('base64url');
   }
 
-  verifyOAuthState(token: string): OAuthStatePayload | null {
-    const dotIndex = token.indexOf('.');
-    if (dotIndex <= 0 || dotIndex !== token.lastIndexOf('.')) {
-      return null;
-    }
-    const encoded = token.slice(0, dotIndex);
-    const receivedSig = token.slice(dotIndex + 1);
-    if (!encoded || !receivedSig) return null;
-
-    const expectedSig = createHmac('sha256', this.resolveStateSigningKey())
-      .update(encoded)
-      .digest('base64url');
-
-    const a = Buffer.from(receivedSig, 'utf8');
-    const b = Buffer.from(expectedSig, 'utf8');
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  verifyOAuthState(token: unknown): OAuthStatePayload | null {
+    if (
+      typeof token !== 'string' ||
+      token.length === 0 ||
+      token.length > STATE_TOKEN_MAX_LEN
+    ) {
       return null;
     }
 
     try {
-      const parsed = JSON.parse(
-        Buffer.from(encoded, 'base64url').toString('utf8'),
-      ) as Partial<OAuthStatePayload>;
+      const decodedBuf = Buffer.from(token, 'base64url');
+      if (decodedBuf.toString('base64url') !== token) {
+        return null;
+      }
+      const sealed = decodedBuf.toString('utf8');
+      const plain = this.decrypt(sealed);
+      const parsed = JSON.parse(plain) as Partial<OAuthStatePayload>;
       if (
         typeof parsed.userId !== 'string' ||
         typeof parsed.nonce !== 'string' ||
@@ -192,15 +192,20 @@ export class WorkspaceCryptoService {
     }
   }
 
-  hashToken(token: string): string {
-    return createHash('sha256').update(token).digest('hex');
+  /** Deterministic scrypt digest for storing single-use OAuth state & cookie lookup hashes. */
+  hashToken(value: unknown): string {
+    if (typeof value !== 'string' || value.length === 0) {
+      return '';
+    }
+    return scryptSync(value, this.resolveMasterKey(), 32).toString('hex');
   }
 
-  hashStateToken(token: string): string {
-    return this.hashToken(token);
+  hashStateToken(value: unknown): string {
+    return this.hashToken(value);
   }
 
   timingSafeHexEqual(a: string, b: string): boolean {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
     const ba = Buffer.from(a, 'utf8');
     const bb = Buffer.from(b, 'utf8');
     return ba.length === bb.length && timingSafeEqual(ba, bb);

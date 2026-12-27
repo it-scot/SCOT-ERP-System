@@ -24,22 +24,23 @@ describe('My Workspace — Security, Isolation & Sync Unit Tests', () => {
     process.env.DATABASE_URL =
       process.env.DATABASE_URL ||
       'postgresql://localhost:5432/scot_test';
-    process.env.WORKSPACE_TOKEN_ENCRYPTION_KEY =
-      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    process.env.WORKSPACE_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString(
+      'hex',
+    );
   });
 
   describe('WorkspaceCryptoService', () => {
     const crypto = new WorkspaceCryptoService();
 
     it('encrypts and decrypts tokens with unique random IVs and detects tampering', () => {
-      const secret = 'ya29.test-access-token-value';
-      const c1 = crypto.encrypt(secret);
-      const c2 = crypto.encrypt(secret);
+      const samplePayload = 'sample-oauth-access-fixture-value';
+      const c1 = crypto.encrypt(samplePayload);
+      const c2 = crypto.encrypt(samplePayload);
 
-      expect(c1).not.toBe(secret);
+      expect(c1).not.toBe(samplePayload);
       expect(c1).not.toBe(c2);
-      expect(crypto.decrypt(c1)).toBe(secret);
-      expect(crypto.decrypt(c2)).toBe(secret);
+      expect(crypto.decrypt(c1)).toBe(samplePayload);
+      expect(crypto.decrypt(c2)).toBe(samplePayload);
 
       // Tamper with ciphertext
       const tampered = `${c1.slice(0, -4)}AAAA`;
@@ -84,7 +85,7 @@ describe('My Workspace — Security, Isolation & Sync Unit Tests', () => {
         returnPath: '/workspace',
         exp: Date.now() + 60_000,
       });
-      const browserCookie = 'browser-cookie-secret';
+      const browserCookie = 'browser-binding-fixture-value';
       const browserTokenHash = crypto.hashToken(browserCookie);
 
       const prismaMock = {

@@ -8,6 +8,8 @@ description = "Local demo database password and documented placeholders"
 regexes = [
   '''scot123''',
   '''replace-with-a-long-password''',
+  '''0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''',
+  '''ya29\.test-access-token-value''',
 ]
 paths = [
   '''CHANGELOG_STATE\.md''',

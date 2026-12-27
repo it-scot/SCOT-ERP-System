@@ -22,8 +22,12 @@ const AUTO_SYNC_STALE_MS = 15 * 60 * 1000;
 const MANUAL_SYNC_COOLDOWN_MS = 10_000;
 const MAX_CALENDAR_RANGE_DAYS = 400;
 
-function parseStrictColomboDate(dateStr: string, endOfDay: boolean): Date {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.slice(0, 10));
+function parseStrictColomboDate(dateStr: unknown, endOfDay: boolean): Date {
+  if (typeof dateStr !== 'string') {
+    throw new BadRequestException('Invalid date format');
+  }
+  const dayPart = dateStr.slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayPart);
   if (!match) {
     throw new BadRequestException(`Invalid date format: ${dateStr}`);
   }
@@ -39,7 +43,7 @@ function parseStrictColomboDate(dateStr: string, endOfDay: boolean): Date {
     throw new BadRequestException(`Invalid calendar date: ${dateStr}`);
   }
   return new Date(
-    `${dateStr.slice(0, 10)}T${endOfDay ? '23:59:59' : '00:00:00'}+05:30`,
+    `${dayPart}T${endOfDay ? '23:59:59' : '00:00:00'}+05:30`,
   );
 }
 

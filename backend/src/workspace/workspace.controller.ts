@@ -44,6 +44,10 @@ import {
 import { WorkspaceOrgService } from './workspace-org.service';
 import { getEnv } from '../config/env';
 
+function asQueryString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 function readCookie(cookieHeader: string | undefined, name: string): string | undefined {
   if (!cookieHeader) return undefined;
   for (const part of cookieHeader.split(';')) {
@@ -119,9 +123,9 @@ export class WorkspaceController {
   @Get('google/callback')
   async handleGoogleCallback(
     @Req() req: RequestWithActor,
-    @Query('code') code: string | undefined,
-    @Query('state') state: string | undefined,
-    @Query('error') error: string | undefined,
+    @Query('code') code: unknown,
+    @Query('state') state: unknown,
+    @Query('error') error: unknown,
     @Res() res: Response,
   ) {
     const browserCookieToken = readCookie(
@@ -133,9 +137,9 @@ export class WorkspaceController {
     });
 
     const result = await this.oauth.handleCallback({
-      code,
-      state,
-      error,
+      code: asQueryString(code),
+      state: asQueryString(state),
+      error: asQueryString(error),
       browserCookieToken,
     });
     if (result.userId && result.connected) {
@@ -179,9 +183,12 @@ export class WorkspaceController {
   @Get('search')
   globalSearch(
     @Req() req: RequestWithActor,
-    @Query('q') q: string | undefined,
+    @Query('q') q: unknown,
   ) {
-    return this.calendar.globalSearch(this.requireActorId(req), q ?? '');
+    return this.calendar.globalSearch(
+      this.requireActorId(req),
+      asQueryString(q) ?? '',
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -191,33 +198,40 @@ export class WorkspaceController {
   @Get('files')
   listFiles(
     @Req() req: RequestWithActor,
-    @Query('type') typeRaw?: string,
-    @Query('ownership') ownership?: 'all' | 'owned' | 'shared',
-    @Query('q') q?: string,
-    @Query('owner') owner?: string,
-    @Query('labelId') labelId?: string,
-    @Query('favourite') favourite?: string,
-    @Query('recent') recent?: string,
-    @Query('modifiedRange') modifiedRange?: '7d' | '30d' | '90d' | 'all',
-    @Query('sortBy') sortBy?: 'modifiedTime' | 'name' | 'owner' | 'lastAccessedAt',
-    @Query('sortDir') sortDir?: 'asc' | 'desc',
-    @Query('refresh') refresh?: string,
+    @Query('type') typeRaw?: unknown,
+    @Query('ownership') ownershipRaw?: unknown,
+    @Query('q') qRaw?: unknown,
+    @Query('owner') ownerRaw?: unknown,
+    @Query('labelId') labelIdRaw?: unknown,
+    @Query('favourite') favouriteRaw?: unknown,
+    @Query('recent') recentRaw?: unknown,
+    @Query('modifiedRange') modifiedRangeRaw?: unknown,
+    @Query('sortBy') sortByRaw?: unknown,
+    @Query('sortDir') sortDirRaw?: unknown,
+    @Query('refresh') refreshRaw?: unknown,
   ) {
-    const normalized = (typeRaw ?? 'SHEET').toUpperCase();
+    const normalized = (asQueryString(typeRaw) ?? 'SHEET').toUpperCase();
     if (
       normalized !== WorkspaceResourceType.SHEET &&
       normalized !== WorkspaceResourceType.DOC
     ) {
       throw new BadRequestException('type must be SHEET or DOC.');
     }
+    const ownership = asQueryString(ownershipRaw);
+    const modifiedRange = asQueryString(modifiedRangeRaw);
+    const sortBy = asQueryString(sortByRaw);
+    const sortDir = asQueryString(sortDirRaw);
+    const favourite = asQueryString(favouriteRaw);
+    const recent = asQueryString(recentRaw);
+    const refresh = asQueryString(refreshRaw);
 
     return this.drive.listFiles(this.requireActorId(req), {
       type: normalized,
       ownership:
         ownership === 'owned' || ownership === 'shared' ? ownership : 'all',
-      q,
-      owner,
-      labelId,
+      q: asQueryString(qRaw),
+      owner: asQueryString(ownerRaw),
+      labelId: asQueryString(labelIdRaw),
       favourite: favourite === 'true' || favourite === '1',
       recent: recent === 'true' || recent === '1',
       modifiedRange:
@@ -226,7 +240,13 @@ export class WorkspaceController {
         modifiedRange === '90d'
           ? modifiedRange
           : 'all',
-      sortBy,
+      sortBy:
+        sortBy === 'modifiedTime' ||
+        sortBy === 'name' ||
+        sortBy === 'owner' ||
+        sortBy === 'lastAccessedAt'
+          ? sortBy
+          : undefined,
       sortDir: sortDir === 'asc' ? 'asc' : 'desc',
       refresh: refresh === 'true' || refresh === '1',
     });
@@ -360,9 +380,11 @@ export class WorkspaceController {
   @Get('calendar-events')
   getCalendarEvents(
     @Req() req: RequestWithActor,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
+    @Query('from') fromRaw?: unknown,
+    @Query('to') toRaw?: unknown,
   ) {
+    const from = asQueryString(fromRaw);
+    const to = asQueryString(toRaw);
     const today = new Date().toISOString().slice(0, 10);
     const start = from && /^\d{4}-\d{2}-\d{2}/.test(from) ? from : today;
     const end = to && /^\d{4}-\d{2}-\d{2}/.test(to) ? to : today;
