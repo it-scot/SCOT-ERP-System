@@ -63,6 +63,10 @@ export type NotificationType =
   | "ANNUAL_LEAVE_SUBMISSION_SUBMITTED"
   | "ANNUAL_LEAVE_SUBMISSION_APPROVED"
   | "ANNUAL_LEAVE_SUBMISSION_REJECTED"
+  | "ANNUAL_LEAVE_QUARTER_REMINDER"
+  | "ANNUAL_LEAVE_CHANGE_REQUESTED"
+  | "ANNUAL_LEAVE_CHANGE_APPROVED"
+  | "ANNUAL_LEAVE_CHANGE_REJECTED"
   | "STAFF_REQUEST_SUBMITTED"
   | "STAFF_REQUEST_COMPLETED"
   | "LETTER_UPLOADED"
@@ -186,7 +190,11 @@ export function isAnnualLeavePlanNotification(type: NotificationType) {
     type === "ANNUAL_LEAVE_SUBMISSION_OPENED" ||
     type === "ANNUAL_LEAVE_SUBMISSION_SUBMITTED" ||
     type === "ANNUAL_LEAVE_SUBMISSION_APPROVED" ||
-    type === "ANNUAL_LEAVE_SUBMISSION_REJECTED"
+    type === "ANNUAL_LEAVE_SUBMISSION_REJECTED" ||
+    type === "ANNUAL_LEAVE_QUARTER_REMINDER" ||
+    type === "ANNUAL_LEAVE_CHANGE_REQUESTED" ||
+    type === "ANNUAL_LEAVE_CHANGE_APPROVED" ||
+    type === "ANNUAL_LEAVE_CHANGE_REJECTED"
   );
 }
 
@@ -644,6 +652,14 @@ export function getNotificationBadgeMeta(
       return { moduleTag: "Annual Leave", statusTag: "Approved", tone: "success", icon: "calendar" };
     case "ANNUAL_LEAVE_SUBMISSION_REJECTED":
       return { moduleTag: "Annual Leave", statusTag: "Revision Needed", tone: "danger", icon: "calendar" };
+    case "ANNUAL_LEAVE_QUARTER_REMINDER":
+      return { moduleTag: "Annual Leave", statusTag: "Action Needed", tone: "warning", icon: "calendar" };
+    case "ANNUAL_LEAVE_CHANGE_REQUESTED":
+      return { moduleTag: "Annual Leave", statusTag: "Change Request", tone: "warning", icon: "calendar" };
+    case "ANNUAL_LEAVE_CHANGE_APPROVED":
+      return { moduleTag: "Annual Leave", statusTag: "Change Approved", tone: "success", icon: "calendar" };
+    case "ANNUAL_LEAVE_CHANGE_REJECTED":
+      return { moduleTag: "Annual Leave", statusTag: "Change Rejected", tone: "danger", icon: "calendar" };
 
     // ── Tasks ──
     case "TASK_ASSIGNED":

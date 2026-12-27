@@ -3,11 +3,14 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Ban,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Info,
+  Lock,
+  RefreshCw,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -19,7 +22,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useSubmitAnnualLeavePlan } from "@/hooks/use-annual-leave-submission";
+import {
+  useRequestAnnualLeaveQuarterChange,
+  useSubmitAnnualLeavePlan,
+} from "@/hooks/use-annual-leave-submission";
 import {
   ANNUAL_SUBMISSION_STATUS_BADGE,
   ANNUAL_SUBMISSION_STATUS_LABELS,
@@ -27,8 +33,10 @@ import {
   groupDateRanges,
   isWorkingDayKey,
   maxConsecutiveSelectedDays,
+  type AnnualLeaveQuarterBlock,
   type MyAnnualLeavePlanResponse,
 } from "@/lib/annual-leave-submission";
+import { colomboDateKey } from "@/lib/bookings";
 import { getSriLankaHolidays, holidaysInMonth } from "@/lib/sri-lanka-holidays";
 
 const MONTH_NAMES = [
@@ -68,6 +76,8 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   userId: string;
   plan: MyAnnualLeavePlanResponse;
+  /** When set, opens in 1-time quarter reschedule mode for ONLY this quarter. */
+  changeQuarter?: AnnualLeaveQuarterBlock | null;
 };
 
 export function AnnualLeaveSubmissionDialog({
@@ -75,18 +85,49 @@ export function AnnualLeaveSubmissionDialog({
   onOpenChange,
   userId,
   plan,
+  changeQuarter = null,
 }: Props) {
   const {
     targetYear,
     entitledDays,
+    entitlementBasis,
     holidays,
     holidayNames,
     holidayKinds,
+    blockedMonths = [],
+    blockedDates = [],
     schedules,
     staffType,
     window,
     submission,
   } = plan;
+
+  const isChangeMode = Boolean(changeQuarter && submission);
+  const todayKey = colomboDateKey();
+  const todayYear = Number(todayKey.slice(0, 4));
+  const todayMonth = Number(todayKey.slice(5, 7)); // 1..12
+  const minAllowedMonth =
+    isChangeMode && todayYear === targetYear ? todayMonth : 1; // 1..12
+
+  const blockedMonthSet = useMemo(
+    () => new Set(blockedMonths),
+    [blockedMonths],
+  );
+  const blockedDateSet = useMemo(() => new Set(blockedDates), [blockedDates]);
+
+  const oldQuarterDateSet = useMemo(
+    () => new Set(changeQuarter?.dates ?? []),
+    [changeQuarter],
+  );
+  const otherQuarterDates = useMemo(() => {
+    if (!isChangeMode || !submission) return [];
+    return submission.dates.filter((d) => !oldQuarterDateSet.has(d));
+  }, [isChangeMode, oldQuarterDateSet, submission]);
+  const otherQuarterDateSet = useMemo(
+    () => new Set(otherQuarterDates),
+    [otherQuarterDates],
+  );
+
   const holidaySet = useMemo(() => {
     const set = new Set(holidays);
     // Also ensure all static Sri Lanka Poya & Public holidays for targetYear are disabled
@@ -121,23 +162,39 @@ export function AnnualLeaveSubmissionDialog({
   }, [holidayKinds, holidayNames, holidaySet, month, targetYear]);
 
   const submitMutation = useSubmitAnnualLeavePlan();
+  const changeMutation = useRequestAnnualLeaveQuarterChange();
 
   const isApproved = submission?.status === "APPROVED";
   const isClosed = !window || !window.isOpen;
-  const readOnly = isApproved || isClosed || entitledDays <= 0;
+  const readOnly = isChangeMode
+    ? false
+    : isApproved || isClosed || entitledDays <= 0;
 
   useEffect(() => {
     if (!open) return;
+    setStep("calendar");
+    if (isChangeMode && changeQuarter) {
+      setSelected([...changeQuarter.dates].sort());
+      setNote("");
+      const startMonthIdx = Math.max(
+        minAllowedMonth - 1,
+        Math.min(11, changeQuarter.month - 1),
+      );
+      setMonth(startMonthIdx);
+      return;
+    }
     setSelected(submission?.dates ? [...submission.dates].sort() : []);
     setNote(submission?.note ?? "");
-    setStep("calendar");
     if (submission?.dates?.length) {
       const firstMonth = Number(submission.dates[0].split("-")[1]) - 1;
       setMonth(Number.isFinite(firstMonth) ? Math.max(0, Math.min(11, firstMonth)) : 0);
     } else {
-      setMonth(0);
+      const firstOpenMonth = Array.from({ length: 12 }, (_, idx) => idx).find(
+        (idx) => !blockedMonthSet.has(idx + 1),
+      );
+      setMonth(firstOpenMonth ?? 0);
     }
-  }, [open, submission]);
+  }, [blockedMonthSet, changeQuarter, isChangeMode, minAllowedMonth, open, submission]);
 
   const selectedSet = useMemo(() => new Set(selected), [selected]);
 
@@ -146,18 +203,60 @@ export function AnnualLeaveSubmissionDialog({
     [holidaySet, schedules, staffType],
   );
 
-  const maxConsecutive = useMemo(
-    () => maxConsecutiveSelectedDays(selected, checkWorking),
-    [selected, checkWorking],
+  const isDateSelectable = useMemo(
+    () => (iso: string) => {
+      if (!checkWorking(iso)) return false;
+      const monthNum = Number(iso.slice(5, 7));
+      if (blockedMonthSet.has(monthNum) || blockedDateSet.has(iso)) return false;
+      if (isChangeMode) {
+        if (monthNum < minAllowedMonth) return false;
+        if (iso <= todayKey) return false;
+        if (otherQuarterDateSet.has(iso)) return false;
+      }
+      return true;
+    },
+    [
+      blockedDateSet,
+      blockedMonthSet,
+      checkWorking,
+      isChangeMode,
+      minAllowedMonth,
+      otherQuarterDateSet,
+      todayKey,
+    ],
   );
 
-  const exceedsEntitlement = selected.length > entitledDays;
+  const effectiveTotalDates = useMemo(
+    () =>
+      isChangeMode
+        ? [...new Set([...otherQuarterDates, ...selected])].sort()
+        : selected,
+    [isChangeMode, otherQuarterDates, selected],
+  );
+
+  const maxConsecutive = useMemo(
+    () => maxConsecutiveSelectedDays(effectiveTotalDates, checkWorking),
+    [effectiveTotalDates, checkWorking],
+  );
+
+  const unchangedQuarter = useMemo(() => {
+    if (!isChangeMode || !changeQuarter) return false;
+    const oldSorted = [...changeQuarter.dates].sort();
+    const newSorted = [...selected].sort();
+    return (
+      oldSorted.length === newSorted.length &&
+      oldSorted.every((d, i) => d === newSorted[i])
+    );
+  }, [changeQuarter, isChangeMode, selected]);
+
+  const exceedsEntitlement = effectiveTotalDates.length > entitledDays;
   const exceedsConsecutive = maxConsecutive > MAX_CONSECUTIVE;
   const canContinue =
     !readOnly &&
     selected.length > 0 &&
     !exceedsEntitlement &&
-    !exceedsConsecutive;
+    !exceedsConsecutive &&
+    !unchangedQuarter;
 
   const monthCounts = useMemo(() => {
     const counts = Array<number>(12).fill(0);
@@ -186,7 +285,7 @@ export function AnnualLeaveSubmissionDialog({
 
   const toggleDate = (iso: string) => {
     if (readOnly) return;
-    if (!checkWorking(iso)) return;
+    if (!isDateSelectable(iso)) return;
     setSelected((prev) => {
       if (prev.includes(iso)) {
         return prev.filter((d) => d !== iso);
@@ -198,19 +297,32 @@ export function AnnualLeaveSubmissionDialog({
   const handleSubmit = async () => {
     if (!canContinue) return;
     try {
-      await submitMutation.mutateAsync({
-        userId,
-        targetYear,
-        dates: selected,
-        note: note.trim() || undefined,
-      });
+      if (isChangeMode && changeQuarter && submission) {
+        await changeMutation.mutateAsync({
+          id: submission.id,
+          userId,
+          quarterIndex: changeQuarter.quarterIndex,
+          newDates: selected,
+          note: note.trim() || undefined,
+        });
+      } else {
+        await submitMutation.mutateAsync({
+          userId,
+          targetYear,
+          dates: selected,
+          note: note.trim() || undefined,
+        });
+      }
       onOpenChange(false);
     } catch {
       // Handled via mutation onError Sonner toast
     }
   };
 
-  const remaining = entitledDays - selected.length;
+  const remaining = entitledDays - effectiveTotalDates.length;
+  const maxForThisQuarter = isChangeMode
+    ? Math.max(0, entitledDays - otherQuarterDates.length)
+    : entitledDays;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -219,27 +331,65 @@ export function AnnualLeaveSubmissionDialog({
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
             <div>
               <DialogTitle className="flex items-center gap-2 text-base sm:text-lg font-bold text-slate-900 dark:text-foreground">
-                <CalendarDays className="size-5 text-[#224c94] dark:text-[#f4b700]" />
-                {targetYear} Annual Leave Submission
+                {isChangeMode ? (
+                  <RefreshCw className="size-5 text-amber-600 dark:text-[#f4b700]" />
+                ) : (
+                  <CalendarDays className="size-5 text-[#224c94] dark:text-[#f4b700]" />
+                )}
+                {isChangeMode && changeQuarter
+                  ? `Reschedule ${changeQuarter.label} (${targetYear})`
+                  : `${targetYear} Annual Leave Submission`}
               </DialogTitle>
               <DialogDescription className="mt-0.5 text-xs text-slate-500 dark:text-muted-foreground">
-                {window
-                  ? `Submission deadline: ${formatShortIsoDate(window.deadline)}`
-                  : "Submission window is not currently open."}
+                {isChangeMode && changeQuarter
+                  ? `1-time change attempt: only ${changeQuarter.label} will be updated. Previous months and HR non-leave periods are disabled.`
+                  : window
+                    ? `Submission deadline: ${formatShortIsoDate(window.deadline)}`
+                    : "Submission window is not currently open."}
               </DialogDescription>
             </div>
-            {submission && (
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-medium ${ANNUAL_SUBMISSION_STATUS_BADGE[submission.status]}`}
-              >
-                {ANNUAL_SUBMISSION_STATUS_LABELS[submission.status]}
+            {isChangeMode ? (
+              <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200">
+                1-Time Change Only
               </span>
+            ) : (
+              submission && (
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${ANNUAL_SUBMISSION_STATUS_BADGE[submission.status]}`}
+                >
+                  {ANNUAL_SUBMISSION_STATUS_LABELS[submission.status]}
+                </span>
+              )
             )}
           </div>
         </DialogHeader>
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {entitlementBasis?.summary && (
+            <div className="flex items-start gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/35 dark:text-blue-200">
+              <Info className="mt-0.5 size-4 shrink-0 text-[#224c94] dark:text-blue-300" />
+              <span>
+                <strong>{targetYear} Annual Leave Entitlement:</strong>{" "}
+                {entitlementBasis.summary}
+              </span>
+            </div>
+          )}
+
+          {(blockedMonths.length > 0 || blockedDates.length > 0) && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200/80 bg-rose-50/70 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/35 dark:text-rose-200">
+              <Ban className="mt-0.5 size-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>
+                <strong>HR Non-Leave Periods:</strong>{" "}
+                {blockedMonths.length > 0 &&
+                  `Blocked months: ${blockedMonths.map((m) => MONTH_NAMES[m - 1]).join(", ")}`}
+                {blockedMonths.length > 0 && blockedDates.length > 0 ? " · " : ""}
+                {blockedDates.length > 0 &&
+                  `${blockedDates.length} blocked date${blockedDates.length === 1 ? "" : "s"}`}
+                . These dates are disabled on the calendar.
+              </span>
+            </div>
+          )}
           {submission?.status === "REJECTED" && submission.rejectionReason && (
             <div className="rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
               <p className="font-semibold">Previous submission was rejected by HR</p>
@@ -261,13 +411,21 @@ export function AnnualLeaveSubmissionDialog({
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <StatPill label="Entitlement" value={`${entitledDays} days`} />
             <StatPill
-              label="Selected"
-              value={`${selected.length} / ${entitledDays}`}
+              label={isChangeMode ? "This Quarter" : "Selected"}
+              value={
+                isChangeMode
+                  ? `${selected.length} / ${maxForThisQuarter} max`
+                  : `${selected.length} / ${entitledDays}`
+              }
               tone={exceedsEntitlement ? "danger" : selected.length > 0 ? "active" : "default"}
             />
             <StatPill
-              label="Remaining"
-              value={`${Math.max(0, remaining)} days`}
+              label={isChangeMode ? "Year Total" : "Remaining"}
+              value={
+                isChangeMode
+                  ? `${effectiveTotalDates.length} / ${entitledDays}`
+                  : `${Math.max(0, remaining)} days`
+              }
               tone={remaining < 0 ? "danger" : "default"}
             />
             <StatPill
@@ -278,18 +436,23 @@ export function AnnualLeaveSubmissionDialog({
           </div>
 
           {/* Live validation warnings */}
-          {(exceedsEntitlement || exceedsConsecutive) && (
+          {(exceedsEntitlement || exceedsConsecutive || unchangedQuarter) && (
             <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div className="space-y-0.5">
                 {exceedsEntitlement && (
                   <p>
-                    You selected {selected.length} days, which exceeds your {targetYear} annual leave entitlement ({entitledDays} days).
+                    Total planned days ({effectiveTotalDates.length}) exceed your {targetYear} annual leave entitlement ({entitledDays} days).
                   </p>
                 )}
                 {exceedsConsecutive && (
                   <p>
                     Maximum {MAX_CONSECUTIVE} consecutive leave days allowed (longest streak is {maxConsecutive} days). Leave at least one working day gap between blocks.
+                  </p>
+                )}
+                {unchangedQuarter && (
+                  <p>
+                    Select at least one different date for this quarter before submitting your 1-time change request.
                   </p>
                 )}
               </div>
@@ -301,20 +464,40 @@ export function AnnualLeaveSubmissionDialog({
               {/* Quick month selector pills */}
               <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
                 {MONTH_SHORT.map((label, idx) => {
+                  const monthNum = idx + 1;
                   const active = month === idx;
                   const count = monthCounts[idx];
+                  const isHrBlockedMonth = blockedMonthSet.has(monthNum);
+                  const isPastMonth = isChangeMode && monthNum < minAllowedMonth;
+                  const monthDisabled = isPastMonth;
                   return (
                     <button
                       key={label}
                       type="button"
-                      onClick={() => setMonth(idx)}
-                      className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                        active
-                          ? "border-[#071b3c] bg-[#071b3c] text-white dark:border-[#f4b700] dark:bg-[#f4b700] dark:text-[#071b3c]"
-                          : "border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-200 dark:hover:bg-muted/60"
+                      disabled={monthDisabled}
+                      onClick={() => !monthDisabled && setMonth(idx)}
+                      title={
+                        isPastMonth
+                          ? "Previous month — disabled for quarter change"
+                          : isHrBlockedMonth
+                            ? "HR Non-Leave Month (blocked)"
+                            : undefined
+                      }
+                      className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        monthDisabled
+                          ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-600"
+                          : active
+                            ? "cursor-pointer border-[#071b3c] bg-[#071b3c] text-white dark:border-[#f4b700] dark:bg-[#f4b700] dark:text-[#071b3c]"
+                            : isHrBlockedMonth
+                              ? "cursor-pointer border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100/70 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300"
+                              : "cursor-pointer border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-200 dark:hover:bg-muted/60"
                       }`}
                     >
-                      <span>{label}</span>
+                      <span className="inline-flex items-center gap-1">
+                        {isHrBlockedMonth && <Ban className="size-3 shrink-0" />}
+                        {isPastMonth && <Lock className="size-3 shrink-0" />}
+                        {label}
+                      </span>
                       {count > 0 && (
                         <span
                           className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
@@ -336,8 +519,10 @@ export function AnnualLeaveSubmissionDialog({
                 <div className="mb-3 flex items-center justify-between">
                   <button
                     type="button"
-                    onClick={() => setMonth((m) => Math.max(0, m - 1))}
-                    disabled={month === 0}
+                    onClick={() =>
+                      setMonth((m) => Math.max(minAllowedMonth - 1, m - 1))
+                    }
+                    disabled={month <= minAllowedMonth - 1}
                     className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-border dark:text-slate-300 dark:hover:bg-muted cursor-pointer"
                     aria-label="Previous month"
                   >
@@ -345,6 +530,11 @@ export function AnnualLeaveSubmissionDialog({
                   </button>
                   <p className="text-sm font-bold text-slate-900 dark:text-foreground">
                     {MONTH_NAMES[month]} {targetYear}
+                    {blockedMonthSet.has(month + 1) && (
+                      <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                        Non-Leave Month
+                      </span>
+                    )}
                   </p>
                   <button
                     type="button"
@@ -373,6 +563,11 @@ export function AnnualLeaveSubmissionDialog({
                       return <div key={`empty-${idx}`} className="h-10 sm:h-11" />;
                     }
                     const isHoliday = holidaySet.has(cell.iso);
+                    const isHrBlocked =
+                      blockedMonthSet.has(month + 1) || blockedDateSet.has(cell.iso);
+                    const isPastDate = isChangeMode && cell.iso <= todayKey;
+                    const isOtherQuarter =
+                      isChangeMode && otherQuarterDateSet.has(cell.iso);
                     const slList = getSriLankaHolidays(cell.iso);
                     const kind = isHoliday
                       ? holidayKinds?.[cell.iso] ??
@@ -383,31 +578,48 @@ export function AnnualLeaveSubmissionDialog({
                             : "company")
                       : null;
                     const working = checkWorking(cell.iso);
+                    const selectable = isDateSelectable(cell.iso);
                     const isSelected = selectedSet.has(cell.iso);
-                    const holidayLabel =
-                      holidayNames[cell.iso] ??
-                      (slList.length > 0
-                        ? slList.map((h) => h.name).join(" · ")
-                        : isHoliday
-                          ? "Public / Company Holiday"
-                          : "Weekly Off Day");
+                    const holidayLabel = isOtherQuarter
+                      ? "Locked — another planned annual leave quarter"
+                      : isHrBlocked
+                        ? "HR Non-Leave Period (disabled)"
+                        : isPastDate
+                          ? "Past date (disabled)"
+                          : holidayNames[cell.iso] ??
+                            (slList.length > 0
+                              ? slList.map((h) => h.name).join(" · ")
+                              : isHoliday
+                                ? "Public / Company Holiday"
+                                : "Weekly Off Day");
 
-                    const disabledCls =
-                      kind === "company"
-                        ? "cursor-not-allowed border border-violet-200/90 border-l-[3px] border-l-violet-500 bg-violet-100 text-violet-900 dark:border-violet-800/70 dark:border-l-violet-400 dark:bg-violet-950/55 dark:text-violet-200"
-                        : isHoliday
-                          ? "cursor-not-allowed border border-amber-200/90 border-l-[3px] border-l-amber-500 bg-amber-100 text-amber-900 dark:border-amber-800/70 dark:border-l-amber-400 dark:bg-amber-950/55 dark:text-amber-200"
-                          : "cursor-not-allowed border border-slate-200/90 border-l-[3px] border-l-slate-400 bg-slate-200/70 text-slate-500 dark:border-slate-700/70 dark:border-l-slate-500 dark:bg-slate-800/60 dark:text-slate-400";
+                    const disabledCls = isOtherQuarter
+                      ? "cursor-not-allowed border border-indigo-300 bg-indigo-100 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200"
+                      : isHrBlocked
+                        ? "cursor-not-allowed border border-rose-200/90 border-l-[3px] border-l-rose-500 bg-rose-100/80 text-rose-700 line-through dark:border-rose-800/70 dark:border-l-rose-400 dark:bg-rose-950/50 dark:text-rose-300"
+                        : isPastDate
+                          ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-600"
+                          : kind === "company"
+                            ? "cursor-not-allowed border border-violet-200/90 border-l-[3px] border-l-violet-500 bg-violet-100 text-violet-900 dark:border-violet-800/70 dark:border-l-violet-400 dark:bg-violet-950/55 dark:text-violet-200"
+                            : isHoliday
+                              ? "cursor-not-allowed border border-amber-200/90 border-l-[3px] border-l-amber-500 bg-amber-100 text-amber-900 dark:border-amber-800/70 dark:border-l-amber-400 dark:bg-amber-950/55 dark:text-amber-200"
+                              : "cursor-not-allowed border border-slate-200/90 border-l-[3px] border-l-slate-400 bg-slate-200/70 text-slate-500 dark:border-slate-700/70 dark:border-l-slate-500 dark:bg-slate-800/60 dark:text-slate-400";
 
                     return (
                       <button
                         key={cell.iso}
                         type="button"
-                        disabled={!working || readOnly}
+                        disabled={!selectable || readOnly}
                         onClick={() => toggleDate(cell.iso)}
-                        title={!working ? holidayLabel : isSelected ? "Click to remove" : "Click to select"}
+                        title={
+                          !selectable
+                            ? holidayLabel
+                            : isSelected
+                              ? "Click to remove"
+                              : "Click to select"
+                        }
                         className={`relative flex h-10 sm:h-11 flex-col items-center justify-center rounded-xl text-xs font-medium transition-all ${
-                          !working
+                          !selectable || !working
                             ? disabledCls
                             : isSelected
                               ? "cursor-pointer bg-[#071b3c] text-white shadow-sm ring-2 ring-[#f4b700] hover:bg-[#224c94] dark:bg-[#f4b700] dark:text-[#071b3c] dark:ring-[#f4b700]/60"
@@ -417,7 +629,7 @@ export function AnnualLeaveSubmissionDialog({
                         }`}
                       >
                         <span>{cell.day}</span>
-                        {isHoliday && (
+                        {isHoliday && !isHrBlocked && (
                           <span
                             className={`mt-0.5 size-1.5 rounded-full ${
                               kind === "company"
@@ -476,6 +688,16 @@ export function AnnualLeaveSubmissionDialog({
                       <span className="size-3 rounded border border-slate-300 border-l-[3px] border-l-slate-400 bg-slate-200/80 dark:border-slate-700 dark:border-l-slate-500 dark:bg-slate-800/70" />
                       Weekly off
                     </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-3 rounded border border-rose-300 border-l-[3px] border-l-rose-500 bg-rose-100 dark:border-rose-700 dark:border-l-rose-400 dark:bg-rose-950/60" />
+                      HR non-leave period
+                    </span>
+                    {isChangeMode && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="size-3 rounded border border-indigo-300 bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/60" />
+                        Other planned quarters (locked)
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] opacity-80">
                     Off-days and holidays before, between, and after selected days count toward the 10-day streak, but are not deducted from your annual leave entitlement.
@@ -546,16 +768,40 @@ export function AnnualLeaveSubmissionDialog({
               <div className="rounded-2xl border border-blue-200/80 bg-blue-50/60 p-4 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div className="flex items-center gap-2 text-sm font-bold text-[#071b3c] dark:text-blue-100">
                   <CheckCircle2 className="size-4 text-[#224c94] dark:text-[#f4b700]" />
-                  Review your {targetYear} Annual Leave Summary
+                  {isChangeMode && changeQuarter
+                    ? `Review 1-Time Change for ${changeQuarter.label} (${targetYear})`
+                    : `Review your ${targetYear} Annual Leave Summary`}
                 </div>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                  Confirm your selected dates before submitting to HR for approval.
+                  {isChangeMode
+                    ? "This uses your single annual leave change attempt for the year. Once HR approves, your Overview calendar and attendance records will update automatically."
+                    : "Confirm your selected dates before submitting to HR for approval."}
                 </p>
               </div>
 
+              {isChangeMode && changeQuarter && (
+                <div className="rounded-2xl border border-rose-200/80 bg-rose-50/50 p-3.5 dark:border-rose-800/60 dark:bg-rose-950/25">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                    Old {changeQuarter.label} Dates (will be removed after approval)
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {changeQuarter.dates.map((iso) => (
+                      <span
+                        key={iso}
+                        className="rounded-full border border-rose-200 bg-white px-2.5 py-0.5 text-xs text-rose-700 line-through dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300"
+                      >
+                        {formatShortIsoDate(iso)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3 dark:border-border dark:bg-card">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-muted-foreground">
-                  Selected Date Blocks ({ranges.length})
+                  {isChangeMode
+                    ? `New Replacement Dates (${ranges.length} block${ranges.length === 1 ? "" : "s"})`
+                    : `Selected Date Blocks (${ranges.length})`}
                 </p>
                 <div className="divide-y divide-slate-100 dark:divide-border">
                   {ranges.map((r) => (
@@ -582,9 +828,10 @@ export function AnnualLeaveSubmissionDialog({
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm font-semibold text-slate-900 dark:border-border dark:text-foreground">
-                  <span>Total annual leave days</span>
+                  <span>Total {targetYear} annual leave days</span>
                   <span>
-                    {selected.length} of {entitledDays} entitled days ({remaining} remaining)
+                    {effectiveTotalDates.length} of {entitledDays} entitled days (
+                    {Math.max(0, remaining)} remaining)
                   </span>
                 </div>
               </div>
@@ -607,13 +854,15 @@ export function AnnualLeaveSubmissionDialog({
               <WriteButton
                 type="button"
                 onClick={handleSubmit}
-                pending={submitMutation.isPending}
+                pending={submitMutation.isPending || changeMutation.isPending}
                 disabled={!canContinue}
                 className="btn-primary inline-flex h-9 items-center justify-center gap-2 rounded-lg px-5 text-sm font-medium shadow-md"
               >
-                {submission?.status === "REJECTED"
-                  ? "Confirm & Resubmit"
-                  : "Confirm & Submit"}
+                {isChangeMode
+                  ? "Submit 1-Time Change for HR Approval"
+                  : submission?.status === "REJECTED"
+                    ? "Confirm & Resubmit"
+                    : "Confirm & Submit"}
               </WriteButton>
             </>
           ) : (

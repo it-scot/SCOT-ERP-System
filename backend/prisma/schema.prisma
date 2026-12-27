@@ -218,6 +218,10 @@ enum NotificationType {
   ANNUAL_LEAVE_SUBMISSION_SUBMITTED
   ANNUAL_LEAVE_SUBMISSION_APPROVED
   ANNUAL_LEAVE_SUBMISSION_REJECTED
+  ANNUAL_LEAVE_QUARTER_REMINDER
+  ANNUAL_LEAVE_CHANGE_REQUESTED
+  ANNUAL_LEAVE_CHANGE_APPROVED
+  ANNUAL_LEAVE_CHANGE_REJECTED
   STAFF_REQUEST_SUBMITTED
   STAFF_REQUEST_COMPLETED
   LETTER_UPLOADED
@@ -1847,15 +1851,19 @@ enum AnnualLeaveSubmissionStatus {
 
 /// HR-opened window for employees to pre-submit next year's annual leave dates.
 model AnnualLeaveWindow {
-  id          String                  @id @default(cuid())
-  targetYear  Int                     @unique
-  deadline    DateTime                @db.Date
-  isOpen      Boolean                 @default(true)
-  openedBy    User                    @relation("AnnualLeaveWindowOpener", fields: [openedById], references: [id])
-  openedById  String
-  openedAt    DateTime                @default(now())
-  updatedAt   DateTime                @updatedAt
-  submissions AnnualLeaveSubmission[]
+  id            String                  @id @default(cuid())
+  targetYear    Int                     @unique
+  deadline      DateTime                @db.Date
+  isOpen        Boolean                 @default(true)
+  /// Months (1-12) marked by HR as non-leave periods for this target year
+  blockedMonths Int[]                   @default([])
+  /// Specific YYYY-MM-DD dates marked by HR as non-leave periods
+  blockedDates  String[]                @default([])
+  openedBy      User                    @relation("AnnualLeaveWindowOpener", fields: [openedById], references: [id])
+  openedById    String
+  openedAt      DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  submissions   AnnualLeaveSubmission[]
 
   @@index([openedById])
   @@map("annual_leave_windows")
@@ -1863,24 +1871,37 @@ model AnnualLeaveWindow {
 
 /// Employee's pre-planned annual leave submission for a target year.
 model AnnualLeaveSubmission {
-  id              String                      @id @default(cuid())
-  window          AnnualLeaveWindow           @relation(fields: [windowId], references: [id], onDelete: Cascade)
-  windowId        String
-  user            User                        @relation("AnnualLeaveSubmissions", fields: [userId], references: [id], onDelete: Cascade)
-  userId          String
-  targetYear      Int
+  id                       String                       @id @default(cuid())
+  window                   AnnualLeaveWindow            @relation(fields: [windowId], references: [id], onDelete: Cascade)
+  windowId                 String
+  user                     User                         @relation("AnnualLeaveSubmissions", fields: [userId], references: [id], onDelete: Cascade)
+  userId                   String
+  targetYear               Int
   /// Sorted unique YYYY-MM-DD dates selected by the employee
-  dates           String[]
-  totalDays       Int
-  entitledDays    Int
-  status          AnnualLeaveSubmissionStatus @default(PENDING)
-  note            String?                     @db.Text
-  rejectionReason String?                     @db.Text
-  reviewedBy      User?                       @relation("AnnualLeaveSubmissionReviewer", fields: [reviewedById], references: [id])
-  reviewedById    String?
-  reviewedAt      DateTime?
-  submittedAt     DateTime                    @default(now())
-  updatedAt       DateTime                    @updatedAt
+  dates                    String[]
+  totalDays                Int
+  entitledDays             Int
+  status                   AnnualLeaveSubmissionStatus  @default(PENDING)
+  note                     String?                      @db.Text
+  rejectionReason          String?                      @db.Text
+  reviewedBy               User?                        @relation("AnnualLeaveSubmissionReviewer", fields: [reviewedById], references: [id])
+  reviewedById             String?
+  reviewedAt               DateTime?
+  /// Number of approved one-time annual leave quarter changes used this year (max 1)
+  changeCount              Int                          @default(0)
+  /// 1-based quarter index requested for one-time change
+  pendingChangeQuarter     Int?
+  pendingChangeOldDates    String[]                     @default([])
+  pendingChangeNewDates    String[]                     @default([])
+  pendingChangeNote        String?                      @db.Text
+  pendingChangeStatus      AnnualLeaveSubmissionStatus?
+  pendingChangeRejectNote  String?                      @db.Text
+  pendingChangeRequestedAt DateTime?
+  pendingChangeReviewedAt  DateTime?
+  /// Dedup keys for sent 1-month-prior quarter reminder notifications
+  notifiedReminderKeys     String[]                     @default([])
+  submittedAt              DateTime                     @default(now())
+  updatedAt                DateTime                     @updatedAt
 
   @@unique([userId, targetYear])
   @@index([windowId])

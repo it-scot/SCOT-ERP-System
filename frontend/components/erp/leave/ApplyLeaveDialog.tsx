@@ -6,7 +6,7 @@ import { ModalPortal } from "@/components/erp/ModalPortal";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { ApplyLeaveForm } from "@/components/erp/leave/ApplyLeaveForm";
-import type { LeaveShiftHours } from "@/lib/leave";
+import type { LeaveShiftHours, LeaveType } from "@/lib/leave";
 import type { Gender, MaritalStatus, WorkSchedule } from "@/lib/users";
 
 export function ApplyLeaveDialog({
@@ -16,6 +16,9 @@ export function ApplyLeaveDialog({
   maritalStatus,
   schedules,
   shift,
+  initialType,
+  initialAnnualQuarter,
+  initialAnnualYear,
   onClose,
 }: {
   open: boolean;
@@ -24,6 +27,9 @@ export function ApplyLeaveDialog({
   maritalStatus?: MaritalStatus | null;
   schedules?: WorkSchedule[];
   shift?: LeaveShiftHours | null;
+  initialType?: LeaveType;
+  initialAnnualQuarter?: number | null;
+  initialAnnualYear?: number | null;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -89,6 +95,9 @@ export function ApplyLeaveDialog({
                 maritalStatus={maritalStatus}
                 schedules={schedules}
                 shift={shift}
+                initialType={initialType}
+                initialAnnualQuarter={initialAnnualQuarter}
+                initialAnnualYear={initialAnnualYear}
                 onSuccess={onClose}
               />
             </div>

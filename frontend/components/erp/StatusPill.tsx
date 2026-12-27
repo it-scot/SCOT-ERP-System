@@ -96,6 +96,7 @@ const success = new Set([
 const info = new Set([
   "In-Progress",
   "In Progress",
+  "On Annual Leave",
   "Assigned",
   "Medium",
   "On-site",

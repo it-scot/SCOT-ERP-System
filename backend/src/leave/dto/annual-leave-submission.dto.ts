@@ -51,6 +51,21 @@ export class OpenAnnualLeaveWindowDto {
   @IsOptional()
   @IsBoolean()
   isOpen?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(12, { each: true })
+  blockedMonths?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(366)
+  @IsDateString({}, { each: true })
+  blockedDates?: string[];
 }
 
 export class FindMyAnnualSubmissionQueryDto {
@@ -128,4 +143,29 @@ export class RejectAnnualLeaveSubmissionDto extends ReviewAnnualLeaveSubmissionD
   @MinLength(3)
   @MaxLength(500)
   rejectionReason!: string;
+}
+
+export class RequestAnnualLeaveChangeDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(ID_PATTERN)
+  userId!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  quarterIndex!: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(31)
+  @IsDateString({}, { each: true })
+  newDates!: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }

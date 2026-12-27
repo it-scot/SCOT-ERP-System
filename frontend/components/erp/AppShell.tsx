@@ -46,6 +46,7 @@ import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useHodPendingLeaves } from "@/hooks/use-leave";
 import { NotificationBell } from "@/components/erp/notifications/NotificationBell";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
+import { AnnualLeaveReminderModal } from "@/components/erp/leave/AnnualLeaveReminderModal";
 import { NewEmployeeWelcomeModal } from "@/components/erp/onboarding/NewEmployeeWelcomeModal";
 import { SidebarCatMascot } from "@/components/erp/SidebarCatMascot";
 import { useNotificationSocket } from "@/hooks/use-notification-socket";
@@ -665,6 +666,10 @@ function StaffShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen w-full">
       <ActivityVisitTracker />
       <NewEmployeeWelcomeModal
+        userId={actor.user?.id ?? null}
+        enabled={canAccessEmployeeSelfService(view)}
+      />
+      <AnnualLeaveReminderModal
         userId={actor.user?.id ?? null}
         enabled={canAccessEmployeeSelfService(view)}
       />

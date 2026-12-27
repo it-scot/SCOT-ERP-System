@@ -10,6 +10,7 @@ import {
   BookingMonthCalendar,
   type CalendarLeaveItem,
 } from "@/components/erp/bookings/BookingMonthCalendar";
+import { useMyAnnualLeavePlan } from "@/hooks/use-annual-leave-submission";
 import { useMyBookings } from "@/hooks/use-bookings";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useMyLeaveRequests } from "@/hooks/use-leave";
@@ -51,6 +52,7 @@ export function OverviewBookingCalendar() {
 
   const mineQuery = useMyBookings(userId);
   const leavesQuery = useMyLeaveRequests(userId, visibleYear);
+  const annualPlanQuery = useMyAnnualLeavePlan(userId, visibleYear);
   const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
 
   const assignedShift =
@@ -99,9 +101,9 @@ export function OverviewBookingCalendar() {
     [managedHolidaysQuery.data, user],
   );
 
-  /** Active employee leave applications (approved & pending) overlapping this month. */
+  /** Active employee leave applications + HR-approved annual leave plan dates overlapping this month. */
   const monthLeaves = useMemo<CalendarLeaveItem[]>(() => {
-    return (leavesQuery.data ?? [])
+    const applied: CalendarLeaveItem[] = (leavesQuery.data ?? [])
       .filter((leave) => {
         if (leave.status === "REJECTED" || leave.status === "CANCELLED") {
           return false;
@@ -123,7 +125,53 @@ export function OverviewBookingCalendar() {
         endTime: leave.endTime ?? null,
         reason: leave.reason,
       }));
-  }, [leavesQuery.data, monthFrom, monthTo]);
+
+    // Merge HR-approved annual leave plan dates so approved plans (and updated quarter changes)
+    // immediately appear on the employee's Overview calendar while removing replaced old dates.
+    const plan = annualPlanQuery.data;
+    if (plan?.submission?.status === "APPROVED" && plan.submission.dates.length > 0) {
+      const coveredAnnualDates = new Set<string>();
+      for (const req of applied) {
+        if (req.type !== "ANNUAL") continue;
+        const start = new Date(`${req.startDate.slice(0, 10)}T00:00:00Z`);
+        const end = new Date(`${req.endDate.slice(0, 10)}T00:00:00Z`);
+        while (start <= end) {
+          coveredAnnualDates.add(start.toISOString().slice(0, 10));
+          start.setUTCDate(start.getUTCDate() + 1);
+        }
+      }
+
+      const quarterLabelByDate = new Map<string, string>();
+      for (const q of plan.quarters ?? []) {
+        for (const d of q.dates) {
+          quarterLabelByDate.set(d, q.label);
+        }
+      }
+
+      for (const dateKey of plan.submission.dates) {
+        if (dateKey < monthFrom || dateKey > monthTo) continue;
+        if (coveredAnnualDates.has(dateKey)) continue;
+        const qLabel = quarterLabelByDate.get(dateKey);
+        applied.push({
+          id: `annual-plan-${plan.targetYear}-${dateKey}`,
+          type: "ANNUAL",
+          status: "APPROVED",
+          startDate: dateKey,
+          endDate: dateKey,
+          isHalfDay: false,
+          halfDayPeriod: null,
+          shortLeaveDuration: null,
+          startTime: null,
+          endTime: null,
+          reason: qLabel
+            ? `HR-approved annual leave plan (${qLabel})`
+            : `HR-approved ${plan.targetYear} annual leave plan`,
+        });
+      }
+    }
+
+    return applied;
+  }, [annualPlanQuery.data, leavesQuery.data, monthFrom, monthTo]);
 
   const loading = Boolean(userId) && mineQuery.isLoading;
   const error = mineQuery.isError;
@@ -227,6 +275,7 @@ export function OverviewBookingCalendar() {
           onRetry={() => {
             void mineQuery.refetch();
             void leavesQuery.refetch();
+            void annualPlanQuery.refetch();
           }}
           onOpenDay={(day) => {
             if (!day) return;

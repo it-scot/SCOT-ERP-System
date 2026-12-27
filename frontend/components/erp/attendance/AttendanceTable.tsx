@@ -534,7 +534,13 @@ export function AttendanceTable({
                       )}
                       <td className="px-4 py-3">
                         <div className="flex flex-col items-start gap-1">
-                          <StatusPill status={ATTENDANCE_STATUS_LABELS[row.status]} />
+                          <StatusPill
+                            status={
+                              row.status === "ON_LEAVE" && row.leaveInfo?.type === "ANNUAL"
+                                ? "On Annual Leave"
+                                : ATTENDANCE_STATUS_LABELS[row.status]
+                            }
+                          />
                           {discrepancy && (
                             <span
                               className={cn(

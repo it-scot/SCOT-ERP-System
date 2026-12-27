@@ -149,7 +149,10 @@ export function NotificationBell({ userId }: { userId: string | null }) {
     const role = actor.user?.role ?? null;
 
     if (item.leaveRequestId || isLeaveNotification(item.type)) {
-      if (item.type === "ANNUAL_LEAVE_SUBMISSION_SUBMITTED") {
+      if (
+        item.type === "ANNUAL_LEAVE_SUBMISSION_SUBMITTED" ||
+        item.type === "ANNUAL_LEAVE_CHANGE_REQUESTED"
+      ) {
         if (role === "HR") setView("HR");
         router.push("/leaves/approvals?tab=annual");
         return;
@@ -157,9 +160,15 @@ export function NotificationBell({ userId }: { userId: string | null }) {
       if (
         item.type === "ANNUAL_LEAVE_SUBMISSION_OPENED" ||
         item.type === "ANNUAL_LEAVE_SUBMISSION_APPROVED" ||
-        item.type === "ANNUAL_LEAVE_SUBMISSION_REJECTED"
+        item.type === "ANNUAL_LEAVE_SUBMISSION_REJECTED" ||
+        item.type === "ANNUAL_LEAVE_CHANGE_APPROVED" ||
+        item.type === "ANNUAL_LEAVE_CHANGE_REJECTED"
       ) {
         router.push("/leaves?annual=1");
+        return;
+      }
+      if (item.type === "ANNUAL_LEAVE_QUARTER_REMINDER") {
+        router.push("/leaves");
         return;
       }
       if (isLeaveApprovalsNotification(item.type)) {

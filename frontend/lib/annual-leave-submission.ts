@@ -2,11 +2,55 @@ import { apiGet, apiPatch, apiPost } from "@/lib/api";
 
 export type AnnualLeaveSubmissionStatus = "PENDING" | "APPROVED" | "REJECTED";
 
+export type AnnualEntitlementBasis = {
+  entitledDays: number;
+  serviceYear: number | null;
+  joiningQuarter: 1 | 2 | 3 | 4 | null;
+  joinedDate: string | null;
+  summary: string;
+};
+
+export type AnnualLeaveQuarterStatus =
+  | "UPCOMING"
+  | "ACTION_REQUIRED"
+  | "CONFIRMED"
+  | "CHANGE_PENDING"
+  | "COMPLETED";
+
+export type AnnualLeaveQuarterBlock = {
+  quarterIndex: number;
+  label: string;
+  month: number;
+  monthName: string;
+  startDate: string;
+  endDate: string;
+  dates: string[];
+  workingDays: number;
+  reminderDate: string;
+  reminderKey: string;
+  status: AnnualLeaveQuarterStatus;
+  isReminderDue: boolean;
+  canRequestChange: boolean;
+};
+
+export type PendingAnnualLeaveChange = {
+  quarterIndex: number;
+  oldDates: string[];
+  newDates: string[];
+  note: string | null;
+  status: AnnualLeaveSubmissionStatus;
+  rejectionReason: string | null;
+  requestedAt: string | null;
+  reviewedAt: string | null;
+};
+
 export type AnnualLeaveWindowInfo = {
   id: string;
   targetYear: number;
   deadline: string; // YYYY-MM-DD
   isOpen: boolean;
+  blockedMonths: number[];
+  blockedDates: string[];
   openedAt: string;
   openedByName?: string;
   submissionCount?: number;
@@ -20,9 +64,13 @@ export type AnnualLeaveSubmissionItem = {
   dates: string[];
   totalDays: number;
   entitledDays: number;
+  entitlementBasis?: AnnualEntitlementBasis | null;
   status: AnnualLeaveSubmissionStatus;
   note: string | null;
   rejectionReason: string | null;
+  changeCount?: number;
+  remainingChanges?: number;
+  pendingChange?: PendingAnnualLeaveChange | null;
   reviewedAt: string | null;
   reviewedBy: { id: string; name: string } | null;
   submittedAt: string;
@@ -32,6 +80,7 @@ export type AnnualLeaveSubmissionItem = {
     name: string;
     employeeId: string;
     email: string;
+    joinedAt?: string | null;
     staffType?: "ACADEMIC" | "NON_ACADEMIC";
     workSchedules?: WorkDayFlag[];
     department: { id: string; name: string; code: string } | null;
@@ -46,13 +95,37 @@ export type WorkDayFlag = {
 export type MyAnnualLeavePlanResponse = {
   targetYear: number;
   entitledDays: number;
+  entitlementBasis?: AnnualEntitlementBasis | null;
   holidays: string[];
   holidayNames: Record<string, string>;
   holidayKinds?: Record<string, "poya" | "public" | "company">;
+  blockedMonths?: number[];
+  blockedDates?: string[];
   schedules: WorkDayFlag[];
   staffType: "ACADEMIC" | "NON_ACADEMIC";
+  quarters?: AnnualLeaveQuarterBlock[];
+  changeCount?: number;
+  remainingChanges?: number;
   window: AnnualLeaveWindowInfo | null;
   submission: AnnualLeaveSubmissionItem | null;
+};
+
+export type AnnualLeaveDueReminder = {
+  targetYear: number;
+  submissionId: string;
+  quarter: AnnualLeaveQuarterBlock;
+  entitledDays: number;
+  entitlementBasis?: AnnualEntitlementBasis | null;
+  remainingChanges: number;
+  changeCount: number;
+  plan: MyAnnualLeavePlanResponse;
+};
+
+export type AnnualLeaveRemindersResponse = {
+  today: string;
+  currentYear: number;
+  currentPlan: MyAnnualLeavePlanResponse;
+  dueReminders: AnnualLeaveDueReminder[];
 };
 
 export type AnnualLeaveWindowResponse = {
@@ -229,12 +302,20 @@ export function fetchMyAnnualLeavePlan(userId: string, targetYear?: number) {
   return apiGet<MyAnnualLeavePlanResponse>(`/leaves/annual-submissions/mine?${qs}`);
 }
 
+export function fetchAnnualLeaveReminders(userId: string, targetYear?: number) {
+  const qs = new URLSearchParams({ userId });
+  if (targetYear) qs.set("targetYear", String(targetYear));
+  return apiGet<AnnualLeaveRemindersResponse>(`/leaves/annual-submissions/reminders?${qs}`);
+}
+
 export function openAnnualLeaveWindow(body: {
   actorUserId: string;
   actorRole: "HR";
   targetYear: number;
   deadline: string;
   isOpen?: boolean;
+  blockedMonths?: number[];
+  blockedDates?: string[];
 }) {
   return apiPost<{
     targetYear: number;
@@ -250,6 +331,61 @@ export function submitAnnualLeavePlan(body: {
   note?: string;
 }) {
   return apiPost<AnnualLeaveSubmissionItem>("/leaves/annual-submissions", body);
+}
+
+export function requestAnnualLeaveQuarterChange(
+  id: string,
+  body: {
+    userId: string;
+    quarterIndex: number;
+    newDates: string[];
+    note?: string;
+  },
+) {
+  return apiPost<AnnualLeaveSubmissionItem>(
+    `/leaves/annual-submissions/${id}/request-change`,
+    body,
+  );
+}
+
+export function approveAnnualLeaveQuarterChange(
+  id: string,
+  body: { actorUserId: string; actorRole: "HR" },
+) {
+  return apiPatch<AnnualLeaveSubmissionItem>(
+    `/leaves/annual-submissions/${id}/approve-change`,
+    body,
+  );
+}
+
+export function rejectAnnualLeaveQuarterChange(
+  id: string,
+  body: { actorUserId: string; actorRole: "HR"; rejectionReason: string },
+) {
+  return apiPatch<AnnualLeaveSubmissionItem>(
+    `/leaves/annual-submissions/${id}/reject-change`,
+    body,
+  );
+}
+
+/** Client-side description of annual entitlement from joining date for any calendar year. */
+export function describeClientAnnualEntitlement(
+  joinedAt: string | null | undefined,
+  targetYear: number,
+): string | null {
+  if (!joinedAt) return null;
+  const parsed = new Date(joinedAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const joinedYear = parsed.getFullYear();
+  const serviceYear = targetYear - joinedYear + 1;
+  const q = Math.floor(parsed.getMonth() / 3) + 1;
+  const qRange = q === 1 ? "Jan–Mar" : q === 2 ? "Apr–Jun" : q === 3 ? "Jul–Sep" : "Oct–Dec";
+  if (serviceYear <= 1) return `Joined Q${q} ${joinedYear} (${qRange}) · Year 1`;
+  if (serviceYear === 2) {
+    const days = q === 1 ? 14 : q === 2 ? 10 : q === 3 ? 7 : 4;
+    return `Joined Q${q} ${joinedYear} (${qRange}) · Year 2 (${days}d)`;
+  }
+  return `Year ${serviceYear} (2+ yrs since ${joinedYear}) · 14d`;
 }
 
 export function fetchHrAnnualLeaveSubmissions(

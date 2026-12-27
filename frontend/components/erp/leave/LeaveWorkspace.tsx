@@ -18,6 +18,10 @@ import {
   useMyLeaveRequests,
   useSyncLeaveBalancesOnStatusChange,
 } from "@/hooks/use-leave";
+import type {
+  AnnualLeaveQuarterBlock,
+  MyAnnualLeavePlanResponse,
+} from "@/lib/annual-leave-submission";
 import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
 import type { LeaveRequest } from "@/lib/leave";
 
@@ -30,14 +34,24 @@ export function LeaveWorkspace() {
   const detail = actor.detail;
   const year = new Date().getFullYear();
   const [applyOpen, setApplyOpen] = useState(false);
-  const [annualOpen, setAnnualOpen] = useState(false);
+  const [applyQuarter, setApplyQuarter] = useState<{
+    quarterIndex: number;
+    targetYear: number;
+  } | null>(null);
+  const [annualDialog, setAnnualDialog] = useState<{
+    plan: MyAnnualLeavePlanResponse;
+    changeQuarter?: AnnualLeaveQuarterBlock | null;
+  } | null>(null);
   const selectedId = searchParams.get("id");
   const applyFromUrl = searchParams.get("apply") === "1";
   const annualFromUrl = searchParams.get("annual") === "1";
+  const annualQuarterParam = Number(searchParams.get("annualQuarter") || 0) || null;
+  const annualYearParam = Number(searchParams.get("annualYear") || 0) || null;
 
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
-  const annualPlanQuery = useMyAnnualLeavePlan(userId);
+  const currentAnnualPlanQuery = useMyAnnualLeavePlan(userId, year);
+  const nextAnnualPlanQuery = useMyAnnualLeavePlan(userId, year + 1);
   const requests = requestsQuery.data ?? [];
   useSyncLeaveBalancesOnStatusChange(userId, requestsQuery.data);
   const selected = useMemo(
@@ -51,24 +65,47 @@ export function LeaveWorkspace() {
   }, [ready, router, view]);
 
   useEffect(() => {
-    if (applyFromUrl) setApplyOpen(true);
-  }, [applyFromUrl]);
+    if (applyFromUrl) {
+      if (annualQuarterParam) {
+        setApplyQuarter({
+          quarterIndex: annualQuarterParam,
+          targetYear: annualYearParam ?? year,
+        });
+      }
+      setApplyOpen(true);
+    }
+  }, [annualQuarterParam, annualYearParam, applyFromUrl, year]);
 
   useEffect(() => {
-    if (annualFromUrl) setAnnualOpen(true);
-  }, [annualFromUrl]);
+    if (!annualFromUrl) return;
+    const preferred =
+      nextAnnualPlanQuery.data?.window || nextAnnualPlanQuery.data?.submission
+        ? nextAnnualPlanQuery.data
+        : currentAnnualPlanQuery.data;
+    if (preferred) setAnnualDialog({ plan: preferred, changeQuarter: null });
+  }, [annualFromUrl, currentAnnualPlanQuery.data, nextAnnualPlanQuery.data]);
 
   const open = (row: LeaveRequest) => {
     router.push(`/leaves?id=${row.id}`);
   };
 
   const openApply = () => {
+    setApplyQuarter(null);
     setApplyOpen(true);
     if (selectedId) router.replace("/leaves");
   };
 
+  const openProceedQuarter = (
+    quarter: AnnualLeaveQuarterBlock,
+    targetYear: number,
+  ) => {
+    setApplyQuarter({ quarterIndex: quarter.quarterIndex, targetYear });
+    setApplyOpen(true);
+  };
+
   const closeApply = () => {
     setApplyOpen(false);
+    setApplyQuarter(null);
     if (applyFromUrl) router.replace("/leaves");
   };
 
@@ -89,10 +126,41 @@ export function LeaveWorkspace() {
 
       <LeaveBalanceStrip data={balancesQuery.data} loading={balancesQuery.isLoading} />
 
-      {annualPlanQuery.data && (
+      {currentAnnualPlanQuery.data && (
         <AnnualLeaveBanner
-          plan={annualPlanQuery.data}
-          onOpen={() => setAnnualOpen(true)}
+          plan={currentAnnualPlanQuery.data}
+          onOpen={() =>
+            setAnnualDialog({
+              plan: currentAnnualPlanQuery.data!,
+              changeQuarter: null,
+            })
+          }
+          onProceedQuarter={openProceedQuarter}
+          onChangeQuarter={(q) =>
+            setAnnualDialog({
+              plan: currentAnnualPlanQuery.data!,
+              changeQuarter: q,
+            })
+          }
+        />
+      )}
+
+      {nextAnnualPlanQuery.data && (
+        <AnnualLeaveBanner
+          plan={nextAnnualPlanQuery.data}
+          onOpen={() =>
+            setAnnualDialog({
+              plan: nextAnnualPlanQuery.data!,
+              changeQuarter: null,
+            })
+          }
+          onProceedQuarter={openProceedQuarter}
+          onChangeQuarter={(q) =>
+            setAnnualDialog({
+              plan: nextAnnualPlanQuery.data!,
+              changeQuarter: q,
+            })
+          }
         />
       )}
 
@@ -125,19 +193,25 @@ export function LeaveWorkspace() {
           maritalStatus={detail?.maritalStatus}
           schedules={detail?.workSchedules}
           shift={detail?.shift}
+          initialType={applyQuarter ? "ANNUAL" : undefined}
+          initialAnnualQuarter={applyQuarter?.quarterIndex ?? null}
+          initialAnnualYear={applyQuarter?.targetYear ?? null}
           onClose={closeApply}
         />
       )}
 
-      {userId && annualPlanQuery.data && (
+      {userId && annualDialog && (
         <AnnualLeaveSubmissionDialog
-          open={annualOpen}
+          open={Boolean(annualDialog)}
           onOpenChange={(next) => {
-            setAnnualOpen(next);
-            if (!next && annualFromUrl) router.replace("/leaves");
+            if (!next) {
+              setAnnualDialog(null);
+              if (annualFromUrl) router.replace("/leaves");
+            }
           }}
           userId={userId}
-          plan={annualPlanQuery.data}
+          plan={annualDialog.plan}
+          changeQuarter={annualDialog.changeQuarter ?? null}
         />
       )}
     </div>

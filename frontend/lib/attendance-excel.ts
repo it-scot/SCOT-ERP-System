@@ -69,7 +69,9 @@ function resolveAttendanceSummary(input: {
     }
     return `Present – ${arrival}`;
   }
-  if (record.status === "ON_LEAVE") return "On Leave";
+  if (record.status === "ON_LEAVE") {
+    return record.leaveInfo?.type === "ANNUAL" ? "On Annual Leave" : "On Leave";
+  }
   if (record.status === "HOLIDAY") return "Holiday";
   if (record.status === "ABSENT") return "Absent";
   return "";
@@ -87,7 +89,9 @@ function resolveRemarks(input: {
   }
   if (record?.isLeavePunch) return "Present During Approved Leave";
   if (record?.status === "HOLIDAY") return "Holiday";
-  if (record?.status === "ON_LEAVE") return "On Leave";
+  if (record?.status === "ON_LEAVE") {
+    return record.leaveInfo?.type === "ANNUAL" ? "On Annual Leave" : "On Leave";
+  }
   if (!isWorkingDay) {
     return record?.checkIn || record?.isOffDayPunch
       ? "Off-Day Punch"

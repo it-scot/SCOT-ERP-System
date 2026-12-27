@@ -2,16 +2,20 @@
 
 import { motion } from "framer-motion";
 import { CalendarDays } from "lucide-react";
+import { describeClientAnnualEntitlement } from "@/lib/annual-leave-submission";
 import { LEAVE_TYPE_LABELS, PRIMARY_LEAVE_TYPES, pickBalance, type LeaveBalance } from "@/lib/leave";
 import { formatProfileDate } from "@/lib/users";
 
 export function LeaveBalanceCards({
   joinedAt,
   balances,
+  year = new Date().getFullYear(),
 }: {
   joinedAt?: string | null;
   balances: LeaveBalance[];
+  year?: number;
 }) {
+  const annualBasis = describeClientAnnualEntitlement(joinedAt, year);
   return (
     <div className="grid gap-4 md:grid-cols-3">
       <motion.div
@@ -52,7 +56,9 @@ export function LeaveBalanceCards({
               <span className="ml-1 text-sm font-medium text-slate-500">/ {entitled} days</span>
             </p>
             <p className="mt-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-              Remaining of {entitled} entitled
+              {type === "ANNUAL" && annualBasis
+                ? `Remaining of ${entitled} entitled · ${annualBasis}`
+                : `Remaining of ${entitled} entitled`}
             </p>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
               <motion.div

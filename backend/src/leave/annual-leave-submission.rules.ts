@@ -1,5 +1,9 @@
-import { StaffType } from '@prisma/client';
+import { AnnualLeaveSubmissionStatus, StaffType } from '@prisma/client';
 import { isStatutoryHoliday, utcDateOnly } from '../hr/holidays';
+import {
+  annualEntitlement,
+  calendarServiceYear,
+} from '../hr/leave-entitlement';
 import {
   MAX_CONSECUTIVE_CALENDAR_DAYS,
   WorkDayFlag,
@@ -8,9 +12,238 @@ import {
   utcDateKey,
 } from './leave-rules';
 
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 /** Default submission deadline: end of 2nd week of December in `targetYear - 1` (Dec 14). */
 export function defaultAnnualSubmissionDeadline(targetYear: number): string {
   return `${targetYear - 1}-12-14`;
+}
+
+export type AnnualEntitlementBasis = {
+  entitledDays: number;
+  serviceYear: number | null;
+  joiningQuarter: 1 | 2 | 3 | 4 | null;
+  joinedDate: string | null;
+  summary: string;
+};
+
+/** Describe how an employee's annual leave entitlement for `targetYear` is derived from joining date. */
+export function describeAnnualEntitlement(
+  joinedAt: Date | null | undefined,
+  targetYear: number,
+): AnnualEntitlementBasis {
+  if (!joinedAt) {
+    return {
+      entitledDays: 0,
+      serviceYear: null,
+      joiningQuarter: null,
+      joinedDate: null,
+      summary: 'Joining date not set — 0 days entitled',
+    };
+  }
+  const entitledDays = annualEntitlement(joinedAt, targetYear);
+  const serviceYear = calendarServiceYear(joinedAt, targetYear);
+  const month = joinedAt.getMonth(); // 0..11
+  const joiningQuarter = (Math.floor(month / 3) + 1) as 1 | 2 | 3 | 4;
+  const joinedYear = joinedAt.getFullYear();
+  const joinedDate = utcDateKey(joinedAt);
+  const qRanges: Record<1 | 2 | 3 | 4, string> = {
+    1: 'Jan–Mar',
+    2: 'Apr–Jun',
+    3: 'Jul–Sep',
+    4: 'Oct–Dec',
+  };
+
+  if (serviceYear <= 1) {
+    return {
+      entitledDays,
+      serviceYear,
+      joiningQuarter,
+      joinedDate,
+      summary: `Joined Q${joiningQuarter} ${joinedYear} (${qRanges[joiningQuarter]}) · 1st year → 0 days (eligible next year)`,
+    };
+  }
+  if (serviceYear === 2) {
+    return {
+      entitledDays,
+      serviceYear,
+      joiningQuarter,
+      joinedDate,
+      summary: `Joined Q${joiningQuarter} ${joinedYear} (${qRanges[joiningQuarter]}) · 2nd year → ${entitledDays} days`,
+    };
+  }
+  return {
+    entitledDays,
+    serviceYear,
+    joiningQuarter,
+    joinedDate,
+    summary: `Service year ${serviceYear} (2+ years since ${joinedYear}) → 14 days`,
+  };
+}
+
+/** Subtract exactly 1 calendar month from a YYYY-MM-DD date, clamping to the previous month's last day. */
+export function subtractOneCalendarMonth(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const prevMonthIndex = m - 2; // 0-based; -1 wraps to Dec of y-1
+  const targetYear = prevMonthIndex < 0 ? y - 1 : y;
+  const targetMonthZero = (prevMonthIndex + 12) % 12;
+  const lastDayOfTarget = new Date(
+    Date.UTC(targetYear, targetMonthZero + 1, 0),
+  ).getUTCDate();
+  const clampedDay = Math.min(d, lastDayOfTarget);
+  return `${targetYear}-${String(targetMonthZero + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+export type AnnualLeaveQuarterStatus =
+  'UPCOMING' | 'ACTION_REQUIRED' | 'CONFIRMED' | 'CHANGE_PENDING' | 'COMPLETED';
+
+export type AnnualLeaveQuarterBlock = {
+  quarterIndex: number;
+  label: string;
+  month: number;
+  monthName: string;
+  startDate: string;
+  endDate: string;
+  dates: string[];
+  workingDays: number;
+  reminderDate: string;
+  reminderKey: string;
+  status: AnnualLeaveQuarterStatus;
+  isReminderDue: boolean;
+  canRequestChange: boolean;
+};
+
+/**
+ * Group an employee's approved annual leave dates into chronological planned
+ * blocks ("Quarter 1 – July", "Quarter 2 – September", "Quarter 3 – December").
+ * Dates are grouped into the same block when no working day lies strictly between them.
+ */
+export function computeAnnualLeaveQuarters(input: {
+  targetYear: number;
+  dates: string[];
+  staffType: StaffType;
+  schedules: WorkDayFlag[];
+  managedHolidayKeys?: ReadonlySet<string>;
+  todayKey: string;
+  confirmedAnnualDateSet?: ReadonlySet<string>;
+  changeCount: number;
+  pendingChangeQuarter?: number | null;
+  pendingChangeStatus?: AnnualLeaveSubmissionStatus | null;
+}): AnnualLeaveQuarterBlock[] {
+  const sorted = [...new Set(input.dates)].sort();
+  if (sorted.length === 0) return [];
+
+  const isWorking = (d: Date) =>
+    isWorkingDate(
+      d,
+      input.staffType,
+      input.schedules,
+      input.managedHolidayKeys,
+    );
+
+  const groups: string[][] = [[sorted[0]]];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = parseDateOnly(sorted[i - 1], 'date');
+    const curr = parseDateOnly(sorted[i], 'date');
+    const diff = Math.round((curr.getTime() - prev.getTime()) / 86_400_000);
+    let hasWorkingGap = false;
+    if (diff > 1) {
+      const cursor = new Date(prev.getTime() + 86_400_000);
+      while (cursor.getTime() < curr.getTime()) {
+        if (isWorking(cursor)) {
+          hasWorkingGap = true;
+          break;
+        }
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+    }
+    if (!hasWorkingGap) {
+      groups[groups.length - 1].push(sorted[i]);
+    } else {
+      groups.push([sorted[i]]);
+    }
+  }
+
+  return groups.map((groupDates, idx) => {
+    const quarterIndex = idx + 1;
+    const startDate = groupDates[0];
+    const endDate = groupDates[groupDates.length - 1];
+    const startMonth = Number(startDate.slice(5, 7));
+    const endMonth = Number(endDate.slice(5, 7));
+    const monthName = MONTH_NAMES[startMonth - 1] ?? `Month ${startMonth}`;
+    const endMonthName = MONTH_NAMES[endMonth - 1] ?? monthName;
+    const label =
+      startMonth === endMonth
+        ? `Quarter ${quarterIndex} – ${monthName}`
+        : `Quarter ${quarterIndex} – ${monthName.slice(0, 3)}–${endMonthName.slice(0, 3)}`;
+
+    const workingDays = groupDates.filter((iso) =>
+      isWorking(parseDateOnly(iso, 'date')),
+    ).length;
+    const reminderDate = subtractOneCalendarMonth(startDate);
+    const reminderKey = `${input.targetYear}-Q${quarterIndex}-${startDate}`;
+
+    const confirmedMatches = input.confirmedAnnualDateSet
+      ? groupDates.filter((d) => input.confirmedAnnualDateSet!.has(d)).length
+      : 0;
+    const isConfirmed =
+      confirmedMatches > 0 &&
+      confirmedMatches >= Math.ceil(groupDates.length / 2);
+    const isCompleted = input.todayKey > endDate;
+    const isChangePending =
+      input.pendingChangeStatus === AnnualLeaveSubmissionStatus.PENDING &&
+      input.pendingChangeQuarter === quarterIndex;
+    const isReminderDue =
+      !isCompleted &&
+      !isConfirmed &&
+      !isChangePending &&
+      input.todayKey >= reminderDate &&
+      input.todayKey < startDate;
+
+    let status: AnnualLeaveQuarterStatus = 'UPCOMING';
+    if (isCompleted) status = 'COMPLETED';
+    else if (isConfirmed) status = 'CONFIRMED';
+    else if (isChangePending) status = 'CHANGE_PENDING';
+    else if (isReminderDue) status = 'ACTION_REQUIRED';
+
+    const hasAnyPendingChange =
+      input.pendingChangeStatus === AnnualLeaveSubmissionStatus.PENDING;
+    const canRequestChange =
+      !isCompleted &&
+      !isConfirmed &&
+      !hasAnyPendingChange &&
+      input.changeCount < 1 &&
+      input.todayKey < startDate;
+
+    return {
+      quarterIndex,
+      label,
+      month: startMonth,
+      monthName,
+      startDate,
+      endDate,
+      dates: groupDates,
+      workingDays,
+      reminderDate,
+      reminderKey,
+      status,
+      isReminderDue,
+      canRequestChange,
+    };
+  });
 }
 
 /**
@@ -121,6 +354,7 @@ export type ValidateAnnualDatesResult =
 /**
  * Validate an employee's selected annual leave dates for `targetYear`:
  * - At least 1 valid date in `targetYear`
+ * - No HR non-leave months or non-leave dates
  * - No weekly off-days, statutory holidays, or HR managed holidays
  * - Max 10 consecutive calendar days
  * - Total selected days cannot exceed `entitledDays`
@@ -132,10 +366,15 @@ export function validateAnnualLeaveDates(input: {
   staffType: StaffType;
   schedules: WorkDayFlag[];
   managedHolidayKeys?: ReadonlySet<string>;
+  blockedMonths?: readonly number[];
+  blockedDates?: readonly string[];
 }): ValidateAnnualDatesResult {
   if (!Array.isArray(input.dates) || input.dates.length === 0) {
     return { ok: false, error: 'Select at least one annual leave date' };
   }
+
+  const blockedMonthSet = new Set(input.blockedMonths ?? []);
+  const blockedDateSet = new Set(input.blockedDates ?? []);
 
   const unique = new Set<string>();
   for (const raw of input.dates) {
@@ -154,6 +393,21 @@ export function validateAnnualLeaveDates(input: {
         error: `All selected dates must be in ${input.targetYear}`,
       };
     }
+    const key = utcDateKey(parsed);
+    const monthNum = parsed.getUTCMonth() + 1;
+    if (blockedMonthSet.has(monthNum)) {
+      const mName = MONTH_NAMES[monthNum - 1] ?? `Month ${monthNum}`;
+      return {
+        ok: false,
+        error: `${mName} is marked by HR as a non-leave period and cannot be selected`,
+      };
+    }
+    if (blockedDateSet.has(key)) {
+      return {
+        ok: false,
+        error: `${key} is marked by HR as a non-leave date and cannot be selected`,
+      };
+    }
     if (
       !isWorkingDate(
         parsed,
@@ -164,10 +418,10 @@ export function validateAnnualLeaveDates(input: {
     ) {
       return {
         ok: false,
-        error: `${utcDateKey(parsed)} is a holiday or non-working day and cannot be selected`,
+        error: `${key} is a holiday or non-working day and cannot be selected`,
       };
     }
-    unique.add(utcDateKey(parsed));
+    unique.add(key);
   }
 
   const sorted = [...unique].sort();
@@ -195,4 +449,150 @@ export function validateAnnualLeaveDates(input: {
   }
 
   return { ok: true, dates: sorted, maxConsecutive: maxRun };
+}
+
+export type ValidateQuarterChangeResult =
+  | {
+      ok: true;
+      newDates: string[];
+      combinedDates: string[];
+      maxConsecutive: number;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Validate a one-time replacement of a single planned annual leave quarter:
+ * - Only replaces `oldQuarterDates`; keeps all `otherQuarterDates` locked
+ * - Blocks past months (< `minAllowedMonth`) and past/current dates (`<= todayKey`)
+ * - Blocks HR non-leave months/dates, holidays, and weekly off-days
+ * - Enforces combined total <= `entitledDays` and <= 10 consecutive calendar days
+ */
+export function validateQuarterChangeDates(input: {
+  targetYear: number;
+  oldQuarterDates: string[];
+  allApprovedDates: string[];
+  newDates: string[];
+  entitledDays: number;
+  staffType: StaffType;
+  schedules: WorkDayFlag[];
+  managedHolidayKeys?: ReadonlySet<string>;
+  blockedMonths?: readonly number[];
+  blockedDates?: readonly string[];
+  todayKey: string;
+  minAllowedMonth: number;
+}): ValidateQuarterChangeResult {
+  if (!Array.isArray(input.newDates) || input.newDates.length === 0) {
+    return { ok: false, error: 'Select at least one replacement date' };
+  }
+
+  const oldSet = new Set(input.oldQuarterDates);
+  const otherDates = input.allApprovedDates.filter((d) => !oldSet.has(d));
+  const otherSet = new Set(otherDates);
+
+  const blockedMonthSet = new Set(input.blockedMonths ?? []);
+  const blockedDateSet = new Set(input.blockedDates ?? []);
+
+  const cleanedNew = new Set<string>();
+  for (const raw of input.newDates) {
+    let parsed: Date;
+    try {
+      parsed = parseDateOnly(raw, 'date');
+    } catch {
+      return { ok: false, error: `Invalid date: ${raw}` };
+    }
+    if (parsed.getUTCFullYear() !== input.targetYear) {
+      return {
+        ok: false,
+        error: `Replacement dates must be within ${input.targetYear}`,
+      };
+    }
+    const key = utcDateKey(parsed);
+    const monthNum = parsed.getUTCMonth() + 1;
+    if (monthNum < input.minAllowedMonth) {
+      return {
+        ok: false,
+        error: `Previous months are disabled — select dates from ${MONTH_NAMES[input.minAllowedMonth - 1]} ${input.targetYear} onward`,
+      };
+    }
+    if (key <= input.todayKey) {
+      return {
+        ok: false,
+        error: `${key} has already passed and cannot be selected`,
+      };
+    }
+    if (otherSet.has(key)) {
+      return {
+        ok: false,
+        error: `${key} is already scheduled in another annual leave quarter`,
+      };
+    }
+    if (blockedMonthSet.has(monthNum)) {
+      const mName = MONTH_NAMES[monthNum - 1] ?? `Month ${monthNum}`;
+      return {
+        ok: false,
+        error: `${mName} is marked by HR as a non-leave period`,
+      };
+    }
+    if (blockedDateSet.has(key)) {
+      return {
+        ok: false,
+        error: `${key} is marked by HR as a non-leave date`,
+      };
+    }
+    if (
+      !isWorkingDate(
+        parsed,
+        input.staffType,
+        input.schedules,
+        input.managedHolidayKeys,
+      )
+    ) {
+      return {
+        ok: false,
+        error: `${key} is a holiday or non-working day and cannot be selected`,
+      };
+    }
+    cleanedNew.add(key);
+  }
+
+  const sortedNew = [...cleanedNew].sort();
+  if (
+    sortedNew.length === input.oldQuarterDates.length &&
+    sortedNew.every((d, i) => d === [...input.oldQuarterDates].sort()[i])
+  ) {
+    return {
+      ok: false,
+      error: 'Select at least one different date to submit a change request',
+    };
+  }
+
+  const combined = [...new Set([...otherDates, ...sortedNew])].sort();
+  if (combined.length > input.entitledDays) {
+    return {
+      ok: false,
+      error: `Total annual leave days (${combined.length}) exceed your ${input.targetYear} entitlement (${input.entitledDays} days)`,
+    };
+  }
+
+  const maxRun = maxConsecutiveDates(combined, (d) =>
+    isWorkingDate(
+      d,
+      input.staffType,
+      input.schedules,
+      input.managedHolidayKeys,
+    ),
+  );
+  if (maxRun > MAX_CONSECUTIVE_CALENDAR_DAYS) {
+    return {
+      ok: false,
+      error: `Annual leave cannot exceed ${MAX_CONSECUTIVE_CALENDAR_DAYS} consecutive days (longest selection: ${maxRun} days)`,
+    };
+  }
+
+  return {
+    ok: true,
+    newDates: sortedNew,
+    combinedDates: combined,
+    maxConsecutive: maxRun,
+  };
 }

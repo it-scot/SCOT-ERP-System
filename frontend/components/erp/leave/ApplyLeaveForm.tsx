@@ -1,13 +1,18 @@
 "use client";
 
-import { Info, Paperclip, UploadCloud, X } from "lucide-react";
+import { CalendarCheck2, Info, Paperclip, UploadCloud, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { LeaveBalanceStrip } from "@/components/erp/leave/LeaveBalanceStrip";
+import { useMyAnnualLeavePlan } from "@/hooks/use-annual-leave-submission";
 import { useApplyLeave, useMyLeaveBalances, useMyLeaveRequests } from "@/hooks/use-leave";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useManagedHolidays } from "@/hooks/use-managed-holidays";
+import {
+  formatShortIsoDate,
+  type AnnualLeaveQuarterBlock,
+} from "@/lib/annual-leave-submission";
 import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
 import { useSettings } from "@/hooks/use-settings";
 import { assertTicketAttachmentFile, TICKET_ATTACHMENT_ACCEPT } from "@/lib/files";
@@ -47,6 +52,9 @@ export function ApplyLeaveForm({
   maritalStatus,
   schedules,
   shift,
+  initialType,
+  initialAnnualQuarter,
+  initialAnnualYear,
   onSuccess,
 }: {
   userId: string;
@@ -54,11 +62,15 @@ export function ApplyLeaveForm({
   maritalStatus?: MaritalStatus | null;
   schedules?: WorkSchedule[];
   shift?: LeaveShiftHours | null;
+  initialType?: LeaveType;
+  initialAnnualQuarter?: number | null;
+  initialAnnualYear?: number | null;
   onSuccess?: () => void;
 }) {
-  const year = new Date().getFullYear();
+  const year = initialAnnualYear ?? new Date().getFullYear();
   const balancesQuery = useMyLeaveBalances(userId, year);
   const requestsQuery = useMyLeaveRequests(userId);
+  const annualPlanQuery = useMyAnnualLeavePlan(userId, year);
   const apply = useApplyLeave(userId);
   const settingsQuery = useSettings();
   const actor = useDashboardActor();
@@ -97,7 +109,12 @@ export function ApplyLeaveForm({
   );
   const visible = options.filter((row) => !row.hidden);
 
-  const [type, setType] = useState<LeaveType>("CASUAL");
+  const [type, setType] = useState<LeaveType>(
+    initialType ?? (initialAnnualQuarter ? "ANNUAL" : "CASUAL"),
+  );
+  const [selectedQuarterIdx, setSelectedQuarterIdx] = useState<number | null>(
+    initialAnnualQuarter ?? null,
+  );
   const [casualDuration, setCasualDuration] = useState<CasualDurationOption>("FULL_DAY");
   const [halfDayPeriod, setHalfDayPeriod] = useState<HalfDayPeriod>("MORNING");
   const [startDate, setStartDate] = useState(isoDate());
@@ -106,6 +123,38 @@ export function ApplyLeaveForm({
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
+
+  const availableAnnualQuarters = useMemo<AnnualLeaveQuarterBlock[]>(() => {
+    if (annualPlanQuery.data?.submission?.status !== "APPROVED") return [];
+    return (annualPlanQuery.data.quarters ?? []).filter(
+      (q) => q.status !== "COMPLETED" && q.status !== "CONFIRMED",
+    );
+  }, [annualPlanQuery.data]);
+
+  const applyPlannedQuarter = (quarter: AnnualLeaveQuarterBlock) => {
+    setSelectedQuarterIdx(quarter.quarterIndex);
+    setStartDate(quarter.startDate);
+    setEndDate(quarter.endDate);
+    if (!reason.trim() || reason.startsWith("Planned Annual Leave")) {
+      setReason(`Planned Annual Leave — ${quarter.label}`);
+    }
+  };
+
+  useEffect(() => {
+    if (!initialAnnualQuarter || availableAnnualQuarters.length === 0) return;
+    const match = availableAnnualQuarters.find(
+      (q) => q.quarterIndex === initialAnnualQuarter,
+    );
+    if (match) {
+      setType("ANNUAL");
+      setSelectedQuarterIdx(match.quarterIndex);
+      setStartDate(match.startDate);
+      setEndDate(match.endDate);
+      setReason((prev) =>
+        prev.trim() ? prev : `Planned Annual Leave — ${match.label}`,
+      );
+    }
+  }, [availableAnnualQuarters, initialAnnualQuarter]);
 
   const shiftWindow = useMemo(() => resolveShiftWindow(shift), [shift]);
 
@@ -299,6 +348,51 @@ export function ApplyLeaveForm({
             <p className="font-sans text-xs text-amber-700 dark:text-amber-400">{selectedHint}</p>
           )}
         </label>
+
+        {type === "ANNUAL" && availableAnnualQuarters.length > 0 && (
+          <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 md:col-span-2 dark:border-emerald-800/60 dark:bg-emerald-950/25">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                <CalendarCheck2 className="size-4 shrink-0" />
+                Select from your approved {year} Annual Leave Quarters
+              </span>
+              <span className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                Working days calculated from your allocated shift
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {availableAnnualQuarters.map((q) => {
+                const active = selectedQuarterIdx === q.quarterIndex;
+                return (
+                  <button
+                    key={q.quarterIndex}
+                    type="button"
+                    onClick={() => applyPlannedQuarter(q)}
+                    className={cn(
+                      "rounded-xl border px-3 py-2 text-left transition-all cursor-pointer",
+                      active
+                        ? "border-[#071b3c] bg-[#071b3c] text-white shadow-xs dark:border-[#f4b700] dark:bg-[#f4b700] dark:text-[#071b3c]"
+                        : "border-emerald-200 bg-white text-slate-800 hover:border-emerald-400 hover:bg-emerald-50/60 dark:border-emerald-800/70 dark:bg-slate-900 dark:text-slate-100",
+                    )}
+                  >
+                    <p className="text-xs font-bold">{q.label}</p>
+                    <p
+                      className={cn(
+                        "mt-0.5 text-[11px]",
+                        active
+                          ? "text-white/85 dark:text-[#071b3c]/80"
+                          : "text-slate-600 dark:text-slate-300",
+                      )}
+                    >
+                      {formatShortIsoDate(q.startDate)} – {formatShortIsoDate(q.endDate)} ·{" "}
+                      <strong>{q.workingDays} working day{q.workingDays === 1 ? "" : "s"}</strong>
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {type === "CASUAL" && (
           <div className="space-y-1.5 md:col-span-2">

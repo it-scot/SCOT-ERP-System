@@ -158,8 +158,10 @@ export function useNotificationSocket(userId: string | null) {
           void queryClient.invalidateQueries({ queryKey: ["assets"] });
         } else if (item.type.startsWith("LIBRARY_")) {
           void queryClient.invalidateQueries({ queryKey: ["library"] });
-        } else if (item.type.startsWith("ANNUAL_LEAVE_SUBMISSION_")) {
+        } else if (item.type.startsWith("ANNUAL_LEAVE_")) {
           void queryClient.invalidateQueries({ queryKey: ["annual-leave-submissions"] });
+          void queryClient.invalidateQueries({ queryKey: ["leave"] });
+          void queryClient.invalidateQueries({ queryKey: ["attendance"] });
         } else if (
           item.type === "COMP_OFF_GRANTED" ||
           item.type === "LEAVE_CANCELLED"

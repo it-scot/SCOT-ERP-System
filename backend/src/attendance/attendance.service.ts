@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AnnualLeaveSubmissionStatus,
   AttendanceStatus,
   HalfDayPeriod,
   LeaveStatus,
@@ -155,7 +156,7 @@ export class AttendanceService {
       });
 
       if (bio.available) {
-        const [leaves, holidays] = await Promise.all([
+        const [leaves, annualPlans, holidays] = await Promise.all([
           this.prisma.leaveRequest.findMany({
             where: {
               userId,
@@ -164,6 +165,14 @@ export class AttendanceService {
               endDate: { gte: new Date(Date.UTC(year, 0, 1)) },
             },
             select: leaveQuerySelect,
+          }),
+          this.prisma.annualLeaveSubmission.findMany({
+            where: {
+              userId,
+              targetYear: year,
+              status: AnnualLeaveSubmissionStatus.APPROVED,
+            },
+            select: { id: true, userId: true, dates: true },
           }),
           this.prisma.managedHoliday.findMany({
             where: {
@@ -180,6 +189,7 @@ export class AttendanceService {
 
         const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
         const leaveMap = buildLeaveMapByDate(leaves, year);
+        mergeAnnualPlansIntoDateMap(leaveMap, annualPlans, year);
         const punchesByDay = groupPunchesByDay(bio.rows);
         const [approvedOffDays, otConfirmationMinutes] = await Promise.all([
           this.notes.approvedOffDayKeys(
@@ -262,21 +272,30 @@ export class AttendanceService {
     const yearStart = new Date(Date.UTC(year, 0, 1));
     const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
 
-    const [records, monthLeaves, yearBuckets] = await Promise.all([
-      this.prisma.attendance.findMany({
-        where: { userId, date: { gte: start, lt: end } },
-        orderBy: { date: 'desc' },
-      }),
-      this.prisma.leaveRequest.findMany({
-        where: {
-          userId,
-          status: { in: ACTIVE_LEAVE_STATUSES },
-          startDate: { lt: end },
-          endDate: { gte: start },
-        },
-        select: leaveQuerySelect,
-      }),
-      this.prisma.$queryRaw<YearAttendanceBucket[]>`
+    const [records, monthLeaves, monthAnnualPlans, yearBuckets] =
+      await Promise.all([
+        this.prisma.attendance.findMany({
+          where: { userId, date: { gte: start, lt: end } },
+          orderBy: { date: 'desc' },
+        }),
+        this.prisma.leaveRequest.findMany({
+          where: {
+            userId,
+            status: { in: ACTIVE_LEAVE_STATUSES },
+            startDate: { lt: end },
+            endDate: { gte: start },
+          },
+          select: leaveQuerySelect,
+        }),
+        this.prisma.annualLeaveSubmission.findMany({
+          where: {
+            userId,
+            targetYear: year,
+            status: AnnualLeaveSubmissionStatus.APPROVED,
+          },
+          select: { id: true, userId: true, dates: true },
+        }),
+        this.prisma.$queryRaw<YearAttendanceBucket[]>`
         SELECT
           EXTRACT(MONTH FROM date)::int AS month,
           COUNT(*) FILTER (WHERE status = 'PRESENT')::int AS present,
@@ -292,9 +311,10 @@ export class AttendanceService {
           AND date < ${yearEnd}
         GROUP BY 1
       `,
-    ]);
+      ]);
 
     const monthLeaveMap = buildLeaveMapByDate(monthLeaves, year);
+    mergeAnnualPlansIntoDateMap(monthLeaveMap, monthAnnualPlans, year);
     const enriched = await this.notes.attachMeta(
       records.map((row) =>
         enrichPrismaRecord(
@@ -457,7 +477,7 @@ export class AttendanceService {
         const endDate = new Date(Date.UTC(year, month, 1));
         const staffIds = staff.map((s) => s.id);
 
-        const [leaves, holidays] = await Promise.all([
+        const [leaves, annualPlans, holidays] = await Promise.all([
           staffIds.length
             ? this.prisma.leaveRequest.findMany({
                 where: {
@@ -467,6 +487,16 @@ export class AttendanceService {
                   endDate: { gte: startDate },
                 },
                 select: leaveQuerySelect,
+              })
+            : Promise.resolve([]),
+          staffIds.length
+            ? this.prisma.annualLeaveSubmission.findMany({
+                where: {
+                  userId: { in: staffIds },
+                  targetYear: year,
+                  status: AnnualLeaveSubmissionStatus.APPROVED,
+                },
+                select: { id: true, userId: true, dates: true },
               })
             : Promise.resolve([]),
           this.prisma.managedHoliday.findMany({
@@ -486,6 +516,7 @@ export class AttendanceService {
           holidayAudiencesByDate.set(k, set);
         }
         const leavesByUser = buildLeaveMapByUserDate(leaves, year);
+        mergeAnnualPlansIntoUserDateMap(leavesByUser, annualPlans, year);
 
         const punchesByPinDay = new Map<
           string,
@@ -650,18 +681,29 @@ export class AttendanceService {
     ]);
 
     const staffIds = staff.map((s) => s.id);
-    const erpLeaves = staffIds.length
-      ? await this.prisma.leaveRequest.findMany({
-          where: {
-            userId: { in: staffIds },
-            status: { in: ACTIVE_LEAVE_STATUSES },
-            startDate: { lt: end },
-            endDate: { gte: start },
-          },
-          select: leaveQuerySelect,
-        })
-      : [];
+    const [erpLeaves, erpAnnualPlans] = staffIds.length
+      ? await Promise.all([
+          this.prisma.leaveRequest.findMany({
+            where: {
+              userId: { in: staffIds },
+              status: { in: ACTIVE_LEAVE_STATUSES },
+              startDate: { lt: end },
+              endDate: { gte: start },
+            },
+            select: leaveQuerySelect,
+          }),
+          this.prisma.annualLeaveSubmission.findMany({
+            where: {
+              userId: { in: staffIds },
+              targetYear: year,
+              status: AnnualLeaveSubmissionStatus.APPROVED,
+            },
+            select: { id: true, userId: true, dates: true },
+          }),
+        ])
+      : [[], []];
     const erpLeavesByUser = buildLeaveMapByUserDate(erpLeaves, year);
+    mergeAnnualPlansIntoUserDateMap(erpLeavesByUser, erpAnnualPlans, year);
     const schedulesByUser = new Map(
       staff.map((person) => [person.id, person.workSchedules]),
     );
@@ -761,7 +803,7 @@ export class AttendanceService {
       });
 
       if (bio.available) {
-        const [leaves, holiday] = await Promise.all([
+        const [leaves, annualPlans, holiday] = await Promise.all([
           this.prisma.leaveRequest.findMany({
             where: {
               userId,
@@ -770,6 +812,14 @@ export class AttendanceService {
               endDate: { gte: todayUtc },
             },
             select: leaveQuerySelect,
+          }),
+          this.prisma.annualLeaveSubmission.findMany({
+            where: {
+              userId,
+              targetYear: y,
+              status: AnnualLeaveSubmissionStatus.APPROVED,
+            },
+            select: { id: true, userId: true, dates: true },
           }),
           this.prisma.managedHoliday.findFirst({
             where: {
@@ -781,7 +831,9 @@ export class AttendanceService {
           }),
         ]);
 
-        const dayLeave = buildLeaveMapByDate(leaves, y).get(todayKey) ?? null;
+        const todayLeaveMap = buildLeaveMapByDate(leaves, y);
+        mergeAnnualPlansIntoDateMap(todayLeaveMap, annualPlans, y);
+        const dayLeave = todayLeaveMap.get(todayKey) ?? null;
         const [flags, otConfirmationMinutes] = await Promise.all([
           this.notes.todayFlags(userId, todayKey),
           this.getOtConfirmationMinutes(),
@@ -904,7 +956,7 @@ export class AttendanceService {
       });
 
       if (bio.available) {
-        const [leaves, holidays] = await Promise.all([
+        const [leaves, annualPlans, holidays] = await Promise.all([
           this.prisma.leaveRequest.findMany({
             where: {
               status: { in: ACTIVE_LEAVE_STATUSES },
@@ -912,6 +964,13 @@ export class AttendanceService {
               endDate: { gte: todayUtc },
             },
             select: leaveQuerySelect,
+          }),
+          this.prisma.annualLeaveSubmission.findMany({
+            where: {
+              targetYear: y,
+              status: AnnualLeaveSubmissionStatus.APPROVED,
+            },
+            select: { id: true, userId: true, dates: true },
           }),
           this.prisma.managedHoliday.findMany({
             where: {
@@ -923,6 +982,7 @@ export class AttendanceService {
         ]);
 
         const leavesByUser = buildLeaveMapByUserDate(leaves, y);
+        mergeAnnualPlansIntoUserDateMap(leavesByUser, annualPlans, y);
         const punchesByPin = new Map<string, RawBiometricPunch[]>();
         for (const punch of bio.rows) {
           const list = punchesByPin.get(punch.pin) ?? [];
@@ -1454,6 +1514,62 @@ function buildLeaveMapByUserDate(
     }
   }
   return byUser;
+}
+
+function makeAnnualPlanLeaveInfo(planId: string): DailyLeaveInfo {
+  return {
+    id: `annual-plan-${planId}`,
+    type: LeaveType.ANNUAL,
+    status: LeaveStatus.APPROVED,
+    isApproved: true,
+    isFullDay: true,
+    isHalfDay: false,
+    halfDayPeriod: null,
+    shortLeaveDuration: null,
+    startTime: null,
+    endTime: null,
+    durationMinutes: null,
+    durationLabel: 'Full Day',
+  };
+}
+
+function mergeAnnualPlansIntoDateMap(
+  map: Map<string, DailyLeaveInfo>,
+  plans: Array<{ id: string; userId: string; dates: string[] }>,
+  year: number,
+) {
+  const prefix = `${year}-`;
+  for (const plan of plans) {
+    const info = makeAnnualPlanLeaveInfo(plan.id);
+    for (const dateKey of plan.dates ?? []) {
+      if (!dateKey.startsWith(prefix)) continue;
+      if (shouldReplaceDayLeave(map.get(dateKey), info)) {
+        map.set(dateKey, info);
+      }
+    }
+  }
+}
+
+function mergeAnnualPlansIntoUserDateMap(
+  byUser: Map<string, Map<string, DailyLeaveInfo>>,
+  plans: Array<{ id: string; userId: string; dates: string[] }>,
+  year: number,
+) {
+  const prefix = `${year}-`;
+  for (const plan of plans) {
+    const info = makeAnnualPlanLeaveInfo(plan.id);
+    let userMap = byUser.get(plan.userId);
+    if (!userMap) {
+      userMap = new Map();
+      byUser.set(plan.userId, userMap);
+    }
+    for (const dateKey of plan.dates ?? []) {
+      if (!dateKey.startsWith(prefix)) continue;
+      if (shouldReplaceDayLeave(userMap.get(dateKey), info)) {
+        userMap.set(dateKey, info);
+      }
+    }
+  }
 }
 
 function computeYearTrendFromBiometric(input: {

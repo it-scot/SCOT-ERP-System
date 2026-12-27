@@ -198,14 +198,21 @@ export class LeaveService {
       });
     }
 
-    // Sync Casual entitlement for probation accrual (0.5/month) and probation-end
-    // reset (full 7 days, used = 0) in grouped bulk UPDATEs instead of N per-user queries.
+    // Sync Annual entitlement from joining-date quarter / service year (2+ yrs -> 14 days)
+    // and Casual entitlement for probation accrual / permanent reset in grouped bulk UPDATEs.
+    const annualByExpected = new Map<number, string[]>();
     const probationByExpected = new Map<number, string[]>();
     const permanentResetIds: string[] = [];
     const promoteToPermanentIds: string[] = [];
 
     for (const person of people) {
       const join = person.joinedAt ?? asOf;
+      if (person.joinedAt) {
+        const expectedAnnual = annualEntitlement(person.joinedAt, year);
+        const annualBucket = annualByExpected.get(expectedAnnual) ?? [];
+        annualBucket.push(person.userId);
+        annualByExpected.set(expectedAnnual, annualBucket);
+      }
       const probation = {
         probationEndDate: person.eligibility.probationEndDate,
         status: person.eligibility.status,
@@ -233,6 +240,19 @@ export class LeaveService {
     }
 
     const casualSyncOps: Array<Promise<unknown>> = [];
+    for (const [expectedAnnual, userIds] of annualByExpected) {
+      casualSyncOps.push(
+        this.prisma.leaveBalance.updateMany({
+          where: {
+            userId: { in: userIds },
+            year,
+            leaveType: LeaveType.ANNUAL,
+            entitled: { not: expectedAnnual },
+          },
+          data: { entitled: expectedAnnual },
+        }),
+      );
+    }
     for (const [expected, userIds] of probationByExpected) {
       casualSyncOps.push(
         this.prisma.leaveBalance.updateMany({

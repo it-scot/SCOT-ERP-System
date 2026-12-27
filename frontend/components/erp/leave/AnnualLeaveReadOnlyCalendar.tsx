@@ -44,6 +44,8 @@ type Props = {
   holidays?: string[];
   holidayNames?: Record<string, string>;
   holidayKinds?: Record<string, "poya" | "public" | "company">;
+  blockedMonths?: number[];
+  blockedDates?: string[];
   staffType?: "ACADEMIC" | "NON_ACADEMIC";
   schedules?: WorkDayFlag[];
 };
@@ -54,9 +56,13 @@ export function AnnualLeaveReadOnlyCalendar({
   holidays = [],
   holidayNames = {},
   holidayKinds = {},
+  blockedMonths = [],
+  blockedDates = [],
   staffType = "NON_ACADEMIC",
   schedules = [],
 }: Props) {
+  const blockedMonthSet = useMemo(() => new Set(blockedMonths), [blockedMonths]);
+  const blockedDateSet = useMemo(() => new Set(blockedDates), [blockedDates]);
   const [month, setMonth] = useState(0);
 
   // Jump to the first month that has selected dates when opened / submission changes
@@ -201,6 +207,8 @@ export function AnnualLeaveReadOnlyCalendar({
               return <div key={`empty-${idx}`} className="h-9" />;
             }
             const isHoliday = holidaySet.has(cell.iso);
+            const isHrBlocked =
+              blockedMonthSet.has(month + 1) || blockedDateSet.has(cell.iso);
             const slList = getSriLankaHolidays(cell.iso);
             const kind = isHoliday
               ? holidayKinds[cell.iso] ??
@@ -214,24 +222,28 @@ export function AnnualLeaveReadOnlyCalendar({
             const isSelected = selectedSet.has(cell.iso);
             const tooltip = isSelected
               ? "Selected annual leave"
-              : !working
-                ? holidayNames[cell.iso] ??
-                  (slList.length > 0
-                    ? slList.map((h) => h.name).join(" · ")
-                    : isHoliday
-                      ? "Public / Company Holiday"
-                      : "Employee Off Day")
-                : "Working day";
+              : isHrBlocked
+                ? "HR Non-Leave Period"
+                : !working
+                  ? holidayNames[cell.iso] ??
+                    (slList.length > 0
+                      ? slList.map((h) => h.name).join(" · ")
+                      : isHoliday
+                        ? "Public / Company Holiday"
+                        : "Employee Off Day")
+                  : "Working day";
 
             const cellCls = isSelected
               ? "bg-[#071b3c] text-white shadow-sm ring-2 ring-[#f4b700] dark:bg-[#f4b700] dark:text-[#071b3c] dark:ring-[#f4b700]/60"
-              : kind === "company"
-                ? "border border-violet-200/90 border-l-[3px] border-l-violet-500 bg-violet-100 text-violet-900 dark:border-violet-800/70 dark:border-l-violet-400 dark:bg-violet-950/55 dark:text-violet-200"
-                : isHoliday
-                  ? "border border-amber-200/90 border-l-[3px] border-l-amber-500 bg-amber-100 text-amber-900 dark:border-amber-800/70 dark:border-l-amber-400 dark:bg-amber-950/55 dark:text-amber-200"
-                  : !working
-                    ? "border border-slate-200/90 border-l-[3px] border-l-slate-400 bg-slate-200/70 text-slate-500 dark:border-slate-700/70 dark:border-l-slate-500 dark:bg-slate-800/60 dark:text-slate-400"
-                    : "border border-slate-200/60 bg-white text-slate-700 dark:border-border dark:bg-card dark:text-slate-200";
+              : isHrBlocked
+                ? "border border-rose-200/90 border-l-[3px] border-l-rose-500 bg-rose-100/80 text-rose-800 dark:border-rose-800/70 dark:border-l-rose-400 dark:bg-rose-950/50 dark:text-rose-200"
+                : kind === "company"
+                  ? "border border-violet-200/90 border-l-[3px] border-l-violet-500 bg-violet-100 text-violet-900 dark:border-violet-800/70 dark:border-l-violet-400 dark:bg-violet-950/55 dark:text-violet-200"
+                  : isHoliday
+                    ? "border border-amber-200/90 border-l-[3px] border-l-amber-500 bg-amber-100 text-amber-900 dark:border-amber-800/70 dark:border-l-amber-400 dark:bg-amber-950/55 dark:text-amber-200"
+                    : !working
+                      ? "border border-slate-200/90 border-l-[3px] border-l-slate-400 bg-slate-200/70 text-slate-500 dark:border-slate-700/70 dark:border-l-slate-500 dark:bg-slate-800/60 dark:text-slate-400"
+                      : "border border-slate-200/60 bg-white text-slate-700 dark:border-border dark:bg-card dark:text-slate-200";
 
             return (
               <div
@@ -298,6 +310,12 @@ export function AnnualLeaveReadOnlyCalendar({
             <span className="size-3 rounded border border-slate-300 border-l-[3px] border-l-slate-400 bg-slate-200/80 dark:border-slate-700 dark:border-l-slate-500 dark:bg-slate-800/70" />
             Off day
           </span>
+          {(blockedMonths.length > 0 || blockedDates.length > 0) && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-3 rounded border border-rose-300 border-l-[3px] border-l-rose-500 bg-rose-100 dark:border-rose-700 dark:border-l-rose-400 dark:bg-rose-950/60" />
+              HR non-leave period
+            </span>
+          )}
         </div>
       </div>
     </div>

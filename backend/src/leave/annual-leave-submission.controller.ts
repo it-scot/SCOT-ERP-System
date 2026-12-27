@@ -18,6 +18,7 @@ import {
   FindMyAnnualSubmissionQueryDto,
   OpenAnnualLeaveWindowDto,
   RejectAnnualLeaveSubmissionDto,
+  RequestAnnualLeaveChangeDto,
   ReviewAnnualLeaveSubmissionDto,
   SubmitAnnualLeaveDto,
 } from './dto/annual-leave-submission.dto';
@@ -42,10 +43,40 @@ export class AnnualLeaveSubmissionController {
     return this.submissions.getMine(query.userId, query.targetYear);
   }
 
+  @Get('reminders')
+  getReminders(@Query() query: FindMyAnnualSubmissionQueryDto) {
+    return this.submissions.getReminders(query.userId, query.targetYear);
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   submit(@Body() dto: SubmitAnnualLeaveDto) {
     return this.submissions.submit(dto);
+  }
+
+  @Post(':id/request-change')
+  @HttpCode(HttpStatus.OK)
+  requestChange(
+    @Param('id') id: string,
+    @Body() dto: RequestAnnualLeaveChangeDto,
+  ) {
+    return this.submissions.requestQuarterChange(id, dto);
+  }
+
+  @Patch(':id/approve-change')
+  approveChange(
+    @Param('id') id: string,
+    @Body() dto: ReviewAnnualLeaveSubmissionDto,
+  ) {
+    return this.submissions.approveQuarterChange(id, dto);
+  }
+
+  @Patch(':id/reject-change')
+  rejectChange(
+    @Param('id') id: string,
+    @Body() dto: RejectAnnualLeaveSubmissionDto,
+  ) {
+    return this.submissions.rejectQuarterChange(id, dto);
   }
 
   @Get()

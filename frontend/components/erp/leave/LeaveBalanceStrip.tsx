@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { CalendarDays, Clock3, TreePalm } from "lucide-react";
+import { describeClientAnnualEntitlement } from "@/lib/annual-leave-submission";
 import {
   formatCasualBalance,
   formatLeaveDays,
@@ -20,12 +21,18 @@ export function LeaveBalanceStrip({
   const casual = pickBalance(data?.balances, "CASUAL");
   const casualLabel = formatCasualBalance(Math.max(0, casual?.remaining ?? 0));
   const compOff = data?.compOff?.remaining ?? pickBalance(data?.balances, "COMP_OFF")?.remaining ?? 0;
+  const annualBasis = describeClientAnnualEntitlement(
+    data?.user?.joinedAt,
+    data?.year ?? new Date().getFullYear(),
+  );
 
   const cards = [
     {
       label: "Annual",
       value: formatLeaveDays(Math.max(0, annual?.remaining ?? 0)),
-      hint: `${formatLeaveDays(annual?.entitled ?? 0)} entitled`,
+      hint: annualBasis
+        ? `${formatLeaveDays(annual?.entitled ?? 0)} entitled · ${annualBasis}`
+        : `${formatLeaveDays(annual?.entitled ?? 0)} entitled`,
       icon: CalendarDays,
     },
     {

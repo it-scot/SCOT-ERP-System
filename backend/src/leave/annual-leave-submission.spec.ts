@@ -12,9 +12,13 @@ import {
 } from '@prisma/client';
 import { AnnualLeaveSubmissionController } from './annual-leave-submission.controller';
 import {
+  computeAnnualLeaveQuarters,
   defaultAnnualSubmissionDeadline,
+  describeAnnualEntitlement,
   maxConsecutiveDates,
+  subtractOneCalendarMonth,
   validateAnnualLeaveDates,
+  validateQuarterChangeDates,
 } from './annual-leave-submission.rules';
 import { AnnualLeaveSubmissionService } from './annual-leave-submission.service';
 import { LeaveRequestsController } from './leave-requests.controller';
@@ -251,6 +255,206 @@ describe('Annual Leave Submission — Rules & Service', () => {
       if (companySpan.ok) {
         expect(companySpan.dates).toHaveLength(4);
         expect(companySpan.maxConsecutive).toBe(9);
+      }
+    });
+
+    it('blocks HR non-leave months and specific non-leave dates', () => {
+      const monthBlocked = validateAnnualLeaveDates({
+        targetYear: 2027,
+        dates: ['2027-08-10', '2027-08-11'],
+        entitledDays: 14,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        blockedMonths: [8],
+      });
+      expect(monthBlocked.ok).toBe(false);
+      if (!monthBlocked.ok) {
+        expect(monthBlocked.error).toMatch(
+          /August is marked by HR as a non-leave period/i,
+        );
+      }
+
+      const dateBlocked = validateAnnualLeaveDates({
+        targetYear: 2027,
+        dates: ['2027-07-19', '2027-07-20'],
+        entitledDays: 14,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        blockedDates: ['2027-07-20'],
+      });
+      expect(dateBlocked.ok).toBe(false);
+      if (!dateBlocked.ok) {
+        expect(dateBlocked.error).toMatch(
+          /2027-07-20 is marked by HR as a non-leave date/i,
+        );
+      }
+    });
+  });
+
+  describe('Planned quarters, 1-month reminder date, joining-quarter entitlement, and 1-time quarter change', () => {
+    it('computes joining-quarter entitlement for year 2 and 14 days for year >= 3', () => {
+      expect(
+        describeAnnualEntitlement(new Date('2026-02-10T00:00:00Z'), 2027)
+          .entitledDays,
+      ).toBe(14);
+      expect(
+        describeAnnualEntitlement(new Date('2026-05-10T00:00:00Z'), 2027)
+          .entitledDays,
+      ).toBe(10);
+      expect(
+        describeAnnualEntitlement(new Date('2026-08-10T00:00:00Z'), 2027)
+          .entitledDays,
+      ).toBe(7);
+      expect(
+        describeAnnualEntitlement(new Date('2026-11-10T00:00:00Z'), 2027)
+          .entitledDays,
+      ).toBe(4);
+      expect(
+        describeAnnualEntitlement(new Date('2024-11-10T00:00:00Z'), 2027)
+          .entitledDays,
+      ).toBe(14);
+    });
+
+    it('groups Disitha example (July 19-23, Sept 20-24, Dec 14-17) into 3 quarters with 1-month-prior reminders', () => {
+      expect(subtractOneCalendarMonth('2027-07-19')).toBe('2027-06-19');
+      expect(subtractOneCalendarMonth('2027-09-20')).toBe('2027-08-20');
+      expect(subtractOneCalendarMonth('2027-03-31')).toBe('2027-02-28');
+
+      const dates = [
+        '2027-07-19',
+        '2027-07-20',
+        '2027-07-21',
+        '2027-07-22',
+        '2027-07-23',
+        '2027-09-20',
+        '2027-09-21',
+        '2027-09-22',
+        '2027-09-23',
+        '2027-09-24',
+        '2027-12-14',
+        '2027-12-15',
+        '2027-12-16',
+        '2027-12-17',
+      ];
+
+      const quartersOnJune19 = computeAnnualLeaveQuarters({
+        targetYear: 2027,
+        dates,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        todayKey: '2027-06-19',
+        changeCount: 0,
+      });
+
+      expect(quartersOnJune19).toHaveLength(3);
+      expect(quartersOnJune19[0].label).toBe('Quarter 1 – July');
+      expect(quartersOnJune19[0].workingDays).toBe(5);
+      expect(quartersOnJune19[0].reminderDate).toBe('2027-06-19');
+      expect(quartersOnJune19[0].isReminderDue).toBe(true);
+      expect(quartersOnJune19[0].status).toBe('ACTION_REQUIRED');
+      expect(quartersOnJune19[0].canRequestChange).toBe(true);
+
+      expect(quartersOnJune19[1].label).toBe('Quarter 2 – September');
+      expect(quartersOnJune19[1].reminderDate).toBe('2027-08-20');
+      expect(quartersOnJune19[1].isReminderDue).toBe(false);
+
+      expect(quartersOnJune19[2].label).toBe('Quarter 3 – December');
+      expect(quartersOnJune19[2].workingDays).toBe(4);
+      expect(quartersOnJune19[2].reminderDate).toBe('2027-11-14');
+
+      // Once 1 change is used, canRequestChange is false across ALL quarters
+      const afterChangeUsed = computeAnnualLeaveQuarters({
+        targetYear: 2027,
+        dates,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        todayKey: '2027-08-20',
+        changeCount: 1,
+      });
+      expect(afterChangeUsed[1].isReminderDue).toBe(true);
+      expect(afterChangeUsed.every((q) => !q.canRequestChange)).toBe(true);
+    });
+
+    it('validates 1-time quarter change: disables previous months & HR non-leave periods, preserves other quarters', () => {
+      const allApproved = [
+        '2027-07-19',
+        '2027-07-20',
+        '2027-07-21',
+        '2027-07-22',
+        '2027-07-23',
+        '2027-09-20',
+        '2027-09-21',
+        '2027-09-22',
+        '2027-09-23',
+        '2027-09-24',
+        '2027-12-14',
+        '2027-12-15',
+        '2027-12-16',
+        '2027-12-17',
+      ];
+      const q2Old = [
+        '2027-09-20',
+        '2027-09-21',
+        '2027-09-22',
+        '2027-09-23',
+        '2027-09-24',
+      ];
+
+      // On August 20, selecting July (previous month) is blocked
+      const pastMonth = validateQuarterChangeDates({
+        targetYear: 2027,
+        oldQuarterDates: q2Old,
+        allApprovedDates: allApproved,
+        newDates: ['2027-07-26', '2027-07-27'],
+        entitledDays: 14,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        todayKey: '2027-08-20',
+        minAllowedMonth: 8,
+      });
+      expect(pastMonth.ok).toBe(false);
+
+      // Selecting HR blocked month (October) is blocked
+      const hrBlocked = validateQuarterChangeDates({
+        targetYear: 2027,
+        oldQuarterDates: q2Old,
+        allApprovedDates: allApproved,
+        newDates: ['2027-10-11', '2027-10-12'],
+        entitledDays: 14,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        blockedMonths: [10],
+        todayKey: '2027-08-20',
+        minAllowedMonth: 8,
+      });
+      expect(hrBlocked.ok).toBe(false);
+
+      // Valid shift to Nov 1-5 preserves Q1 & Q3 and replaces ONLY Q2
+      const valid = validateQuarterChangeDates({
+        targetYear: 2027,
+        oldQuarterDates: q2Old,
+        allApprovedDates: allApproved,
+        newDates: [
+          '2027-11-01',
+          '2027-11-02',
+          '2027-11-03',
+          '2027-11-04',
+          '2027-11-05',
+        ],
+        entitledDays: 14,
+        staffType: StaffType.NON_ACADEMIC,
+        schedules: [],
+        blockedMonths: [10],
+        todayKey: '2027-08-20',
+        minAllowedMonth: 8,
+      });
+      expect(valid.ok).toBe(true);
+      if (valid.ok) {
+        expect(valid.combinedDates).toHaveLength(14);
+        expect(valid.combinedDates).not.toContain('2027-09-20');
+        expect(valid.combinedDates).toContain('2027-11-01');
+        expect(valid.combinedDates).toContain('2027-07-19');
+        expect(valid.combinedDates).toContain('2027-12-14');
       }
     });
   });
