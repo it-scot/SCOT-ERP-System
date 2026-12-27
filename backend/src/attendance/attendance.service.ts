@@ -5,10 +5,13 @@ import {
 } from '@nestjs/common';
 import {
   AttendanceStatus,
+  HalfDayPeriod,
   LeaveStatus,
+  LeaveType,
   ManagedHolidayType,
   Prisma,
   Role,
+  ShortLeaveDuration,
 } from '@prisma/client';
 import {
   holidayAudiencesForStaffType,
@@ -20,9 +23,14 @@ import { AttendanceNotesService } from './attendance-notes.service';
 import {
   ComputedAttendanceRecord,
   DEFAULT_OT_CONFIRMATION_MINUTES,
+  DailyLeaveInfo,
+  LeaveAttendanceDiscrepancy,
   ScheduleEntry,
+  colomboDayOfWeek,
   computeDailyAttendance,
+  resolveTimeBasedLeaveAdjustment,
   toColomboDateKey,
+  toColomboMinutes,
 } from './attendance-calculator';
 import {
   BiometricDbService,
@@ -31,6 +39,32 @@ import {
 } from './biometric-db.service';
 
 const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+const ACTIVE_LEAVE_STATUSES: LeaveStatus[] = [
+  LeaveStatus.APPROVED,
+  LeaveStatus.PENDING_SUPERVISOR,
+  LeaveStatus.PENDING_HOD,
+  LeaveStatus.PENDING_HR,
+];
+
+const leaveQuerySelect = {
+  id: true,
+  userId: true,
+  type: true,
+  status: true,
+  startDate: true,
+  endDate: true,
+  isHalfDay: true,
+  halfDayPeriod: true,
+  shortLeaveDuration: true,
+  startTime: true,
+  endTime: true,
+  durationHours: true,
+} satisfies Prisma.LeaveRequestSelect;
+
+type LeaveQueryRow = Prisma.LeaveRequestGetPayload<{
+  select: typeof leaveQuerySelect;
+}>;
 
 const userSelect = {
   id: true,
@@ -125,13 +159,11 @@ export class AttendanceService {
           this.prisma.leaveRequest.findMany({
             where: {
               userId,
-              status: LeaveStatus.APPROVED,
-              isHalfDay: false,
-              shortLeaveDuration: null,
+              status: { in: ACTIVE_LEAVE_STATUSES },
               startDate: { lt: new Date(Date.UTC(year + 1, 0, 1)) },
               endDate: { gte: new Date(Date.UTC(year, 0, 1)) },
             },
-            select: { startDate: true, endDate: true },
+            select: leaveQuerySelect,
           }),
           this.prisma.managedHoliday.findMany({
             where: {
@@ -147,7 +179,7 @@ export class AttendanceService {
         ]);
 
         const holidaySet = new Set(holidays.map((h) => dateToUtcKey(h.date)));
-        const leaveSet = expandLeaveDates(leaves, year);
+        const leaveMap = buildLeaveMapByDate(leaves, year);
         const punchesByDay = groupPunchesByDay(bio.rows);
         const [approvedOffDays, otConfirmationMinutes] = await Promise.all([
           this.notes.approvedOffDayKeys(
@@ -161,12 +193,16 @@ export class AttendanceService {
         const monthKeys = enumerateDateKeys(year, month, todayKey);
         const records: ComputedAttendanceRecord[] = [];
         for (const dateKey of monthKeys) {
+          const dayLeave = leaveMap.get(dateKey) ?? null;
           const computed = computeDailyAttendance({
             userId,
             dateKey,
             rawPunches: punchesByDay.get(dateKey) ?? [],
             schedules: user.workSchedules,
-            isOnApprovedLeave: leaveSet.has(dateKey),
+            isOnApprovedLeave: Boolean(
+              dayLeave?.isFullDay && dayLeave.isApproved,
+            ),
+            dayLeave,
             isHoliday:
               holidaySet.has(dateKey) ||
               isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
@@ -183,7 +219,7 @@ export class AttendanceService {
           todayKey,
           punchesByDay,
           schedules: user.workSchedules,
-          leaveSet,
+          leaveMap,
           holidaySet,
           approvedOffDays,
           otConfirmationMinutes,
@@ -226,10 +262,19 @@ export class AttendanceService {
     const yearStart = new Date(Date.UTC(year, 0, 1));
     const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
 
-    const [records, yearBuckets] = await Promise.all([
+    const [records, monthLeaves, yearBuckets] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { userId, date: { gte: start, lt: end } },
         orderBy: { date: 'desc' },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: {
+          userId,
+          status: { in: ACTIVE_LEAVE_STATUSES },
+          startDate: { lt: end },
+          endDate: { gte: start },
+        },
+        select: leaveQuerySelect,
       }),
       this.prisma.$queryRaw<YearAttendanceBucket[]>`
         SELECT
@@ -249,8 +294,15 @@ export class AttendanceService {
       `,
     ]);
 
+    const monthLeaveMap = buildLeaveMapByDate(monthLeaves, year);
     const enriched = await this.notes.attachMeta(
-      records.map(enrichPrismaRecord),
+      records.map((row) =>
+        enrichPrismaRecord(
+          row,
+          user.workSchedules,
+          monthLeaveMap.get(dateToUtcKey(row.date)) ?? null,
+        ),
+      ),
     );
 
     return {
@@ -410,13 +462,11 @@ export class AttendanceService {
             ? this.prisma.leaveRequest.findMany({
                 where: {
                   userId: { in: staffIds },
-                  status: LeaveStatus.APPROVED,
-                  isHalfDay: false,
-                  shortLeaveDuration: null,
+                  status: { in: ACTIVE_LEAVE_STATUSES },
                   startDate: { lt: endDate },
                   endDate: { gte: startDate },
                 },
-                select: { userId: true, startDate: true, endDate: true },
+                select: leaveQuerySelect,
               })
             : Promise.resolve([]),
           this.prisma.managedHoliday.findMany({
@@ -435,14 +485,7 @@ export class AttendanceService {
           set.add(h.audience);
           holidayAudiencesByDate.set(k, set);
         }
-        const leavesByUser = new Map<string, Set<string>>();
-        for (const leave of leaves) {
-          const set = leavesByUser.get(leave.userId) ?? new Set<string>();
-          for (const key of expandLeaveDates([leave], year)) {
-            set.add(key);
-          }
-          leavesByUser.set(leave.userId, set);
-        }
+        const leavesByUser = buildLeaveMapByUserDate(leaves, year);
 
         const punchesByPinDay = new Map<
           string,
@@ -488,21 +531,23 @@ export class AttendanceService {
             const rawPunches = pin
               ? (punchesByPinDay.get(pin)?.get(dateKey) ?? [])
               : [];
+            const dayLeave = leavesByUser.get(person.id)?.get(dateKey) ?? null;
             const computed = computeDailyAttendance({
               userId: person.id,
               dateKey,
               rawPunches,
               schedules: person.workSchedules,
-              isOnApprovedLeave:
-                leavesByUser.get(person.id)?.has(dateKey) ?? false,
+              isOnApprovedLeave: Boolean(
+                dayLeave?.isFullDay && dayLeave.isApproved,
+              ),
+              dayLeave,
               isHoliday:
                 [...(holidayAudiencesByDate.get(dateKey) ?? [])].some((aud) =>
                   holidayMatchesStaffType(
                     aud as Parameters<typeof holidayMatchesStaffType>[0],
                     person.staffType,
                   ),
-                ) ||
-                isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
+                ) || isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
               isOffDayWorkApproved: approvedOffDays.has(
                 `${person.id}|${dateKey}`,
               ),
@@ -604,9 +649,30 @@ export class AttendanceService {
       }),
     ]);
 
+    const staffIds = staff.map((s) => s.id);
+    const erpLeaves = staffIds.length
+      ? await this.prisma.leaveRequest.findMany({
+          where: {
+            userId: { in: staffIds },
+            status: { in: ACTIVE_LEAVE_STATUSES },
+            startDate: { lt: end },
+            endDate: { gte: start },
+          },
+          select: leaveQuerySelect,
+        })
+      : [];
+    const erpLeavesByUser = buildLeaveMapByUserDate(erpLeaves, year);
+    const schedulesByUser = new Map(
+      staff.map((person) => [person.id, person.workSchedules]),
+    );
+
     const enriched = await this.notes.attachMeta(
       records.map((row) => ({
-        ...enrichPrismaRecord(row),
+        ...enrichPrismaRecord(
+          row,
+          schedulesByUser.get(row.userId) ?? [],
+          erpLeavesByUser.get(row.userId)?.get(dateToUtcKey(row.date)) ?? null,
+        ),
         user: row.user,
       })),
     );
@@ -695,17 +761,15 @@ export class AttendanceService {
       });
 
       if (bio.available) {
-        const [leave, holiday] = await Promise.all([
-          this.prisma.leaveRequest.findFirst({
+        const [leaves, holiday] = await Promise.all([
+          this.prisma.leaveRequest.findMany({
             where: {
               userId,
-              status: LeaveStatus.APPROVED,
-              isHalfDay: false,
-              shortLeaveDuration: null,
+              status: { in: ACTIVE_LEAVE_STATUSES },
               startDate: { lte: todayUtc },
               endDate: { gte: todayUtc },
             },
-            select: { id: true },
+            select: leaveQuerySelect,
           }),
           this.prisma.managedHoliday.findFirst({
             where: {
@@ -717,6 +781,7 @@ export class AttendanceService {
           }),
         ]);
 
+        const dayLeave = buildLeaveMapByDate(leaves, y).get(todayKey) ?? null;
         const [flags, otConfirmationMinutes] = await Promise.all([
           this.notes.todayFlags(userId, todayKey),
           this.getOtConfirmationMinutes(),
@@ -726,7 +791,10 @@ export class AttendanceService {
           dateKey: todayKey,
           rawPunches: bio.rows,
           schedules: user.workSchedules,
-          isOnApprovedLeave: Boolean(leave),
+          isOnApprovedLeave: Boolean(
+            dayLeave?.isFullDay && dayLeave.isApproved,
+          ),
+          dayLeave,
           isHoliday:
             Boolean(holiday) ||
             isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
@@ -750,16 +818,31 @@ export class AttendanceService {
     }
 
     // Fallback to Prisma attendance table
-    const row = await this.prisma.attendance.findFirst({
-      where: {
-        userId,
-        date: { gte: todayUtc, lt: tomorrowUtc },
-      },
-    });
+    const [row, todayLeaves] = await Promise.all([
+      this.prisma.attendance.findFirst({
+        where: {
+          userId,
+          date: { gte: todayUtc, lt: tomorrowUtc },
+        },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: {
+          userId,
+          status: { in: ACTIVE_LEAVE_STATUSES },
+          startDate: { lte: todayUtc },
+          endDate: { gte: todayUtc },
+        },
+        select: leaveQuerySelect,
+      }),
+    ]);
 
+    const todayLeave =
+      buildLeaveMapByDate(todayLeaves, y).get(todayKey) ?? null;
     const flags = await this.notes.todayFlags(userId, todayKey);
     const [withMeta] = row
-      ? await this.notes.attachMeta([enrichPrismaRecord(row)])
+      ? await this.notes.attachMeta([
+          enrichPrismaRecord(row, user.workSchedules, todayLeave),
+        ])
       : [null];
 
     return {
@@ -824,13 +907,11 @@ export class AttendanceService {
         const [leaves, holidays] = await Promise.all([
           this.prisma.leaveRequest.findMany({
             where: {
-              status: LeaveStatus.APPROVED,
-              isHalfDay: false,
-              shortLeaveDuration: null,
+              status: { in: ACTIVE_LEAVE_STATUSES },
               startDate: { lte: todayUtc },
               endDate: { gte: todayUtc },
             },
-            select: { userId: true },
+            select: leaveQuerySelect,
           }),
           this.prisma.managedHoliday.findMany({
             where: {
@@ -841,7 +922,7 @@ export class AttendanceService {
           }),
         ]);
 
-        const onLeaveSet = new Set(leaves.map((l) => l.userId));
+        const leavesByUser = buildLeaveMapByUserDate(leaves, y);
         const punchesByPin = new Map<string, RawBiometricPunch[]>();
         for (const punch of bio.rows) {
           const list = punchesByPin.get(punch.pin) ?? [];
@@ -866,17 +947,20 @@ export class AttendanceService {
         for (const person of activeStaff) {
           const pin = normalizePin(person.employeeId);
           const rawPunches = pin ? (punchesByPin.get(pin) ?? []) : [];
+          const dayLeave = leavesByUser.get(person.id)?.get(todayKey) ?? null;
           const computed = computeDailyAttendance({
             userId: person.id,
             dateKey: todayKey,
             rawPunches,
             schedules: person.workSchedules,
-            isOnApprovedLeave: onLeaveSet.has(person.id),
+            isOnApprovedLeave: Boolean(
+              dayLeave?.isFullDay && dayLeave.isApproved,
+            ),
+            dayLeave,
             isHoliday:
               holidays.some((h) =>
                 holidayMatchesStaffType(h.audience, person.staffType),
-              ) ||
-              isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
+              ) || isStatutoryHoliday(new Date(`${todayKey}T00:00:00.000Z`)),
             isOffDayWorkApproved: approvedOffDays.has(
               `${person.id}|${todayKey}`,
             ),
@@ -1052,20 +1136,24 @@ export class AttendanceService {
   }
 }
 
-function enrichPrismaRecord(row: {
-  id: string;
-  userId: string;
-  date: Date;
-  checkIn: Date | null;
-  checkOut: Date | null;
-  lateMinutes: number;
-  earlyLeaveMinutes: number;
-  otHours: number;
-  otPay: number;
-  isDoubleOt: boolean;
-  status: AttendanceStatus;
-  isOffDayPunch: boolean;
-}): ComputedAttendanceRecord {
+function enrichPrismaRecord(
+  row: {
+    id: string;
+    userId: string;
+    date: Date;
+    checkIn: Date | null;
+    checkOut: Date | null;
+    lateMinutes: number;
+    earlyLeaveMinutes: number;
+    otHours: number;
+    otPay: number;
+    isDoubleOt: boolean;
+    status: AttendanceStatus;
+    isOffDayPunch: boolean;
+  },
+  schedules: ScheduleEntry[] = [],
+  dayLeave: DailyLeaveInfo | null = null,
+): ComputedAttendanceRecord {
   const punches: ComputedAttendanceRecord['punches'] = [];
   if (row.checkIn) {
     punches.push({
@@ -1105,9 +1193,87 @@ function enrichPrismaRecord(row: {
       ]
     : [];
 
+  const dateKey = dateToUtcKey(row.date);
+  const dow = colomboDayOfWeek(dateKey);
+  const schedule = schedules.find((s) => s.dayOfWeek === dow) ?? {
+    dayOfWeek: dow,
+    startTime: '08:00',
+    endTime: '17:00',
+    isWorking: dow >= 1 && dow <= 5,
+  };
+  const scheduledStartTime = schedule.isWorking ? schedule.startTime : null;
+  const scheduledEndTime = schedule.isWorking ? schedule.endTime : null;
+
+  const hasAttendance = Boolean(row.checkIn || row.checkOut);
+  const hasFullDayLeave = Boolean(dayLeave?.isFullDay);
+  const hasTimeBasedLeave = Boolean(dayLeave && !dayLeave.isFullDay);
+
+  let adjustedStartTime: string | null = null;
+  let adjustedEndTime: string | null = null;
+  let lateMinutes = row.lateMinutes;
+  let earlyLeaveMinutes = row.earlyLeaveMinutes;
+  let status = row.status;
+  let leaveInfo = dayLeave;
+  let leaveDiscrepancy: LeaveAttendanceDiscrepancy | null = null;
+
+  if (hasTimeBasedLeave && dayLeave && schedule.isWorking) {
+    const [sh, sm] = schedule.startTime.split(':').map(Number);
+    const [eh, em] = schedule.endTime.split(':').map(Number);
+    const shiftStartMins = (sh || 0) * 60 + (sm || 0);
+    const shiftEndMins = (eh || 0) * 60 + (em || 0);
+    const adj = resolveTimeBasedLeaveAdjustment(
+      dayLeave,
+      shiftStartMins,
+      shiftEndMins,
+    );
+    adjustedStartTime = adj.adjustedStartTime;
+    adjustedEndTime = adj.adjustedEndTime;
+    leaveInfo = {
+      ...dayLeave,
+      startTime: adj.resolvedStartTime ?? dayLeave.startTime,
+      endTime: adj.resolvedEndTime ?? dayLeave.endTime,
+      durationMinutes: adj.resolvedDurationMinutes ?? dayLeave.durationMinutes,
+    };
+    if (hasAttendance && !row.isOffDayPunch && row.checkIn) {
+      const checkInMins = toColomboMinutes(row.checkIn);
+      lateMinutes =
+        checkInMins > adj.effectiveStartMins
+          ? checkInMins - adj.effectiveStartMins
+          : 0;
+      if (row.checkOut) {
+        const checkOutMins = toColomboMinutes(row.checkOut);
+        earlyLeaveMinutes =
+          checkOutMins < adj.effectiveEndMins
+            ? adj.effectiveEndMins - checkOutMins
+            : 0;
+      }
+      status =
+        lateMinutes > 0 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
+      leaveDiscrepancy =
+        lateMinutes > 0
+          ? dayLeave.isApproved
+            ? 'LATE_AFTER_APPROVED_LEAVE'
+            : 'LATE_AFTER_PENDING_LEAVE'
+          : 'ON_TIME_ADJUSTED_SCHEDULE';
+    }
+  } else if (hasFullDayLeave && hasAttendance && dayLeave) {
+    leaveDiscrepancy = dayLeave.isApproved
+      ? 'PRESENT_DURING_APPROVED_LEAVE'
+      : 'PRESENT_DURING_PENDING_LEAVE';
+  }
+
   return {
     ...row,
-    isLeavePunch: false,
+    lateMinutes,
+    earlyLeaveMinutes,
+    status,
+    isLeavePunch: hasFullDayLeave && hasAttendance,
+    leaveInfo,
+    scheduledStartTime,
+    scheduledEndTime,
+    adjustedStartTime,
+    adjustedEndTime,
+    leaveDiscrepancy,
     punches,
     sessions,
     intermediateCount: 0,
@@ -1136,23 +1302,158 @@ function groupPunchesByDay(
   return map;
 }
 
-function expandLeaveDates(
-  leaves: Array<{ startDate: Date; endDate: Date }>,
+function formatLeaveDurationLabel(
+  isFullDay: boolean,
+  isHalfDay: boolean,
+  halfDayPeriod: HalfDayPeriod | null,
+  shortLeaveDuration: ShortLeaveDuration | null,
+  durationMinutes: number | null,
+): string {
+  if (isFullDay) return 'Full Day';
+  if (isHalfDay) {
+    if (halfDayPeriod === HalfDayPeriod.MORNING) return 'Half Day (Morning)';
+    if (halfDayPeriod === HalfDayPeriod.AFTERNOON)
+      return 'Half Day (Afternoon)';
+    return 'Half Day';
+  }
+  if (shortLeaveDuration === ShortLeaveDuration.MIN_30) return '30 min';
+  if (shortLeaveDuration === ShortLeaveDuration.HOUR_1) return '1 hour';
+  if (shortLeaveDuration === ShortLeaveDuration.HOUR_1_5) return '1.5 hours';
+  if (durationMinutes && durationMinutes > 0) {
+    const h = Math.floor(durationMinutes / 60);
+    const m = durationMinutes % 60;
+    if (h === 0) return `${m} min`;
+    if (m === 0) return `${h} ${h === 1 ? 'hour' : 'hours'}`;
+    return `${h}h ${m}m`;
+  }
+  return 'Partial Day';
+}
+
+function toDailyLeaveInfo(leave: LeaveQueryRow): DailyLeaveInfo {
+  const isHalfDay =
+    Boolean(leave.isHalfDay) || leave.type === LeaveType.HALF_DAY;
+  const isShort =
+    Boolean(leave.shortLeaveDuration) || leave.type === LeaveType.SHORT_LEAVE;
+  const hasExplicitPartialHours =
+    Boolean(leave.startTime && leave.endTime) ||
+    (leave.durationHours > 0 && leave.durationHours < 8);
+  const isFullDay = !isHalfDay && !isShort && !hasExplicitPartialHours;
+
+  let durationMinutes: number | null = null;
+  if (leave.startTime && leave.endTime) {
+    const [sh, sm] = leave.startTime.split(':').map(Number);
+    const [eh, em] = leave.endTime.split(':').map(Number);
+    if (
+      Number.isFinite(sh) &&
+      Number.isFinite(sm) &&
+      Number.isFinite(eh) &&
+      Number.isFinite(em)
+    ) {
+      const diff = eh * 60 + em - (sh * 60 + sm);
+      if (diff > 0) durationMinutes = diff;
+    }
+  }
+  if (durationMinutes === null) {
+    if (leave.shortLeaveDuration === ShortLeaveDuration.MIN_30) {
+      durationMinutes = 30;
+    } else if (leave.shortLeaveDuration === ShortLeaveDuration.HOUR_1) {
+      durationMinutes = 60;
+    } else if (leave.shortLeaveDuration === ShortLeaveDuration.HOUR_1_5) {
+      durationMinutes = 90;
+    } else if (isHalfDay) {
+      durationMinutes = 270;
+    } else if (!isFullDay && leave.durationHours > 0) {
+      durationMinutes = Math.round(leave.durationHours * 60);
+    }
+  }
+
+  return {
+    id: leave.id,
+    type: leave.type,
+    status: leave.status,
+    isApproved: leave.status === LeaveStatus.APPROVED,
+    isFullDay,
+    isHalfDay,
+    halfDayPeriod: leave.halfDayPeriod ?? null,
+    shortLeaveDuration: leave.shortLeaveDuration ?? null,
+    startTime: leave.startTime ?? null,
+    endTime: leave.endTime ?? null,
+    durationMinutes,
+    durationLabel: formatLeaveDurationLabel(
+      isFullDay,
+      isHalfDay,
+      leave.halfDayPeriod ?? null,
+      leave.shortLeaveDuration ?? null,
+      durationMinutes,
+    ),
+  };
+}
+
+function shouldReplaceDayLeave(
+  existing: DailyLeaveInfo | undefined,
+  candidate: DailyLeaveInfo,
+): boolean {
+  if (!existing) return true;
+  if (candidate.isApproved !== existing.isApproved) {
+    return candidate.isApproved;
+  }
+  if (candidate.isFullDay !== existing.isFullDay) {
+    return candidate.isFullDay;
+  }
+  return false;
+}
+
+function buildLeaveMapByDate(
+  leaves: LeaveQueryRow[],
   year: number,
-): Set<string> {
-  const set = new Set<string>();
+): Map<string, DailyLeaveInfo> {
+  const map = new Map<string, DailyLeaveInfo>();
   const minKey = `${year}-01-01`;
   const maxKey = `${year}-12-31`;
   for (const leave of leaves) {
+    const info = toDailyLeaveInfo(leave);
     const cursor = new Date(leave.startDate);
     const end = new Date(leave.endDate);
     while (cursor <= end) {
       const key = dateToUtcKey(cursor);
-      if (key >= minKey && key <= maxKey) set.add(key);
+      if (key >= minKey && key <= maxKey) {
+        if (shouldReplaceDayLeave(map.get(key), info)) {
+          map.set(key, info);
+        }
+      }
       cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
   }
-  return set;
+  return map;
+}
+
+function buildLeaveMapByUserDate(
+  leaves: LeaveQueryRow[],
+  year: number,
+): Map<string, Map<string, DailyLeaveInfo>> {
+  const byUser = new Map<string, Map<string, DailyLeaveInfo>>();
+  const minKey = `${year}-01-01`;
+  const maxKey = `${year}-12-31`;
+  for (const leave of leaves) {
+    const info = toDailyLeaveInfo(leave);
+    let userMap = byUser.get(leave.userId);
+    if (!userMap) {
+      userMap = new Map();
+      byUser.set(leave.userId, userMap);
+    }
+    const cursor = new Date(leave.startDate);
+    const end = new Date(leave.endDate);
+    while (cursor <= end) {
+      const key = dateToUtcKey(cursor);
+      if (key >= minKey && key <= maxKey) {
+        if (shouldReplaceDayLeave(userMap.get(key), info)) {
+          userMap.set(key, info);
+        }
+      }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+  }
+  return byUser;
 }
 
 function computeYearTrendFromBiometric(input: {
@@ -1161,7 +1462,7 @@ function computeYearTrendFromBiometric(input: {
   todayKey: string;
   punchesByDay: Map<string, RawBiometricPunch[]>;
   schedules: ScheduleEntry[];
-  leaveSet: Set<string>;
+  leaveMap: Map<string, DailyLeaveInfo>;
   holidaySet: Set<string>;
   approvedOffDays: Set<string>;
   otConfirmationMinutes: number;
@@ -1182,12 +1483,14 @@ function computeYearTrendFromBiometric(input: {
     const keys = enumerateDateKeys(input.year, month, input.todayKey);
     const bucket = months[month - 1];
     for (const dateKey of keys) {
+      const dayLeave = input.leaveMap.get(dateKey) ?? null;
       const computed = computeDailyAttendance({
         userId: input.userId,
         dateKey,
         rawPunches: input.punchesByDay.get(dateKey) ?? [],
         schedules: input.schedules,
-        isOnApprovedLeave: input.leaveSet.has(dateKey),
+        isOnApprovedLeave: Boolean(dayLeave?.isFullDay && dayLeave.isApproved),
+        dayLeave,
         isHoliday:
           input.holidaySet.has(dateKey) ||
           isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),

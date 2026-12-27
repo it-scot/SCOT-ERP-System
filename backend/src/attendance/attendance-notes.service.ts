@@ -50,6 +50,7 @@ export type AttendanceConcernDto = {
   employeeNote: string | null;
   submittedAt: string | null;
   employeeName?: string | null;
+  reportingManagerName?: string | null;
 };
 
 export type AttendanceRowMeta = {
@@ -57,6 +58,8 @@ export type AttendanceRowMeta = {
   needsOffDayReason: boolean;
   needsIntermediateReason: boolean;
   needsLateReason: boolean;
+  needsLeavePunchReason: boolean;
+  reportingManagerName: string | null;
 };
 
 @Injectable()
@@ -101,21 +104,109 @@ export class AttendanceNotesService {
     const to = this.dateOnly(
       dates.reduce((max, key) => (key > max ? key : max)),
     );
-    const concerns = await this.prisma.attendanceConcern.findMany({
-      where: {
-        userId: { in: userIds },
-        date: { gte: from, lte: to },
-      },
-      include: {
-        askedBy: {
-          select: { firstName: true, lastName: true, fullName: true },
+    const [concerns, subjects, hodUsers, cooUser] = await Promise.all([
+      this.prisma.attendanceConcern.findMany({
+        where: {
+          userId: { in: userIds },
+          date: { gte: from, lte: to },
         },
-        user: {
-          select: { firstName: true, lastName: true, fullName: true },
+        include: {
+          askedBy: {
+            select: { firstName: true, lastName: true, fullName: true },
+          },
+          user: {
+            select: { firstName: true, lastName: true, fullName: true },
+          },
         },
-      },
-      orderBy: { askedAt: 'asc' },
-    });
+        orderBy: { askedAt: 'asc' },
+      }),
+      this.prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: {
+          id: true,
+          role: true,
+          departmentId: true,
+          supervisor: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              fullName: true,
+              role: true,
+              status: true,
+            },
+          },
+        },
+      }),
+      this.prisma.user.findMany({
+        where: {
+          role: { in: [Role.HOD, Role.DEPUTY_HOD] },
+          status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+          isSystemAdmin: false,
+        },
+        select: {
+          id: true,
+          departmentId: true,
+          role: true,
+          firstName: true,
+          lastName: true,
+          fullName: true,
+        },
+      }),
+      this.prisma.user.findFirst({
+        where: {
+          role: Role.COO,
+          status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+          isSystemAdmin: false,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          fullName: true,
+        },
+      }),
+    ]);
+
+    const hodByDept = new Map<string, (typeof hodUsers)[number]>();
+    for (const h of hodUsers) {
+      if (!h.departmentId) continue;
+      const existing = hodByDept.get(h.departmentId);
+      if (!existing || (existing.role !== Role.HOD && h.role === Role.HOD)) {
+        hodByDept.set(h.departmentId, h);
+      }
+    }
+
+    const managerNameByUser = new Map<string, string | null>();
+    for (const subj of subjects) {
+      const names: string[] = [];
+      if (
+        subj.supervisor &&
+        subj.supervisor.id !== subj.id &&
+        !INACTIVE_EMPLOYMENT_STATUSES.includes(subj.supervisor.status)
+      ) {
+        names.push(formatPersonName(subj.supervisor));
+      }
+      if (
+        subj.role !== Role.HOD &&
+        subj.role !== Role.COO &&
+        subj.departmentId
+      ) {
+        const deptHod = hodByDept.get(subj.departmentId);
+        if (deptHod && deptHod.id !== subj.id) {
+          const hodName = formatPersonName(deptHod);
+          if (!names.includes(hodName)) names.push(`${hodName} (HOD)`);
+        }
+      }
+      if (names.length === 0 && cooUser && cooUser.id !== subj.id) {
+        names.push(`${formatPersonName(cooUser)} (COO)`);
+      }
+      managerNameByUser.set(
+        subj.id,
+        names.length > 0 ? names.join(' · ') : null,
+      );
+    }
+
     const byKey = new Map<string, AttendanceConcernDto[]>();
     for (const row of concerns) {
       const key = `${row.userId}|${this.dateKey(row.date)}`;
@@ -129,6 +220,7 @@ export class AttendanceNotesService {
         employeeNote: row.employeeNote,
         submittedAt: row.submittedAt?.toISOString() ?? null,
         employeeName: row.user ? formatPersonName(row.user) : null,
+        reportingManagerName: managerNameByUser.get(row.userId) ?? null,
       });
       byKey.set(key, list);
     }
@@ -142,6 +234,8 @@ export class AttendanceNotesService {
         needsOffDayReason: Boolean(row.isOffDayPunch),
         needsIntermediateReason: intermediate > INTERMEDIATE_LIMIT,
         needsLateReason: (row.lateMinutes ?? 0) > 0,
+        needsLeavePunchReason: Boolean(row.isLeavePunch),
+        reportingManagerName: managerNameByUser.get(row.userId) ?? null,
       };
     });
   }
@@ -427,15 +521,19 @@ export class AttendanceNotesService {
     });
     const label = this.concernLabel(dto.kind);
     const staffName = formatPersonName(subject);
+    const hierarchyNames = await this.notifySupervisorsOfConcern(subject, {
+      title: 'HR requested an attendance explanation (Reporting Hierarchy)',
+      message: `HR requested an explanation from ${staffName} via your reporting hierarchy regarding ${label} on ${dto.date}.${dto.hrNote?.trim() ? ` HR note: "${dto.hrNote.trim()}"` : ''}`,
+    });
+    const viaSuffix =
+      hierarchyNames.length > 0
+        ? ` (routed via ${hierarchyNames.join(' / ')})`
+        : '';
     await this.notifications.create({
       userId: dto.userId,
       type: NotificationType.ATTENDANCE_CONCERN_RAISED,
-      title: 'Attendance reason requested',
-      message: `HR asked for a note about ${label} on ${dto.date}.`,
-    });
-    await this.notifySupervisorsOfConcern(subject, {
-      title: 'HR asked your staff for a reason',
-      message: `HR asked ${staffName} for a reason about ${label} on ${dto.date}.`,
+      title: 'Attendance explanation requested',
+      message: `HR requested an explanation regarding ${label} on ${dto.date}${viaSuffix}.`,
     });
 
     return {
@@ -445,6 +543,8 @@ export class AttendanceNotesService {
       askedAt: row.askedAt.toISOString(),
       employeeNote: row.employeeNote,
       submittedAt: null,
+      reportingManagerName:
+        hierarchyNames.length > 0 ? hierarchyNames.join(' · ') : null,
     };
   }
 
@@ -551,10 +651,10 @@ export class AttendanceNotesService {
       return 'off-day attendance without an approved request';
     }
     if (kind === AttendanceConcernKind.LATE_ARRIVAL) {
-      return 'late arrival';
+      return 'late arrival / delay after scheduled or adjusted reporting time';
     }
     if (kind === AttendanceConcernKind.LEAVE_PUNCH) {
-      return 'punching in on an approved leave day';
+      return 'reporting to work during applied or approved leave';
     }
     if (kind === AttendanceConcernKind.ABSENT) {
       return 'absence without approved leave';
@@ -570,7 +670,7 @@ export class AttendanceNotesService {
       role: Role;
     },
     notice: { title: string; message: string; type?: NotificationType },
-  ) {
+  ): Promise<string[]> {
     const recipients = new Set<string>();
     if (subject.supervisorId && subject.supervisorId !== subject.id) {
       recipients.add(subject.supervisorId);
@@ -583,9 +683,38 @@ export class AttendanceNotesService {
       );
       if (hodId) recipients.add(hodId);
     }
-    if (recipients.size > 0) {
+    // Fallback to active COO when neither direct supervisor nor department HOD is assigned
+    if (recipients.size === 0 && subject.role !== Role.COO) {
+      const coo = await this.prisma.user.findFirst({
+        where: {
+          role: Role.COO,
+          status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+          isSystemAdmin: false,
+          id: { not: subject.id },
+        },
+        select: { id: true },
+      });
+      if (coo) recipients.add(coo.id);
+    }
+    if (recipients.size === 0) return [];
+
+    const recipientUsers = await this.prisma.user.findMany({
+      where: {
+        id: { in: [...recipients] },
+        status: { notIn: INACTIVE_EMPLOYMENT_STATUSES },
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        fullName: true,
+        role: true,
+      },
+    });
+    const activeIds = recipientUsers.map((u) => u.id);
+    if (activeIds.length > 0) {
       await this.notifications.createMany(
-        [...recipients].map((userId) => ({
+        activeIds.map((userId) => ({
           userId,
           type: notice.type ?? NotificationType.ATTENDANCE_CONCERN_RAISED,
           title: notice.title,
@@ -593,6 +722,12 @@ export class AttendanceNotesService {
         })),
       );
     }
+    return recipientUsers.map((u) => {
+      const name = formatPersonName(u);
+      return u.role === Role.HOD || u.role === Role.COO
+        ? `${name} (${u.role})`
+        : name;
+    });
   }
 
   private async notifyOffDaySubmit(userId: string, date: string) {

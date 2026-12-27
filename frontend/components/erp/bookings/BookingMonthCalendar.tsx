@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarDays, Clock3 } from "lucide-react";
+import { CalendarCheck2, CalendarDays, Clock3 } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   Dialog,
@@ -34,6 +35,83 @@ const PREVIEW_LIMIT_WITH_HOLIDAY = 2;
 const COMPACT_PREVIEW_LIMIT = 2;
 const COMPACT_PREVIEW_LIMIT_WITH_HOLIDAY = 1;
 
+export type CalendarLeaveItem = {
+  id: string;
+  type: string;
+  status: string;
+  startDate: string;
+  endDate: string;
+  isHalfDay?: boolean;
+  halfDayPeriod?: "MORNING" | "AFTERNOON" | null;
+  shortLeaveDuration?: "MIN_30" | "HOUR_1" | "HOUR_1_5" | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  reason?: string | null;
+};
+
+const CALENDAR_LEAVE_TYPE_LABELS: Record<string, string> = {
+  ANNUAL: "Annual Leave",
+  CASUAL: "Casual Leave",
+  MATERNITY: "Maternity Leave",
+  PATERNITY: "Paternity Leave",
+  BEREAVEMENT: "Bereavement Leave",
+  NO_PAY: "No-Pay Leave",
+  COMP_OFF: "Comp-Off",
+  SHORT_LEAVE: "Short Leave",
+  HALF_DAY: "Half-Day Leave",
+};
+
+function calendarLeaveTypeLabel(type: string) {
+  return CALENDAR_LEAVE_TYPE_LABELS[type] ?? type.replace(/_/g, " ");
+}
+
+function calendarLeaveStatusLabel(status: string) {
+  if (status === "APPROVED") return "Approved";
+  if (status === "PENDING_SUPERVISOR") return "Pending Supervisor";
+  if (status === "PENDING_HOD") return "Pending HOD";
+  if (status === "PENDING_HR") return "Pending HR";
+  return "Pending";
+}
+
+function calendarLeaveScopeLabel(leave: CalendarLeaveItem) {
+  if (leave.startTime && leave.endTime) {
+    return `${leave.startTime}–${leave.endTime}`;
+  }
+  if (leave.isHalfDay) {
+    return leave.halfDayPeriod === "AFTERNOON"
+      ? "Half Day (PM)"
+      : leave.halfDayPeriod === "MORNING"
+        ? "Half Day (AM)"
+        : "Half Day";
+  }
+  if (leave.shortLeaveDuration === "MIN_30") return "30m";
+  if (leave.shortLeaveDuration === "HOUR_1") return "1h";
+  if (leave.shortLeaveDuration === "HOUR_1_5") return "1.5h";
+  return "Full Day";
+}
+
+function calendarLeaveChipText(leave: CalendarLeaveItem) {
+  const type = calendarLeaveTypeLabel(leave.type);
+  const scope =
+    leave.startTime && leave.endTime
+      ? `${leave.startTime}–${leave.endTime}`
+      : leave.isHalfDay
+        ? leave.halfDayPeriod === "AFTERNOON"
+          ? "PM"
+          : leave.halfDayPeriod === "MORNING"
+            ? "AM"
+            : "Half Day"
+        : leave.shortLeaveDuration === "MIN_30"
+          ? "30m"
+          : leave.shortLeaveDuration === "HOUR_1"
+            ? "1h"
+            : leave.shortLeaveDuration === "HOUR_1_5"
+              ? "1.5h"
+              : null;
+  const pendingSuffix = leave.status === "APPROVED" ? "" : " (Pending)";
+  return scope ? `${type} · ${scope}${pendingSuffix}` : `${type}${pendingSuffix}`;
+}
+
 function bookingLabel(booking: BookingRecord) {
   if (booking.type === "CLASSROOM") {
     return booking.classroom?.name ?? "Classroom";
@@ -64,13 +142,15 @@ export function BookingMonthCalendar({
   userFilter = "",
   leadHoursList,
   managedHolidays = [],
+  /** Employee leave applications (approved & pending) to show on the calendar. */
+  leaves = [],
   /** Weekly off days from the employee’s shift/work schedule (1=Mon…7=Sun). */
   offDays = [],
   now = Date.now(),
   /** Smaller cells for Overview embeds; Bookings page keeps the default density. */
   compact = false,
   /**
-   * Personal Overview calendar: own bookings + holidays + off days only.
+   * Personal Overview calendar: own bookings + leaves + holidays + off days only.
    * Skips campus lead-time “unavailable” styling and booking CTAs.
    */
   personal = false,
@@ -92,6 +172,8 @@ export function BookingMonthCalendar({
   leadHoursList: Array<number | null | undefined>;
   /** HR-managed holidays overlapping this month (company / campus). */
   managedHolidays?: ManagedHoliday[];
+  /** Active leave requests (approved / pending) for personal calendar display. */
+  leaves?: CalendarLeaveItem[];
   offDays?: number[];
   /** Clock used for lead-time / past checks (ms). */
   now?: number;
@@ -115,8 +197,32 @@ export function BookingMonthCalendar({
     return map;
   }, [bookings, cells, userFilter]);
 
+  const leavesByDay = useMemo(() => {
+    const map = new Map<string, CalendarLeaveItem[]>();
+    if (!leaves.length) return map;
+    for (const cell of cells) {
+      if (!cell.inMonth) continue;
+      const matches = leaves.filter((leave) => {
+        if (leave.status === "REJECTED" || leave.status === "CANCELLED") return false;
+        const startKey = leave.startDate.slice(0, 10);
+        const endKey = leave.endDate.slice(0, 10);
+        return startKey <= cell.date && cell.date <= endKey;
+      });
+      if (matches.length > 0) {
+        matches.sort((a, b) => {
+          if (a.status === "APPROVED" && b.status !== "APPROVED") return -1;
+          if (b.status === "APPROVED" && a.status !== "APPROVED") return 1;
+          return 0;
+        });
+        map.set(cell.date, matches);
+      }
+    }
+    return map;
+  }, [cells, leaves]);
+
   const [popupDate, setPopupDate] = useState<string | null>(null);
   const popupRows = popupDate ? (byDay.get(popupDate) ?? []) : [];
+  const popupLeaves = popupDate ? (leavesByDay.get(popupDate) ?? []) : [];
   const popupPublicLabel = popupDate ? holidayLabelForDate(popupDate) : null;
   const popupManaged = popupDate ? managedHolidaysOnDate(managedHolidays, popupDate) : [];
   const popupIsOffDay = popupDate
@@ -187,6 +293,10 @@ export function BookingMonthCalendar({
         <div className="grid grid-cols-7 bg-white dark:bg-slate-900/40">
           {cells.map((cell) => {
             const rows = cell.inMonth ? (byDay.get(cell.date) ?? []) : [];
+            const dayLeaves = cell.inMonth ? (leavesByDay.get(cell.date) ?? []) : [];
+            const hasApprovedLeave = dayLeaves.some((leave) => leave.status === "APPROVED");
+            const hasPendingLeave = dayLeaves.some((leave) => leave.status !== "APPROVED");
+            const hasLeave = dayLeaves.length > 0;
             const publicHolidays = cell.inMonth ? getSriLankaHolidays(cell.date) : [];
             const publicLabel =
               publicHolidays.length > 0 ? publicHolidays.map((h) => h.name).join(" · ") : null;
@@ -213,7 +323,7 @@ export function BookingMonthCalendar({
             const canOpenDaySheet = personal
               ? cell.inMonth
               : cell.inMonth && (bookable || hasBookings);
-            const crowded = isHoliday || inactive || isOffDay;
+            const crowded = isHoliday || inactive || isOffDay || hasLeave;
             const previewCap = compact
               ? crowded
                 ? COMPACT_PREVIEW_LIMIT_WITH_HOLIDAY
@@ -226,6 +336,7 @@ export function BookingMonthCalendar({
             const titleBits = [
               publicLabel,
               campusLabel,
+              ...dayLeaves.map((leave) => calendarLeaveChipText(leave)),
               isOffDay ? "Regular off day" : null,
               !personal && inactive
                 ? hasBookings
@@ -264,8 +375,20 @@ export function BookingMonthCalendar({
                   cell.inMonth &&
                     !isHoliday &&
                     !isOffDay &&
+                    !hasLeave &&
                     (personal || bookable) &&
                     "cursor-pointer hover:bg-slate-50/90 focus-visible:bg-slate-50 dark:hover:bg-slate-800/50 dark:focus-visible:bg-slate-800/50",
+                  // Approved leave (emerald) — personal calendar
+                  cell.inMonth &&
+                    !isHoliday &&
+                    hasApprovedLeave &&
+                    "cursor-pointer border-l-[3px] border-l-emerald-500 bg-emerald-50/90 hover:bg-emerald-100/80 focus-visible:bg-emerald-50 dark:border-l-emerald-400 dark:bg-emerald-950/45 dark:hover:bg-emerald-950/65 dark:focus-visible:bg-emerald-950/65",
+                  // Pending leave (sky) — personal calendar when no approved leave on day
+                  cell.inMonth &&
+                    !isHoliday &&
+                    !hasApprovedLeave &&
+                    hasPendingLeave &&
+                    "cursor-pointer border-l-[3px] border-l-sky-500 bg-sky-50/85 hover:bg-sky-100/75 focus-visible:bg-sky-50 dark:border-l-sky-400 dark:bg-sky-950/40 dark:hover:bg-sky-950/60 dark:focus-visible:bg-sky-950/60",
                   // Company holiday (purple)
                   cell.inMonth &&
                     isCampusHoliday &&
@@ -277,10 +400,11 @@ export function BookingMonthCalendar({
                     !isCampusHoliday &&
                     (personal || bookable || hasBookings) &&
                     "cursor-pointer border-l-[3px] border-l-amber-500 bg-amber-100 hover:bg-amber-200/80 focus-visible:bg-amber-100 dark:border-l-amber-400 dark:bg-amber-950/55 dark:hover:bg-amber-950/70 dark:focus-visible:bg-amber-950/70",
-                  // Regular off day (gray) — personal only; holidays win visually
+                  // Regular off day (gray) — personal only; holidays & leaves win visually
                   cell.inMonth &&
                     isOffDay &&
                     !isHoliday &&
+                    !hasLeave &&
                     "cursor-pointer border-l-[3px] border-l-slate-400 bg-slate-200/80 hover:bg-slate-200 focus-visible:bg-slate-200 dark:border-l-slate-500 dark:bg-slate-800/70 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800",
                   // Bookings-page lead-time inactive (non-personal)
                   inactive &&
@@ -370,7 +494,30 @@ export function BookingMonthCalendar({
                         {campusLabel}
                       </span>
                     )}
-                    {isOffDay && !publicLabel && !campusLabel && (
+                    {dayLeaves.slice(0, compact ? 1 : 2).map((leave) => {
+                      const approved = leave.status === "APPROVED";
+                      const label = calendarLeaveChipText(leave);
+                      return (
+                        <span
+                          key={leave.id}
+                          className={cn(
+                            "block truncate rounded-md border px-1 py-0.5 font-sans text-[9px] leading-tight font-semibold sm:text-[10px]",
+                            approved
+                              ? "border-emerald-400/80 bg-emerald-200/85 text-emerald-950 dark:border-emerald-600/80 dark:bg-emerald-500/25 dark:text-emerald-50"
+                              : "border-dashed border-sky-400 bg-sky-100 text-sky-950 dark:border-sky-500/80 dark:bg-sky-500/20 dark:text-sky-100",
+                          )}
+                          title={`${label} — ${calendarLeaveStatusLabel(leave.status)}`}
+                        >
+                          {label}
+                        </span>
+                      );
+                    })}
+                    {dayLeaves.length > (compact ? 1 : 2) && (
+                      <span className="px-1 font-sans text-[9px] font-medium text-emerald-700 sm:text-[10px] dark:text-emerald-300">
+                        +{dayLeaves.length - (compact ? 1 : 2)} leave
+                      </span>
+                    )}
+                    {isOffDay && !publicLabel && !campusLabel && !hasLeave && (
                       <span className="block truncate rounded-md border border-slate-300/80 bg-slate-300/70 px-1 py-0.5 font-sans text-[9px] leading-tight font-medium text-slate-600 sm:text-[10px] dark:border-slate-600 dark:bg-slate-700/70 dark:text-slate-300">
                         Off day
                       </span>
@@ -455,7 +602,7 @@ export function BookingMonthCalendar({
               </DialogTitle>
               <DialogDescription className="font-sans text-xs text-slate-500 sm:text-sm dark:text-slate-400">
                 {personal
-                  ? "Your bookings, holidays, and off days for this date."
+                  ? "Your leaves, bookings, holidays, and off days for this date."
                   : popupBookable
                     ? "Confirmed bookings only. Open Day view to book a free slot."
                     : "Confirmed bookings only. This day is not available for new bookings."}
@@ -513,6 +660,72 @@ export function BookingMonthCalendar({
                 </p>
               </div>
             )}
+            {popupLeaves.length > 0 && (
+              <div className="mt-3 space-y-2" role="status">
+                {popupLeaves.map((leave) => {
+                  const approved = leave.status === "APPROVED";
+                  return (
+                    <div
+                      key={leave.id}
+                      className={cn(
+                        "rounded-xl border px-3 py-2",
+                        approved
+                          ? "border-emerald-400/80 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/40"
+                          : "border-dashed border-sky-400 bg-sky-50 dark:border-sky-700 dark:bg-sky-950/35",
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 font-sans text-[10px] font-bold tracking-wide uppercase",
+                            approved
+                              ? "text-emerald-800 dark:text-emerald-200"
+                              : "text-sky-800 dark:text-sky-200",
+                          )}
+                        >
+                          <CalendarCheck2 className="size-3.5 shrink-0" />
+                          Leave application
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 font-sans text-[10px] font-semibold",
+                            approved
+                              ? "bg-emerald-200/80 text-emerald-900 dark:bg-emerald-800/70 dark:text-emerald-100"
+                              : "bg-sky-200/80 text-sky-900 dark:bg-sky-800/70 dark:text-sky-100",
+                          )}
+                        >
+                          {calendarLeaveStatusLabel(leave.status)}
+                        </span>
+                      </div>
+                      <p
+                        className={cn(
+                          "mt-1 font-sans text-sm font-semibold",
+                          approved
+                            ? "text-emerald-950 dark:text-emerald-50"
+                            : "text-sky-950 dark:text-sky-50",
+                        )}
+                      >
+                        {calendarLeaveTypeLabel(leave.type)} · {calendarLeaveScopeLabel(leave)}
+                      </p>
+                      {leave.reason && (
+                        <p className="mt-0.5 line-clamp-2 font-sans text-xs text-slate-600 dark:text-slate-300">
+                          {leave.reason}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                {personal && (
+                  <Link
+                    href="/leaves"
+                    onClick={() => setPopupDate(null)}
+                    className="inline-flex font-sans text-xs font-medium text-steel hover:underline dark:text-primary"
+                  >
+                    Manage in My Leaves →
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="custom-scrollbar max-h-[min(22rem,50dvh)] space-y-2 overflow-y-auto px-4 py-4 sm:px-6">
@@ -524,7 +737,9 @@ export function BookingMonthCalendar({
                 </p>
                 <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
                   {personal
-                    ? "Nothing scheduled for you on this day."
+                    ? popupLeaves.length > 0
+                      ? "You have leave recorded on this date and no room/facility bookings."
+                      : "Nothing scheduled for you on this day."
                     : popupBookable
                       ? "This day is clear — open Day view to reserve a slot."
                       : "No confirmed bookings on this day."}

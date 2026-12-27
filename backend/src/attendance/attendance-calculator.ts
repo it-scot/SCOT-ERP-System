@@ -1,4 +1,10 @@
-import { AttendanceStatus } from '@prisma/client';
+import {
+  AttendanceStatus,
+  HalfDayPeriod,
+  LeaveStatus,
+  LeaveType,
+  ShortLeaveDuration,
+} from '@prisma/client';
 import { RawBiometricPunch } from './biometric-db.service';
 
 export type PunchDirection = 'IN' | 'OUT';
@@ -7,6 +13,28 @@ export type OtConfirmationStatus =
   'NONE' | 'STILL_WORKING' | 'TENTATIVE_OUT' | 'CONFIRMED_OUT';
 
 export const DEFAULT_OT_CONFIRMATION_MINUTES = 20;
+
+export type LeaveAttendanceDiscrepancy =
+  | 'PRESENT_DURING_APPROVED_LEAVE'
+  | 'PRESENT_DURING_PENDING_LEAVE'
+  | 'ON_TIME_ADJUSTED_SCHEDULE'
+  | 'LATE_AFTER_APPROVED_LEAVE'
+  | 'LATE_AFTER_PENDING_LEAVE';
+
+export type DailyLeaveInfo = {
+  id: string;
+  type: LeaveType;
+  status: LeaveStatus;
+  isApproved: boolean;
+  isFullDay: boolean;
+  isHalfDay: boolean;
+  halfDayPeriod: HalfDayPeriod | null;
+  shortLeaveDuration: ShortLeaveDuration | null;
+  startTime: string | null;
+  endTime: string | null;
+  durationMinutes: number | null;
+  durationLabel: string;
+};
 
 export type AttendancePunchDto = {
   id: string;
@@ -38,6 +66,12 @@ export type ComputedAttendanceRecord = {
   status: AttendanceStatus;
   isOffDayPunch: boolean;
   isLeavePunch: boolean;
+  leaveInfo: DailyLeaveInfo | null;
+  scheduledStartTime: string | null;
+  scheduledEndTime: string | null;
+  adjustedStartTime: string | null;
+  adjustedEndTime: string | null;
+  leaveDiscrepancy: LeaveAttendanceDiscrepancy | null;
   punches: AttendancePunchDto[];
   sessions: AttendanceSessionDto[];
   intermediateCount: number;
@@ -91,6 +125,140 @@ function parseHm(value: string): number {
   const [h, m] = value.split(':').map(Number);
   if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
   return h * 60 + m;
+}
+
+/** Format minutes from midnight into `"HH:mm"`. */
+export function formatHm(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function shortLeaveMinutes(duration: ShortLeaveDuration | null): number | null {
+  if (duration === ShortLeaveDuration.MIN_30) return 30;
+  if (duration === ShortLeaveDuration.HOUR_1) return 60;
+  if (duration === ShortLeaveDuration.HOUR_1_5) return 90;
+  return null;
+}
+
+function parseOptionalHm(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!/^\d{1,2}:\d{2}$/.test(trimmed)) return null;
+  const [h, m] = trimmed.split(':').map(Number);
+  if (
+    !Number.isFinite(h) ||
+    !Number.isFinite(m) ||
+    h < 0 ||
+    h > 23 ||
+    m < 0 ||
+    m > 59
+  ) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
+/**
+ * Resolve the effective time window and adjusted shift start/end times for a
+ * time-based leave (short leave or half-day leave) against a scheduled shift.
+ */
+export function resolveTimeBasedLeaveAdjustment(
+  dayLeave: DailyLeaveInfo,
+  shiftStartMins: number,
+  shiftEndMins: number,
+): {
+  effectiveStartMins: number;
+  effectiveEndMins: number;
+  adjustedStartTime: string | null;
+  adjustedEndTime: string | null;
+  resolvedStartTime: string | null;
+  resolvedEndTime: string | null;
+  resolvedDurationMinutes: number | null;
+} {
+  const shiftLength = Math.max(60, shiftEndMins - shiftStartMins);
+  const halfShiftMins = Math.round(shiftLength / 2);
+
+  let leaveStartMins = parseOptionalHm(dayLeave.startTime);
+  let leaveEndMins = parseOptionalHm(dayLeave.endTime);
+
+  const fallbackDuration =
+    dayLeave.durationMinutes ??
+    shortLeaveMinutes(dayLeave.shortLeaveDuration) ??
+    (dayLeave.isHalfDay ? halfShiftMins : null);
+
+  if (leaveStartMins !== null && leaveEndMins === null && fallbackDuration) {
+    leaveEndMins = Math.min(shiftEndMins, leaveStartMins + fallbackDuration);
+  } else if (
+    leaveStartMins === null &&
+    leaveEndMins !== null &&
+    fallbackDuration
+  ) {
+    leaveStartMins = Math.max(shiftStartMins, leaveEndMins - fallbackDuration);
+  } else if (leaveStartMins === null && leaveEndMins === null) {
+    if (dayLeave.isHalfDay) {
+      if (dayLeave.halfDayPeriod === HalfDayPeriod.AFTERNOON) {
+        leaveStartMins = shiftEndMins - halfShiftMins;
+        leaveEndMins = shiftEndMins;
+      } else {
+        leaveStartMins = shiftStartMins;
+        leaveEndMins = shiftStartMins + halfShiftMins;
+      }
+    } else if (fallbackDuration && fallbackDuration < shiftLength) {
+      leaveStartMins = shiftStartMins;
+      leaveEndMins = Math.min(shiftEndMins, shiftStartMins + fallbackDuration);
+    }
+  }
+
+  let effectiveStartMins = shiftStartMins;
+  let effectiveEndMins = shiftEndMins;
+  let adjustedStartTime: string | null = null;
+  let adjustedEndTime: string | null = null;
+
+  if (
+    leaveStartMins !== null &&
+    leaveEndMins !== null &&
+    leaveEndMins > leaveStartMins
+  ) {
+    // Leave covers start of shift -> push expected reporting time forward to leave end
+    if (
+      leaveStartMins <= shiftStartMins + 5 &&
+      leaveEndMins > shiftStartMins &&
+      leaveEndMins < shiftEndMins
+    ) {
+      effectiveStartMins = leaveEndMins;
+      adjustedStartTime = formatHm(leaveEndMins);
+    }
+    // Leave covers end of shift -> pull expected departure time earlier to leave start
+    else if (
+      leaveEndMins >= shiftEndMins - 5 &&
+      leaveStartMins < shiftEndMins &&
+      leaveStartMins > shiftStartMins
+    ) {
+      effectiveEndMins = leaveStartMins;
+      adjustedEndTime = formatHm(leaveStartMins);
+    }
+  }
+
+  const resolvedDurationMinutes =
+    leaveStartMins !== null &&
+    leaveEndMins !== null &&
+    leaveEndMins > leaveStartMins
+      ? leaveEndMins - leaveStartMins
+      : fallbackDuration;
+
+  return {
+    effectiveStartMins,
+    effectiveEndMins,
+    adjustedStartTime,
+    adjustedEndTime,
+    resolvedStartTime:
+      leaveStartMins !== null ? formatHm(leaveStartMins) : dayLeave.startTime,
+    resolvedEndTime:
+      leaveEndMins !== null ? formatHm(leaveEndMins) : dayLeave.endTime,
+    resolvedDurationMinutes,
+  };
 }
 
 const IPV4_PATTERN = /\b\d{1,3}(?:\.\d{1,3}){3}\b/;
@@ -327,7 +495,7 @@ export function evaluatePostShiftOt(input: {
 /**
  * Compute a single employee's daily attendance record for a given `dateKey`
  * (`YYYY-MM-DD` in Asia/Colombo) from raw biometric punches, shift schedule,
- * approved leave, and campus holiday flags.
+ * approved/pending leave (full-day or time-based), and campus holiday flags.
  */
 export function computeDailyAttendance(input: {
   userId: string;
@@ -335,6 +503,7 @@ export function computeDailyAttendance(input: {
   rawPunches: RawBiometricPunch[];
   schedules: ScheduleEntry[];
   isOnApprovedLeave: boolean;
+  dayLeave?: DailyLeaveInfo | null;
   isHoliday: boolean;
   isOffDayWorkApproved?: boolean;
   otConfirmationMinutes?: number;
@@ -359,6 +528,36 @@ export function computeDailyAttendance(input: {
     isWorking: dow >= 1 && dow <= 5,
   };
 
+  const shiftStartMins = parseHm(schedule.startTime);
+  const shiftEndMins = parseHm(schedule.endTime);
+  const scheduledStartTime = schedule.isWorking ? schedule.startTime : null;
+  const scheduledEndTime = schedule.isWorking ? schedule.endTime : null;
+
+  const dayLeave = input.dayLeave ?? null;
+  const hasFullDayLeave = dayLeave
+    ? dayLeave.isFullDay
+    : Boolean(input.isOnApprovedLeave);
+  const hasApprovedFullDayLeave = dayLeave
+    ? dayLeave.isFullDay && dayLeave.isApproved
+    : Boolean(input.isOnApprovedLeave);
+  const hasTimeBasedLeave = Boolean(dayLeave && !dayLeave.isFullDay);
+
+  const timeLeaveAdjustment =
+    hasTimeBasedLeave && dayLeave && schedule.isWorking
+      ? resolveTimeBasedLeaveAdjustment(dayLeave, shiftStartMins, shiftEndMins)
+      : null;
+
+  const enrichedLeaveInfo: DailyLeaveInfo | null = dayLeave
+    ? {
+        ...dayLeave,
+        startTime: timeLeaveAdjustment?.resolvedStartTime ?? dayLeave.startTime,
+        endTime: timeLeaveAdjustment?.resolvedEndTime ?? dayLeave.endTime,
+        durationMinutes:
+          timeLeaveAdjustment?.resolvedDurationMinutes ??
+          dayLeave.durationMinutes,
+      }
+    : null;
+
   const punches = normalizeDayPunches(input.rawPunches);
 
   // No punches on this day
@@ -370,15 +569,21 @@ export function computeDailyAttendance(input: {
         dateUtc,
         AttendanceStatus.HOLIDAY,
         otConfirmationMinutes,
+        { scheduledStartTime, scheduledEndTime },
       );
     }
-    if (input.isOnApprovedLeave) {
+    if (hasApprovedFullDayLeave) {
       return emptyRecord(
         input.userId,
         input.dateKey,
         dateUtc,
         AttendanceStatus.ON_LEAVE,
         otConfirmationMinutes,
+        {
+          leaveInfo: enrichedLeaveInfo,
+          scheduledStartTime,
+          scheduledEndTime,
+        },
       );
     }
     if (schedule.isWorking && input.dateKey < todayKey) {
@@ -388,6 +593,13 @@ export function computeDailyAttendance(input: {
         dateUtc,
         AttendanceStatus.ABSENT,
         otConfirmationMinutes,
+        {
+          leaveInfo: enrichedLeaveInfo,
+          scheduledStartTime,
+          scheduledEndTime,
+          adjustedStartTime: timeLeaveAdjustment?.adjustedStartTime ?? null,
+          adjustedEndTime: timeLeaveAdjustment?.adjustedEndTime ?? null,
+        },
       );
     }
     return null;
@@ -406,8 +618,6 @@ export function computeDailyAttendance(input: {
     isCurrentlyIn: baseCurrentlyIn,
   } = buildSessions(punches, isToday, now);
 
-  const shiftStartMins = parseHm(schedule.startTime);
-  const shiftEndMins = parseHm(schedule.endTime);
   const checkInMins = toColomboMinutes(checkIn);
   const checkOutMins = checkOut ? toColomboMinutes(checkOut) : null;
 
@@ -415,13 +625,25 @@ export function computeDailyAttendance(input: {
   const isOffDayPunch =
     (!schedule.isWorking || input.isHoliday) && !offDayWorkApproved;
   const intermediateMinutes = intermediateMinutesFromPunches(punches);
+
+  const effectiveShiftStartMins =
+    !isOffDayPunch && timeLeaveAdjustment
+      ? timeLeaveAdjustment.effectiveStartMins
+      : shiftStartMins;
+  const effectiveShiftEndMins =
+    !isOffDayPunch && timeLeaveAdjustment
+      ? timeLeaveAdjustment.effectiveEndMins
+      : shiftEndMins;
+
   const lateMinutes =
-    !isOffDayPunch && checkInMins > shiftStartMins
-      ? checkInMins - shiftStartMins
+    !isOffDayPunch && checkInMins > effectiveShiftStartMins
+      ? checkInMins - effectiveShiftStartMins
       : 0;
   const earlyLeaveMinutes =
-    !isOffDayPunch && checkOutMins !== null && checkOutMins < shiftEndMins
-      ? shiftEndMins - checkOutMins
+    !isOffDayPunch &&
+    checkOutMins !== null &&
+    checkOutMins < effectiveShiftEndMins
+      ? effectiveShiftEndMins - checkOutMins
       : 0;
 
   const otEval = evaluatePostShiftOt({
@@ -453,6 +675,22 @@ export function computeDailyAttendance(input: {
   const status: AttendanceStatus =
     lateMinutes > 0 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
 
+  const isLeavePunch = hasFullDayLeave;
+  let leaveDiscrepancy: LeaveAttendanceDiscrepancy | null = null;
+  if (hasFullDayLeave) {
+    leaveDiscrepancy = hasApprovedFullDayLeave
+      ? 'PRESENT_DURING_APPROVED_LEAVE'
+      : 'PRESENT_DURING_PENDING_LEAVE';
+  } else if (hasTimeBasedLeave && !isOffDayPunch && dayLeave) {
+    if (lateMinutes > 0) {
+      leaveDiscrepancy = dayLeave.isApproved
+        ? 'LATE_AFTER_APPROVED_LEAVE'
+        : 'LATE_AFTER_PENDING_LEAVE';
+    } else {
+      leaveDiscrepancy = 'ON_TIME_ADJUSTED_SCHEDULE';
+    }
+  }
+
   const intermediateCount = Math.max(0, punches.length - (checkOut ? 2 : 1));
 
   return {
@@ -468,7 +706,13 @@ export function computeDailyAttendance(input: {
     isDoubleOt: input.isHoliday && otHours > 0,
     status,
     isOffDayPunch,
-    isLeavePunch: Boolean(input.isOnApprovedLeave),
+    isLeavePunch,
+    leaveInfo: enrichedLeaveInfo,
+    scheduledStartTime,
+    scheduledEndTime,
+    adjustedStartTime: timeLeaveAdjustment?.adjustedStartTime ?? null,
+    adjustedEndTime: timeLeaveAdjustment?.adjustedEndTime ?? null,
+    leaveDiscrepancy,
     punches,
     sessions,
     intermediateCount,
@@ -511,6 +755,13 @@ function emptyRecord(
   date: Date,
   status: AttendanceStatus,
   otConfirmationMinutes = DEFAULT_OT_CONFIRMATION_MINUTES,
+  extra?: {
+    leaveInfo?: DailyLeaveInfo | null;
+    scheduledStartTime?: string | null;
+    scheduledEndTime?: string | null;
+    adjustedStartTime?: string | null;
+    adjustedEndTime?: string | null;
+  },
 ): ComputedAttendanceRecord {
   return {
     id: `bio-${userId}-${dateKey}`,
@@ -526,6 +777,12 @@ function emptyRecord(
     status,
     isOffDayPunch: false,
     isLeavePunch: false,
+    leaveInfo: extra?.leaveInfo ?? null,
+    scheduledStartTime: extra?.scheduledStartTime ?? null,
+    scheduledEndTime: extra?.scheduledEndTime ?? null,
+    adjustedStartTime: extra?.adjustedStartTime ?? null,
+    adjustedEndTime: extra?.adjustedEndTime ?? null,
+    leaveDiscrepancy: null,
     punches: [],
     sessions: [],
     intermediateCount: 0,

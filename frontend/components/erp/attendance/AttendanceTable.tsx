@@ -1,7 +1,16 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { CalendarX2, ChevronDown, ChevronRight, Clock, Columns3, LogIn, LogOut } from "lucide-react";
+import {
+  CalendarX2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Columns3,
+  GitBranch,
+  LogIn,
+  LogOut,
+} from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/components/erp/StatusPill";
@@ -20,11 +29,15 @@ import {
   formatClock,
   formatDurationMinutes,
   formatHours,
+  formatLeaveApprovalLabel,
+  formatLeaveDiscrepancyTag,
+  formatLeaveTypeLabel,
   formatMinutes,
   type AttendanceConcern,
   type AttendanceConcernKind,
   type AttendanceRecord,
   type AttendanceRegisterRecord,
+  type LeaveAttendanceDiscrepancy,
 } from "@/lib/attendance";
 import type { Role } from "@/lib/users";
 import { formatStaffCardName } from "@/lib/users";
@@ -313,6 +326,23 @@ export function AttendanceTable({
                 const intermediateMins = row.intermediateMinutes ?? row.breakMinutes ?? 0;
                 const needsLateReason = row.needsLateReason ?? row.lateMinutes > 0;
                 const isHighlighted = highlightedRowId === row.id;
+                const discrepancy = row.leaveDiscrepancy ?? null;
+                const isPresentDuringLeave =
+                  discrepancy === "PRESENT_DURING_APPROVED_LEAVE" ||
+                  discrepancy === "PRESENT_DURING_PENDING_LEAVE" ||
+                  Boolean(row.isLeavePunch);
+                const isLateAfterLeave =
+                  discrepancy === "LATE_AFTER_APPROVED_LEAVE" ||
+                  discrepancy === "LATE_AFTER_PENDING_LEAVE";
+                const isAdjustedOnTime = discrepancy === "ON_TIME_ADJUSTED_SCHEDULE";
+                const leaveInfo = row.leaveInfo ?? null;
+                const hasActionableAsk =
+                  canAskReason &&
+                  ((row.needsOffDayReason && !offDayConcern) ||
+                    (row.needsIntermediateReason && !intermediateConcern) ||
+                    (needsLateReason && !lateConcern) ||
+                    (isPresentDuringLeave && !leavePunchConcern) ||
+                    (row.status === "ABSENT" && !absentConcern));
 
                 return (
                   <Fragment key={row.id}>
@@ -324,12 +354,23 @@ export function AttendanceTable({
                         "border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50/80 dark:border-border/60 dark:hover:bg-muted/30",
                         row.isOffDayPunch &&
                           "bg-amber-50/90 hover:bg-amber-50 dark:bg-amber-950/35 dark:hover:bg-amber-950/45 border-l-4 border-l-[#f4b700]",
-                        row.isLeavePunch &&
+                        isPresentDuringLeave &&
                           !row.isOffDayPunch &&
-                          "bg-violet-50/85 hover:bg-violet-50 dark:bg-violet-950/35 dark:hover:bg-violet-950/45 border-l-4 border-l-violet-500",
+                          "bg-fuchsia-50/90 hover:bg-fuchsia-50 dark:bg-fuchsia-950/35 dark:hover:bg-fuchsia-950/45 border-l-4 border-l-fuchsia-600",
+                        isLateAfterLeave &&
+                          !row.isOffDayPunch &&
+                          !isPresentDuringLeave &&
+                          "bg-orange-50/90 hover:bg-orange-50 dark:bg-orange-950/35 dark:hover:bg-orange-950/45 border-l-4 border-l-orange-500",
+                        isAdjustedOnTime &&
+                          !row.isOffDayPunch &&
+                          !isPresentDuringLeave &&
+                          !isLateAfterLeave &&
+                          "bg-teal-50/75 hover:bg-teal-50 dark:bg-teal-950/30 dark:hover:bg-teal-950/40 border-l-4 border-l-teal-500",
                         (row.needsIntermediateReason || row.status === "ABSENT") &&
                           !row.isOffDayPunch &&
-                          !row.isLeavePunch &&
+                          !isPresentDuringLeave &&
+                          !isLateAfterLeave &&
+                          !isAdjustedOnTime &&
                           "bg-rose-50/80 hover:bg-rose-50 dark:bg-rose-950/30 dark:hover:bg-rose-950/40 border-l-4 border-l-rose-400",
                         isHighlighted &&
                           "bg-amber-50/95 ring-2 ring-inset ring-[#f4b700] dark:bg-amber-950/50",
@@ -337,7 +378,12 @@ export function AttendanceTable({
                     >
                       {showStaff && (
                         <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900 dark:text-slate-100">
-                          {staffName(row)}
+                          <div>{staffName(row)}</div>
+                          {row.reportingManagerName && (isPresentDuringLeave || isLateAfterLeave) && (
+                            <p className="mt-0.5 font-sans text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                              Mgr/HOD: {row.reportingManagerName}
+                            </p>
+                          )}
                         </td>
                       )}
                       {showStaff && (
@@ -346,16 +392,47 @@ export function AttendanceTable({
                       {showStaff && detailView && (
                         <td className="px-4 py-3">{staffDepartment(row)}</td>
                       )}
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div>{formatAttendanceDate(row.date)}</div>
+                      <td className="px-4 py-3">
+                        <div className="whitespace-nowrap">{formatAttendanceDate(row.date)}</div>
                         {row.isOffDayPunch && (
                           <p className="font-sans text-[11px] font-medium text-amber-700 dark:text-amber-300">
                             Punch on non-working day
                           </p>
                         )}
-                        {row.isLeavePunch && (
-                          <p className="font-sans text-[11px] font-medium text-violet-700 dark:text-violet-300">
-                            Punched on approved leave
+                        {leaveInfo && leaveInfo.isFullDay && (
+                          <div className="mt-1 space-y-0.5 text-[11px] leading-snug">
+                            <p
+                              className={cn(
+                                "font-sans font-semibold",
+                                isPresentDuringLeave
+                                  ? "text-fuchsia-800 dark:text-fuchsia-300"
+                                  : "text-sky-700 dark:text-sky-300",
+                              )}
+                            >
+                              {formatLeaveTypeLabel(leaveInfo.type)} (Full Day) ·{" "}
+                              {formatLeaveApprovalLabel(leaveInfo)}
+                            </p>
+                          </div>
+                        )}
+                        {leaveInfo && !leaveInfo.isFullDay && (
+                          <div className="mt-1 space-y-0.5 rounded-lg border border-slate-200/80 bg-white/70 px-2 py-1 text-[11px] leading-snug dark:border-slate-700/70 dark:bg-slate-900/50">
+                            <p className="font-sans font-semibold text-slate-800 dark:text-slate-200">
+                              {formatLeaveTypeLabel(leaveInfo.type)} · {leaveInfo.durationLabel}
+                              {leaveInfo.startTime && leaveInfo.endTime
+                                ? ` (${leaveInfo.startTime}–${leaveInfo.endTime})`
+                                : ""}
+                            </p>
+                            <p className="font-sans text-[10px] text-slate-600 dark:text-slate-400">
+                              {formatLeaveApprovalLabel(leaveInfo)}
+                              {row.scheduledStartTime ? ` · Shift ${row.scheduledStartTime}` : ""}
+                              {row.adjustedStartTime ? ` → Expected ${row.adjustedStartTime}` : ""}
+                              {row.adjustedEndTime ? ` · Expected out ${row.adjustedEndTime}` : ""}
+                            </p>
+                          </div>
+                        )}
+                        {!leaveInfo && row.isLeavePunch && (
+                          <p className="font-sans text-[11px] font-medium text-fuchsia-700 dark:text-fuchsia-300">
+                            Present during approved leave
                           </p>
                         )}
                         {row.status === "ABSENT" && (
@@ -369,7 +446,25 @@ export function AttendanceTable({
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-3 tabular-nums">{formatClock(row.checkIn)}</td>
+                      <td className="px-4 py-3 tabular-nums whitespace-nowrap">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">
+                          {formatClock(row.checkIn)}
+                        </div>
+                        {row.adjustedStartTime && row.checkIn && (
+                          <p
+                            className={cn(
+                              "mt-0.5 font-sans text-[10px] font-medium",
+                              row.lateMinutes > 0
+                                ? "text-orange-700 dark:text-orange-300"
+                                : "text-teal-700 dark:text-teal-300",
+                            )}
+                          >
+                            {row.lateMinutes > 0
+                              ? `+${formatMinutes(row.lateMinutes)} after ${row.adjustedStartTime}`
+                              : `On time (≤ ${row.adjustedStartTime})`}
+                          </p>
+                        )}
+                      </td>
                       <td className="px-4 py-3 tabular-nums">
                         <div>{formatClock(row.checkOut)}</div>
                         {row.otStatus === "CONFIRMED_OUT" && (
@@ -437,11 +532,23 @@ export function AttendanceTable({
                           )}
                         </td>
                       )}
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <StatusPill status={ATTENDANCE_STATUS_LABELS[row.status]} />
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusPill status={ATTENDANCE_STATUS_LABELS[row.status]} />
+                          {discrepancy && (
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-full border px-2 py-0.5 font-sans text-[10px] font-semibold leading-tight whitespace-nowrap",
+                                discrepancyBadgeClass(discrepancy),
+                              )}
+                            >
+                              {formatLeaveDiscrepancyTag(discrepancy)}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 align-middle">
-                        <div className="flex min-w-[11rem] flex-col items-start gap-1.5">
+                        <div className="flex min-w-[11.5rem] flex-col items-start gap-1.5">
                           {canAskReason && row.needsOffDayReason && !offDayConcern ? (
                             <button
                               type="button"
@@ -460,22 +567,27 @@ export function AttendanceTable({
                               Ask intermediate reason
                             </button>
                           ) : null}
+                          {canAskReason && isPresentDuringLeave && !leavePunchConcern ? (
+                            <button
+                              type="button"
+                              onClick={() => openAsk(row, "LEAVE_PUNCH")}
+                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-fuchsia-300 bg-fuchsia-50 px-2.5 font-sans text-xs font-semibold text-fuchsia-800 transition-colors hover:bg-fuchsia-100 dark:border-fuchsia-800 dark:bg-fuchsia-950/50 dark:text-fuchsia-200 dark:hover:bg-fuchsia-950/80"
+                            >
+                              Request explanation
+                            </button>
+                          ) : null}
                           {canAskReason && needsLateReason && !lateConcern ? (
                             <button
                               type="button"
                               onClick={() => openAsk(row, "LATE_ARRIVAL")}
-                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-2.5 font-sans text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80"
+                              className={cn(
+                                "inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border px-2.5 font-sans text-xs font-medium transition-colors",
+                                isLateAfterLeave
+                                  ? "border-orange-300 bg-orange-50 font-semibold text-orange-800 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-200 dark:hover:bg-orange-950/80"
+                                  : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80",
+                              )}
                             >
-                              Ask late reason
-                            </button>
-                          ) : null}
-                          {canAskReason && row.isLeavePunch && !leavePunchConcern ? (
-                            <button
-                              type="button"
-                              onClick={() => openAsk(row, "LEAVE_PUNCH")}
-                              className="inline-flex h-7 w-full cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-violet-200 bg-violet-50 px-2.5 font-sans text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200 dark:hover:bg-violet-950/80"
-                            >
-                              Ask leave punch reason
+                              {isLateAfterLeave ? "Request delay explanation" : "Ask late reason"}
                             </button>
                           ) : null}
                           {canAskReason && row.status === "ABSENT" && !absentConcern ? (
@@ -510,15 +622,9 @@ export function AttendanceTable({
                                   : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
                               )}
                             >
-                              {pendingNote ? "Reason requested" : "View note"}
+                              {pendingNote ? "Explanation requested" : "View note"}
                             </button>
-                          ) : !(
-                              (canAskReason &&
-                                ((row.needsOffDayReason && !offDayConcern) ||
-                                  (row.needsIntermediateReason && !intermediateConcern) ||
-                                  (needsLateReason && !lateConcern))) ||
-                              (canSubmitNote && pendingNote)
-                            ) ? (
+                          ) : !(hasActionableAsk || (canSubmitNote && pendingNote)) ? (
                             <span className="text-slate-400 dark:text-slate-500">—</span>
                           ) : null}
                         </div>
@@ -596,9 +702,29 @@ export function AttendanceTable({
           </table>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/40 px-4 py-3 dark:border-border dark:bg-muted/20">
-          <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-            {sorted.length} rows · click a punch pill to view intermediate IN/OUT logs · gold rows are non-working day punches · rose rows have intermediate out over 20 minutes
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-slate-500 dark:text-slate-400">
+            <span>{sorted.length} rows</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-fuchsia-600" aria-hidden />
+              Present during leave
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-orange-500" aria-hidden />
+              Late after leave
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-teal-500" aria-hidden />
+              On time (adjusted)
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-[#f4b700]" aria-hidden />
+              Off-day punch
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-rose-400" aria-hidden />
+              Absent / mid-out &gt;20m
+            </span>
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -628,27 +754,33 @@ export function AttendanceTable({
           <DialogHeader>
             <DialogTitle>
               {dialog?.mode === "ask"
-                ? "Ask for a reason"
+                ? "Request attendance explanation"
                 : dialog?.mode === "submit"
-                  ? "Submit attendance note"
-                  : "Attendance notes"}
+                  ? "Submit attendance explanation"
+                  : "Attendance explanation thread"}
             </DialogTitle>
             <DialogDescription>
               {dialog?.mode === "ask"
-                ? "The staff member will see this request on the same attendance row and can submit one note."
+                ? "This request follows the employee’s reporting hierarchy: both the employee and their Manager/HOD will be notified."
                 : dialog?.mode === "submit"
-                  ? "This note is saved with the row and cannot be edited after submit."
-                  : "Notes stay with this attendance row and can be viewed at any time."}
+                  ? "Your response is shared with HR and your Manager/HOD and cannot be edited after submit."
+                  : "Explanation requests and responses stay recorded with this attendance row."}
             </DialogDescription>
           </DialogHeader>
           {dialog?.mode === "view" ? (
             <div className="max-h-[55dvh] space-y-5 overflow-y-auto pr-1">
               {dialog.concerns.map((concern) => (
                 <div key={concern.id} className="space-y-3">
-                  <div className="flex items-center justify-center">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-0.5 font-sans text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
                       {concernKindLabel(concern.kind)}
                     </span>
+                    {concern.reportingManagerName && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200">
+                        <GitBranch className="size-3" />
+                        Via {concern.reportingManagerName}
+                      </span>
+                    )}
                   </div>
 
                   {/* HR / Requester bubble (left) */}
@@ -699,11 +831,46 @@ export function AttendanceTable({
             </div>
           ) : (
             <div className="grid gap-3">
+              {dialog?.mode === "ask" ? (
+                <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 p-3 dark:border-blue-900/70 dark:bg-blue-950/30">
+                  <div className="flex items-center gap-1.5 font-sans text-xs font-semibold text-blue-900 dark:text-blue-200">
+                    <GitBranch className="size-3.5 shrink-0" />
+                    Reporting hierarchy route
+                  </div>
+                  <p className="mt-1 font-sans text-xs text-blue-800 dark:text-blue-300">
+                    Employee: <strong>{staffName(dialog.row)}</strong>
+                    {dialog.row.reportingManagerName ? (
+                      <>
+                        {" · "}Manager/HOD:{" "}
+                        <strong>{dialog.row.reportingManagerName}</strong>
+                      </>
+                    ) : (
+                      " · Routed via department Manager/HOD"
+                    )}
+                  </p>
+                  {dialog.row.leaveDiscrepancy && (
+                    <p className="mt-1 font-sans text-[11px] text-blue-700 dark:text-blue-300">
+                      Scenario:{" "}
+                      <strong>
+                        {formatLeaveDiscrepancyTag(dialog.row.leaveDiscrepancy)}
+                      </strong>
+                      {dialog.row.leaveInfo
+                        ? ` (${formatLeaveTypeLabel(dialog.row.leaveInfo.type)} · ${formatLeaveApprovalLabel(dialog.row.leaveInfo)})`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+              ) : null}
               {dialog?.mode === "submit" ? (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
                   <p className="font-sans text-xs font-semibold text-slate-700 dark:text-slate-200">
                     {concernKindLabel(dialog.concern.kind)}
                   </p>
+                  {dialog.concern.reportingManagerName ? (
+                    <p className="mt-0.5 font-sans text-[11px] text-blue-700 dark:text-blue-300">
+                      Reporting Manager/HOD notified: {dialog.concern.reportingManagerName}
+                    </p>
+                  ) : null}
                   {dialog.concern.hrNote ? (
                     <p className="mt-1 font-sans text-xs text-slate-600 dark:text-slate-300">
                       HR note: {dialog.concern.hrNote}
@@ -712,11 +879,16 @@ export function AttendanceTable({
                 </div>
               ) : null}
               <label className="grid gap-1 font-sans text-xs text-slate-500 dark:text-slate-400">
-                {dialog?.mode === "ask" ? "Optional HR note" : "Your note"}
+                {dialog?.mode === "ask" ? "HR explanation prompt (optional)" : "Your explanation"}
                 <textarea
                   value={noteText}
                   onChange={(event) => setNoteText(event.target.value)}
                   rows={4}
+                  placeholder={
+                    dialog?.mode === "ask"
+                      ? "e.g. Please clarify why attendance was recorded during approved leave or explain the arrival delay."
+                      : "Provide your explanation for HR and your Manager/HOD…"
+                  }
                   className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </label>
@@ -757,10 +929,25 @@ export function AttendanceTable({
   );
 }
 
+function discrepancyBadgeClass(discrepancy: LeaveAttendanceDiscrepancy) {
+  switch (discrepancy) {
+    case "PRESENT_DURING_APPROVED_LEAVE":
+      return "border-fuchsia-300 bg-fuchsia-100 text-fuchsia-900 dark:border-fuchsia-700 dark:bg-fuchsia-950/70 dark:text-fuchsia-200";
+    case "PRESENT_DURING_PENDING_LEAVE":
+      return "border-dashed border-fuchsia-300 bg-fuchsia-50 text-fuchsia-800 dark:border-fuchsia-700 dark:bg-fuchsia-950/50 dark:text-fuchsia-200";
+    case "ON_TIME_ADJUSTED_SCHEDULE":
+      return "border-teal-300 bg-teal-100 text-teal-900 dark:border-teal-700 dark:bg-teal-950/70 dark:text-teal-200";
+    case "LATE_AFTER_APPROVED_LEAVE":
+      return "border-orange-300 bg-orange-100 text-orange-900 dark:border-orange-700 dark:bg-orange-950/70 dark:text-orange-200";
+    case "LATE_AFTER_PENDING_LEAVE":
+      return "border-dashed border-orange-300 bg-orange-50 text-orange-800 dark:border-orange-700 dark:bg-orange-950/50 dark:text-orange-200";
+  }
+}
+
 function concernKindLabel(kind: AttendanceConcernKind) {
   if (kind === "OFF_DAY_PUNCH") return "Off-day punch";
-  if (kind === "LATE_ARRIVAL") return "Late arrival";
-  if (kind === "LEAVE_PUNCH") return "Punched on approved leave";
+  if (kind === "LATE_ARRIVAL") return "Late arrival / post-leave delay";
+  if (kind === "LEAVE_PUNCH") return "Present during applied/approved leave";
   if (kind === "ABSENT") return "Absent without leave";
   return "Intermediate out time";
 }

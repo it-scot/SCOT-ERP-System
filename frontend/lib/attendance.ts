@@ -7,6 +7,28 @@ export type AttendanceSource = "BIOMETRIC" | "ERP";
 export type PunchDirection = "IN" | "OUT";
 export type OtConfirmationStatus = "NONE" | "STILL_WORKING" | "TENTATIVE_OUT" | "CONFIRMED_OUT";
 
+export type LeaveAttendanceDiscrepancy =
+  | "PRESENT_DURING_APPROVED_LEAVE"
+  | "PRESENT_DURING_PENDING_LEAVE"
+  | "ON_TIME_ADJUSTED_SCHEDULE"
+  | "LATE_AFTER_APPROVED_LEAVE"
+  | "LATE_AFTER_PENDING_LEAVE";
+
+export type DailyLeaveInfo = {
+  id: string;
+  type: string;
+  status: string;
+  isApproved: boolean;
+  isFullDay: boolean;
+  isHalfDay: boolean;
+  halfDayPeriod: "MORNING" | "AFTERNOON" | null;
+  shortLeaveDuration: "MIN_30" | "HOUR_1" | "HOUR_1_5" | null;
+  startTime: string | null;
+  endTime: string | null;
+  durationMinutes: number | null;
+  durationLabel: string;
+};
+
 export type AttendancePunch = {
   id: string;
   time: string;
@@ -37,6 +59,12 @@ export type AttendanceRecord = {
   status: AttendanceStatus;
   isOffDayPunch: boolean;
   isLeavePunch?: boolean;
+  leaveInfo?: DailyLeaveInfo | null;
+  scheduledStartTime?: string | null;
+  scheduledEndTime?: string | null;
+  adjustedStartTime?: string | null;
+  adjustedEndTime?: string | null;
+  leaveDiscrepancy?: LeaveAttendanceDiscrepancy | null;
   punches?: AttendancePunch[];
   sessions?: AttendanceSession[];
   intermediateCount?: number;
@@ -52,6 +80,8 @@ export type AttendanceRecord = {
   needsOffDayReason?: boolean;
   needsIntermediateReason?: boolean;
   needsLateReason?: boolean;
+  needsLeavePunchReason?: boolean;
+  reportingManagerName?: string | null;
   concerns?: AttendanceConcern[];
 };
 
@@ -71,6 +101,7 @@ export type AttendanceConcern = {
   employeeNote: string | null;
   submittedAt: string | null;
   employeeName?: string | null;
+  reportingManagerName?: string | null;
 };
 
 export type OffDayWorkStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
@@ -392,4 +423,54 @@ export function submitAttendanceNote(
 
 export function attendanceDateKey(value: string) {
   return value.slice(0, 10);
+}
+
+const LEAVE_TYPE_DISPLAY: Record<string, string> = {
+  ANNUAL: "Annual Leave",
+  CASUAL: "Casual Leave",
+  MATERNITY: "Maternity Leave",
+  PATERNITY: "Paternity Leave",
+  BEREAVEMENT: "Bereavement Leave",
+  NO_PAY: "No-Pay Leave",
+  COMP_OFF: "Comp-Off Leave",
+  SHORT_LEAVE: "Short Leave",
+  HALF_DAY: "Half-Day Leave",
+};
+
+export function formatLeaveTypeLabel(type: string): string {
+  return LEAVE_TYPE_DISPLAY[type] ?? type.replace(/_/g, " ");
+}
+
+export function formatLeaveApprovalLabel(leave: Pick<DailyLeaveInfo, "status" | "isApproved">): string {
+  if (leave.isApproved || leave.status === "APPROVED") return "Manager/HOD Approved";
+  if (leave.status === "PENDING_SUPERVISOR") return "Pending Supervisor";
+  if (leave.status === "PENDING_HOD") return "Pending HOD";
+  if (leave.status === "PENDING_HR") return "Pending HR";
+  return "Pending Approval";
+}
+
+export function formatLeaveDiscrepancyTag(discrepancy: LeaveAttendanceDiscrepancy): string {
+  switch (discrepancy) {
+    case "PRESENT_DURING_APPROVED_LEAVE":
+      return "Present During Approved Leave";
+    case "PRESENT_DURING_PENDING_LEAVE":
+      return "Present During Pending Leave";
+    case "ON_TIME_ADJUSTED_SCHEDULE":
+      return "On Time (Adjusted Schedule)";
+    case "LATE_AFTER_APPROVED_LEAVE":
+      return "Late Arrival After Approved Leave";
+    case "LATE_AFTER_PENDING_LEAVE":
+      return "Late Arrival After Pending Leave";
+  }
+}
+
+export function isActionableLeaveDiscrepancy(
+  discrepancy?: LeaveAttendanceDiscrepancy | null,
+): boolean {
+  return (
+    discrepancy === "PRESENT_DURING_APPROVED_LEAVE" ||
+    discrepancy === "PRESENT_DURING_PENDING_LEAVE" ||
+    discrepancy === "LATE_AFTER_APPROVED_LEAVE" ||
+    discrepancy === "LATE_AFTER_PENDING_LEAVE"
+  );
 }

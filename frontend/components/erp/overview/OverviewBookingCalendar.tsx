@@ -6,9 +6,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { BookingDetailDialog } from "@/components/erp/bookings/BookingDetailView";
 import { OverviewCalendarEvents } from "@/components/erp/overview/OverviewCalendarEvents";
-import { BookingMonthCalendar } from "@/components/erp/bookings/BookingMonthCalendar";
+import {
+  BookingMonthCalendar,
+  type CalendarLeaveItem,
+} from "@/components/erp/bookings/BookingMonthCalendar";
 import { useMyBookings } from "@/hooks/use-bookings";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
+import { useMyLeaveRequests } from "@/hooks/use-leave";
 import { useManagedHolidays } from "@/hooks/use-managed-holidays";
 import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
 import {
@@ -43,8 +47,10 @@ export function OverviewBookingCalendar() {
   const monthTo = monthEndKey(monthDate);
   const holidayFrom = addDateKey(monthFrom, -7);
   const holidayTo = addDateKey(monthTo, 7);
+  const visibleYear = Number(monthDate.slice(0, 4));
 
   const mineQuery = useMyBookings(userId);
+  const leavesQuery = useMyLeaveRequests(userId, visibleYear);
   const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
 
   const assignedShift =
@@ -93,6 +99,32 @@ export function OverviewBookingCalendar() {
     [managedHolidaysQuery.data, user],
   );
 
+  /** Active employee leave applications (approved & pending) overlapping this month. */
+  const monthLeaves = useMemo<CalendarLeaveItem[]>(() => {
+    return (leavesQuery.data ?? [])
+      .filter((leave) => {
+        if (leave.status === "REJECTED" || leave.status === "CANCELLED") {
+          return false;
+        }
+        const startKey = leave.startDate.slice(0, 10);
+        const endKey = leave.endDate.slice(0, 10);
+        return endKey >= monthFrom && startKey <= monthTo;
+      })
+      .map((leave) => ({
+        id: leave.id,
+        type: leave.type,
+        status: leave.status,
+        startDate: leave.startDate,
+        endDate: leave.endDate,
+        isHalfDay: leave.isHalfDay,
+        halfDayPeriod: leave.halfDayPeriod ?? null,
+        shortLeaveDuration: leave.shortLeaveDuration ?? null,
+        startTime: leave.startTime ?? null,
+        endTime: leave.endTime ?? null,
+        reason: leave.reason,
+      }));
+  }, [leavesQuery.data, monthFrom, monthTo]);
+
   const loading = Boolean(userId) && mineQuery.isLoading;
   const error = mineQuery.isError;
 
@@ -132,18 +164,37 @@ export function OverviewBookingCalendar() {
             Today
           </button>
         </div>
-        <Link
-          href="/bookings"
-          className="text-xs font-medium text-steel hover:underline dark:text-primary"
-        >
-          Open Bookings
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/leaves"
+            className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+          >
+            My Leaves
+          </Link>
+          <Link
+            href="/bookings"
+            className="text-xs font-medium text-steel hover:underline dark:text-primary"
+          >
+            Open Bookings
+          </Link>
+        </div>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-sans text-[10px] text-slate-600 sm:text-[11px] dark:text-slate-400">
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm bg-blue-500" aria-hidden />
           My bookings
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-emerald-500" aria-hidden />
+          Approved leave
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className="size-2.5 rounded-sm border border-dashed border-sky-500 bg-sky-100 dark:bg-sky-950"
+            aria-hidden
+          />
+          Pending leave
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm bg-amber-500" aria-hidden />
@@ -170,10 +221,12 @@ export function OverviewBookingCalendar() {
           userFilter={userId ?? ""}
           leadHoursList={[]}
           managedHolidays={companyHolidays}
+          leaves={monthLeaves}
           offDays={offDays}
           now={nowMs}
           onRetry={() => {
             void mineQuery.refetch();
+            void leavesQuery.refetch();
           }}
           onOpenDay={(day) => {
             if (!day) return;

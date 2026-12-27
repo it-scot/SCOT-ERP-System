@@ -1,5 +1,14 @@
-import { AttendanceStatus } from '@prisma/client';
-import { computeDailyAttendance } from './attendance-calculator';
+import {
+  AttendanceStatus,
+  HalfDayPeriod,
+  LeaveStatus,
+  LeaveType,
+  ShortLeaveDuration,
+} from '@prisma/client';
+import {
+  computeDailyAttendance,
+  type DailyLeaveInfo,
+} from './attendance-calculator';
 import { RawBiometricPunch } from './biometric-db.service';
 
 const defaultSchedules = [1, 2, 3, 4, 5].map((dayOfWeek) => ({
@@ -304,6 +313,224 @@ describe('computeDailyAttendance', () => {
       });
       expect(relaxed!.otStatus).toBe('STILL_WORKING');
       expect(relaxed!.otHours).toBe(0.5);
+    });
+  });
+
+  describe('Additional attendance & leave discrepancy scenarios', () => {
+    it('flags full-day approved leave when employee reports to work as PRESENT_DURING_APPROVED_LEAVE', () => {
+      const dayLeave: DailyLeaveInfo = {
+        id: 'leave-1',
+        type: LeaveType.CASUAL,
+        status: LeaveStatus.APPROVED,
+        isApproved: true,
+        isFullDay: true,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: null,
+        startTime: null,
+        endTime: null,
+        durationMinutes: null,
+        durationLabel: 'Full Day',
+      };
+
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:15:00'),
+          punch('2', '2026-12-22T17:02:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: true,
+        dayLeave,
+        isHoliday: false,
+        now: new Date('2026-12-22T19:00:00+05:30'),
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.isLeavePunch).toBe(true);
+      expect(result!.leaveDiscrepancy).toBe('PRESENT_DURING_APPROVED_LEAVE');
+      expect(result!.leaveInfo?.type).toBe(LeaveType.CASUAL);
+      expect(result!.leaveInfo?.isApproved).toBe(true);
+      expect(result!.checkIn).not.toBeNull();
+    });
+
+    it('flags full-day pending leave when employee reports to work as PRESENT_DURING_PENDING_LEAVE', () => {
+      const dayLeave: DailyLeaveInfo = {
+        id: 'leave-2',
+        type: LeaveType.ANNUAL,
+        status: LeaveStatus.PENDING_HOD,
+        isApproved: false,
+        isFullDay: true,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: null,
+        startTime: null,
+        endTime: null,
+        durationMinutes: null,
+        durationLabel: 'Full Day',
+      };
+
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [punch('1', '2026-12-22T07:58:00')],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave,
+        isHoliday: false,
+        now: new Date('2026-12-22T10:00:00+05:30'),
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.isLeavePunch).toBe(true);
+      expect(result!.leaveDiscrepancy).toBe('PRESENT_DURING_PENDING_LEAVE');
+      expect(result!.status).toBe(AttendanceStatus.PRESENT);
+      expect(result!.leaveInfo?.isApproved).toBe(false);
+    });
+
+    it('adjusts expected reporting time for 08:00-09:00 short leave and marks 08:55 arrival as ON_TIME_ADJUSTED_SCHEDULE', () => {
+      const dayLeave: DailyLeaveInfo = {
+        id: 'leave-3',
+        type: LeaveType.SHORT_LEAVE,
+        status: LeaveStatus.APPROVED,
+        isApproved: true,
+        isFullDay: false,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: ShortLeaveDuration.HOUR_1,
+        startTime: '08:00',
+        endTime: '09:00',
+        durationMinutes: 60,
+        durationLabel: '1 hour',
+      };
+
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T08:55:00'),
+          punch('2', '2026-12-22T17:05:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave,
+        isHoliday: false,
+        now: new Date('2026-12-22T19:00:00+05:30'),
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.scheduledStartTime).toBe('08:00');
+      expect(result!.adjustedStartTime).toBe('09:00');
+      expect(result!.lateMinutes).toBe(0);
+      expect(result!.status).toBe(AttendanceStatus.PRESENT);
+      expect(result!.leaveDiscrepancy).toBe('ON_TIME_ADJUSTED_SCHEDULE');
+      expect(result!.isLeavePunch).toBe(false);
+    });
+
+    it('flags arrival after adjusted reporting time (09:18 after 08:00-09:00 approved leave) as LATE_AFTER_APPROVED_LEAVE with 18 min late', () => {
+      const dayLeave: DailyLeaveInfo = {
+        id: 'leave-4',
+        type: LeaveType.SHORT_LEAVE,
+        status: LeaveStatus.APPROVED,
+        isApproved: true,
+        isFullDay: false,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: ShortLeaveDuration.HOUR_1,
+        startTime: '08:00',
+        endTime: '09:00',
+        durationMinutes: 60,
+        durationLabel: '1 hour',
+      };
+
+      const result = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T09:18:00'),
+          punch('2', '2026-12-22T17:05:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave,
+        isHoliday: false,
+        now: new Date('2026-12-22T19:00:00+05:30'),
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.scheduledStartTime).toBe('08:00');
+      expect(result!.adjustedStartTime).toBe('09:00');
+      expect(result!.lateMinutes).toBe(18);
+      expect(result!.status).toBe(AttendanceStatus.LATE);
+      expect(result!.leaveDiscrepancy).toBe('LATE_AFTER_APPROVED_LEAVE');
+    });
+
+    it('flags arrival after pending time-based leave as LATE_AFTER_PENDING_LEAVE and handles afternoon half-day end adjustment', () => {
+      const pendingShort: DailyLeaveInfo = {
+        id: 'leave-5',
+        type: LeaveType.CASUAL,
+        status: LeaveStatus.PENDING_SUPERVISOR,
+        isApproved: false,
+        isFullDay: false,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: ShortLeaveDuration.HOUR_1,
+        startTime: '08:00',
+        endTime: '09:00',
+        durationMinutes: 60,
+        durationLabel: '1 hour',
+      };
+
+      const latePending = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [punch('1', '2026-12-22T09:12:00')],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave: pendingShort,
+        isHoliday: false,
+        now: new Date('2026-12-22T11:00:00+05:30'),
+      });
+
+      expect(latePending!.lateMinutes).toBe(12);
+      expect(latePending!.leaveDiscrepancy).toBe('LATE_AFTER_PENDING_LEAVE');
+
+      const afternoonHalf: DailyLeaveInfo = {
+        id: 'leave-6',
+        type: LeaveType.HALF_DAY,
+        status: LeaveStatus.APPROVED,
+        isApproved: true,
+        isFullDay: false,
+        isHalfDay: true,
+        halfDayPeriod: HalfDayPeriod.AFTERNOON,
+        shortLeaveDuration: null,
+        startTime: null,
+        endTime: null,
+        durationMinutes: 270,
+        durationLabel: 'Half Day (Afternoon)',
+      };
+
+      const afternoonResult = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [
+          punch('1', '2026-12-22T07:55:00'),
+          punch('2', '2026-12-22T12:35:00'),
+        ],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave: afternoonHalf,
+        isHoliday: false,
+        now: new Date('2026-12-22T18:00:00+05:30'),
+      });
+
+      expect(afternoonResult!.adjustedEndTime).toBe('12:30');
+      expect(afternoonResult!.earlyLeaveMinutes).toBe(0);
+      expect(afternoonResult!.lateMinutes).toBe(0);
+      expect(afternoonResult!.leaveDiscrepancy).toBe(
+        'ON_TIME_ADJUSTED_SCHEDULE',
+      );
     });
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Download, FileSpreadsheet, Filter } from "lucide-react";
+import { AlertTriangle, Download, FileSpreadsheet, Filter } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AttendanceCharts } from "@/components/erp/attendance/AttendanceCharts";
@@ -27,12 +27,23 @@ import { downloadAttendanceExcel } from "@/lib/attendance-excel";
 import { downloadAttendancePdf } from "@/lib/attendance-report";
 import {
   formatClock,
+  isActionableLeaveDiscrepancy,
   MONTH_LABELS,
   toAttendanceRegisterRecords,
   type AttendanceRegisterStaff,
 } from "@/lib/attendance";
 
 const ALL = "all";
+
+type AttendanceRowFilter =
+  | "all"
+  | "leave_discrepancies"
+  | "present_during_leave"
+  | "late_after_leave"
+  | "adjusted_on_time"
+  | "late"
+  | "off_day"
+  | "absent";
 
 export function AdminAttendancePanel({
   year,
@@ -58,6 +69,7 @@ export function AdminAttendancePanel({
   const canAskReason = actor.user?.role === "HR" || actor.user?.role === "DI";
   const [departmentId, setDepartmentId] = useState(ALL);
   const [employeeId, setEmployeeId] = useState(ALL);
+  const [rowFilter, setRowFilter] = useState<AttendanceRowFilter>("all");
   const [exporting, setExporting] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
 
@@ -107,11 +119,58 @@ export function AdminAttendancePanel({
           return picked ? formatStaffCardName(picked) : "All employees";
         })();
 
-  const registerRows = viewingAll
-    ? (registerQuery.data?.records ?? [])
-    : monthQuery.data
-      ? toAttendanceRegisterRecords(monthQuery.data)
-      : [];
+  const registerRows = useMemo(
+    () =>
+      viewingAll
+        ? (registerQuery.data?.records ?? [])
+        : monthQuery.data
+          ? toAttendanceRegisterRecords(monthQuery.data)
+          : [],
+    [viewingAll, registerQuery.data?.records, monthQuery.data],
+  );
+
+  const leaveDiscrepancyCount = useMemo(
+    () =>
+      registerRows.filter(
+        (row) =>
+          isActionableLeaveDiscrepancy(row.leaveDiscrepancy) ||
+          Boolean(row.isLeavePunch),
+      ).length,
+    [registerRows],
+  );
+
+  const filteredRows = useMemo(() => {
+    if (rowFilter === "all") return registerRows;
+    return registerRows.filter((row) => {
+      switch (rowFilter) {
+        case "leave_discrepancies":
+          return (
+            isActionableLeaveDiscrepancy(row.leaveDiscrepancy) ||
+            Boolean(row.isLeavePunch)
+          );
+        case "present_during_leave":
+          return (
+            row.leaveDiscrepancy === "PRESENT_DURING_APPROVED_LEAVE" ||
+            row.leaveDiscrepancy === "PRESENT_DURING_PENDING_LEAVE" ||
+            Boolean(row.isLeavePunch)
+          );
+        case "late_after_leave":
+          return (
+            row.leaveDiscrepancy === "LATE_AFTER_APPROVED_LEAVE" ||
+            row.leaveDiscrepancy === "LATE_AFTER_PENDING_LEAVE"
+          );
+        case "adjusted_on_time":
+          return row.leaveDiscrepancy === "ON_TIME_ADJUSTED_SCHEDULE";
+        case "late":
+          return row.status === "LATE" || row.lateMinutes > 0;
+        case "off_day":
+          return Boolean(row.isOffDayPunch);
+        case "absent":
+          return row.status === "ABSENT";
+      }
+    });
+  }, [registerRows, rowFilter]);
+
   const summary = viewingAll ? registerQuery.data?.summary : monthQuery.data?.summary;
   const selectedStaff = employees.find((user) => user.id === employeeId);
   const dataLoading = viewingAll ? registerQuery.isLoading : monthQuery.isLoading;
@@ -221,13 +280,33 @@ export function AdminAttendancePanel({
                 Filters
               </h2>
               <p className="font-sans text-xs text-slate-500 dark:text-slate-400">
-                {registerRows.length} rows · {MONTH_LABELS[month - 1]} {year}
+                {filteredRows.length}
+                {rowFilter !== "all" ? ` of ${registerRows.length}` : ""} rows · {MONTH_LABELS[month - 1]} {year}
                 {departmentLabel !== "All departments" ? ` · ${departmentLabel}` : ""}
                 {employeeLabel !== "All employees" ? ` · ${employeeLabel}` : ""}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {leaveDiscrepancyCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRowFilter((prev) =>
+                    prev === "leave_discrepancies" ? "all" : "leave_discrepancies",
+                  )
+                }
+                className={
+                  rowFilter === "leave_discrepancies"
+                    ? "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-fuchsia-600 bg-fuchsia-600 px-3 text-xs font-semibold text-white shadow-xs transition-all hover:bg-fuchsia-700"
+                    : "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-fuchsia-300 bg-fuchsia-50 px-3 text-xs font-semibold text-fuchsia-800 transition-all hover:bg-fuchsia-100 dark:border-fuchsia-800 dark:bg-fuchsia-950/50 dark:text-fuchsia-200 dark:hover:bg-fuchsia-950/80"
+                }
+              >
+                <AlertTriangle className="size-3.5 shrink-0" />
+                {leaveDiscrepancyCount} Leave Discrepanc
+                {leaveDiscrepancyCount === 1 ? "y" : "ies"}
+              </button>
+            )}
             {(viewingAll ? registerQuery.data?.source : monthQuery.data?.source) === "BIOMETRIC" && (
               <span className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
                 <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
@@ -258,7 +337,7 @@ export function AdminAttendancePanel({
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <FilterField label="Department">
             <Select
               value={departmentId}
@@ -324,6 +403,34 @@ export function AdminAttendancePanel({
               </SelectContent>
             </Select>
           </FilterField>
+          <FilterField label="Scenario / Discrepancy">
+            <Select
+              value={rowFilter}
+              onValueChange={(value) => setRowFilter(value as AttendanceRowFilter)}
+            >
+              <SelectTrigger className="w-full bg-card">
+                <SelectValue placeholder="All records" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All records</SelectItem>
+                <SelectItem value="leave_discrepancies">
+                  Leave discrepancies ({leaveDiscrepancyCount})
+                </SelectItem>
+                <SelectItem value="present_during_leave">
+                  Present during full-day leave
+                </SelectItem>
+                <SelectItem value="late_after_leave">
+                  Late arrival after time-based leave
+                </SelectItem>
+                <SelectItem value="adjusted_on_time">
+                  On time (adjusted schedule)
+                </SelectItem>
+                <SelectItem value="late">All late arrivals</SelectItem>
+                <SelectItem value="off_day">Off-day punches</SelectItem>
+                <SelectItem value="absent">Absent</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
         </div>
       </motion.div>
 
@@ -378,8 +485,8 @@ export function AdminAttendancePanel({
             />
           ) : null}
           <AttendanceTable
-            key={`${departmentId}-${employeeId}-${year}-${month}`}
-            records={registerRows}
+            key={`${departmentId}-${employeeId}-${year}-${month}-${rowFilter}`}
+            records={filteredRows}
             showStaff
             canAskReason={canAskReason}
             actorUserId={actor.user?.id}
@@ -387,7 +494,7 @@ export function AdminAttendancePanel({
             highlightDate={highlightDate}
             highlightFocus={highlightFocus}
             emptyTitle="No attendance records match these filters"
-            emptyHint="Try another department, employee, or month to see punch data."
+            emptyHint="Try another department, employee, scenario filter, or month to see punch data."
           />
         </>
       )}
