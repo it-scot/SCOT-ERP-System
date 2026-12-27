@@ -8,6 +8,8 @@ description = "Local demo database password and documented placeholders"
 regexes = [
   '''scot123''',
   '''replace-with-a-long-password''',
+  '''replace-with-64-hex-char-key''',
+  '''your-client-id\.apps\.googleusercontent\.com''',
   '''0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''',
   '''ya29\.test-access-token-value''',
 ]
@@ -15,5 +17,6 @@ paths = [
   '''CHANGELOG_STATE\.md''',
   '''scripts/check-secrets\.mjs''',
   '''backend/README\.md''',
+  '''backend/\.env\.example''',
   '''backend/prisma/seed/classroom-bookings\.ts''',
 ]
