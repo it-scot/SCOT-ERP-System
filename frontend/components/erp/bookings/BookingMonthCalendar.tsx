@@ -1,8 +1,13 @@
 "use client";
 
-import { CalendarCheck2, CalendarDays, Clock3 } from "lucide-react";
+import { CalendarCheck2, CalendarDays, Clock3, GraduationCap, Video } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import {
+  colomboDateKeyFromIso,
+  formatWorkspaceTime,
+  type WorkspaceCalendarEvent,
+} from "@/lib/workspace";
 import {
   Dialog,
   DialogContent,
@@ -144,6 +149,8 @@ export function BookingMonthCalendar({
   managedHolidays = [],
   /** Employee leave applications (approved & pending) to show on the calendar. */
   leaves = [],
+  /** Synced Google Workspace events (Classroom, Meet, Calendar) for personal Overview. */
+  workspaceEvents = [],
   /** Weekly off days from the employee’s shift/work schedule (1=Mon…7=Sun). */
   offDays = [],
   now = Date.now(),
@@ -157,6 +164,7 @@ export function BookingMonthCalendar({
   onRetry,
   onOpenDay,
   onOpenBooking,
+  onOpenWorkspaceEvent,
 }: {
   /** Any day inside the month being shown (YYYY-MM-DD). */
   monthDate: string;
@@ -174,6 +182,8 @@ export function BookingMonthCalendar({
   managedHolidays?: ManagedHoliday[];
   /** Active leave requests (approved / pending) for personal calendar display. */
   leaves?: CalendarLeaveItem[];
+  /** Synced Google Classroom, Google Meet, and Google Calendar events. */
+  workspaceEvents?: WorkspaceCalendarEvent[];
   offDays?: number[];
   /** Clock used for lead-time / past checks (ms). */
   now?: number;
@@ -183,6 +193,7 @@ export function BookingMonthCalendar({
   /** Switch to Day view for this date so the user can book a slot. */
   onOpenDay: (date: string) => void;
   onOpenBooking: (booking: BookingRecord) => void;
+  onOpenWorkspaceEvent?: (event: WorkspaceCalendarEvent) => void;
 }) {
   const today = colomboDateKey();
   const nowDate = useMemo(() => new Date(now), [now]);
@@ -228,9 +239,42 @@ export function BookingMonthCalendar({
     return map;
   }, [cells, leaves, managedHolidays, offDaySet, personal]);
 
+  const workspaceByDay = useMemo(() => {
+    const map = new Map<string, WorkspaceCalendarEvent[]>();
+    if (!workspaceEvents.length) return map;
+    for (const cell of cells) {
+      if (!cell.inMonth) continue;
+      const matches = workspaceEvents.filter((ev) => {
+        const startKey = colomboDateKeyFromIso(ev.startAt);
+        if (!startKey) return false;
+        const startMs = new Date(ev.startAt).getTime();
+        const endMs = new Date(ev.endAt).getTime();
+        if (ev.sourceType === "GOOGLE_CLASSROOM") {
+          const dueKey = colomboDateKeyFromIso(ev.endAt) || startKey;
+          return dueKey === cell.date;
+        }
+        // Google Calendar all-day end dates and midnight-ending events are exclusive.
+        const inclusiveEndIso =
+          Number.isFinite(startMs) &&
+          Number.isFinite(endMs) &&
+          endMs > startMs
+            ? new Date(endMs - 1).toISOString()
+            : ev.endAt;
+        const endKey = colomboDateKeyFromIso(inclusiveEndIso) || startKey;
+        return startKey <= cell.date && cell.date <= endKey;
+      });
+      if (matches.length > 0) {
+        matches.sort((a, b) => a.startAt.localeCompare(b.startAt));
+        map.set(cell.date, matches);
+      }
+    }
+    return map;
+  }, [cells, workspaceEvents]);
+
   const [popupDate, setPopupDate] = useState<string | null>(null);
   const popupRows = popupDate ? (byDay.get(popupDate) ?? []) : [];
   const popupLeaves = popupDate ? (leavesByDay.get(popupDate) ?? []) : [];
+  const popupWorkspaceEvents = popupDate ? (workspaceByDay.get(popupDate) ?? []) : [];
   const popupPublicLabel = popupDate ? holidayLabelForDate(popupDate) : null;
   const popupManaged = popupDate ? managedHolidaysOnDate(managedHolidays, popupDate) : [];
   const popupIsOffDay = popupDate
@@ -302,6 +346,7 @@ export function BookingMonthCalendar({
           {cells.map((cell) => {
             const rows = cell.inMonth ? (byDay.get(cell.date) ?? []) : [];
             const dayLeaves = cell.inMonth ? (leavesByDay.get(cell.date) ?? []) : [];
+            const dayWorkspace = cell.inMonth ? (workspaceByDay.get(cell.date) ?? []) : [];
             const hasApprovedLeave = dayLeaves.some((leave) => leave.status === "APPROVED");
             const hasPendingLeave = dayLeaves.some((leave) => leave.status !== "APPROVED");
             const hasLeave = dayLeaves.length > 0;
@@ -340,11 +385,22 @@ export function BookingMonthCalendar({
                 ? PREVIEW_LIMIT_WITH_HOLIDAY
                 : PREVIEW_LIMIT;
             const preview = rows.slice(0, previewCap);
-            const extra = Math.max(0, rows.length - preview.length);
+            const remainingSlots = Math.max(0, previewCap - preview.length);
+            const wsCap =
+              remainingSlots > 0
+                ? remainingSlots
+                : !compact && dayWorkspace.length > 0
+                  ? 1
+                  : 0;
+            const wsPreview = dayWorkspace.slice(0, wsCap);
+            const extra =
+              Math.max(0, rows.length - preview.length) +
+              Math.max(0, dayWorkspace.length - wsPreview.length);
             const titleBits = [
               publicLabel,
               campusLabel,
               ...dayLeaves.map((leave) => calendarLeaveChipText(leave)),
+              ...dayWorkspace.map((ev) => ev.title),
               isOffDay ? "Regular off day" : null,
               !personal && inactive
                 ? hasBookings
@@ -567,6 +623,36 @@ export function BookingMonthCalendar({
                         </button>
                       );
                     })}
+                    {wsPreview.map((ev) => {
+                      const isClassroom = ev.sourceType === "GOOGLE_CLASSROOM";
+                      const isMeet = ev.sourceType === "GOOGLE_MEET";
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenWorkspaceEvent?.(ev);
+                          }}
+                          className={cn(
+                            "block w-full truncate rounded-md border px-1 py-0.5 text-left font-sans text-[9px] leading-tight font-semibold transition-colors sm:text-[10px]",
+                            isClassroom
+                              ? "border-indigo-300/90 bg-indigo-100/90 text-indigo-950 hover:bg-indigo-200/80 dark:border-indigo-700 dark:bg-indigo-950/75 dark:text-indigo-100 dark:hover:bg-indigo-950"
+                              : isMeet
+                                ? "border-green-300/90 bg-green-100/90 text-green-950 hover:bg-green-200/80 dark:border-green-700 dark:bg-green-950/75 dark:text-green-100 dark:hover:bg-green-950"
+                                : "border-cyan-300/90 bg-cyan-100/90 text-cyan-950 hover:bg-cyan-200/80 dark:border-cyan-700 dark:bg-cyan-950/75 dark:text-cyan-100 dark:hover:bg-cyan-950",
+                          )}
+                          title={ev.title}
+                        >
+                          {!ev.allDay && (
+                            <span className="hidden font-bold sm:inline">
+                              {formatWorkspaceTime(isClassroom ? ev.endAt : ev.startAt)} ·{" "}
+                            </span>
+                          )}
+                          {ev.title}
+                        </button>
+                      );
+                    })}
                     {extra > 0 && (
                       <span className="block truncate px-1 font-sans text-[9px] font-medium text-slate-500 sm:text-[10px] dark:text-slate-400">
                         +{extra} more
@@ -747,7 +833,68 @@ export function BookingMonthCalendar({
           </div>
 
           <div className="custom-scrollbar max-h-[min(22rem,50dvh)] space-y-2 overflow-y-auto px-4 py-4 sm:px-6">
+            {popupWorkspaceEvents.length > 0 && (
+              <div className="space-y-2 pb-1">
+                <p className="font-sans text-[10px] font-bold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Google Workspace ({popupWorkspaceEvents.length})
+                </p>
+                {popupWorkspaceEvents.map((ev) => {
+                  const isClassroom = ev.sourceType === "GOOGLE_CLASSROOM";
+                  const isMeet = ev.sourceType === "GOOGLE_MEET";
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => onOpenWorkspaceEvent?.(ev)}
+                      className={cn(
+                        "flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                        isClassroom
+                          ? "border-indigo-200/90 bg-indigo-50/80 hover:bg-indigo-100/80 dark:border-indigo-800/70 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/70"
+                          : isMeet
+                            ? "border-green-200/90 bg-green-50/80 hover:bg-green-100/80 dark:border-green-800/70 dark:bg-green-950/40 dark:hover:bg-green-950/70"
+                            : "border-cyan-200/90 bg-cyan-50/80 hover:bg-cyan-100/80 dark:border-cyan-800/70 dark:bg-cyan-950/40 dark:hover:bg-cyan-950/70",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg",
+                          isClassroom
+                            ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
+                            : isMeet
+                              ? "bg-green-100 text-green-700 dark:bg-green-900/60 dark:text-green-200"
+                              : "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-200",
+                        )}
+                      >
+                        {isClassroom ? (
+                          <GraduationCap className="size-3.5" aria-hidden />
+                        ) : isMeet ? (
+                          <Video className="size-3.5" aria-hidden />
+                        ) : (
+                          <CalendarDays className="size-3.5" aria-hidden />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1 space-y-0.5">
+                        <span className="block break-words font-sans text-sm font-semibold text-slate-900 [overflow-wrap:anywhere] dark:text-slate-100">
+                          {ev.title}
+                        </span>
+                        <span className="block font-sans text-xs text-slate-500 dark:text-slate-400">
+                          {isClassroom
+                            ? `Google Classroom · Due ${formatWorkspaceTime(ev.endAt)}`
+                            : isMeet
+                              ? `Google Meet · ${formatWorkspaceTime(ev.startAt)} – ${formatWorkspaceTime(ev.endAt)}`
+                              : ev.allDay
+                                ? "Google Calendar · All day"
+                                : `Google Calendar · ${formatWorkspaceTime(ev.startAt)} – ${formatWorkspaceTime(ev.endAt)}`}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {popupRows.length === 0 ? (
+              popupWorkspaceEvents.length === 0 && (
               <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-700">
                 <CalendarDays className="size-7 text-slate-400 dark:text-slate-500" />
                 <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -763,6 +910,7 @@ export function BookingMonthCalendar({
                       : "No confirmed bookings on this day."}
                 </p>
               </div>
+              )
             ) : (
               popupRows.map((booking) => {
                 const window = popupDate ? bookingWindowOnDate(booking, popupDate) : null;

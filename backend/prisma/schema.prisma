@@ -591,6 +591,13 @@ model User {
   hrMeetingsHosted              HrMeetingRequest[]    @relation("HrMeetingHost")
   resignationAudits             ResignationAuditEvent[] @relation("ResignationAuditActor")
   campusCalendarEvents          CampusCalendarEvent[]
+  googleAccountConnection       GoogleAccountConnection?
+  workspaceOAuthStates          WorkspaceOAuthState[]
+  workspaceLabels               WorkspaceLabel[]
+  workspaceResourceMetas        WorkspaceResourceMeta[]
+  workspaceMeetings             WorkspaceMeeting[]
+  workspaceCalendarEvents       WorkspaceCalendarEvent[]
+  workspaceSyncLogs             WorkspaceSyncLog[]
 
   @@index([departmentId])
   @@index([departmentId, role, status])
@@ -2094,4 +2101,220 @@ model CampusCalendarEvent {
   @@index([meetingId])
   @@index([bookingId])
   @@map("campus_calendar_events")
+}
+
+// ---------------------------------------------------------------------------
+// My Workspace — Google Workspace Integration
+// ---------------------------------------------------------------------------
+
+enum GoogleConnectionStatus {
+  CONNECTED
+  EXPIRED
+  REVOKED
+  ERROR
+}
+
+enum WorkspaceResourceType {
+  SHEET
+  DOC
+}
+
+enum WorkspaceMeetingStatus {
+  SCHEDULED
+  CANCELLED
+}
+
+enum WorkspaceCalendarSource {
+  GOOGLE_CLASSROOM
+  GOOGLE_MEET
+  GOOGLE_CALENDAR
+}
+
+enum WorkspaceSyncScope {
+  CLASSROOM
+  MEET
+  CALENDAR
+  ALL
+}
+
+enum WorkspaceSyncStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+}
+
+enum CalendarSyncDirection {
+  IMPORT_ONLY
+  TWO_WAY
+}
+
+model GoogleAccountConnection {
+  id                    String                 @id @default(cuid())
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                String                 @unique
+  googleSub             String
+  googleEmail           String
+  googleName            String?
+  avatarUrl             String?
+  /// AES-256-GCM packed format: v1:<iv_b64>:<tag_b64>:<ciphertext_b64>
+  encryptedAccessToken  String                 @db.Text
+  encryptedRefreshToken String?                @db.Text
+  tokenExpiresAt        DateTime
+  grantedScopes         String[]               @default([])
+  status                GoogleConnectionStatus @default(CONNECTED)
+  lastError             String?                @db.Text
+  lastSyncedAt          DateTime?
+  /// Reserved for future two-way incremental Google Calendar sync.
+  calendarSyncToken     String?                @db.Text
+  calendarSyncDirection CalendarSyncDirection  @default(IMPORT_ONLY)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  @@index([status])
+  @@index([googleEmail])
+  @@map("google_account_connections")
+}
+
+model WorkspaceOAuthState {
+  id               String    @id @default(cuid())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String
+  stateHash        String    @unique
+  browserTokenHash String?
+  codeVerifier     String?   @db.Text
+  returnPath       String    @default("/workspace")
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+  @@map("workspace_oauth_states")
+}
+
+model WorkspaceLabel {
+  id        String                   @id @default(cuid())
+  user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  name      String
+  color     String                   @default("#2563eb")
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+  resources WorkspaceResourceLabel[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("workspace_labels")
+}
+
+model WorkspaceResourceMeta {
+  id             String                   @id @default(cuid())
+  user           User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  googleFileId   String
+  resourceType   WorkspaceResourceType
+  cachedTitle    String?
+  webViewLink    String?
+  isFavourite    Boolean                  @default(false)
+  lastAccessedAt DateTime?
+  accessCount    Int                      @default(0)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  labels         WorkspaceResourceLabel[]
+
+  @@unique([userId, googleFileId])
+  @@index([userId, resourceType, isFavourite])
+  @@index([userId, lastAccessedAt(sort: Desc)])
+  @@map("workspace_resource_meta")
+}
+
+model WorkspaceResourceLabel {
+  id             String                @id @default(cuid())
+  resourceMeta   WorkspaceResourceMeta @relation(fields: [resourceMetaId], references: [id], onDelete: Cascade)
+  resourceMetaId String
+  label          WorkspaceLabel        @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  labelId        String
+  createdAt      DateTime              @default(now())
+
+  @@unique([resourceMetaId, labelId])
+  @@index([labelId])
+  @@map("workspace_resource_labels")
+}
+
+model WorkspaceMeeting {
+  id               String                 @id @default(cuid())
+  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String
+  googleEventId    String
+  googleCalendarId String                 @default("primary")
+  title            String
+  description      String?                @db.Text
+  notes            String?                @db.Text
+  startAt          DateTime
+  endAt            DateTime
+  meetUrl          String?
+  htmlLink         String?
+  organizerEmail   String?
+  organizerName    String?
+  isOrganizer      Boolean                @default(false)
+  attendeesJson    Json?
+  status           WorkspaceMeetingStatus @default(SCHEDULED)
+  etag             String?
+  lastSyncedAt     DateTime               @default(now())
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([userId, googleEventId])
+  @@index([userId, startAt])
+  @@index([userId, endAt])
+  @@index([userId, status, startAt])
+  @@map("workspace_meetings")
+}
+
+model WorkspaceCalendarEvent {
+  id                  String                  @id @default(cuid())
+  user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId              String
+  sourceType          WorkspaceCalendarSource
+  /// Stable external identifier (e.g., courseId:courseWorkId or Google Calendar eventId).
+  externalId          String
+  externalSecondaryId String?
+  title               String
+  description         String?                 @db.Text
+  startAt             DateTime
+  endAt               DateTime
+  allDay              Boolean                 @default(false)
+  categoryColor       String?
+  externalUrl         String?
+  courseName          String?
+  organizerEmail      String?
+  participantsJson    Json?
+  status              String                  @default("CONFIRMED")
+  etag                String?
+  syncDirection       CalendarSyncDirection   @default(IMPORT_ONLY)
+  lastSyncedAt        DateTime                @default(now())
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  @@unique([userId, sourceType, externalId])
+  @@index([userId, startAt, endAt])
+  @@index([userId, sourceType])
+  @@map("workspace_calendar_events")
+}
+
+model WorkspaceSyncLog {
+  id           String              @id @default(cuid())
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  scope        WorkspaceSyncScope
+  status       WorkspaceSyncStatus
+  itemsSynced  Int                 @default(0)
+  errorCode    String?
+  errorMessage String?             @db.Text
+  startedAt    DateTime            @default(now())
+  finishedAt   DateTime?
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([userId, scope, status])
+  @@map("workspace_sync_logs")
 }

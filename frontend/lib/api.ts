@@ -114,6 +114,7 @@ async function request<T>(
   }
   const response = await fetch(buildUrl(path, options?.params), {
     method,
+    credentials: "include",
     headers: {
       Accept: "application/json",
       ...actorHeaders,

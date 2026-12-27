@@ -10,11 +10,16 @@ import {
   BookingMonthCalendar,
   type CalendarLeaveItem,
 } from "@/components/erp/bookings/BookingMonthCalendar";
+import { WorkspaceCalendarEventDialog } from "@/components/erp/workspace/WorkspaceCalendarEventDialog";
 import { useMyAnnualLeavePlan } from "@/hooks/use-annual-leave-submission";
 import { useMyBookings } from "@/hooks/use-bookings";
+import { useDashboardView } from "@/components/erp/DashboardViewContext";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import { useMyLeaveRequests } from "@/hooks/use-leave";
 import { useManagedHolidays } from "@/hooks/use-managed-holidays";
+import { useWorkspaceCalendarEvents } from "@/hooks/use-workspace";
+import { canAccessEmployeeSelfService } from "@/lib/dashboard-view";
+import type { WorkspaceCalendarEvent } from "@/lib/workspace";
 import { isHolidayVisibleForStaff } from "@/lib/managed-holidays";
 import {
   addDateKey,
@@ -38,10 +43,14 @@ import type { UserDetail } from "@/lib/users";
  */
 export function OverviewBookingCalendar() {
   const router = useRouter();
+  const { view } = useDashboardView();
+  const showWorkspace = canAccessEmployeeSelfService(view);
   const { user, detail } = useDashboardActor();
   const userId = user?.id ?? null;
   const [monthDate, setMonthDate] = useState(() => colomboDateKey());
   const [focus, setFocus] = useState<BookingRecord | null>(null);
+  const [focusWorkspaceEvent, setFocusWorkspaceEvent] =
+    useState<WorkspaceCalendarEvent | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const monthFrom = monthStartKey(monthDate);
@@ -54,6 +63,16 @@ export function OverviewBookingCalendar() {
   const leavesQuery = useMyLeaveRequests(userId, visibleYear);
   const annualPlanQuery = useMyAnnualLeavePlan(userId, visibleYear);
   const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
+  const workspaceCalendarQuery = useWorkspaceCalendarEvents(
+    showWorkspace ? userId : null,
+    monthFrom,
+    monthTo,
+  );
+  const workspaceEvents = showWorkspace
+    ? (workspaceCalendarQuery.data?.events ?? [])
+    : [];
+  const workspaceConnected =
+    showWorkspace && Boolean(workspaceCalendarQuery.data?.connected);
 
   const assignedShift =
     detail?.shift ??
@@ -255,6 +274,14 @@ export function OverviewBookingCalendar() {
           </button>
         </div>
         <div className="flex items-center gap-3">
+          {showWorkspace && (
+            <Link
+              href="/workspace"
+              className="text-xs font-medium text-indigo-700 hover:underline dark:text-indigo-400"
+            >
+              My Workspace
+            </Link>
+          )}
           <Link
             href="/leaves"
             className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
@@ -275,6 +302,22 @@ export function OverviewBookingCalendar() {
           <span className="size-2.5 rounded-sm bg-blue-500" aria-hidden />
           My bookings
         </span>
+        {workspaceConnected && (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-indigo-600" aria-hidden />
+              Google Classroom
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-green-600" aria-hidden />
+              Google Meet
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-cyan-600" aria-hidden />
+              Google Calendar
+            </span>
+          </>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm bg-emerald-500" aria-hidden />
           Approved leave
@@ -312,18 +355,21 @@ export function OverviewBookingCalendar() {
           leadHoursList={[]}
           managedHolidays={companyHolidays}
           leaves={monthLeaves}
+          workspaceEvents={workspaceEvents}
           offDays={offDays}
           now={nowMs}
           onRetry={() => {
             void mineQuery.refetch();
             void leavesQuery.refetch();
             void annualPlanQuery.refetch();
+            void workspaceCalendarQuery.refetch();
           }}
           onOpenDay={(day) => {
             if (!day) return;
             router.push(`/bookings?date=${encodeURIComponent(day)}`);
           }}
           onOpenBooking={(booking) => setFocus(booking)}
+          onOpenWorkspaceEvent={(event) => setFocusWorkspaceEvent(event)}
         />
       </div>
 
@@ -334,6 +380,11 @@ export function OverviewBookingCalendar() {
         canCancel={false}
         onClose={() => setFocus(null)}
         onCancel={() => setFocus(null)}
+      />
+
+      <WorkspaceCalendarEventDialog
+        event={focusWorkspaceEvent}
+        onClose={() => setFocusWorkspaceEvent(null)}
       />
     </section>
   );

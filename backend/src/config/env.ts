@@ -12,6 +12,12 @@ export type AppEnv = {
   clamavHost: string | null;
   clamavPort: number;
   internalApiSecret: string | null;
+  googleClientId: string | null;
+  googleClientSecret: string | null;
+  googleOAuthRedirectUri: string;
+  googleAllowedDomain: string | null;
+  workspaceTokenEncryptionKey: string | null;
+  frontendUrl: string;
 };
 
 const LOG_LEVELS = [
@@ -119,11 +125,25 @@ export function getEnv(): AppEnv {
   if (!Number.isInteger(clamavPort) || clamavPort < 1 || clamavPort > 65535) {
     throw new Error(`Invalid CLAMAV_PORT: ${process.env.CLAMAV_PORT}`);
   }
+  const port = parsePort(process.env.PORT);
+  const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
+  const frontendUrl = (
+    process.env.FRONTEND_URL?.trim() ||
+    corsOrigins[0] ||
+    'http://localhost:3000'
+  ).replace(/\/+$/, '');
+  const googleOAuthRedirectUri =
+    process.env.GOOGLE_OAUTH_REDIRECT_URI?.trim() ||
+    `http://localhost:${port}/api/workspace/google/callback`;
+  const googleAllowedDomain =
+    process.env.GOOGLE_ALLOWED_DOMAIN?.trim().replace(/^@+/, '').toLowerCase() ||
+    null;
+
   const env: AppEnv = {
     nodeEnv,
-    port: parsePort(process.env.PORT),
+    port,
     databaseUrl: requireEnv('DATABASE_URL'),
-    corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
+    corsOrigins,
     bodySizeLimit: parseBodySizeLimit(process.env.BODY_SIZE_LIMIT),
     maxImportFileSizeMB: parsePositiveNumber(
       'MAX_IMPORT_FILE_SIZE_MB',
@@ -134,6 +154,13 @@ export function getEnv(): AppEnv {
     clamavHost,
     clamavPort,
     internalApiSecret: process.env.INTERNAL_API_SECRET?.trim() || null,
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || null,
+    googleOAuthRedirectUri,
+    googleAllowedDomain,
+    workspaceTokenEncryptionKey:
+      process.env.WORKSPACE_TOKEN_ENCRYPTION_KEY?.trim() || null,
+    frontendUrl,
   };
 
   cached = env;

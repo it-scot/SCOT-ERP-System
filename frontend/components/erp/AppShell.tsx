@@ -21,6 +21,7 @@ import {
   ListTodo,
   Clock,
   LayoutDashboard,
+  LayoutGrid,
   Library,
   LifeBuoy,
   LineChart,
@@ -102,6 +103,11 @@ function navFor(
   const overview = { to: "/", label: "Overview", icon: LayoutDashboard };
   const profile = { to: "/profile", label: "My Profile", icon: UserRound };
   const attendance = { to: "/attendance", label: "My Attendance", icon: Clock };
+  const myWorkspace: NavItem = {
+    to: "/workspace",
+    label: "My Workspace",
+    icon: LayoutGrid,
+  };
   const myLeaves = { to: "/leaves", label: "My Leaves", icon: CalendarCheck };
   const leaveApprovals = { to: "/leaves/approvals", label: "Leave Approvals", icon: ClipboardCheck };
   const leaveRegister = { to: "/leaves/approvals", label: "Leave", icon: ClipboardCheck };
@@ -208,6 +214,7 @@ function navFor(
     return [
       overview,
       attendance,
+      myWorkspace,
       myLeaves,
       myTasks,
       ...(options?.hasTeam ? [leaveApprovals] : []),
@@ -235,6 +242,7 @@ function navFor(
         staff,
         profile,
         attendance,
+        myWorkspace,
         myLeaves,
         myTasks,
         myAssets,
@@ -251,6 +259,7 @@ function navFor(
   return [
     overview,
     attendance,
+    myWorkspace,
     myLeaves,
     teamTasks,
     leaveApprovals,
