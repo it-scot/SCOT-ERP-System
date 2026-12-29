@@ -220,10 +220,17 @@ function BookDetailInner({
           </div>
 
           {/* Classification Hierarchy Card */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30">
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Classification Hierarchy
-            </p>
+          <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Classification Hierarchy
+              </p>
+              {onFilterByClassification && (
+                <span className="text-[10px] text-slate-400">
+                  Click any level to filter
+                </span>
+              )}
+            </div>
             <BookClassificationTags
               category={book.category}
               bookClass={book.bookClass}

@@ -13,10 +13,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Loader2,
   MapPin,
   RotateCcw,
-  Search,
   XCircle,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -271,35 +269,23 @@ export function EmployeeLibraryWorkspace() {
 
       {tab === "browse" ? (
         <section className="space-y-4">
-          {/* Search & Dropdown Hierarchy Filters (Category -> Class -> Subclass) */}
-          <div className="space-y-2.5">
-            <div className="relative min-w-0 sm:max-w-md">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search by Book Code (Acc No), title, author, ISBN, class…"
-                className="h-10 w-full rounded-xl border border-input bg-card pr-9 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
-              />
-              {booksQuery.isFetching && !booksQuery.isLoading && (
-                <Loader2 className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-slate-400" />
-              )}
-            </div>
-
-            <LibraryHierarchyFilter
-              category={category}
-              bookClass={bookClass}
-              subClass={subClass}
-              facets={classificationFacets}
-              fallbackCategories={categories}
-              filteredCount={books.length}
-              onCategoryChange={handleCategoryChange}
-              onBookClassChange={handleBookClassChange}
-              onSubClassChange={handleSubClassChange}
-              onReset={resetHierarchyFilters}
-            />
-          </div>
+          {/* Unified Search & Dewey Dropdown Filter Bar */}
+          <LibraryHierarchyFilter
+            search={search}
+            onSearchChange={handleSearchChange}
+            searchPlaceholder="Search Book Code (Acc No), title, author, ISBN…"
+            isSearching={booksQuery.isFetching && !booksQuery.isLoading}
+            category={category}
+            bookClass={bookClass}
+            subClass={subClass}
+            facets={classificationFacets}
+            fallbackCategories={categories}
+            filteredCount={books.length}
+            onCategoryChange={handleCategoryChange}
+            onBookClassChange={handleBookClassChange}
+            onSubClassChange={handleSubClassChange}
+            onReset={resetHierarchyFilters}
+          />
 
           {booksQuery.isLoading ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -381,67 +367,82 @@ export function EmployeeLibraryWorkspace() {
                   </div>
 
                   <div className="mt-3 flex min-w-0 flex-1 flex-col">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span className="truncate font-mono">{book.bookCode}</span>
+                    {/* Top Meta Row: Book Code (Acc No) + Short Category Pill */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-bold tracking-tight text-slate-700 dark:bg-muted dark:text-slate-200">
+                        {book.bookCode}
+                      </span>
+                      <BookClassificationTags
+                        category={book.category}
+                        variant="card-category"
+                        onSelectCategory={(cat) => handleCategoryChange(cat)}
+                      />
                     </div>
-                    <BookClassificationTags
-                      category={book.category}
-                      bookClass={book.bookClass}
-                      subClass={book.subClass}
-                      variant="compact"
-                      onSelectCategory={(cat) => handleCategoryChange(cat)}
-                      onSelectClass={(cat, cls) => {
-                        setCategory(cat);
-                        setBookClass(cls);
-                        setSubClass("ALL");
-                        setPage(1);
-                      }}
-                      onSelectSubClass={(cat, cls, sub) => {
-                        setCategory(cat);
-                        setBookClass(cls ?? "ALL");
-                        setSubClass(sub);
-                        setPage(1);
-                      }}
-                      className="mt-1.5"
-                    />
-                    <h3 className="mt-2 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 group-hover:text-steel dark:text-slate-100 dark:group-hover:text-primary">
+
+                    <h3 className="mt-2 line-clamp-2 break-words font-sans text-sm font-bold leading-snug text-slate-900 group-hover:text-steel dark:text-slate-100 dark:group-hover:text-primary">
                       {book.title}
                     </h3>
                     <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
                       by {book.author}
                     </p>
+
+                    {/* Compact 1-Line Short Hierarchy Trail (Class › Subclass) */}
+                    {(book.bookClass || book.subClass) && (
+                      <BookClassificationTags
+                        category={book.category}
+                        bookClass={book.bookClass}
+                        subClass={book.subClass}
+                        variant="card-trail"
+                        onSelectClass={(cat, cls) => {
+                          setCategory(cat);
+                          setBookClass(cls);
+                          setSubClass("ALL");
+                          setPage(1);
+                        }}
+                        onSelectSubClass={(cat, cls, sub) => {
+                          setCategory(cat);
+                          setBookClass(cls ?? "ALL");
+                          setSubClass(sub);
+                          setPage(1);
+                        }}
+                        className="mt-2"
+                      />
+                    )}
+
                     {book.description && (
-                      <p className="mt-2 line-clamp-2 break-words font-sans text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                      <p className="mt-2 line-clamp-2 break-words font-sans text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
                         {book.description}
                       </p>
                     )}
 
-                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-border/60">
-                      <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] text-slate-500">
-                        {book.shelfLocation ? (
-                          <>
-                            <MapPin className="size-3 shrink-0" />
-                            <span className="truncate">{book.shelfLocation}</span>
-                          </>
+                    <div className="mt-auto pt-3">
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-border/60">
+                        <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] text-slate-500">
+                          {book.shelfLocation ? (
+                            <>
+                              <MapPin className="size-3 shrink-0" />
+                              <span className="truncate">{book.shelfLocation}</span>
+                            </>
+                          ) : (
+                            <span>
+                              {book.availableQty}/{book.totalQty} copies
+                            </span>
+                          )}
+                        </span>
+                        {book.myActiveLoanStatus === "ISSUED" ? (
+                          <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                            Borrowed
+                          </span>
+                        ) : book.myActiveLoanStatus === "REQUESTED" ? (
+                          <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            Requested
+                          </span>
                         ) : (
-                          <span>
-                            {book.availableQty}/{book.totalQty} copies
+                          <span className="shrink-0 font-sans text-xs font-semibold text-steel group-hover:underline dark:text-primary">
+                            View &amp; Request →
                           </span>
                         )}
-                      </span>
-                      {book.myActiveLoanStatus === "ISSUED" ? (
-                        <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                          Borrowed
-                        </span>
-                      ) : book.myActiveLoanStatus === "REQUESTED" ? (
-                        <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          Requested
-                        </span>
-                      ) : (
-                        <span className="shrink-0 font-sans text-xs font-semibold text-steel group-hover:underline dark:text-primary">
-                          View &amp; Request →
-                        </span>
-                      )}
+                      </div>
                     </div>
                   </div>
                 </article>

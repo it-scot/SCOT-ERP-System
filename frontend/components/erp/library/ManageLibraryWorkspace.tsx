@@ -451,40 +451,11 @@ export function ManageLibraryWorkspace() {
       {/* ────────────────── TAB 1: BOOK MANAGEMENT ────────────────── */}
       {tab === "books" && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative w-full min-w-0 sm:max-w-md sm:flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={bookSearch}
-                onChange={(e) => handleBookSearchChange(e.target.value)}
-                placeholder="Search Book Code (Acc No), title, author, ISBN, class…"
-                className="h-9 w-full rounded-lg border border-input bg-card pr-8 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
-              />
-              {booksQuery.isFetching && !booksQuery.isLoading && (
-                <Loader2 className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 animate-spin text-slate-400" />
-              )}
-            </div>
-            <label
-              className={cn(
-                "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-medium",
-                includeArchived
-                  ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-                  : "border-slate-200 bg-card text-slate-700 hover:bg-muted dark:border-border dark:text-slate-200",
-              )}
-            >
-              <input
-                type="checkbox"
-                checked={includeArchived}
-                onChange={(e) => setIncludeArchived(e.target.checked)}
-                className="sr-only"
-              />
-              <Archive className="size-3.5" />
-              Show archived
-            </label>
-          </div>
-
           <LibraryHierarchyFilter
+            search={bookSearch}
+            onSearchChange={handleBookSearchChange}
+            searchPlaceholder="Search Book Code (Acc No), title, author, ISBN…"
+            isSearching={booksQuery.isFetching && !booksQuery.isLoading}
             category={bookCategory}
             bookClass={bookClassFilter}
             subClass={bookSubClassFilter}
@@ -496,6 +467,26 @@ export function ManageLibraryWorkspace() {
             onSubClassChange={handleBookSubClassChange}
             onReset={resetBookHierarchyFilters}
             size="sm"
+            extraAction={
+              <label
+                title="Show archived books"
+                className={cn(
+                  "inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap lg:w-auto",
+                  includeArchived
+                    ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                    : "border-slate-200 bg-card text-slate-700 hover:bg-muted dark:border-border dark:text-slate-200",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeArchived}
+                  onChange={(e) => setIncludeArchived(e.target.checked)}
+                  className="sr-only"
+                />
+                <Archive className="size-3.5 shrink-0" />
+                <span className="lg:hidden">Show archived</span>
+              </label>
+            }
           />
 
           {booksQuery.isLoading ? (

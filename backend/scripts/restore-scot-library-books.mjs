@@ -11,7 +11,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import pg from 'pg';
@@ -19,25 +18,62 @@ import pg from 'pg';
 const { Client } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function percentDecode(value) {
+  const escaped = String(value).replace(/%(?![0-9A-Fa-f]{2})/g, '%25');
+  try {
+    return decodeURIComponent(escaped);
+  } catch {
+    return escaped.replace(/%([0-9A-Fa-f]{2})/g, (m) => {
+      try {
+        return decodeURIComponent(m);
+      } catch {
+        return m;
+      }
+    });
+  }
+}
+
 function resolveConfig() {
   const explicit = process.env.LIBRARY_DATABASE_URL?.trim();
-  const baseUrl = explicit || process.env.DATABASE_URL?.trim();
+  const baseUrl = (explicit || process.env.DATABASE_URL?.trim() || '')
+    .replace(/^['"]|['"]$/g, '');
   if (!baseUrl) {
     throw new Error('Set LIBRARY_DATABASE_URL or DATABASE_URL');
   }
-  const u = new URL(baseUrl);
+  const scheme = baseUrl.match(/^(postgres(?:ql)?:\/\/)/i);
+  if (!scheme) throw new Error('Invalid PostgreSQL URL');
+  const rest = baseUrl.slice(scheme[1].length);
+  const qIdx = rest.indexOf('?');
+  const withoutQuery = qIdx === -1 ? rest : rest.slice(0, qIdx);
+  const query = qIdx === -1 ? '' : rest.slice(qIdx + 1);
+  const slash = withoutQuery.indexOf('/');
+  const authority = slash === -1 ? withoutQuery : withoutQuery.slice(0, slash);
+  const urlDb = percentDecode(slash === -1 ? '' : withoutQuery.slice(slash + 1));
+  const at = authority.lastIndexOf('@');
+  const userinfo = at === -1 ? '' : authority.slice(0, at);
+  const hostport = at === -1 ? authority : authority.slice(at + 1);
+  const colon = userinfo.indexOf(':');
+  const portColon = hostport.lastIndexOf(':');
+  const host = portColon === -1 ? hostport : hostport.slice(0, portColon);
+  const port = portColon === -1 ? 5432 : Number(hostport.slice(portColon + 1)) || 5432;
+  const user = percentDecode(colon === -1 ? userinfo : userinfo.slice(0, colon));
+  const password = percentDecode(colon === -1 ? '' : userinfo.slice(colon + 1));
   const dbName = explicit
-    ? u.pathname.replace(/^\//, '')
+    ? urlDb
     : process.env.LIBRARY_DB_NAME?.trim() || 'scot-library';
-  const sslmode = u.searchParams.get('sslmode');
+  const sslParam =
+    query
+      .split('&')
+      .map((p) => p.split('='))
+      .find(([k]) => k === 'sslmode')?.[1] || '';
   return {
-    host: u.hostname,
-    port: Number(u.port || 5432),
-    user: decodeURIComponent(u.username),
-    password: decodeURIComponent(u.password),
+    host,
+    port,
+    user,
+    password,
     database: dbName,
     ssl:
-      sslmode && sslmode !== 'disable'
+      sslParam && sslParam !== 'disable'
         ? { rejectUnauthorized: false }
         : undefined,
   };
@@ -72,18 +108,16 @@ try {
     `Verified scot-library schema on ${cfg.host}:${cfg.port}/${cfg.database}`,
   );
 
-  // 2. Stream records from .ndjson.gz (or plain .ndjson)
-  const rawStream = fs.createReadStream(exportPath);
-  const stream = exportPath.endsWith('.gz')
-    ? rawStream.pipe(zlib.createGunzip())
-    : rawStream;
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  // 2. Read all records reliably from .ndjson.gz (or plain .ndjson)
+  const rawBuf = fs.readFileSync(exportPath);
+  const text = (exportPath.endsWith('.gz') ? zlib.gunzipSync(rawBuf) : rawBuf).toString('utf8');
+  const lines = text.split(/\r?\n/);
 
   let count = 0;
   let coversCount = 0;
   await client.query('BEGIN');
   try {
-    for await (const line of rl) {
+    for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       const b = JSON.parse(trimmed);
