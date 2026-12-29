@@ -3,6 +3,7 @@
 import { BookOpen } from "lucide-react";
 import { useState } from "react";
 import { resolveLibraryCoverUrl } from "@/lib/library";
+import { getDeweyCategory, splitDeweyLabel } from "@/lib/library-classification";
 import { cn } from "@/lib/utils";
 
 const COVER_GRADIENTS = [
@@ -97,8 +98,13 @@ export function BookCover({
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 pl-1">
-            <span className="max-w-[75%] truncate rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#f9d65c] uppercase">
-              {category || "Library"}
+            <span className="max-w-[78%] truncate rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#f9d65c] uppercase">
+              {(() => {
+                const def = getDeweyCategory(category);
+                if (def) return `${def.code} · ${def.shortLabel}`;
+                const parts = splitDeweyLabel(category);
+                return parts.title || "Library";
+              })()}
             </span>
             <BookOpen className="size-3.5 shrink-0 text-white/70" />
           </div>

@@ -1,18 +1,14 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { LIBRARY_DEWEY_CATEGORY_LABELS } from "@/lib/library-classification";
 
-export const LIBRARY_CATEGORIES = [
-  "General",
-  "Engineering",
-  "Computing & IT",
-  "Business & Management",
-  "Finance & Accounting",
-  "Mathematics & Science",
-  "Language & Literature",
-  "Research & Journals",
-  "Reference",
-  "Fiction",
-  "Other",
-] as const;
+export const LIBRARY_CATEGORIES = LIBRARY_DEWEY_CATEGORY_LABELS;
+
+export type LibraryClassificationFacet = {
+  category: string;
+  bookClass: string | null;
+  subClass: string | null;
+  count: number;
+};
 
 export type LibraryLoanStatus =
   | "REQUESTED"
@@ -28,6 +24,8 @@ export type LibraryBook = {
   author: string;
   isbn: string | null;
   category: string;
+  bookClass: string | null;
+  subClass: string | null;
   publisher: string | null;
   publicationYear: number | null;
   edition: string | null;
@@ -48,6 +46,7 @@ export type LibraryBooksResponse = {
   isLibrarian: boolean;
   books: LibraryBook[];
   categories: string[];
+  classificationFacets?: LibraryClassificationFacet[];
   summary: {
     totalTitles: number;
     totalCopies: number;
@@ -66,6 +65,8 @@ export type LibraryLoan = {
     title: string;
     author: string;
     category: string;
+    bookClass?: string | null;
+    subClass?: string | null;
     isbn: string | null;
     shelfLocation: string | null;
     coverImageUrl: string | null;
@@ -157,6 +158,8 @@ export type CreateBookPayload = {
   author: string;
   isbn?: string;
   category?: string;
+  bookClass?: string;
+  subClass?: string;
   publisher?: string;
   publicationYear?: number;
   edition?: string;
@@ -169,8 +172,13 @@ export type CreateBookPayload = {
 };
 
 export type UpdateBookPayload = Partial<
-  Omit<CreateBookPayload, "coverImageUrl" | "publicationYear">
+  Omit<
+    CreateBookPayload,
+    "coverImageUrl" | "publicationYear" | "bookClass" | "subClass"
+  >
 > & {
+  bookClass?: string | null;
+  subClass?: string | null;
   coverImageUrl?: string | null;
   publicationYear?: number | null;
   isActive?: boolean;
@@ -202,11 +210,21 @@ export type RecordsFilterParams = {
 export function fetchLibraryBooks(params?: {
   search?: string;
   category?: string;
+  bookClass?: string;
+  subClass?: string;
   includeArchived?: boolean;
 }) {
   return apiGet<LibraryBooksResponse>("/library/books", {
     search: params?.search?.trim() || undefined,
     category: params?.category && params.category !== "ALL" ? params.category : undefined,
+    bookClass:
+      params?.bookClass && params.bookClass !== "ALL"
+        ? params.bookClass
+        : undefined,
+    subClass:
+      params?.subClass && params.subClass !== "ALL"
+        ? params.subClass
+        : undefined,
     includeArchived: params?.includeArchived ? "true" : undefined,
   });
 }

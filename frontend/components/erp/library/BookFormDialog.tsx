@@ -1,9 +1,10 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ImagePlus, Loader2, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ImagePlus, Layers, Loader2, Sparkles, Tag, Trash2, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { BookClassificationTags } from "@/components/erp/library/BookClassificationTags";
 import { BookCover } from "@/components/erp/library/BookCover";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { ModalPortal } from "@/components/erp/ModalPortal";
@@ -13,7 +14,17 @@ import {
   useUpdateLibraryBook,
 } from "@/hooks/use-library";
 import { assertPhotoFile, PHOTO_ACCEPT } from "@/lib/files";
-import { LIBRARY_CATEGORIES, type LibraryBook } from "@/lib/library";
+import {
+  LIBRARY_CATEGORIES,
+  type LibraryBook,
+  type LibraryClassificationFacet,
+} from "@/lib/library";
+import {
+  DEFAULT_DEWEY_CATEGORY,
+  getClassesForCategory,
+  getDeweyCategory,
+  splitDeweyLabel,
+} from "@/lib/library-classification";
 import { modalSheetFooterClass } from "@/lib/modal-sheet";
 import { fileToCompressedDataUrl } from "@/lib/profile";
 import { cn } from "@/lib/utils";
@@ -24,10 +35,12 @@ const inputClass =
 export function BookFormDialog({
   open,
   book,
+  classificationFacets,
   onClose,
 }: {
   open: boolean;
   book: LibraryBook | null;
+  classificationFacets?: LibraryClassificationFacet[];
   onClose: () => void;
 }) {
   return (
@@ -37,6 +50,7 @@ export function BookFormDialog({
           <BookFormInner
             key={book?.id ?? "new-book"}
             book={book}
+            classificationFacets={classificationFacets}
             onClose={onClose}
           />
         )}
@@ -47,21 +61,28 @@ export function BookFormDialog({
 
 function BookFormInner({
   book,
+  classificationFacets,
   onClose,
 }: {
   book: LibraryBook | null;
+  classificationFacets?: LibraryClassificationFacet[];
   onClose: () => void;
 }) {
   const isEdit = Boolean(book);
   const createBook = useCreateLibraryBook();
   const updateBook = useUpdateLibraryBook();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const subClassListId = useId();
 
   const [bookCode, setBookCode] = useState(book?.bookCode ?? "");
   const [title, setTitle] = useState(book?.title ?? "");
   const [author, setAuthor] = useState(book?.author ?? "");
   const [isbn, setIsbn] = useState(book?.isbn ?? "");
-  const [category, setCategory] = useState(book?.category ?? "General");
+  const [category, setCategory] = useState(
+    book?.category ?? DEFAULT_DEWEY_CATEGORY,
+  );
+  const [bookClass, setBookClass] = useState(book?.bookClass ?? "");
+  const [subClass, setSubClass] = useState(book?.subClass ?? "");
   const [publisher, setPublisher] = useState(book?.publisher ?? "");
   const [publicationYear, setPublicationYear] = useState(
     book?.publicationYear ? String(book.publicationYear) : "",
@@ -83,6 +104,53 @@ function BookFormInner({
     !(LIBRARY_CATEGORIES as readonly string[]).includes(book.category)
       ? [book.category, ...LIBRARY_CATEGORIES]
       : [...LIBRARY_CATEGORIES];
+
+  const availableClasses = useMemo(() => {
+    const standard = getClassesForCategory(category);
+    if (
+      bookClass &&
+      !standard.some((c) => c.toLowerCase() === bookClass.toLowerCase())
+    ) {
+      return [bookClass, ...standard];
+    }
+    return [...standard];
+  }, [category, bookClass]);
+
+  const existingSubClassSuggestions = useMemo(() => {
+    if (!classificationFacets?.length) return [];
+    const catLower = category.trim().toLowerCase();
+    const classLower = bookClass.trim().toLowerCase();
+    const set = new Set<string>();
+    for (const facet of classificationFacets) {
+      if (!facet.subClass?.trim()) continue;
+      if (facet.category.toLowerCase() !== catLower) continue;
+      if (classLower && (facet.bookClass ?? "").toLowerCase() !== classLower) {
+        continue;
+      }
+      set.add(facet.subClass.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [classificationFacets, category, bookClass]);
+
+  const handleCategoryChange = (nextCategory: string) => {
+    setCategory(nextCategory);
+    const nextClasses = getClassesForCategory(nextCategory);
+    if (
+      bookClass &&
+      !nextClasses.some((c) => c.toLowerCase() === bookClass.toLowerCase())
+    ) {
+      setBookClass("");
+      setSubClass("");
+    }
+  };
+
+  const selectedDewey = getDeweyCategory(category);
+  const selectedClassParts = splitDeweyLabel(bookClass);
+  const subClassPlaceholder = selectedClassParts.code
+    ? `e.g. ${selectedClassParts.code.slice(0, 2)}5 - Specific topic under ${selectedClassParts.title}`
+    : selectedDewey
+      ? `e.g. Sub-topic under ${selectedDewey.shortLabel}`
+      : "Enter subclass manually (e.g. Data Structures, Applied Ethics…)";
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -163,7 +231,9 @@ function BookFormInner({
             title: title.trim(),
             author: author.trim(),
             isbn: isbn.trim(),
-            category: category.trim() || "General",
+            category: category.trim() || DEFAULT_DEWEY_CATEGORY,
+            bookClass: bookClass.trim() || null,
+            subClass: subClass.trim() || null,
             publisher: publisher.trim(),
             publicationYear: yearNum ?? null,
             edition: edition.trim(),
@@ -185,7 +255,9 @@ function BookFormInner({
           title: title.trim(),
           author: author.trim(),
           isbn: isbn.trim() || undefined,
-          category: category.trim() || "General",
+          category: category.trim() || DEFAULT_DEWEY_CATEGORY,
+          bookClass: bookClass.trim() || undefined,
+          subClass: subClass.trim() || undefined,
           publisher: publisher.trim() || undefined,
           publicationYear: yearNum,
           edition: edition.trim() || undefined,
@@ -322,7 +394,7 @@ function BookFormInner({
               />
             </label>
 
-            <label className="block space-y-1.5">
+            <label className="block space-y-1.5 sm:col-span-2">
               <span className="text-xs font-medium">
                 Author <span className="text-rose-500">*</span>
               </span>
@@ -334,20 +406,153 @@ function BookFormInner({
               />
             </label>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium">Category / Genre</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className={inputClass}
-              >
-                {categoryOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {/* Dewey Decimal Classification Hierarchy: Category -> Class -> Subclass */}
+            <div className="space-y-3.5 rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5 sm:col-span-2 sm:p-4 dark:border-border dark:bg-muted/30">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="grid size-6 place-items-center rounded-lg bg-navy text-[#f4b700] dark:bg-gold dark:text-navy">
+                    <Layers className="size-3.5" />
+                  </span>
+                  <div>
+                    <p className="font-sans text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Classification Hierarchy
+                    </p>
+                    <p className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                      Category → Class → Subclass (Dewey Decimal System)
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:border-border dark:bg-card dark:text-slate-300">
+                  DDC 000–999
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    Category <span className="text-rose-500">*</span>
+                  </span>
+                  <select
+                    value={category}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    className={inputClass}
+                  >
+                    {categoryOptions.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    Class
+                  </span>
+                  <select
+                    value={bookClass}
+                    onChange={(e) => setBookClass(e.target.value)}
+                    disabled={availableClasses.length === 0}
+                    className={cn(
+                      inputClass,
+                      "disabled:cursor-not-allowed disabled:opacity-60",
+                    )}
+                  >
+                    <option value="">
+                      {availableClasses.length > 0
+                        ? "Select a class…"
+                        : "Select a Dewey category (000–900) first"}
+                    </option>
+                    {availableClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <span>
+                        Subclass{" "}
+                        <span className="font-normal text-slate-400">
+                          (add manually based on class)
+                        </span>
+                      </span>
+                      {subClass.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setSubClass("")}
+                          className="cursor-pointer text-[11px] font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </span>
+                    <div className="relative">
+                      <Tag className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        list={subClassListId}
+                        value={subClass}
+                        maxLength={120}
+                        onChange={(e) => setSubClass(e.target.value)}
+                        placeholder={subClassPlaceholder}
+                        className={cn(inputClass, "pl-9")}
+                      />
+                      <datalist id={subClassListId}>
+                        {existingSubClassSuggestions.map((s) => (
+                          <option key={s} value={s} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </label>
+
+                  {existingSubClassSuggestions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[10px] font-medium text-slate-400">
+                        Existing under this class:
+                      </span>
+                      {existingSubClassSuggestions.slice(0, 8).map((suggestion) => {
+                        const active =
+                          subClass.trim().toLowerCase() ===
+                          suggestion.toLowerCase();
+                        return (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            onClick={() => setSubClass(suggestion)}
+                            className={cn(
+                              "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors",
+                              active
+                                ? "border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-600 dark:bg-amber-950/70 dark:text-amber-200"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 dark:border-border dark:bg-card dark:text-slate-300 dark:hover:border-amber-700",
+                            )}
+                          >
+                            <Tag className="size-2.5" />
+                            {suggestion}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Tag Preview */}
+              <div className="rounded-lg border border-slate-200/70 bg-white/90 px-3 py-2 dark:border-border/80 dark:bg-card/80">
+                <div className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <Sparkles className="size-3 text-[#f4b700]" />
+                  Classification Tag Preview
+                </div>
+                <BookClassificationTags
+                  category={category}
+                  bookClass={bookClass || null}
+                  subClass={subClass || null}
+                  variant="preview"
+                />
+              </div>
+            </div>
 
             <label className="block space-y-1.5">
               <span className="text-xs font-medium">

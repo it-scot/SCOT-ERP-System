@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS library_books (
   title             TEXT NOT NULL,
   author            TEXT NOT NULL,
   isbn              TEXT,
-  category          TEXT NOT NULL DEFAULT 'General',
+  category          TEXT NOT NULL DEFAULT '000 - Computer Science, Information & General Works',
+  book_class        TEXT,
+  sub_class         TEXT,
   publisher         TEXT,
   publication_year  INTEGER,
   edition           TEXT,
@@ -35,6 +37,10 @@ CREATE TABLE IF NOT EXISTS library_books (
 ALTER TABLE library_books ADD COLUMN IF NOT EXISTS cover_etag TEXT;
 ALTER TABLE library_books ADD COLUMN IF NOT EXISTS cover_mime TEXT;
 ALTER TABLE library_books ADD COLUMN IF NOT EXISTS cover_data BYTEA;
+ALTER TABLE library_books ADD COLUMN IF NOT EXISTS book_class TEXT;
+ALTER TABLE library_books ADD COLUMN IF NOT EXISTS sub_class TEXT;
+ALTER TABLE library_books
+  ALTER COLUMN category SET DEFAULT '000 - Computer Science, Information & General Works';
 
 DO $$
 BEGIN
@@ -75,13 +81,17 @@ CREATE INDEX IF NOT EXISTS idx_library_books_active_category
 CREATE INDEX IF NOT EXISTS idx_library_books_active_category_lower
   ON library_books (is_active, LOWER(category), created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_library_books_active_hierarchy
+  ON library_books (is_active, LOWER(category), LOWER(COALESCE(book_class, '')), LOWER(COALESCE(sub_class, '')));
+
 CREATE INDEX IF NOT EXISTS idx_library_books_isbn
   ON library_books (isbn)
   WHERE isbn IS NOT NULL;
 
+DROP INDEX IF EXISTS idx_library_books_search_trgm;
 CREATE INDEX IF NOT EXISTS idx_library_books_search_trgm
   ON library_books USING gin (
-    (title || ' ' || author || ' ' || book_code || ' ' || COALESCE(isbn, '') || ' ' || category) gin_trgm_ops
+    (title || ' ' || author || ' ' || book_code || ' ' || COALESCE(isbn, '') || ' ' || category || ' ' || COALESCE(book_class, '') || ' ' || COALESCE(sub_class, '')) gin_trgm_ops
   );
 
 -- 2. Per-year atomic loan number counter (LN-YYYY-0001, ...)

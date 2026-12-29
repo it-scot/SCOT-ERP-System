@@ -28,8 +28,10 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/erp/AppShell";
+import { BookClassificationTags } from "@/components/erp/library/BookClassificationTags";
 import { BookCover } from "@/components/erp/library/BookCover";
 import { BookFormDialog } from "@/components/erp/library/BookFormDialog";
+import { LibraryHierarchyFilter } from "@/components/erp/library/LibraryHierarchyFilter";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { ModalPortal } from "@/components/erp/ModalPortal";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
@@ -123,10 +125,29 @@ export function ManageLibraryWorkspace() {
   const [bookSearch, setBookSearch] = useState("");
   const debouncedBookSearch = useDebouncedValue(bookSearch, 300);
   const [bookCategory, setBookCategory] = useState("ALL");
+  const [bookClassFilter, setBookClassFilter] = useState("ALL");
+  const [bookSubClassFilter, setBookSubClassFilter] = useState("ALL");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryBook | null>(null);
+
+  const handleBookCategoryChange = (next: string) => {
+    setBookCategory(next);
+    setBookClassFilter("ALL");
+    setBookSubClassFilter("ALL");
+  };
+
+  const handleBookClassChange = (next: string) => {
+    setBookClassFilter(next);
+    setBookSubClassFilter("ALL");
+  };
+
+  const resetBookHierarchyFilters = () => {
+    setBookCategory("ALL");
+    setBookClassFilter("ALL");
+    setBookSubClassFilter("ALL");
+  };
 
   // Borrow / Return filters & modal state
   const [loanStatusFilter, setLoanStatusFilter] = useState("ALL");
@@ -158,6 +179,8 @@ export function ManageLibraryWorkspace() {
     {
       search: debouncedBookSearch,
       category: bookCategory,
+      bookClass: bookClassFilter,
+      subClass: bookSubClassFilter,
       includeArchived,
     },
     authorized,
@@ -228,6 +251,7 @@ export function ManageLibraryWorkspace() {
 
   const books = booksQuery.data?.books ?? [];
   const categories = booksQuery.data?.categories ?? [];
+  const classificationFacets = booksQuery.data?.classificationFacets ?? [];
   const loans = manageLoansQuery.data?.items ?? [];
   const loanSummary = manageLoansQuery.data?.summary;
   const records = recordsQuery.data?.items ?? [];
@@ -405,32 +429,19 @@ export function ManageLibraryWorkspace() {
       {tab === "books" && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative w-full min-w-0 sm:max-w-sm sm:flex-1">
+            <div className="relative w-full min-w-0 sm:max-w-md sm:flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={bookSearch}
                 onChange={(e) => setBookSearch(e.target.value)}
-                placeholder="Search code, title, author, ISBN…"
+                placeholder="Search code, title, author, ISBN, class, subclass…"
                 className="h-9 w-full rounded-lg border border-input bg-card pr-8 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               />
               {booksQuery.isFetching && !booksQuery.isLoading && (
                 <Loader2 className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 animate-spin text-slate-400" />
               )}
             </div>
-            <select
-              value={bookCategory}
-              onChange={(e) => setBookCategory(e.target.value)}
-              aria-label="Filter books by category"
-              className="h-9 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring sm:w-48 sm:text-xs"
-            >
-              <option value="ALL">All Categories</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
             <label
               className={cn(
                 "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-medium",
@@ -450,6 +461,20 @@ export function ManageLibraryWorkspace() {
             </label>
           </div>
 
+          <LibraryHierarchyFilter
+            category={bookCategory}
+            bookClass={bookClassFilter}
+            subClass={bookSubClassFilter}
+            facets={classificationFacets}
+            fallbackCategories={categories}
+            totalCatalogCount={booksQuery.data?.summary.totalTitles}
+            filteredCount={books.length}
+            onCategoryChange={handleBookCategoryChange}
+            onBookClassChange={handleBookClassChange}
+            onSubClassChange={setBookSubClassFilter}
+            onReset={resetBookHierarchyFilters}
+          />
+
           {booksQuery.isLoading ? (
             <div className="space-y-2.5">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -468,8 +493,11 @@ export function ManageLibraryWorkspace() {
                 No books found
               </p>
               <p className="mt-1 font-sans text-xs text-slate-500">
-                {bookSearch || bookCategory !== "ALL"
-                  ? "Try clearing your search or category filter."
+                {bookSearch ||
+                bookCategory !== "ALL" ||
+                bookClassFilter !== "ALL" ||
+                bookSubClassFilter !== "ALL"
+                  ? "Try clearing your search or hierarchy filters."
                   : 'Click "Add Book" to add books with cover images, descriptions, and available quantities.'}
               </p>
             </div>
@@ -499,16 +527,31 @@ export function ManageLibraryWorkspace() {
                         <span className="font-mono text-[11px] font-semibold text-steel dark:text-primary">
                           {book.bookCode}
                         </span>
-                        <span className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
-                          {book.category}
-                        </span>
                         {!book.isActive && (
                           <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                             Archived
                           </span>
                         )}
                       </div>
-                      <h3 className="mt-1 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                      <BookClassificationTags
+                        category={book.category}
+                        bookClass={book.bookClass}
+                        subClass={book.subClass}
+                        variant="compact"
+                        onSelectCategory={(cat) => handleBookCategoryChange(cat)}
+                        onSelectClass={(cat, cls) => {
+                          setBookCategory(cat);
+                          setBookClassFilter(cls);
+                          setBookSubClassFilter("ALL");
+                        }}
+                        onSelectSubClass={(cat, cls, sub) => {
+                          setBookCategory(cat);
+                          setBookClassFilter(cls ?? "ALL");
+                          setBookSubClassFilter(sub);
+                        }}
+                        className="mt-1"
+                      />
+                      <h3 className="mt-1.5 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
                         {book.title}
                       </h3>
                       <p className="truncate font-sans text-xs text-slate-500">
@@ -1086,6 +1129,7 @@ export function ManageLibraryWorkspace() {
       <BookFormDialog
         open={formOpen}
         book={editingBook}
+        classificationFacets={classificationFacets}
         onClose={() => {
           setFormOpen(false);
           setEditingBook(null);

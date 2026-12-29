@@ -19,8 +19,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/erp/AppShell";
+import { BookClassificationTags } from "@/components/erp/library/BookClassificationTags";
 import { BookCover } from "@/components/erp/library/BookCover";
 import { BookDetailDialog } from "@/components/erp/library/BookDetailDialog";
+import { LibraryHierarchyFilter } from "@/components/erp/library/LibraryHierarchyFilter";
 import { TabNotificationBell } from "@/components/erp/notifications/TabNotificationBell";
 import { WriteButton } from "@/components/erp/WriteButton";
 import { useDashboardActor } from "@/hooks/use-dashboard-actor";
@@ -76,10 +78,29 @@ export function EmployeeLibraryWorkspace() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
   const [category, setCategory] = useState("ALL");
+  const [bookClass, setBookClass] = useState("ALL");
+  const [subClass, setSubClass] = useState("ALL");
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
 
+  const handleCategoryChange = (next: string) => {
+    setCategory(next);
+    setBookClass("ALL");
+    setSubClass("ALL");
+  };
+
+  const handleBookClassChange = (next: string) => {
+    setBookClass(next);
+    setSubClass("ALL");
+  };
+
+  const resetHierarchyFilters = () => {
+    setCategory("ALL");
+    setBookClass("ALL");
+    setSubClass("ALL");
+  };
+
   const booksQuery = useLibraryBooks(
-    { search: debouncedSearch, category },
+    { search: debouncedSearch, category, bookClass, subClass },
     Boolean(actor.user?.id),
   );
   const myBooksQuery = useMyLibraryBooks(Boolean(actor.user?.id));
@@ -90,6 +111,7 @@ export function EmployeeLibraryWorkspace() {
     [booksQuery.data?.books],
   );
   const categories = booksQuery.data?.categories ?? [];
+  const classificationFacets = booksQuery.data?.classificationFacets ?? [];
   const selectedBook = useMemo(
     () => (selectedBookId ? books.find((b) => b.id === selectedBookId) ?? null : null),
     [books, selectedBookId],
@@ -226,35 +248,35 @@ export function EmployeeLibraryWorkspace() {
 
       {tab === "browse" ? (
         <section className="space-y-4">
-          {/* Search & Category Bar */}
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <div className="relative min-w-0 flex-1 sm:max-w-md">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by title, author, code, ISBN, or topic…"
-                className="h-10 w-full rounded-xl border border-input bg-card pr-9 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
-              />
-              {booksQuery.isFetching && !booksQuery.isLoading && (
-                <Loader2 className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-slate-400" />
-              )}
-            </div>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              aria-label="Filter by category"
-              className="h-10 w-full rounded-xl border border-input bg-card px-3 text-base font-medium outline-none focus:ring-2 focus:ring-ring sm:w-52 sm:text-xs"
-            >
-              <option value="ALL">All Categories</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+          {/* Search Bar */}
+          <div className="relative min-w-0 sm:max-w-lg">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by title, author, code, ISBN, category, class, or subclass…"
+              className="h-10 w-full rounded-xl border border-input bg-card pr-9 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
+            />
+            {booksQuery.isFetching && !booksQuery.isLoading && (
+              <Loader2 className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-slate-400" />
+            )}
           </div>
+
+          {/* Dewey Hierarchy Filter: Category -> Class -> Subclass */}
+          <LibraryHierarchyFilter
+            category={category}
+            bookClass={bookClass}
+            subClass={subClass}
+            facets={classificationFacets}
+            fallbackCategories={categories}
+            totalCatalogCount={booksQuery.data?.summary.totalTitles}
+            filteredCount={books.length}
+            onCategoryChange={handleCategoryChange}
+            onBookClassChange={handleBookClassChange}
+            onSubClassChange={setSubClass}
+            onReset={resetHierarchyFilters}
+          />
 
           {booksQuery.isLoading ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -274,10 +296,26 @@ export function EmployeeLibraryWorkspace() {
                 No books found
               </p>
               <p className="mt-1 font-sans text-xs text-slate-500">
-                {search || category !== "ALL"
-                  ? "Try clearing your search or category filter."
+                {search || category !== "ALL" || bookClass !== "ALL" || subClass !== "ALL"
+                  ? "Try clearing your search or hierarchy filters."
                   : "Books added by the Librarian will appear here."}
               </p>
+              {(search ||
+                category !== "ALL" ||
+                bookClass !== "ALL" ||
+                subClass !== "ALL") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    resetHierarchyFilters();
+                  }}
+                  className="btn-outline mt-4 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Clear all filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -321,11 +359,26 @@ export function EmployeeLibraryWorkspace() {
                   <div className="mt-3 flex min-w-0 flex-1 flex-col">
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                       <span className="truncate font-mono">{book.bookCode}</span>
-                      <span className="max-w-[55%] truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-                        {book.category}
-                      </span>
                     </div>
-                    <h3 className="mt-1.5 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 group-hover:text-steel dark:text-slate-100 dark:group-hover:text-primary">
+                    <BookClassificationTags
+                      category={book.category}
+                      bookClass={book.bookClass}
+                      subClass={book.subClass}
+                      variant="compact"
+                      onSelectCategory={(cat) => handleCategoryChange(cat)}
+                      onSelectClass={(cat, cls) => {
+                        setCategory(cat);
+                        setBookClass(cls);
+                        setSubClass("ALL");
+                      }}
+                      onSelectSubClass={(cat, cls, sub) => {
+                        setCategory(cat);
+                        setBookClass(cls ?? "ALL");
+                        setSubClass(sub);
+                      }}
+                      className="mt-1.5"
+                    />
+                    <h3 className="mt-2 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 group-hover:text-steel dark:text-slate-100 dark:group-hover:text-primary">
                       {book.title}
                     </h3>
                     <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
@@ -533,6 +586,12 @@ export function EmployeeLibraryWorkspace() {
       <BookDetailDialog
         book={selectedBook}
         onClose={() => setSelectedBookId(null)}
+        onFilterByClassification={({ category: cat, bookClass: cls, subClass: sub }) => {
+          setTab("browse");
+          setCategory(cat);
+          setBookClass(cls ?? "ALL");
+          setSubClass(sub ?? "ALL");
+        }}
       />
     </div>
   );

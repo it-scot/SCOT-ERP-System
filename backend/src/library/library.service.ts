@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { EmploymentStatus, NotificationType } from '@prisma/client';
 import { assertUpload, decodeDataUrl } from '../files/file-policy';
@@ -25,6 +26,8 @@ import {
 import { LibraryDbService } from './library-db.service';
 
 export const LIBRARIAN_EMPLOYEE_NO = '147';
+export const DEFAULT_LIBRARY_CATEGORY =
+  '000 - Computer Science, Information & General Works';
 const CATEGORIES_CACHE_TTL_MS = 5 * 60_000;
 const LIBRARIAN_CACHE_TTL_MS = 60_000;
 
@@ -103,6 +106,8 @@ type BookMetaRow = {
   author: string;
   isbn: string | null;
   category: string;
+  book_class: string | null;
+  sub_class: string | null;
   publisher: string | null;
   publication_year: number | null;
   edition: string | null;
@@ -117,6 +122,13 @@ type BookMetaRow = {
   updated_at: Date | string;
 };
 
+export type LibraryClassificationFacet = {
+  category: string;
+  bookClass: string | null;
+  subClass: string | null;
+  count: number;
+};
+
 type LoanJoinRow = {
   id: string;
   loan_no: string;
@@ -125,6 +137,8 @@ type LoanJoinRow = {
   book_title: string;
   book_author: string;
   book_category: string;
+  book_class: string | null;
+  book_sub_class: string | null;
   book_isbn: string | null;
   book_shelf_location: string | null;
   book_cover_etag: string | null;
@@ -173,6 +187,8 @@ const BOOK_META_COLS = `
   b.author,
   b.isbn,
   b.category,
+  b.book_class,
+  b.sub_class,
   b.publisher,
   b.publication_year,
   b.edition,
@@ -195,6 +211,8 @@ const LOAN_WITH_COVER_COLS = `
   b.title AS book_title,
   b.author AS book_author,
   b.category AS book_category,
+  b.book_class AS book_class,
+  b.sub_class AS book_sub_class,
   b.isbn AS book_isbn,
   b.shelf_location AS book_shelf_location,
   b.cover_etag AS book_cover_etag,
@@ -241,6 +259,8 @@ function mapBook(row: BookMetaRow, myActiveLoanStatus?: string | null) {
     author: row.author,
     isbn: row.isbn,
     category: row.category,
+    bookClass: row.book_class ?? null,
+    subClass: row.sub_class ?? null,
     publisher: row.publisher,
     publicationYear: row.publication_year,
     edition: row.edition,
@@ -278,6 +298,8 @@ function mapLoan(row: LoanJoinRow, today: string) {
       title: row.book_title,
       author: row.book_author,
       category: row.book_category,
+      bookClass: row.book_class ?? null,
+      subClass: row.book_sub_class ?? null,
       isbn: row.book_isbn,
       shelfLocation: row.book_shelf_location,
       coverImageUrl: coverEndpointUrl(row.book_id, row.book_cover_etag),
@@ -325,10 +347,16 @@ type DecodedCover = {
 };
 
 @Injectable()
-export class LibraryService {
+export class LibraryService implements OnModuleInit {
   private readonly logger = new Logger(LibraryService.name);
-  private categoriesCache: { expires: number; values: string[] } | null = null;
+  private classificationCache: {
+    expires: number;
+    categories: string[];
+    facets: LibraryClassificationFacet[];
+  } | null = null;
   private librarianIdsCache: { expires: number; ids: string[] } | null = null;
+  private classificationColumnsReady = false;
+  private ensureColumnsPromise: Promise<void> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -337,8 +365,51 @@ export class LibraryService {
     private readonly settings: SettingsService,
   ) {}
 
+  async onModuleInit(): Promise<void> {
+    if (!this.libraryDb.isConfigured()) return;
+    await this.ensureClassificationColumns();
+  }
+
+  private async ensureClassificationColumns(): Promise<void> {
+    if (this.classificationColumnsReady || !this.libraryDb.isConfigured()) {
+      return;
+    }
+    if (!this.ensureColumnsPromise) {
+      this.ensureColumnsPromise = (async () => {
+        try {
+          const check = await this.libraryDb.query<{ column_name: string }>(
+            `SELECT column_name
+             FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'library_books'
+               AND column_name IN ('book_class', 'sub_class')`,
+          );
+          const found = new Set(check.rows.map((r) => r.column_name));
+          if (!found.has('book_class')) {
+            await this.libraryDb.query(
+              `ALTER TABLE library_books ADD COLUMN IF NOT EXISTS book_class TEXT`,
+            );
+          }
+          if (!found.has('sub_class')) {
+            await this.libraryDb.query(
+              `ALTER TABLE library_books ADD COLUMN IF NOT EXISTS sub_class TEXT`,
+            );
+          }
+          this.classificationColumnsReady = true;
+        } catch (err) {
+          this.logger.warn(
+            `Could not verify/add library classification columns: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        } finally {
+          this.ensureColumnsPromise = null;
+        }
+      })();
+    }
+    await this.ensureColumnsPromise;
+  }
+
   private invalidateCategoriesCache() {
-    this.categoriesCache = null;
+    this.classificationCache = null;
   }
 
   private async safeNotify(
@@ -438,19 +509,46 @@ export class LibraryService {
     return ids;
   }
 
-  private async getActiveCategories(): Promise<string[]> {
-    if (this.categoriesCache && this.categoriesCache.expires > Date.now()) {
-      return this.categoriesCache.values;
+  private async getClassificationCatalog(): Promise<{
+    categories: string[];
+    facets: LibraryClassificationFacet[];
+  }> {
+    if (
+      this.classificationCache &&
+      this.classificationCache.expires > Date.now()
+    ) {
+      return {
+        categories: this.classificationCache.categories,
+        facets: this.classificationCache.facets,
+      };
     }
-    const res = await this.libraryDb.query<{ category: string }>(
-      `SELECT DISTINCT category FROM library_books WHERE is_active = TRUE ORDER BY category ASC`,
+    const res = await this.libraryDb.query<{
+      category: string;
+      book_class: string | null;
+      sub_class: string | null;
+      count: string | number;
+    }>(
+      `SELECT category, book_class, sub_class, COUNT(*)::int AS count
+       FROM library_books
+       WHERE is_active = TRUE
+       GROUP BY category, book_class, sub_class
+       ORDER BY category ASC, book_class ASC NULLS LAST, sub_class ASC NULLS LAST`,
     );
-    const values = res.rows.map((r) => r.category);
-    this.categoriesCache = {
+    const facets: LibraryClassificationFacet[] = res.rows.map((r) => ({
+      category: r.category,
+      bookClass: r.book_class ?? null,
+      subClass: r.sub_class ?? null,
+      count: Number(r.count ?? 0),
+    }));
+    const categories = Array.from(new Set(facets.map((f) => f.category))).sort(
+      (a, b) => a.localeCompare(b),
+    );
+    this.classificationCache = {
       expires: Date.now() + CATEGORIES_CACHE_TTL_MS,
-      values,
+      categories,
+      facets,
     };
-    return values;
+    return { categories, facets };
   }
 
   /**
@@ -580,6 +678,7 @@ export class LibraryService {
   // ────────────────────────────── Books Catalog ──────────────────────────────
 
   async listBooks(actorUserId: string, query: FindBooksQueryDto) {
+    await this.ensureClassificationColumns();
     const actor = await this.requireActorBrief(actorUserId);
     const librarian = isLibrarianEmployee(actor.employeeId);
     const includeArchived = librarian && Boolean(query.includeArchived);
@@ -594,18 +693,30 @@ export class LibraryService {
       params.push(query.category.trim());
       conditions.push(`LOWER(b.category) = LOWER($${params.length})`);
     }
+    if (query.bookClass && query.bookClass !== 'ALL') {
+      params.push(query.bookClass.trim());
+      conditions.push(
+        `LOWER(COALESCE(b.book_class, '')) = LOWER($${params.length})`,
+      );
+    }
+    if (query.subClass && query.subClass !== 'ALL') {
+      params.push(query.subClass.trim());
+      conditions.push(
+        `LOWER(COALESCE(b.sub_class, '')) = LOWER($${params.length})`,
+      );
+    }
     if (query.search?.trim()) {
       params.push(`%${escapeLike(query.search.trim())}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `((b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category) ILIKE ${p} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${p} ESCAPE '\\')`,
+        `((b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${p} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
     const whereSql =
       conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-    const [booksRes, categories, myLoansRes, catalogTotalsRes] =
+    const [booksRes, classificationCatalog, myLoansRes, catalogTotalsRes] =
       await Promise.all([
         this.libraryDb.query<BookMetaRow>(
           `SELECT ${BOOK_META_COLS}
@@ -615,7 +726,7 @@ export class LibraryService {
            LIMIT 500`,
           params,
         ),
-        this.getActiveCategories(),
+        this.getClassificationCatalog(),
         this.libraryDb.query<{ book_id: string; status: string }>(
           `SELECT book_id, status
            FROM library_loans
@@ -652,7 +763,8 @@ export class LibraryService {
     return {
       isLibrarian: librarian,
       books,
-      categories,
+      categories: classificationCatalog.categories,
+      classificationFacets: classificationCatalog.facets,
       summary: {
         totalTitles,
         totalCopies,
@@ -663,6 +775,7 @@ export class LibraryService {
   }
 
   async createBook(actorUserId: string, dto: CreateBookDto) {
+    await this.ensureClassificationColumns();
     const actor = await this.requireLibrarian(actorUserId);
     const cover = await this.decodeAndValidateCover(
       dto.coverImageUrl,
@@ -677,15 +790,15 @@ export class LibraryService {
 
         const inserted = await client.query<BookMetaRow>(
           `INSERT INTO library_books (
-             book_code, title, author, isbn, category, publisher,
-             publication_year, edition, language, shelf_location,
+             book_code, title, author, isbn, category, book_class, sub_class,
+             publisher, publication_year, edition, language, shelf_location,
              description, cover_image_url, cover_etag, cover_mime, cover_data,
              total_qty, available_qty, created_by_id, updated_by_id
            ) VALUES (
-             $1, $2, $3, $4, $5, $6,
-             $7, $8, $9, $10,
-             $11, NULL, $12, $13, $14,
-             $15, $15, $16, $16
+             $1, $2, $3, $4, $5, $6, $7,
+             $8, $9, $10, $11, $12,
+             $13, NULL, $14, $15, $16,
+             $17, $17, $18, $18
            )
            RETURNING ${BOOK_META_COLS.replace(/b\./g, '')}`,
           [
@@ -693,7 +806,9 @@ export class LibraryService {
             dto.title.trim(),
             dto.author.trim(),
             dto.isbn?.trim() || null,
-            dto.category?.trim() || 'General',
+            dto.category?.trim() || DEFAULT_LIBRARY_CATEGORY,
+            dto.bookClass?.trim() || null,
+            dto.subClass?.trim() || null,
             dto.publisher?.trim() || null,
             dto.publicationYear ?? null,
             dto.edition?.trim() || null,
@@ -723,6 +838,7 @@ export class LibraryService {
   }
 
   async updateBook(actorUserId: string, bookId: string, dto: UpdateBookDto) {
+    await this.ensureClassificationColumns();
     const actor = await this.requireLibrarian(actorUserId);
 
     // Treat existing cover endpoint URL as "unchanged" during edits
@@ -792,7 +908,7 @@ export class LibraryService {
           : existing.book_code;
 
         const coverClause = coverUpdate.changed
-          ? `, cover_image_url = NULL, cover_etag = $16, cover_mime = $17, cover_data = $18`
+          ? `, cover_image_url = NULL, cover_etag = $18, cover_mime = $19, cover_data = $20`
           : '';
 
         const params: unknown[] = [
@@ -801,8 +917,14 @@ export class LibraryService {
           dto.author !== undefined ? dto.author.trim() : existing.author,
           dto.isbn !== undefined ? dto.isbn.trim() || null : existing.isbn,
           dto.category !== undefined
-            ? dto.category.trim() || 'General'
+            ? dto.category.trim() || DEFAULT_LIBRARY_CATEGORY
             : existing.category,
+          dto.bookClass !== undefined
+            ? dto.bookClass?.trim() || null
+            : existing.book_class,
+          dto.subClass !== undefined
+            ? dto.subClass?.trim() || null
+            : existing.sub_class,
           dto.publisher !== undefined
             ? dto.publisher.trim() || null
             : existing.publisher,
@@ -844,16 +966,18 @@ export class LibraryService {
                author = $3,
                isbn = $4,
                category = $5,
-               publisher = $6,
-               publication_year = $7,
-               edition = $8,
-               language = $9,
-               shelf_location = $10,
-               description = $11,
-               total_qty = $12,
-               available_qty = $13,
-               is_active = $14,
-               updated_by_id = $15
+               book_class = $6,
+               sub_class = $7,
+               publisher = $8,
+               publication_year = $9,
+               edition = $10,
+               language = $11,
+               shelf_location = $12,
+               description = $13,
+               total_qty = $14,
+               available_qty = $15,
+               is_active = $16,
+               updated_by_id = $17
                ${coverClause}
            WHERE id = ${idParam}
            RETURNING ${BOOK_META_COLS.replace(/b\./g, '')}`,
@@ -945,6 +1069,7 @@ export class LibraryService {
   // ────────────────────────────── Employee Loans ──────────────────────────────
 
   async requestBook(actorUserId: string, dto: CreateLoanRequestDto) {
+    await this.ensureClassificationColumns();
     const actor = await this.requireActorFull(actorUserId);
     const today = colomboDateToday();
     const year = Number(today.slice(0, 4));
@@ -1061,6 +1186,7 @@ export class LibraryService {
   }
 
   async cancelMyRequest(actorUserId: string, loanId: string) {
+    await this.ensureClassificationColumns();
     const actor = await this.requireActorBrief(actorUserId);
     const today = colomboDateToday();
 
@@ -1113,6 +1239,7 @@ export class LibraryService {
   }
 
   async getMyBooks(actorUserId: string) {
+    await this.ensureClassificationColumns();
     const actor = await this.requireActorBrief(actorUserId);
     const today = colomboDateToday();
 
@@ -1152,6 +1279,7 @@ export class LibraryService {
   // ────────────────────────────── Librarian Borrow / Return ──────────────────────────────
 
   async listManageLoans(actorUserId: string, query: FindLoansQueryDto) {
+    await this.ensureClassificationColumns();
     await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
 
@@ -1176,7 +1304,7 @@ export class LibraryService {
       params.push(`%${escapeLike(query.search.trim())}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `((l.loan_no || ' ' || l.employee_name || ' ' || COALESCE(l.employee_no, '') || ' ' || COALESCE(l.department_name, '')) ILIKE ${p} ESCAPE '\\' OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category) ILIKE ${p} ESCAPE '\\')`,
+        `((l.loan_no || ' ' || l.employee_name || ' ' || COALESCE(l.employee_no, '') || ' ' || COALESCE(l.department_name, '')) ILIKE ${p} ESCAPE '\\' OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
@@ -1233,6 +1361,7 @@ export class LibraryService {
     loanId: string,
     dto: HandoverLoanDto,
   ) {
+    await this.ensureClassificationColumns();
     const librarian = await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
 
@@ -1347,6 +1476,7 @@ export class LibraryService {
     loanId: string,
     dto: ReturnLoanDto,
   ) {
+    await this.ensureClassificationColumns();
     const librarian = await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
     const returnedDate = dto.returnedDate
@@ -1430,6 +1560,7 @@ export class LibraryService {
   }
 
   async rejectLoan(actorUserId: string, loanId: string, dto: RejectLoanDto) {
+    await this.ensureClassificationColumns();
     const librarian = await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
 
@@ -1479,6 +1610,7 @@ export class LibraryService {
   // ────────────────────────────── Librarian Records & Export ──────────────────────────────
 
   async getRecords(actorUserId: string, query: FindLoansQueryDto) {
+    await this.ensureClassificationColumns();
     await this.requireLibrarian(actorUserId);
     const today = colomboDateToday();
 
@@ -1549,7 +1681,7 @@ export class LibraryService {
       params.push(`%${escapeLike(query.search.trim())}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `((l.loan_no || ' ' || l.employee_name || ' ' || COALESCE(l.employee_no, '') || ' ' || COALESCE(l.department_name, '')) ILIKE ${p} ESCAPE '\\' OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category) ILIKE ${p} ESCAPE '\\')`,
+        `((l.loan_no || ' ' || l.employee_name || ' ' || COALESCE(l.employee_no, '') || ' ' || COALESCE(l.department_name, '')) ILIKE ${p} ESCAPE '\\' OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${p} ESCAPE '\\')`,
       );
     }
 

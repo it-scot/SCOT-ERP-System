@@ -36,6 +36,8 @@ export const libraryKeys = {
   books: (params?: {
     search?: string;
     category?: string;
+    bookClass?: string;
+    subClass?: string;
     includeArchived?: boolean;
   }) =>
     [
@@ -43,6 +45,8 @@ export const libraryKeys = {
       {
         search: normStr(params?.search),
         category: normStr(params?.category),
+        bookClass: normStr(params?.bookClass),
+        subClass: normStr(params?.subClass),
         includeArchived: Boolean(params?.includeArchived),
       },
     ] as const,
@@ -73,7 +77,13 @@ export const libraryKeys = {
 };
 
 export function useLibraryBooks(
-  params?: { search?: string; category?: string; includeArchived?: boolean },
+  params?: {
+    search?: string;
+    category?: string;
+    bookClass?: string;
+    subClass?: string;
+    includeArchived?: boolean;
+  },
   enabled = true,
 ) {
   return useQuery({

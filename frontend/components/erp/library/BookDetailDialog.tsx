@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { BookClassificationTags } from "@/components/erp/library/BookClassificationTags";
 import { BookCover } from "@/components/erp/library/BookCover";
 import { MobileSheetHandle } from "@/components/erp/MobileSheetHandle";
 import { ModalPortal } from "@/components/erp/ModalPortal";
@@ -27,14 +28,27 @@ import { cn } from "@/lib/utils";
 export function BookDetailDialog({
   book,
   onClose,
+  onFilterByClassification,
 }: {
   book: LibraryBook | null;
   onClose: () => void;
+  onFilterByClassification?: (filter: {
+    category: string;
+    bookClass?: string;
+    subClass?: string;
+  }) => void;
 }) {
   return (
     <ModalPortal>
       <AnimatePresence>
-        {book && <BookDetailInner key={book.id} book={book} onClose={onClose} />}
+        {book && (
+          <BookDetailInner
+            key={book.id}
+            book={book}
+            onClose={onClose}
+            onFilterByClassification={onFilterByClassification}
+          />
+        )}
       </AnimatePresence>
     </ModalPortal>
   );
@@ -43,9 +57,15 @@ export function BookDetailDialog({
 function BookDetailInner({
   book,
   onClose,
+  onFilterByClassification,
 }: {
   book: LibraryBook;
   onClose: () => void;
+  onFilterByClassification?: (filter: {
+    category: string;
+    bookClass?: string;
+    subClass?: string;
+  }) => void;
 }) {
   const [notes, setNotes] = useState("");
   const requestBook = useRequestLibraryBook();
@@ -103,9 +123,6 @@ function BookDetailInner({
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs font-semibold text-steel dark:text-primary">
                 {book.bookCode}
-              </span>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                {book.category}
               </span>
             </div>
             <h2
@@ -200,6 +217,47 @@ function BookDetailInner({
                 />
               </div>
             </div>
+          </div>
+
+          {/* Classification Hierarchy Card */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-border dark:bg-muted/30">
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Classification Hierarchy
+            </p>
+            <BookClassificationTags
+              category={book.category}
+              bookClass={book.bookClass}
+              subClass={book.subClass}
+              variant="hierarchy"
+              onSelectCategory={
+                onFilterByClassification
+                  ? (cat) => {
+                      onFilterByClassification({ category: cat });
+                      onClose();
+                    }
+                  : undefined
+              }
+              onSelectClass={
+                onFilterByClassification
+                  ? (cat, cls) => {
+                      onFilterByClassification({ category: cat, bookClass: cls });
+                      onClose();
+                    }
+                  : undefined
+              }
+              onSelectSubClass={
+                onFilterByClassification
+                  ? (cat, cls, sub) => {
+                      onFilterByClassification({
+                        category: cat,
+                        bookClass: cls ?? undefined,
+                        subClass: sub,
+                      });
+                      onClose();
+                    }
+                  : undefined
+              }
+            />
           </div>
 
           {book.description && (

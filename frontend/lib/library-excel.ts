@@ -42,7 +42,7 @@ export async function downloadLibraryRecordsExcel(
   });
 
   // Title banner
-  sheet.mergeCells("A1:Q1");
+  sheet.mergeCells("A1:S1");
   const titleCell = sheet.getCell("A1");
   titleCell.value = "SCOT CAMPUS LIBRARY — BORROW & RETURN TRANSACTIONS REPORT";
   titleCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FFFFFFFF" } };
@@ -68,7 +68,7 @@ export async function downloadLibraryRecordsExcel(
     activeFilters.push(`Status: ${STATUS_LABELS[payload.filters.status] ?? payload.filters.status}`);
   }
 
-  sheet.mergeCells("A2:Q2");
+  sheet.mergeCells("A2:S2");
   const subCell = sheet.getCell("A2");
   subCell.value = `Generated: ${payload.today}  |  Filters: ${activeFilters.length ? activeFilters.join("  ·  ") : "All Records"}`;
   subCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF334155" } };
@@ -77,7 +77,7 @@ export async function downloadLibraryRecordsExcel(
   sheet.getRow(2).height = 20;
 
   // Summary counts strip
-  sheet.mergeCells("A3:Q3");
+  sheet.mergeCells("A3:S3");
   const countCell = sheet.getCell("A3");
   const s = payload.summary;
   countCell.value = `Total: ${s.total}   |   Requested: ${s.requested}   |   Issued: ${s.issued}   |   Overdue: ${s.overdue}   |   Returned: ${s.returned}   |   Declined: ${s.rejected}   |   Cancelled: ${s.cancelled}`;
@@ -97,6 +97,8 @@ export async function downloadLibraryRecordsExcel(
     "Book Title",
     "Author",
     "Category",
+    "Class",
+    "Subclass",
     "Status",
     "Request Date",
     "Handover Date",
@@ -131,7 +133,9 @@ export async function downloadLibraryRecordsExcel(
     { width: 13 },
     { width: 32 },
     { width: 22 },
-    { width: 18 },
+    { width: 28 },
+    { width: 26 },
+    { width: 22 },
     { width: 19 },
     { width: 13 },
     { width: 14 },
@@ -160,6 +164,8 @@ export async function downloadLibraryRecordsExcel(
       sanitizeSpreadsheetCell(item.book.title),
       sanitizeSpreadsheetCell(item.book.author),
       sanitizeSpreadsheetCell(item.book.category),
+      sanitizeSpreadsheetCell(item.book.bookClass ?? ""),
+      sanitizeSpreadsheetCell(item.book.subClass ?? ""),
       STATUS_LABELS[item.effectiveStatus] ?? item.effectiveStatus,
       formatDateCell(item.requestedAt),
       formatDateCell(item.handoverDate),
@@ -178,8 +184,8 @@ export async function downloadLibraryRecordsExcel(
       cell.alignment = {
         vertical: "middle",
         horizontal:
-          colNumber === 2 || colNumber === 9 || colNumber === 13 ? "center" : "left",
-        wrapText: colNumber === 6 || colNumber === 17,
+          colNumber === 2 || colNumber === 11 || colNumber === 15 ? "center" : "left",
+        wrapText: colNumber === 6 || colNumber === 19,
       };
       cell.border = {
         bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
@@ -188,7 +194,7 @@ export async function downloadLibraryRecordsExcel(
       };
     });
 
-    const statusCell = row.getCell(9);
+    const statusCell = row.getCell(11);
     const st = STATUS_STYLE[item.effectiveStatus];
     if (st) {
       statusCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: st.bg } };
@@ -198,7 +204,7 @@ export async function downloadLibraryRecordsExcel(
 
   sheet.autoFilter = {
     from: "A5",
-    to: `Q${Math.max(5, 5 + payload.items.length)}`,
+    to: `S${Math.max(5, 5 + payload.items.length)}`,
   };
 
   // Sheet 2: Department Summary

@@ -19,6 +19,9 @@ const BOOK_CODE_RE = /^[A-Za-z0-9._-]{1,40}$/;
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
+const trimNullableString = ({ value }: { value: unknown }) =>
+  value === null ? null : typeof value === 'string' ? value.trim() : value;
+
 export class FindBooksQueryDto {
   @IsOptional()
   @Transform(trimString)
@@ -29,8 +32,20 @@ export class FindBooksQueryDto {
   @IsOptional()
   @Transform(trimString)
   @IsString()
-  @MaxLength(80)
+  @MaxLength(120)
   category?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(120)
+  bookClass?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(120)
+  subClass?: string;
 
   @IsOptional()
   @Transform(({ value }) =>
@@ -73,8 +88,20 @@ export class CreateBookDto {
   @IsOptional()
   @Transform(trimString)
   @IsString()
-  @MaxLength(80)
+  @MaxLength(120)
   category?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(120)
+  bookClass?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(120)
+  subClass?: string;
 
   @IsOptional()
   @Transform(trimString)
@@ -169,8 +196,22 @@ export class UpdateBookDto {
   @IsOptional()
   @Transform(trimString)
   @IsString()
-  @MaxLength(80)
+  @MaxLength(120)
   category?: string;
+
+  @IsOptional()
+  @Transform(trimNullableString)
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(120)
+  bookClass?: string | null;
+
+  @IsOptional()
+  @Transform(trimNullableString)
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(120)
+  subClass?: string | null;
 
   @IsOptional()
   @Transform(trimString)
