@@ -10,6 +10,8 @@ import {
   BookOpenCheck,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Loader2,
   MapPin,
@@ -80,23 +82,37 @@ export function EmployeeLibraryWorkspace() {
   const [category, setCategory] = useState("ALL");
   const [bookClass, setBookClass] = useState("ALL");
   const [subClass, setSubClass] = useState("ALL");
+  const [page, setPage] = useState(1);
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
+
+  const handleSearchChange = (next: string) => {
+    setSearch(next);
+    setPage(1);
+  };
 
   const handleCategoryChange = (next: string) => {
     setCategory(next);
     setBookClass("ALL");
     setSubClass("ALL");
+    setPage(1);
   };
 
   const handleBookClassChange = (next: string) => {
     setBookClass(next);
     setSubClass("ALL");
+    setPage(1);
+  };
+
+  const handleSubClassChange = (next: string) => {
+    setSubClass(next);
+    setPage(1);
   };
 
   const resetHierarchyFilters = () => {
     setCategory("ALL");
     setBookClass("ALL");
     setSubClass("ALL");
+    setPage(1);
   };
 
   const booksQuery = useLibraryBooks(
@@ -109,6 +125,13 @@ export function EmployeeLibraryWorkspace() {
   const books = useMemo(
     () => booksQuery.data?.books ?? [],
     [booksQuery.data?.books],
+  );
+  const PAGE_SIZE = 24;
+  const totalPages = Math.max(1, Math.ceil(books.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedBooks = useMemo(
+    () => books.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [books, safePage],
   );
   const categories = booksQuery.data?.categories ?? [];
   const classificationFacets = booksQuery.data?.classificationFacets ?? [];
@@ -255,8 +278,8 @@ export function EmployeeLibraryWorkspace() {
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by title, author, code, ISBN, category, class, or subclass…"
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="Search by Book Code (Acc No), title, author, ISBN, class…"
                 className="h-10 w-full rounded-xl border border-input bg-card pr-9 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
               />
               {booksQuery.isFetching && !booksQuery.isLoading && (
@@ -273,7 +296,7 @@ export function EmployeeLibraryWorkspace() {
               filteredCount={books.length}
               onCategoryChange={handleCategoryChange}
               onBookClassChange={handleBookClassChange}
-              onSubClassChange={setSubClass}
+              onSubClassChange={handleSubClassChange}
               onReset={resetHierarchyFilters}
             />
           </div>
@@ -318,8 +341,9 @@ export function EmployeeLibraryWorkspace() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {books.map((book) => (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {paginatedBooks.map((book) => (
                 <article
                   key={book.id}
                   role="button"
@@ -370,11 +394,13 @@ export function EmployeeLibraryWorkspace() {
                         setCategory(cat);
                         setBookClass(cls);
                         setSubClass("ALL");
+                        setPage(1);
                       }}
                       onSelectSubClass={(cat, cls, sub) => {
                         setCategory(cat);
                         setBookClass(cls ?? "ALL");
                         setSubClass(sub);
+                        setPage(1);
                       }}
                       className="mt-1.5"
                     />
@@ -420,6 +446,49 @@ export function EmployeeLibraryWorkspace() {
                   </div>
                 </article>
               ))}
+              </div>
+
+              {totalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-2.5 text-xs shadow-xs dark:border-border dark:bg-card/90">
+                  <span className="text-slate-500 tabular-nums dark:text-slate-400">
+                    Showing {(safePage - 1) * PAGE_SIZE + 1}–
+                    {Math.min(safePage * PAGE_SIZE, books.length)} of{" "}
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      {books.length}
+                    </strong>{" "}
+                    books
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => {
+                        setPage((p) => Math.max(1, p - 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <ChevronLeft className="size-3.5" />
+                      Prev
+                    </button>
+                    <span className="px-2 font-mono text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                      {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => {
+                        setPage((p) => Math.min(totalPages, p + 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      Next
+                      <ChevronRight className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -591,6 +660,7 @@ export function EmployeeLibraryWorkspace() {
           setCategory(cat);
           setBookClass(cls ?? "ALL");
           setSubClass(sub ?? "ALL");
+          setPage(1);
         }}
       />
     </div>

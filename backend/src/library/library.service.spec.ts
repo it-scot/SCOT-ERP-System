@@ -215,7 +215,10 @@ describe('LibraryService Dewey hierarchy operations', () => {
       '000 - Computer Science, Knowledge & Systems',
       '005.1 - Algorithms',
       '%Algorithms%',
+      'ALGORITHMS',
+      'ALGORITHMS%',
     ]);
+    expect(booksQueryCall[0]).toContain('WHEN UPPER(b.book_code) = $5 THEN 0');
     expect(result.books[0]).toMatchObject({
       category: row.category,
       bookClass: row.book_class,
@@ -229,6 +232,42 @@ describe('LibraryService Dewey hierarchy operations', () => {
         count: 2,
       },
     ]);
+  });
+
+  it('prioritizes exact and leading-zero-normalized Book Code (Acc No) matches on numeric search', async () => {
+    const { service, libraryDb } = createServiceHarness({ isLibrarian: false });
+    const row = makeBookRow({ book_code: '00161', title: 'Fluid Mechanics' });
+
+    libraryDb.query.mockImplementation((sql: string) => {
+      if (sql.includes('information_schema.columns')) {
+        return Promise.resolve({
+          rows: [{ column_name: 'book_class' }, { column_name: 'sub_class' }],
+        });
+      }
+      if (sql.includes('GROUP BY category, book_class, sub_class')) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes('FROM library_loans')) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes('SUM(total_qty)')) {
+        return Promise.resolve({
+          rows: [
+            { total_titles: '1', total_copies: '1', available_copies: '1' },
+          ],
+        });
+      }
+      return Promise.resolve({ rows: [row] });
+    });
+
+    const result = await service.listBooks('usr_emp', { search: '161' });
+    const booksQueryCall = libraryDb.query.mock.calls.find(([sql]: [string]) =>
+      sql.includes('FROM library_books b'),
+    ) as [string, unknown[]];
+
+    expect(booksQueryCall[0]).toContain("LTRIM(b.book_code, '0')");
+    expect(booksQueryCall[1]).toEqual(['%161%', '161', '161%', '161']);
+    expect(result.books[0].bookCode).toBe('00161');
   });
 
   it('persists bookClass and subClass on createBook and defaults empty category to DDC 000', async () => {

@@ -12,6 +12,8 @@ import {
   BookOpen,
   BookOpenCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Edit3,
   FileSpreadsheet,
@@ -127,26 +129,40 @@ export function ManageLibraryWorkspace() {
   const [bookCategory, setBookCategory] = useState("ALL");
   const [bookClassFilter, setBookClassFilter] = useState("ALL");
   const [bookSubClassFilter, setBookSubClassFilter] = useState("ALL");
+  const [bookPage, setBookPage] = useState(1);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryBook | null>(null);
 
+  const handleBookSearchChange = (next: string) => {
+    setBookSearch(next);
+    setBookPage(1);
+  };
+
   const handleBookCategoryChange = (next: string) => {
     setBookCategory(next);
     setBookClassFilter("ALL");
     setBookSubClassFilter("ALL");
+    setBookPage(1);
   };
 
   const handleBookClassChange = (next: string) => {
     setBookClassFilter(next);
     setBookSubClassFilter("ALL");
+    setBookPage(1);
+  };
+
+  const handleBookSubClassChange = (next: string) => {
+    setBookSubClassFilter(next);
+    setBookPage(1);
   };
 
   const resetBookHierarchyFilters = () => {
     setBookCategory("ALL");
     setBookClassFilter("ALL");
     setBookSubClassFilter("ALL");
+    setBookPage(1);
   };
 
   // Borrow / Return filters & modal state
@@ -250,6 +266,13 @@ export function ManageLibraryWorkspace() {
   }
 
   const books = booksQuery.data?.books ?? [];
+  const BOOK_PAGE_SIZE = 20;
+  const bookTotalPages = Math.max(1, Math.ceil(books.length / BOOK_PAGE_SIZE));
+  const safeBookPage = Math.min(bookPage, bookTotalPages);
+  const paginatedBooks = books.slice(
+    (safeBookPage - 1) * BOOK_PAGE_SIZE,
+    safeBookPage * BOOK_PAGE_SIZE,
+  );
   const categories = booksQuery.data?.categories ?? [];
   const classificationFacets = booksQuery.data?.classificationFacets ?? [];
   const loans = manageLoansQuery.data?.items ?? [];
@@ -434,8 +457,8 @@ export function ManageLibraryWorkspace() {
               <input
                 type="search"
                 value={bookSearch}
-                onChange={(e) => setBookSearch(e.target.value)}
-                placeholder="Search code, title, author, ISBN, class, subclass…"
+                onChange={(e) => handleBookSearchChange(e.target.value)}
+                placeholder="Search Book Code (Acc No), title, author, ISBN, class…"
                 className="h-9 w-full rounded-lg border border-input bg-card pr-8 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-xs"
               />
               {booksQuery.isFetching && !booksQuery.isLoading && (
@@ -470,7 +493,7 @@ export function ManageLibraryWorkspace() {
             filteredCount={books.length}
             onCategoryChange={handleBookCategoryChange}
             onBookClassChange={handleBookClassChange}
-            onSubClassChange={setBookSubClassFilter}
+            onSubClassChange={handleBookSubClassChange}
             onReset={resetBookHierarchyFilters}
             size="sm"
           />
@@ -502,8 +525,9 @@ export function ManageLibraryWorkspace() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {books.map((book) => (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {paginatedBooks.map((book) => (
                 <div
                   key={book.id}
                   className={cn(
@@ -543,11 +567,13 @@ export function ManageLibraryWorkspace() {
                           setBookCategory(cat);
                           setBookClassFilter(cls);
                           setBookSubClassFilter("ALL");
+                          setBookPage(1);
                         }}
                         onSelectSubClass={(cat, cls, sub) => {
                           setBookCategory(cat);
                           setBookClassFilter(cls ?? "ALL");
                           setBookSubClassFilter(sub);
+                          setBookPage(1);
                         }}
                         className="mt-1"
                       />
@@ -636,6 +662,49 @@ export function ManageLibraryWorkspace() {
                   </div>
                 </div>
               ))}
+              </div>
+
+              {bookTotalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-2.5 text-xs shadow-xs dark:border-border dark:bg-card/90">
+                  <span className="text-slate-500 tabular-nums dark:text-slate-400">
+                    Showing {(safeBookPage - 1) * BOOK_PAGE_SIZE + 1}–
+                    {Math.min(safeBookPage * BOOK_PAGE_SIZE, books.length)} of{" "}
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      {books.length}
+                    </strong>{" "}
+                    books
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeBookPage <= 1}
+                      onClick={() => {
+                        setBookPage((p) => Math.max(1, p - 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <ChevronLeft className="size-3.5" />
+                      Prev
+                    </button>
+                    <span className="px-2 font-mono text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                      {safeBookPage} / {bookTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeBookPage >= bookTotalPages}
+                      onClick={() => {
+                        setBookPage((p) => Math.min(bookTotalPages, p + 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="btn-outline inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      Next
+                      <ChevronRight className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

@@ -705,12 +705,56 @@ export class LibraryService implements OnModuleInit {
         `LOWER(COALESCE(b.sub_class, '')) = LOWER($${params.length})`,
       );
     }
+    let orderSql = `ORDER BY b.is_active DESC, b.created_at DESC, b.book_code ASC, b.title ASC`;
+
     if (query.search?.trim()) {
-      params.push(`%${escapeLike(query.search.trim())}%`);
-      const p = `$${params.length}`;
-      conditions.push(
-        `((b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${p} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${p} ESCAPE '\\')`,
-      );
+      const rawSearch = query.search.trim();
+      const escaped = escapeLike(rawSearch);
+      params.push(`%${escaped}%`);
+      const likeParam = `$${params.length}`;
+
+      params.push(rawSearch.toUpperCase());
+      const exactParam = `$${params.length}`;
+
+      params.push(`${escaped.toUpperCase()}%`);
+      const prefixParam = `$${params.length}`;
+
+      const numericAccNorm = /^\d+$/.test(rawSearch)
+        ? rawSearch.replace(/^0+/, '') || '0'
+        : '';
+
+      if (numericAccNorm) {
+        params.push(numericAccNorm);
+        const normParam = `$${params.length}`;
+        conditions.push(
+          `(UPPER(b.book_code) = ${exactParam} OR (b.book_code ~ '^[0-9]+$' AND COALESCE(NULLIF(LTRIM(b.book_code, '0'), ''), '0') = ${normParam}) OR (b.book_code || ' ' || b.title || ' ' || b.author || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${likeParam} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${likeParam} ESCAPE '\\')`,
+        );
+        orderSql = `ORDER BY
+          CASE
+            WHEN UPPER(b.book_code) = ${exactParam} THEN 0
+            WHEN b.book_code ~ '^[0-9]+$' AND COALESCE(NULLIF(LTRIM(b.book_code, '0'), ''), '0') = ${normParam} THEN 1
+            WHEN UPPER(b.book_code) LIKE ${prefixParam} ESCAPE '\\' THEN 2
+            WHEN b.book_code ILIKE ${likeParam} ESCAPE '\\' THEN 3
+            ELSE 4
+          END ASC,
+          b.is_active DESC,
+          b.book_code ASC,
+          b.title ASC`;
+      } else {
+        conditions.push(
+          `(UPPER(b.book_code) = ${exactParam} OR (b.book_code || ' ' || b.title || ' ' || b.author || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${likeParam} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${likeParam} ESCAPE '\\')`,
+        );
+        orderSql = `ORDER BY
+          CASE
+            WHEN UPPER(b.book_code) = ${exactParam} THEN 0
+            WHEN UPPER(b.book_code) LIKE ${prefixParam} ESCAPE '\\' THEN 1
+            WHEN b.book_code ILIKE ${likeParam} ESCAPE '\\' THEN 2
+            ELSE 3
+          END ASC,
+          b.is_active DESC,
+          b.book_code ASC,
+          b.title ASC`;
+      }
     }
 
     const whereSql =
@@ -722,8 +766,8 @@ export class LibraryService implements OnModuleInit {
           `SELECT ${BOOK_META_COLS}
            FROM library_books b
            ${whereSql}
-           ORDER BY b.is_active DESC, b.created_at DESC, b.title ASC
-           LIMIT 500`,
+           ${orderSql}
+           LIMIT 2500`,
           params,
         ),
         this.getClassificationCatalog(),
