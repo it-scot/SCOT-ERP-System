@@ -248,35 +248,35 @@ export function EmployeeLibraryWorkspace() {
 
       {tab === "browse" ? (
         <section className="space-y-4">
-          {/* Search Bar */}
-          <div className="relative min-w-0 sm:max-w-lg">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by title, author, code, ISBN, category, class, or subclass…"
-              className="h-10 w-full rounded-xl border border-input bg-card pr-9 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
-            />
-            {booksQuery.isFetching && !booksQuery.isLoading && (
-              <Loader2 className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-slate-400" />
-            )}
-          </div>
+          {/* Search & Dropdown Hierarchy Filters (Category -> Class -> Subclass) */}
+          <div className="space-y-2.5">
+            <div className="relative min-w-0 sm:max-w-md">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by title, author, code, ISBN, category, class, or subclass…"
+                className="h-10 w-full rounded-xl border border-input bg-card pr-9 pl-9 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
+              />
+              {booksQuery.isFetching && !booksQuery.isLoading && (
+                <Loader2 className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-slate-400" />
+              )}
+            </div>
 
-          {/* Dewey Hierarchy Filter: Category -> Class -> Subclass */}
-          <LibraryHierarchyFilter
-            category={category}
-            bookClass={bookClass}
-            subClass={subClass}
-            facets={classificationFacets}
-            fallbackCategories={categories}
-            totalCatalogCount={booksQuery.data?.summary.totalTitles}
-            filteredCount={books.length}
-            onCategoryChange={handleCategoryChange}
-            onBookClassChange={handleBookClassChange}
-            onSubClassChange={setSubClass}
-            onReset={resetHierarchyFilters}
-          />
+            <LibraryHierarchyFilter
+              category={category}
+              bookClass={bookClass}
+              subClass={subClass}
+              facets={classificationFacets}
+              fallbackCategories={categories}
+              filteredCount={books.length}
+              onCategoryChange={handleCategoryChange}
+              onBookClassChange={handleBookClassChange}
+              onSubClassChange={setSubClass}
+              onReset={resetHierarchyFilters}
+            />
+          </div>
 
           {booksQuery.isLoading ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

@@ -467,12 +467,12 @@ export function ManageLibraryWorkspace() {
             subClass={bookSubClassFilter}
             facets={classificationFacets}
             fallbackCategories={categories}
-            totalCatalogCount={booksQuery.data?.summary.totalTitles}
             filteredCount={books.length}
             onCategoryChange={handleBookCategoryChange}
             onBookClassChange={handleBookClassChange}
             onSubClassChange={setBookSubClassFilter}
             onReset={resetBookHierarchyFilters}
+            size="sm"
           />
 
           {booksQuery.isLoading ? (
