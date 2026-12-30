@@ -86,6 +86,7 @@ export function useNotificationSocket(userId: string | null) {
     try {
       socket = io(`${API_ORIGIN}/notifications`, {
         transports: ["websocket", "polling"],
+        closeOnBeforeunload: false,
         auth: {
           actorUserId: userId,
           ...(process.env.NEXT_PUBLIC_INTERNAL_API_SECRET?.trim()
@@ -102,7 +103,10 @@ export function useNotificationSocket(userId: string | null) {
     }
 
     let connectedOnce = false;
+    let suspendedForBfcache = false;
+
     const join = () => {
+      if (suspendedForBfcache) return;
       socket.emit("join", { userId });
       // Sync any notifications missed while socket was disconnected.
       if (connectedOnce) {
@@ -110,6 +114,41 @@ export function useNotificationSocket(userId: string | null) {
       }
       connectedOnce = true;
     };
+
+    // Close the WebSocket cleanly before the browser snapshots the page into
+    // Back-Forward Cache (bfcache) or freezes the tab, preventing Chromium's
+    // "WebSocket connection failed: Page entered Back-Forward Cache" error.
+    const suspendSocket = () => {
+      if (suspendedForBfcache) return;
+      suspendedForBfcache = true;
+      socket.io.reconnection(false);
+      socket.disconnect();
+    };
+
+    const resumeSocket = () => {
+      if (!suspendedForBfcache) return;
+      suspendedForBfcache = false;
+      socket.io.reconnection(true);
+      if (!socket.connected) {
+        socket.connect();
+      }
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.byUser(userId) });
+    };
+
+    const onPageHide = () => {
+      suspendSocket();
+    };
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted || suspendedForBfcache) {
+        resumeSocket();
+      }
+    };
+
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("freeze", suspendSocket);
+    document.addEventListener("resume", resumeSocket);
 
     const onCreated = (payload: unknown) => {
       try {
@@ -183,10 +222,16 @@ export function useNotificationSocket(userId: string | null) {
     const unbindLeave = bindLeaveRealtime(socket, queryClient, userId);
 
     return () => {
+      suspendedForBfcache = true;
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("freeze", suspendSocket);
+      document.removeEventListener("resume", resumeSocket);
       socket.off("connect", join);
       socket.off("notification.created", onCreated);
       unbindTickets();
       unbindLeave();
+      socket.io.reconnection(false);
       socket.disconnect();
     };
   }, [queryClient, userId]);
