@@ -546,47 +546,66 @@ export function EmployeeLibraryWorkspace() {
                   <h2 className="font-sans text-xs font-bold tracking-wider text-slate-500 uppercase">
                     Pending Requests ({pendingRequests.length})
                   </h2>
-                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
                     {pendingRequests.map((loan) => (
                       <div
                         key={loan.id}
-                        className="flex flex-col gap-3 rounded-2xl border border-indigo-200/80 bg-white/90 p-3.5 shadow-sm sm:flex-row sm:items-center sm:p-4 dark:border-indigo-900/60 dark:bg-card/90"
+                        className="flex flex-col justify-between gap-3 overflow-hidden rounded-2xl border border-indigo-200/80 bg-white/95 p-3.5 shadow-sm sm:p-4 dark:border-indigo-900/60 dark:bg-card/95"
                       >
-                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <div className="flex min-w-0 items-start gap-3">
                           <BookCover
                             title={loan.book.title}
+                            category={loan.book.category}
                             coverImageUrl={loan.book.coverImageUrl}
                             size="thumb"
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-[11px] text-slate-500">
-                                {loan.loanNo} · {loan.book.bookCode}
-                              </span>
-                              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-bold tracking-tight text-slate-700 dark:bg-muted dark:text-slate-200">
+                                  {loan.book.bookCode}
+                                </span>
+                                <span className="truncate font-mono text-[11px] text-slate-400">
+                                  {loan.loanNo}
+                                </span>
+                              </div>
+                              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                <Clock className="size-2.5 shrink-0" />
                                 Awaiting Handover
                               </span>
                             </div>
-                            <p className="mt-1 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
+                            <h3 className="mt-1.5 line-clamp-2 break-words font-sans text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">
                               {loan.book.title}
-                            </p>
-                            <p className="font-sans text-xs text-slate-500">
-                              Requested {formatLibraryDate(loan.requestedAt)}
+                            </h3>
+                            <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
+                              by {loan.book.author}
                             </p>
                           </div>
                         </div>
-                        <WriteButton
-                          type="button"
-                          pending={
-                            cancelRequest.isPending &&
-                            cancelRequest.variables === loan.id
-                          }
-                          onClick={() => cancelRequest.mutate(loan.id)}
-                          className="btn-outline inline-flex h-9 w-full shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-xs font-medium sm:w-auto"
-                        >
-                          <XCircle className="size-3.5" />
-                          Cancel
-                        </WriteButton>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-border/60">
+                          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                            <CalendarDays className="size-3.5 shrink-0 text-slate-400" />
+                            <span className="truncate">
+                              Requested{" "}
+                              <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                                {formatLibraryDate(loan.requestedAt)}
+                              </strong>
+                            </span>
+                          </span>
+                          <WriteButton
+                            type="button"
+                            pending={
+                              cancelRequest.isPending &&
+                              cancelRequest.variables === loan.id
+                            }
+                            onClick={() => cancelRequest.mutate(loan.id)}
+                            className="btn-outline inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium text-rose-600 hover:border-rose-300 hover:bg-rose-50 dark:text-rose-400 dark:hover:border-rose-800 dark:hover:bg-rose-950/40"
+                          >
+                            <XCircle className="size-3.5 shrink-0" />
+                            Cancel Request
+                          </WriteButton>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -599,32 +618,38 @@ export function EmployeeLibraryWorkspace() {
                   <h2 className="font-sans text-xs font-bold tracking-wider text-slate-400 uppercase">
                     Completed &amp; Past Records ({completedHistory.length})
                   </h2>
-                  <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                     {completedHistory.map((loan) => (
                       <div
                         key={loan.id}
-                        className="flex items-start gap-3 rounded-2xl border border-slate-200/70 bg-slate-100/75 p-3.5 opacity-70 transition-opacity hover:opacity-90 dark:border-border/60 dark:bg-muted/35"
+                        className="flex items-start gap-3 overflow-hidden rounded-2xl border border-slate-200/70 bg-slate-100/75 p-3.5 opacity-75 transition-opacity hover:opacity-95 dark:border-border/60 dark:bg-muted/35"
                       >
                         <BookCover
                           title={loan.book.title}
+                          category={loan.book.category}
                           coverImageUrl={loan.book.coverImageUrl}
                           size="thumb"
                           dull
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] text-slate-500">
-                              {loan.loanNo} · {loan.book.bookCode}
-                            </span>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="shrink-0 rounded-md bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10.5px] font-bold tracking-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {loan.book.bookCode}
+                              </span>
+                              <span className="truncate font-mono text-[11px] text-slate-400">
+                                {loan.loanNo}
+                              </span>
+                            </div>
                             <span
                               className={cn(
-                                "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold",
                                 loan.status === "RETURNED"
                                   ? "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                                   : "bg-slate-200/80 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400",
                               )}
                             >
-                              <CheckCircle2 className="size-3" />
+                              <CheckCircle2 className="size-3 shrink-0" />
                               {loan.status === "RETURNED"
                                 ? "Returned · Complete"
                                 : loan.status === "REJECTED"
@@ -632,10 +657,10 @@ export function EmployeeLibraryWorkspace() {
                                   : "Cancelled"}
                             </span>
                           </div>
-                          <p className="mt-1 line-clamp-2 break-words font-sans text-sm font-semibold text-slate-600 dark:text-slate-300">
+                          <p className="mt-1.5 line-clamp-2 break-words font-sans text-sm font-semibold leading-snug text-slate-600 dark:text-slate-300">
                             {loan.book.title}
                           </p>
-                          <p className="mt-0.5 line-clamp-2 break-words font-sans text-xs text-slate-500">
+                          <p className="mt-1 line-clamp-2 break-words font-sans text-xs text-slate-500">
                             {loan.status === "RETURNED"
                               ? `Borrowed ${formatLibraryDate(loan.handoverDate)} → Returned ${formatLibraryDate(loan.returnedDate)}`
                               : loan.rejectionReason
@@ -672,7 +697,7 @@ function MyActiveLoanCard({ loan }: { loan: LibraryLoan }) {
   return (
     <div
       className={cn(
-        "flex items-start gap-3 rounded-2xl border bg-white/95 p-3.5 shadow-sm sm:p-4 dark:bg-card/95",
+        "flex flex-col justify-between gap-3 overflow-hidden rounded-2xl border bg-white/95 p-3.5 shadow-sm sm:p-4 dark:bg-card/95",
         loan.isOverdue
           ? "border-rose-300 ring-1 ring-rose-200 dark:border-rose-800 dark:ring-rose-900/50"
           : loan.isDueTomorrow || loan.isDueToday
@@ -680,64 +705,72 @@ function MyActiveLoanCard({ loan }: { loan: LibraryLoan }) {
             : "border-slate-200/80 dark:border-border",
       )}
     >
-      <BookCover
-        title={loan.book.title}
-        coverImageUrl={loan.book.coverImageUrl}
-        size="thumb"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[11px] text-slate-500">
-            {loan.loanNo} · {loan.book.bookCode}
-          </span>
-          {loan.isOverdue ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
-              <AlertTriangle className="size-3 shrink-0" />
-              Overdue by {Math.abs(loan.daysRemaining ?? 0)}d
-            </span>
-          ) : loan.isDueToday ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
-              <Bell className="size-3 shrink-0" />
-              Due Today
-            </span>
-          ) : loan.isDueTomorrow ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200">
-              <Bell className="size-3 shrink-0" />
-              Reminder: Due Tomorrow
-            </span>
-          ) : (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              In Hand · {loan.daysRemaining}d left
-            </span>
-          )}
-        </div>
+      <div className="flex min-w-0 items-start gap-3">
+        <BookCover
+          title={loan.book.title}
+          category={loan.book.category}
+          coverImageUrl={loan.book.coverImageUrl}
+          size="thumb"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-bold tracking-tight text-slate-700 dark:bg-muted dark:text-slate-200">
+                {loan.book.bookCode}
+              </span>
+              <span className="truncate font-mono text-[11px] text-slate-400">
+                {loan.loanNo}
+              </span>
+            </div>
+            {loan.isOverdue ? (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                <AlertTriangle className="size-3 shrink-0" />
+                Overdue by {Math.abs(loan.daysRemaining ?? 0)}d
+              </span>
+            ) : loan.isDueToday ? (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+                <Bell className="size-3 shrink-0" />
+                Due Today
+              </span>
+            ) : loan.isDueTomorrow ? (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200">
+                <Bell className="size-3 shrink-0" />
+                Reminder: Due Tomorrow
+              </span>
+            ) : (
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                In Hand · {loan.daysRemaining}d left
+              </span>
+            )}
+          </div>
 
-        <h3 className="mt-1 line-clamp-2 break-words font-sans text-sm font-bold text-slate-900 dark:text-slate-100">
-          {loan.book.title}
-        </h3>
-        <p className="truncate font-sans text-xs text-slate-500">
-          by {loan.book.author}
-        </p>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
-          <span className="inline-flex items-center gap-1">
-            <CalendarDays className="size-3.5 shrink-0 text-slate-400" />
-            Handover: <strong>{formatLibraryDate(loan.handoverDate)}</strong>
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Clock className="size-3.5 shrink-0 text-slate-400" />
-            Return by:{" "}
-            <strong
-              className={cn(
-                loan.isOverdue && "text-rose-600 dark:text-rose-400",
-                (loan.isDueTomorrow || loan.isDueToday) &&
-                  "text-amber-700 dark:text-amber-300",
-              )}
-            >
-              {formatLibraryDate(loan.dueDate)}
-            </strong>
-          </span>
+          <h3 className="mt-1.5 line-clamp-2 break-words font-sans text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">
+            {loan.book.title}
+          </h3>
+          <p className="mt-0.5 truncate font-sans text-xs text-slate-500">
+            by {loan.book.author}
+          </p>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-border/60 dark:text-slate-300">
+        <span className="inline-flex items-center gap-1">
+          <CalendarDays className="size-3.5 shrink-0 text-slate-400" />
+          Handover: <strong>{formatLibraryDate(loan.handoverDate)}</strong>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Clock className="size-3.5 shrink-0 text-slate-400" />
+          Return by:{" "}
+          <strong
+            className={cn(
+              loan.isOverdue && "text-rose-600 dark:text-rose-400",
+              (loan.isDueTomorrow || loan.isDueToday) &&
+                "text-amber-700 dark:text-amber-300",
+            )}
+          >
+            {formatLibraryDate(loan.dueDate)}
+          </strong>
+        </span>
       </div>
     </div>
   );

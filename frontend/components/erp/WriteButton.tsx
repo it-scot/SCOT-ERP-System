@@ -84,7 +84,13 @@ export function WriteButton({
   const [armed, setArmed] = useState(false);
   const locked = active.pending || pending || armed;
   const showSpinner = armed || pending;
-  const full = typeof className === "string" && /\bw-full\b/.test(className);
+  const cls = typeof className === "string" ? className : "";
+  const full = /\bw-full\b/.test(cls);
+  const autoAtSm = /\bsm:w-auto\b/.test(cls);
+  const autoAtMd = /\bmd:w-auto\b/.test(cls);
+  const autoAtLg = /\blg:w-auto\b/.test(cls);
+  const autoAtXl = /\bxl:w-auto\b/.test(cls);
+  const shrink0 = /\bshrink-0\b/.test(cls);
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (disabled) {
@@ -107,7 +113,21 @@ export function WriteButton({
   };
 
   return (
-    <span className={cn("relative", full ? "flex w-full" : "inline-flex max-w-full")}>
+    <span
+      className={cn(
+        "relative",
+        full
+          ? cn(
+              "flex w-full",
+              autoAtSm && "sm:inline-flex sm:w-auto",
+              autoAtMd && "md:inline-flex md:w-auto",
+              autoAtLg && "lg:inline-flex lg:w-auto",
+              autoAtXl && "xl:inline-flex xl:w-auto",
+            )
+          : "inline-flex max-w-full",
+        shrink0 && "shrink-0",
+      )}
+    >
       <button
         type={type}
         disabled={Boolean(disabled) || locked}
