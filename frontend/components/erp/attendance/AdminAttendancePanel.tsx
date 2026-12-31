@@ -139,6 +139,11 @@ export function AdminAttendancePanel({
     [registerRows],
   );
 
+  const absentCount = useMemo(
+    () => registerRows.filter((row) => row.status === "ABSENT").length,
+    [registerRows],
+  );
+
   const filteredRows = useMemo(() => {
     if (rowFilter === "all") return registerRows;
     return registerRows.filter((row) => {
@@ -288,6 +293,22 @@ export function AdminAttendancePanel({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {absentCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRowFilter((prev) => (prev === "absent" ? "all" : "absent"))
+                }
+                className={
+                  rowFilter === "absent"
+                    ? "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-rose-600 bg-rose-600 px-3 text-xs font-semibold text-white shadow-xs transition-all hover:bg-rose-700"
+                    : "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-800 transition-all hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200 dark:hover:bg-rose-950/80"
+                }
+              >
+                <AlertTriangle className="size-3.5 shrink-0" />
+                {absentCount} Absent
+              </button>
+            )}
             {leaveDiscrepancyCount > 0 && (
               <button
                 type="button"

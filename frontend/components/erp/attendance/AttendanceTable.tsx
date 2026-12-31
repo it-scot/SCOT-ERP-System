@@ -379,11 +379,14 @@ export function AttendanceTable({
                       {showStaff && (
                         <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900 dark:text-slate-100">
                           <div>{staffName(row)}</div>
-                          {row.reportingManagerName && (isPresentDuringLeave || isLateAfterLeave) && (
-                            <p className="mt-0.5 font-sans text-[10px] font-normal text-slate-500 dark:text-slate-400">
-                              Mgr/HOD: {row.reportingManagerName}
-                            </p>
-                          )}
+                          {row.reportingManagerName &&
+                            (isPresentDuringLeave ||
+                              isLateAfterLeave ||
+                              row.status === "ABSENT") && (
+                              <p className="mt-0.5 font-sans text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                Mgr/HOD: {row.reportingManagerName}
+                              </p>
+                            )}
                         </td>
                       )}
                       {showStaff && (
@@ -437,7 +440,9 @@ export function AttendanceTable({
                         )}
                         {row.status === "ABSENT" && (
                           <p className="font-sans text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                            Absent without leave
+                            {leaveInfo && !leaveInfo.isApproved
+                              ? "Absent · leave pending approval"
+                              : "Absent without leave"}
                           </p>
                         )}
                         {row.needsIntermediateReason && (
@@ -906,7 +911,9 @@ export function AttendanceTable({
                   rows={4}
                   placeholder={
                     dialog?.mode === "ask"
-                      ? "e.g. Please clarify why attendance was recorded during approved leave or explain the arrival delay."
+                      ? dialog.kind === "ABSENT"
+                        ? "e.g. Please explain your absence on this date without prior approved leave."
+                        : "e.g. Please clarify why attendance was recorded during approved leave or explain the arrival delay."
                       : "Provide your explanation for HR and your Manager/HOD…"
                   }
                   className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"

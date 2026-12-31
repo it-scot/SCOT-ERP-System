@@ -200,6 +200,9 @@ export class AttendanceService {
           this.getOtConfirmationMinutes(),
         ]);
 
+        const joinedAtDateKey = user.joinedAt
+          ? dateToUtcKey(user.joinedAt)
+          : null;
         const monthKeys = enumerateDateKeys(year, month, todayKey);
         const records: ComputedAttendanceRecord[] = [];
         for (const dateKey of monthKeys) {
@@ -218,6 +221,7 @@ export class AttendanceService {
               isStatutoryHoliday(new Date(`${dateKey}T00:00:00.000Z`)),
             isOffDayWorkApproved: approvedOffDays.has(`${userId}|${dateKey}`),
             otConfirmationMinutes,
+            joinedAtDateKey,
             now,
           });
           if (computed) records.push(computed);
@@ -233,6 +237,7 @@ export class AttendanceService {
           holidaySet,
           approvedOffDays,
           otConfirmationMinutes,
+          joinedAtDateKey,
           now,
         });
 
@@ -427,6 +432,7 @@ export class AttendanceService {
           firstName: true,
           lastName: true,
           employeeId: true,
+          joinedAt: true,
           staffType: true,
           department: { select: { id: true, name: true } },
           workSchedules: {
@@ -609,6 +615,9 @@ export class AttendanceService {
                 `${person.id}|${dateKey}`,
               ),
               otConfirmationMinutes,
+              joinedAtDateKey: person.joinedAt
+                ? dateToUtcKey(person.joinedAt)
+                : null,
               now,
             });
             if (computed) {
@@ -660,6 +669,7 @@ export class AttendanceService {
           firstName: true,
           lastName: true,
           employeeId: true,
+          joinedAt: true,
           staffType: true,
           department: { select: { id: true, name: true } },
           workSchedules: {
@@ -1730,6 +1740,7 @@ function computeYearTrendFromBiometric(input: {
   holidaySet: Set<string>;
   approvedOffDays: Set<string>;
   otConfirmationMinutes: number;
+  joinedAtDateKey?: string | null;
   now: Date;
 }) {
   const months = Array.from({ length: 12 }, (_, index) => ({
@@ -1762,6 +1773,7 @@ function computeYearTrendFromBiometric(input: {
           `${input.userId}|${dateKey}`,
         ),
         otConfirmationMinutes: input.otConfirmationMinutes,
+        joinedAtDateKey: input.joinedAtDateKey,
         now: input.now,
       });
       if (!computed) continue;

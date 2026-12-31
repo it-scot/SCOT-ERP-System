@@ -507,6 +507,7 @@ export function computeDailyAttendance(input: {
   isHoliday: boolean;
   isOffDayWorkApproved?: boolean;
   otConfirmationMinutes?: number;
+  joinedAtDateKey?: string | null;
   now?: Date;
 }): ComputedAttendanceRecord | null {
   const now = input.now ?? new Date();
@@ -591,7 +592,11 @@ export function computeDailyAttendance(input: {
         },
       );
     }
-    if (schedule.isWorking && input.dateKey < todayKey) {
+    if (input.joinedAtDateKey && input.dateKey < input.joinedAtDateKey) {
+      return null;
+    }
+    const shiftEndedToday = isToday && toColomboMinutes(now) >= shiftEndMins;
+    if (schedule.isWorking && (input.dateKey < todayKey || shiftEndedToday)) {
       return emptyRecord(
         input.userId,
         input.dateKey,

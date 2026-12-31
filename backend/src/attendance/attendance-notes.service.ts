@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AttendanceConcernKind,
+  AttendanceStatus,
   LeaveStatus,
   LeaveType,
   ManagedHolidayType,
@@ -59,6 +60,7 @@ export type AttendanceRowMeta = {
   needsIntermediateReason: boolean;
   needsLateReason: boolean;
   needsLeavePunchReason: boolean;
+  needsAbsentReason: boolean;
   reportingManagerName: string | null;
 };
 
@@ -258,6 +260,7 @@ export class AttendanceNotesService {
         needsIntermediateReason: intermediate > INTERMEDIATE_LIMIT,
         needsLateReason: (row.lateMinutes ?? 0) > 0,
         needsLeavePunchReason: Boolean(row.isLeavePunch),
+        needsAbsentReason: row.status === AttendanceStatus.ABSENT,
         reportingManagerName: managerNameByUser.get(row.userId) ?? null,
       };
     });

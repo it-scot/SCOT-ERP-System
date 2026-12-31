@@ -613,4 +613,85 @@ describe('computeDailyAttendance', () => {
       expect(middayRes!.lateMinutes).toBe(0);
     });
   });
+
+  describe('Unexcused absence detection edge cases', () => {
+    it('does not mark working days before an employee joinedAt date as ABSENT', () => {
+      const beforeJoining = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-18', // Friday before Dec 21 join date
+        rawPunches: [],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        joinedAtDateKey: '2026-12-21',
+        now: new Date('2026-12-28T10:00:00+05:30'),
+      });
+      expect(beforeJoining).toBeNull();
+
+      const afterJoining = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22', // Tuesday after Dec 21 join date
+        rawPunches: [],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        joinedAtDateKey: '2026-12-21',
+        now: new Date('2026-12-28T10:00:00+05:30'),
+      });
+      expect(afterJoining?.status).toBe(AttendanceStatus.ABSENT);
+    });
+
+    it('only marks today as ABSENT after shift ends when no punch and no approved leave exist', () => {
+      const duringShift = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        now: new Date('2026-12-22T14:00:00+05:30'), // before 17:00 shift end
+      });
+      expect(duringShift).toBeNull();
+
+      const afterShift = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-22',
+        rawPunches: [],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        isHoliday: false,
+        now: new Date('2026-12-22T17:15:00+05:30'), // after 17:00 shift end
+      });
+      expect(afterShift?.status).toBe(AttendanceStatus.ABSENT);
+    });
+
+    it('flags ABSENT with leaveInfo when leave is still pending approval and no punch exists', () => {
+      const pendingLeave: DailyLeaveInfo = {
+        id: 'leave-pending',
+        type: LeaveType.CASUAL,
+        status: LeaveStatus.PENDING_SUPERVISOR,
+        isApproved: false,
+        isFullDay: true,
+        isHalfDay: false,
+        halfDayPeriod: null,
+        shortLeaveDuration: null,
+        startTime: null,
+        endTime: null,
+        durationMinutes: null,
+        durationLabel: 'Full Day',
+      };
+      const res = computeDailyAttendance({
+        userId: 'u1',
+        dateKey: '2026-12-21',
+        rawPunches: [],
+        schedules: defaultSchedules,
+        isOnApprovedLeave: false,
+        dayLeave: pendingLeave,
+        isHoliday: false,
+        now: new Date('2026-12-22T10:00:00+05:30'),
+      });
+      expect(res?.status).toBe(AttendanceStatus.ABSENT);
+      expect(res?.leaveInfo?.status).toBe(LeaveStatus.PENDING_SUPERVISOR);
+    });
+  });
 });

@@ -81,6 +81,7 @@ export type AttendanceRecord = {
   needsIntermediateReason?: boolean;
   needsLateReason?: boolean;
   needsLeavePunchReason?: boolean;
+  needsAbsentReason?: boolean;
   reportingManagerName?: string | null;
   concerns?: AttendanceConcern[];
 };
