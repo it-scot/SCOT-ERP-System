@@ -62,7 +62,7 @@ export function TasksWorkspace() {
   const actor = useDashboardActor();
   const settingsQuery = useSettings();
   const userId = actor.user?.id ?? null;
-  const isHod = view === "HOD";
+  const isHod = view === "HOD" && actor.user?.role === "HOD";
   const subTabCounts = useSubTabNotificationCounts(userId, view);
   const selectedId = searchParams.get("id");
   const selectedRequestId = searchParams.get("request");

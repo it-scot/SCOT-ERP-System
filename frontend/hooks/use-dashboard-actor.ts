@@ -70,46 +70,51 @@ export function resolveSwitcherUser(
 ) {
   const workspace = DASHBOARD_WORKSPACES[view];
   const activeUsers = users.filter(isActiveSwitcherUser);
+  const eligibleUsers =
+    view === "EMPLOYEE"
+      ? activeUsers.filter((user) => !user.isSystemAdmin && dashboardViewForUser(user) === "EMPLOYEE")
+      : activeUsers.filter((user) => user.role === view);
 
-  // Prefer an explicitly chosen *active* actor (HOD / Employee multi-identity).
-  // Soft-deleted stored ids are ignored so they cannot stick in localStorage.
+  // Prefer an explicitly chosen *active* actor matching the view's role.
+  // Soft-deleted or role-mismatched stored ids are ignored so they cannot stick in localStorage.
   if (storedId) {
-    const byId = activeUsers.find((user) => user.id === storedId);
-    if (byId) {
-      if (view === "EMPLOYEE" || byId.role === view) return byId;
-    }
+    const byId = eligibleUsers.find((user) => user.id === storedId);
+    if (byId) return byId;
   }
 
   // COO: active workspace email, then first active COO (no hardcoded staff id).
   if (view === "COO") {
-    const byEmail = activeUsers.find(
+    const byEmail = eligibleUsers.find(
       (user) => user.email.toLowerCase() === workspace.email.toLowerCase(),
     );
     if (byEmail) return byEmail;
-    return activeUsers.find((user) => user.role === "COO");
+    return eligibleUsers[0];
   }
 
   if (workspace.employeeId) {
-    const byStaffId = activeUsers.find(
+    const byStaffId = eligibleUsers.find(
       (user) => user.employeeId === workspace.employeeId,
     );
     if (byStaffId) return byStaffId;
   }
 
-  const primary = activeUsers.find(
+  const primary = eligibleUsers.find(
     (user) => user.email.toLowerCase() === workspace.email.toLowerCase(),
   );
   if (primary) return primary;
 
   const emails = new Set(workspace.lookupEmails.map((email) => email.toLowerCase()));
-  const byEmail = activeUsers.find((user) => emails.has(user.email.toLowerCase()));
+  const byEmail = eligibleUsers.find((user) => emails.has(user.email.toLowerCase()));
   if (byEmail) return byEmail;
 
-  if (view !== "EMPLOYEE") {
-    return activeUsers.find((user) => user.role === view);
+  if (view === "EMPLOYEE") {
+    return (
+      eligibleUsers.find((user) => user.role === "EMPLOYEE") ??
+      eligibleUsers[0]
+    );
   }
 
-  return undefined;
+  return eligibleUsers[0];
 }
 
 export function useSwitcherActors() {

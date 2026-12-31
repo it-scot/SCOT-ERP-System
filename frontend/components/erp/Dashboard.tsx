@@ -203,13 +203,14 @@ export function Dashboard() {
         item.type.startsWith("QUEUE_"),
     )
     .slice(0, 4);
+  const isHodActor = view === "HOD" && user?.role === "HOD";
   const myTasks = useMyTasks(
     view === "EMPLOYEE" || view === "COO" ? (user?.id ?? null) : null,
   );
-  const teamTasks = useTeamTasks(view === "HOD" ? user?.id ?? null : null);
-  const taskSummary = useTaskSummary(view === "HOD" ? user?.id ?? null : null);
-  const previewTasks = ((view === "HOD" ? teamTasks.data : myTasks.data) ?? []).slice(0, 4);
-  const tasksLoading = view === "HOD" ? teamTasks.isLoading : myTasks.isLoading;
+  const teamTasks = useTeamTasks(isHodActor ? user?.id ?? null : null);
+  const taskSummary = useTaskSummary(isHodActor ? user?.id ?? null : null);
+  const previewTasks = ((isHodActor ? teamTasks.data : myTasks.data) ?? []).slice(0, 4);
+  const tasksLoading = isHodActor ? teamTasks.isLoading : myTasks.isLoading;
   // Employee / HOD assets live under My Profile → Assets; COO keeps `/my-assets`.
   const assetsInProfile = view === "EMPLOYEE" || view === "HOD";
   const assetsListHref = assetsInProfile ? "/profile?tab=assets" : "/my-assets";

@@ -41,7 +41,6 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
       "employee.marketing@scot.lk",
       "employee.me@scot.lk",
     ],
-    employeeId: "167",
   },
   HOD: {
     label: "HOD Dashboard",
@@ -50,7 +49,6 @@ export const DASHBOARD_WORKSPACES: Record<DashboardView, DashboardWorkspace> = {
     eyebrow: "Head of Department",
     email: "hod.test@scot.lk",
     lookupEmails: ["hod.test@scot.lk", "adam@scot.lk", "hod.finance@scot.lk"],
-    employeeId: "41",
   },
   HR: {
     label: "HR Dashboard",
@@ -390,6 +388,11 @@ export function bindSwitcherActor(user: SwitcherMatch, previousEmail?: string | 
 
   for (const view of DASHBOARD_VIEWS) {
     const workspace = DASHBOARD_WORKSPACES[view];
+    const roleAllowed =
+      view === "EMPLOYEE"
+        ? !user.role || (user.role !== "HR" && user.role !== "DI" && user.role !== "ADMIN_LOGISTICS")
+        : user.role === view;
+    if (!roleAllowed) continue;
     const matched =
       stored[view] === user.id ||
       workspace.lookupEmails.some((email) => emails.includes(email.toLowerCase())) ||
