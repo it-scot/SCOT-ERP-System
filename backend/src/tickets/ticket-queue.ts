@@ -144,6 +144,11 @@ export class TicketQueueService {
     tx: DbClient,
     ticketId: string,
   ): Promise<QueueNotificationRow[]> {
+    // Acquire queue advisory lock BEFORE row-locking the ticket to match enqueueNew/moveTo lock order
+    // and avoid AB-BA deadlocks under concurrent ticket resolution & creation.
+    if (typeof tx.$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(781234)`;
+    }
     await tx.ticket.update({
       where: { id: ticketId },
       data: { queueNumber: null, queueDate: null },

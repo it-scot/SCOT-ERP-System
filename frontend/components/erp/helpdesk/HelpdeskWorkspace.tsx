@@ -28,6 +28,12 @@ export function HelpdeskWorkspace() {
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
 
+  // Clear selected ticket drawer when switching dashboard actors so another user's ticket never leaks.
+  useEffect(() => {
+    setSelected(null);
+    setPage(1);
+  }, [actorUserId]);
+
   const linkedId = searchParams.get("ticket");
   const wantFeedback = searchParams.get("feedback") === "1";
   const feedbackNonce = searchParams.get("focus");

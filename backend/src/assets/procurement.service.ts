@@ -406,8 +406,17 @@ export class ProcurementService {
     const actor = await this.requireUser(dto.actorUserId);
     const request = await this.requireRequest(requestId);
     this.assertEditable(request.status);
+    const settings = await this.prisma.systemSettings.findUnique({
+      where: { id: 'default' },
+      select: { maxDocumentSizeMB: true },
+    });
+    const maxDocumentSizeMB = settings?.maxDocumentSizeMB ?? 5;
     for (const quote of dto.quotations) {
-      await this.assertQuotationFile(quote.fileUrl, quote.fileName);
+      await this.assertQuotationFile(
+        quote.fileUrl,
+        quote.fileName,
+        maxDocumentSizeMB,
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -1111,18 +1120,23 @@ export class ProcurementService {
   private async assertQuotationFile(
     fileUrl?: string | null,
     fileName?: string | null,
+    maxDocumentSizeMB?: number,
   ) {
     const url = fileUrl?.trim();
     if (!url) return;
-    const settings = await this.prisma.systemSettings.findUnique({
-      where: { id: 'default' },
-      select: { maxDocumentSizeMB: true },
-    });
+    let resolvedMaxMB = maxDocumentSizeMB;
+    if (resolvedMaxMB === undefined) {
+      const settings = await this.prisma.systemSettings.findUnique({
+        where: { id: 'default' },
+        select: { maxDocumentSizeMB: true },
+      });
+      resolvedMaxMB = settings?.maxDocumentSizeMB ?? 5;
+    }
     await assertUpload({
       kind: 'document',
       fileName: fileName?.trim() || 'quotation.pdf',
       dataUrl: url,
-      maxSizeMB: settings?.maxDocumentSizeMB ?? 5,
+      maxSizeMB: resolvedMaxMB,
     });
     const parsed = parseDataUrl(url);
     if (parsed?.mime && parsed.mime !== 'application/pdf') {

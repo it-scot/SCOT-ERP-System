@@ -360,46 +360,74 @@ export class InterDeptRequestsService {
     }
 
     const now = new Date();
-    await this.prisma.interDeptAssignment.update({
-      where: { id: assignmentId },
-      data: {
-        status: dto.status,
-        ...(dto.status === InterDeptAssignmentStatus.IN_PROGRESS
-          ? { startedAt: assignment.startedAt ?? now }
-          : {}),
-        ...(dto.status === InterDeptAssignmentStatus.COMPLETED
-          ? { completedAt: now }
-          : {}),
-      },
-    });
+    const { updated, allCompleted } = await this.prisma.$transaction(
+      async (tx) => {
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT id FROM "inter_dept_requests" WHERE id = ${requestId} FOR UPDATE`;
+        }
+        const lockedRequest = await tx.interDeptRequest.findUnique({
+          where: { id: requestId },
+          select: { status: true },
+        });
+        if (!lockedRequest) {
+          throw new NotFoundException('Request not found');
+        }
+        if (
+          lockedRequest.status === InterDeptRequestStatus.CANCELLED ||
+          lockedRequest.status === InterDeptRequestStatus.DELIVERED
+        ) {
+          throw new BadRequestException('This request is closed');
+        }
 
-    const refreshedAssignments = await this.prisma.interDeptAssignment.findMany(
-      {
-        where: { requestId },
-        select: { status: true },
+        const claimed = await tx.interDeptAssignment.updateMany({
+          where: { id: assignmentId, requestId, status: assignment.status },
+          data: {
+            status: dto.status,
+            ...(dto.status === InterDeptAssignmentStatus.IN_PROGRESS
+              ? { startedAt: assignment.startedAt ?? now }
+              : {}),
+            ...(dto.status === InterDeptAssignmentStatus.COMPLETED
+              ? { completedAt: now }
+              : {}),
+          },
+        });
+        if (claimed.count === 0) {
+          throw new BadRequestException(
+            'Assignment status was already updated',
+          );
+        }
+
+        const refreshedAssignments = await tx.interDeptAssignment.findMany({
+          where: { requestId },
+          select: { status: true },
+        });
+        const done = refreshedAssignments.every(
+          (row) => row.status === InterDeptAssignmentStatus.COMPLETED,
+        );
+        const anyStarted = refreshedAssignments.some(
+          (row) => row.status !== InterDeptAssignmentStatus.PENDING,
+        );
+
+        let nextStatus = lockedRequest.status;
+        if (done) nextStatus = InterDeptRequestStatus.COMPLETED;
+        else if (
+          anyStarted &&
+          lockedRequest.status === InterDeptRequestStatus.ASSIGNED
+        ) {
+          nextStatus = InterDeptRequestStatus.IN_PROGRESS;
+        }
+
+        const saved = await tx.interDeptRequest.update({
+          where: { id: requestId },
+          data: {
+            status: nextStatus,
+            ...(done ? { completedAt: now } : {}),
+          },
+          include: requestInclude,
+        });
+        return { updated: saved, allCompleted: done };
       },
     );
-    const allCompleted = refreshedAssignments.every(
-      (row) => row.status === InterDeptAssignmentStatus.COMPLETED,
-    );
-    const anyStarted = refreshedAssignments.some(
-      (row) => row.status !== InterDeptAssignmentStatus.PENDING,
-    );
-
-    let nextStatus = request.status;
-    if (allCompleted) nextStatus = InterDeptRequestStatus.COMPLETED;
-    else if (anyStarted && request.status === InterDeptRequestStatus.ASSIGNED) {
-      nextStatus = InterDeptRequestStatus.IN_PROGRESS;
-    }
-
-    const updated = await this.prisma.interDeptRequest.update({
-      where: { id: requestId },
-      data: {
-        status: nextStatus,
-        ...(allCompleted ? { completedAt: now } : {}),
-      },
-      include: requestInclude,
-    });
 
     if (dto.status === InterDeptAssignmentStatus.COMPLETED) {
       const activeToHodId =

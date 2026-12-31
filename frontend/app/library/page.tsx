@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { EmployeeLibraryWorkspace } from "@/components/erp/library/EmployeeLibraryWorkspace";
 
 export const metadata: Metadata = {
-  title: "Library · SCOT Campus UMS",
+  title: "Library",
   description: "Browse SCOT Campus library books, send borrow requests, and track your borrowed books.",
 };
 

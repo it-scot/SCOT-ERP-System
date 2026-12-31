@@ -20,8 +20,15 @@ export class PrismaService
     if (!connectionString) {
       throw new Error('Missing required environment variable: DATABASE_URL');
     }
+    const logger = new Logger(PrismaService.name);
     const adapter = new PrismaPg(pgPoolConfig(connectionString), {
       schema: readDatabaseSchema(connectionString),
+      onPoolError: (err) => {
+        logger.error(`Primary PG pool error: ${err.message}`);
+      },
+      onConnectionError: (err) => {
+        logger.error(`Primary PG connection error: ${err.message}`);
+      },
     });
     super({ adapter });
   }

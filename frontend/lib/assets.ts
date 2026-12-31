@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { openFileInNewTab } from "@/lib/profile";
 import { formatStaffCardName, type Role } from "@/lib/users";
 
 export type AssetCategory = "IT" | "NON_IT";
@@ -1421,13 +1422,7 @@ export async function openQuotationFile(requestId: string, quote: Quotation) {
   if (!fileUrl) {
     throw new Error("This quotation file is not available");
   }
-  const anchor = document.createElement("a");
-  anchor.href = fileUrl;
-  anchor.target = "_blank";
-  anchor.rel = "noopener noreferrer";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
+  openFileInNewTab(fileUrl, quote.fileName || "quotation.pdf");
 }
 
 export function createProcurement(payload: CreateProcurementPayload) {

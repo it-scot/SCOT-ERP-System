@@ -64,7 +64,7 @@ export function LeaveApprovalsWorkspace({
   const [departmentId, setDepartmentId] = useState("");
   const [type, setType] = useState<LeaveType | "">("");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | LeaveStatus>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "DECLINED" | LeaveStatus>("ALL");
   const [page, setPage] = useState(1);
   const [rejecting, setRejecting] = useState<LeaveRequest | null>(null);
   const [held, setHeld] = useState<LeaveRequest | null>(null);
@@ -156,6 +156,10 @@ export function LeaveApprovalsWorkspace({
           row.status !== "PENDING_HOD" &&
           row.status !== "PENDING_HR"
         ) {
+          return false;
+        }
+      } else if (statusFilter === "DECLINED") {
+        if (row.status !== "REJECTED" && row.status !== "CANCELLED") {
           return false;
         }
       } else if (statusFilter !== "ALL" && row.status !== statusFilter) {
@@ -395,9 +399,9 @@ export function LeaveApprovalsWorkspace({
           value={leaveStats.declined}
           icon={XCircle}
           tone="rose"
-          active={statusFilter === "REJECTED"}
+          active={statusFilter === "DECLINED"}
           onClick={() => {
-            setStatusFilter("REJECTED");
+            setStatusFilter("DECLINED");
             setPage(1);
           }}
         />
@@ -420,7 +424,9 @@ export function LeaveApprovalsWorkspace({
           <select
             value={statusFilter}
             onChange={(event) => {
-              setStatusFilter(event.target.value as "ALL" | "PENDING" | LeaveStatus);
+              setStatusFilter(
+                event.target.value as "ALL" | "PENDING" | "DECLINED" | LeaveStatus,
+              );
               setPage(1);
             }}
             aria-label="Filter by status"
@@ -429,6 +435,7 @@ export function LeaveApprovalsWorkspace({
             <option value="ALL">All statuses</option>
             <option value="PENDING">Pending</option>
             <option value="APPROVED">Approved</option>
+            <option value="DECLINED">Rejected / Cancelled</option>
             <option value="REJECTED">Rejected</option>
             <option value="CANCELLED">Cancelled</option>
           </select>

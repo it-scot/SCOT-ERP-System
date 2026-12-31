@@ -898,13 +898,47 @@ export class AssetsService {
         );
       }
     }
+    if (
+      dto.status === AssetStatus.RETIRED ||
+      dto.status === AssetStatus.AVAILABLE
+    ) {
+      const [active, activeHold, openRepair] = await Promise.all([
+        this.activeAssignment(id),
+        this.prisma.onboardingAssetHold.findFirst({
+          where: { assetId: id, releasedAt: null, convertedAt: null },
+          select: { id: true },
+        }),
+        this.prisma.repairRecord.findFirst({
+          where: {
+            assetId: id,
+            status: { in: [RepairStatus.PENDING, RepairStatus.IN_PROGRESS] },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (active) {
+        throw new BadRequestException(
+          `Cannot mark ${dto.status} while an active assignment exists — return the asset first`,
+        );
+      }
+      if (activeHold) {
+        throw new BadRequestException(
+          `Cannot mark ${dto.status} while the asset is held for an onboarding candidate`,
+        );
+      }
+      if (openRepair) {
+        throw new BadRequestException(
+          `Cannot mark ${dto.status} while an open repair record exists`,
+        );
+      }
+    }
 
     try {
       const asset = await this.prisma.asset.update({
         where: { id },
         data: {
           ...(dto.assetCode !== undefined
-            ? { assetCode: dto.assetCode.trim() }
+            ? { assetCode: dto.assetCode.trim().toUpperCase() }
             : {}),
           ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
           ...(dto.category ? { category: dto.category } : {}),
@@ -2048,7 +2082,7 @@ export class AssetsService {
       select: { category: true, status: true },
     });
     const stockDepartmentId = asset
-      ? await this.stockDepartmentId(asset.category)
+      ? await this.stockDepartmentId(asset.category, tx)
       : null;
 
     if (
@@ -2087,10 +2121,10 @@ export class AssetsService {
               select: { assetId: true },
             }),
             tempLoans.some((l) => l.asset.category === AssetCategory.IT)
-              ? this.stockDepartmentId(AssetCategory.IT)
+              ? this.stockDepartmentId(AssetCategory.IT, tx)
               : Promise.resolve(null),
             tempLoans.some((l) => l.asset.category === AssetCategory.NON_IT)
-              ? this.stockDepartmentId(AssetCategory.NON_IT)
+              ? this.stockDepartmentId(AssetCategory.NON_IT, tx)
               : Promise.resolve(null),
           ]);
         const stillAssignedIds = new Set(
@@ -2564,9 +2598,12 @@ export class AssetsService {
   }
 
   /** Stock holding department: Digital Infrastructure for IT, Admin & Logistics for Non-IT. */
-  private async stockDepartmentId(category: AssetCategory) {
+  private async stockDepartmentId(
+    category: AssetCategory,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
     const code = category === AssetCategory.IT ? 'DI' : 'ADM-LOG';
-    const department = await this.prisma.department.findFirst({
+    const department = await db.department.findFirst({
       where: {
         OR: [
           { code },

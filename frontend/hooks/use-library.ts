@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useDashboardActor } from "@/hooks/use-dashboard-actor";
 import {
   cancelLibraryRequest,
   createLibraryBook,
@@ -33,15 +34,19 @@ function normStr(val: string | undefined) {
 export const libraryKeys = {
   all: ["library"] as const,
   booksRoot: () => [...libraryKeys.all, "books"] as const,
-  books: (params?: {
-    search?: string;
-    category?: string;
-    bookClass?: string;
-    subClass?: string;
-    includeArchived?: boolean;
-  }) =>
+  books: (
+    params?: {
+      search?: string;
+      category?: string;
+      bookClass?: string;
+      subClass?: string;
+      includeArchived?: boolean;
+    },
+    actorUserId?: string | null,
+  ) =>
     [
       ...libraryKeys.booksRoot(),
+      actorUserId ?? "anon",
       {
         search: normStr(params?.search),
         category: normStr(params?.category),
@@ -50,7 +55,8 @@ export const libraryKeys = {
         includeArchived: Boolean(params?.includeArchived),
       },
     ] as const,
-  myBooks: () => [...libraryKeys.all, "my-books"] as const,
+  myBooks: (actorUserId?: string | null) =>
+    [...libraryKeys.all, "my-books", actorUserId ?? "anon"] as const,
   manageLoansRoot: () => [...libraryKeys.all, "manage-loans"] as const,
   manageLoans: (params?: { status?: string; search?: string }) =>
     [
@@ -86,20 +92,24 @@ export function useLibraryBooks(
   },
   enabled = true,
 ) {
+  const actor = useDashboardActor();
+  const actorUserId = actor.user?.id ?? null;
   return useQuery({
-    queryKey: libraryKeys.books(params),
+    queryKey: libraryKeys.books(params, actorUserId),
     queryFn: () => fetchLibraryBooks(params),
-    enabled,
+    enabled: enabled && Boolean(actorUserId),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   });
 }
 
 export function useMyLibraryBooks(enabled = true) {
+  const actor = useDashboardActor();
+  const actorUserId = actor.user?.id ?? null;
   return useQuery({
-    queryKey: libraryKeys.myBooks(),
+    queryKey: libraryKeys.myBooks(actorUserId),
     queryFn: () => fetchMyLibraryBooks(),
-    enabled,
+    enabled: enabled && Boolean(actorUserId),
     staleTime: 20_000,
   });
 }

@@ -297,6 +297,11 @@ export class BiometricDbService implements OnModuleDestroy {
         : `NULL::text AS event_name`,
     ];
 
+    // Explicitly empty pin filter must short-circuit rather than fetching all campus pins.
+    if (Array.isArray(input.pins) && input.pins.length === 0) {
+      return { available: true, rows: [] };
+    }
+
     const params: unknown[] = [input.start, input.end];
     let pinClause = `AND "${schema.pinCol}" IS NOT NULL AND TRIM("${schema.pinCol}"::text) <> ''`;
 

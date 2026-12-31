@@ -828,6 +828,8 @@ model LeaveRequest {
 
   @@index([userId, status])
   @@index([userId, startDate, endDate])
+  @@index([userId, createdAt])
+  @@index([status, startDate, endDate])
   @@index([status, createdAt])
   @@index([createdAt])
   @@index([hodApprovedById])
@@ -1121,11 +1123,11 @@ model Asset {
   onboardingHolds      OnboardingAssetHold[]
 
   @@index([category, status])
+  @@index([category, type, status])
   @@index([category, assetCode])
   @@index([status])
   @@index([managedBy, status])
   @@index([serialNumber])
-  @@index([category, type])
   @@index([currentDepartmentId])
   @@index([warrantyEndDate])
   @@index([hasManufacturerWarranty, warrantyExpiryNotifiedAt, warrantyEndDate])
@@ -1605,6 +1607,7 @@ model Booking {
   @@index([classroomId, startDateTime])
   @@index([classroomId, status, startDateTime, endDateTime])
   @@index([facilityTypeId, startDateTime])
+  @@index([facilityTypeId, status, startDateTime, endDateTime])
   @@index([linkedClassroomBookingId])
   @@index([departmentId])
   @@map("bookings")
@@ -1803,8 +1806,7 @@ model CampusNews {
   updatedAt     DateTime  @updatedAt
   deletedAt     DateTime?
 
-  @@index([publishedAt, createdAt])
-  @@index([deletedAt])
+  @@index([deletedAt, publishedAt(sort: Desc), createdAt(sort: Desc)])
   @@index([createdById])
   @@map("campus_news")
 }

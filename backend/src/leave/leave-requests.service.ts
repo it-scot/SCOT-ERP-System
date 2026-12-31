@@ -142,6 +142,7 @@ type TxClient = Prisma.TransactionClient;
 export class LeaveRequestsService {
   private readonly logger = new Logger(LeaveRequestsService.name);
   private legacyLeaveMigrated = false;
+  private legacyMigrationPromise: Promise<void> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -801,6 +802,7 @@ export class LeaveRequestsService {
         schedules: applicant.workSchedules,
         managedHolidayKeys,
       }),
+      managedHolidayKeys,
       reason: dto.reason.trim(),
       attachmentUrl: dto.attachmentUrl?.trim() || null,
     };
@@ -827,7 +829,12 @@ export class LeaveRequestsService {
       const requestedYears = [...parsed.hoursByYear.keys()];
       const requestedWorkingKeys = eachUtcDate(parsed.startDate, parsed.endDate)
         .filter((d) =>
-          isWorkingDate(d, applicant.staffType, applicant.workSchedules),
+          isWorkingDate(
+            d,
+            applicant.staffType,
+            applicant.workSchedules,
+            parsed.managedHolidayKeys,
+          ),
         )
         .map((d) => utcDateKey(d));
 
@@ -1733,59 +1740,73 @@ export class LeaveRequestsService {
    */
   private async migrateLegacyPendingStatuses() {
     if (this.legacyLeaveMigrated) return;
-
-    const leftover = await this.prisma.leaveRequest.count({
-      where: {
-        status: { in: [LeaveStatus.PENDING_HOD, LeaveStatus.PENDING_HR] },
-      },
-    });
-    if (leftover === 0) {
-      this.legacyLeaveMigrated = true;
-      return;
+    if (this.legacyMigrationPromise) {
+      return this.legacyMigrationPromise;
     }
 
-    await this.prisma.leaveRequest.updateMany({
-      where: { status: LeaveStatus.PENDING_HOD },
-      data: { status: LeaveStatus.PENDING_SUPERVISOR },
-    });
-    await this.prisma.leaveRequest.updateMany({
-      where: { status: LeaveStatus.PENDING_HR, hodApprovedAt: null },
-      data: { status: LeaveStatus.PENDING_SUPERVISOR },
-    });
-
-    const stamped = await this.prisma.leaveRequest.findMany({
-      where: { status: LeaveStatus.PENDING_HR, hodApprovedAt: { not: null } },
-      select: {
-        id: true,
-        userId: true,
-        type: true,
-        startDate: true,
-        endDate: true,
-        isHalfDay: true,
-        shortLeaveDuration: true,
-        balanceDeducted: true,
-        hodApprovedAt: true,
-        hodApprovedById: true,
-      },
-    });
-
-    for (const row of stamped) {
-      await this.prisma.$transaction(async (tx) => {
-        if (!row.balanceDeducted) {
-          const applicant = await this.loadApplicant(row.userId, tx);
-          await this.deductBalances(tx, row, applicant);
-        }
-        await tx.leaveRequest.update({
-          where: { id: row.id },
-          data: {
-            status: LeaveStatus.APPROVED,
-            balanceDeducted: true,
-          },
-        });
+    const run = (async () => {
+      const leftover = await this.prisma.leaveRequest.count({
+        where: {
+          status: { in: [LeaveStatus.PENDING_HOD, LeaveStatus.PENDING_HR] },
+        },
       });
-    }
+      if (leftover === 0) {
+        this.legacyLeaveMigrated = true;
+        return;
+      }
 
-    this.legacyLeaveMigrated = true;
+      await this.prisma.leaveRequest.updateMany({
+        where: { status: LeaveStatus.PENDING_HOD },
+        data: { status: LeaveStatus.PENDING_SUPERVISOR },
+      });
+      await this.prisma.leaveRequest.updateMany({
+        where: { status: LeaveStatus.PENDING_HR, hodApprovedAt: null },
+        data: { status: LeaveStatus.PENDING_SUPERVISOR },
+      });
+
+      const stamped = await this.prisma.leaveRequest.findMany({
+        where: { status: LeaveStatus.PENDING_HR, hodApprovedAt: { not: null } },
+        select: {
+          id: true,
+          userId: true,
+          type: true,
+          startDate: true,
+          endDate: true,
+          isHalfDay: true,
+          shortLeaveDuration: true,
+          balanceDeducted: true,
+          hodApprovedAt: true,
+          hodApprovedById: true,
+        },
+      });
+
+      for (const row of stamped) {
+        await this.prisma.$transaction(async (tx) => {
+          // Atomically claim the row before deducting balances to prevent double-deduction races.
+          const claimed = await tx.leaveRequest.updateMany({
+            where: { id: row.id, status: LeaveStatus.PENDING_HR },
+            data: {
+              status: LeaveStatus.APPROVED,
+              balanceDeducted: true,
+            },
+          });
+          if (claimed.count === 0) return;
+          if (!row.balanceDeducted) {
+            const applicant = await this.loadApplicant(row.userId, tx);
+            await this.deductBalances(tx, row, applicant);
+          }
+        });
+      }
+
+      this.legacyLeaveMigrated = true;
+    })();
+
+    this.legacyMigrationPromise = run;
+    try {
+      await run;
+    } finally {
+      this.legacyMigrationPromise = null;
+    }
   }
 
   private async listWithoutAttachments(input: {

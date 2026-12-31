@@ -59,8 +59,16 @@ export function ProcurementWorkspace({
   const isCfo = actor.user?.role === "CFO";
   const canViewFinanceProcurement = isFinanceHod || isCfo;
 
+  const canLoadProcurement =
+    ready &&
+    Boolean(actorUserId) &&
+    (embedded ? isCoo || isAdmin || isDi : canViewFinanceProcurement);
+
   // DI page is IT-only; Admin / COO / Finance see both categories.
-  const procurementQuery = useProcurement(isDi ? { category: "IT" } : undefined);
+  const procurementQuery = useProcurement(
+    isDi ? { category: "IT" } : undefined,
+    { enabled: canLoadProcurement },
+  );
   const requests = procurementQuery.data ?? [];
   const quoting = useMemo(
     () => requests.find((request) => request.id === quoteId) ?? null,

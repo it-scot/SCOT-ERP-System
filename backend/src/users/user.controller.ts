@@ -103,7 +103,8 @@ export class UserController {
   )
   async importFile(
     @UploadedFile() file: UploadedCsv | undefined,
-    @Body() body: ImportUsersDto,
+    @Body() _body: ImportUsersDto,
+    @Req() req: RequestWithActor,
   ) {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Import file is required');
@@ -125,10 +126,12 @@ export class UserController {
       bytes: file.buffer,
       maxSizeMB: getEnv().maxImportFileSizeMB,
     });
+    // Use verified DB role from InternalWriteGuard (FileInterceptor runs after guards,
+    // so client-supplied multipart body.actorRole must never be trusted).
     return this.userService.importFromFile(
       file.buffer,
       file.originalname ?? (looksXlsx ? 'import.xlsx' : 'import.csv'),
-      body.actorRole,
+      req.actor?.role,
     );
   }
 

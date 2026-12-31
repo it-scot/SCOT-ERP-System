@@ -489,7 +489,7 @@ export class AssetDocumentsService {
     }
     const [employee, assets, activeHolds, activeAssignments] =
       await Promise.all([
-        this.requireEmployee(input.userId),
+        this.requireEmployee(input.userId, tx),
         tx.asset.findMany({
           where: { id: { in: input.assetIds } },
           select: { id: true, assetCode: true, category: true, status: true },
@@ -618,7 +618,7 @@ export class AssetDocumentsService {
           },
         },
       }),
-      this.stockDepartmentId(input.category),
+      this.stockDepartmentId(input.category, tx),
     ]);
 
     if (assignments.length !== input.assignmentIds.length) {
@@ -786,8 +786,11 @@ export class AssetDocumentsService {
     return user;
   }
 
-  private async requireEmployee(userId: string) {
-    const user = await this.prisma.user.findUnique({
+  private async requireEmployee(
+    userId: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    const user = await db.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
@@ -812,9 +815,12 @@ export class AssetDocumentsService {
     return user as typeof user & { departmentId: string };
   }
 
-  private async stockDepartmentId(category: AssetCategory) {
+  private async stockDepartmentId(
+    category: AssetCategory,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
     const code = category === AssetCategory.IT ? 'DI' : 'ADM-LOG';
-    const department = await this.prisma.department.findFirst({
+    const department = await db.department.findFirst({
       where: {
         OR: [
           { code },

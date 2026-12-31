@@ -1515,7 +1515,6 @@ export class UserService {
     if (dto.profileImageUrl) {
       await assertUpload({
         kind: 'photo',
-        fileName: 'photo.jpg',
         dataUrl: dto.profileImageUrl,
         maxSizeMB: limits.maxPhotoSizeMB,
       });
@@ -1523,7 +1522,6 @@ export class UserService {
     if (dto.bannerImageUrl) {
       await assertUpload({
         kind: 'photo',
-        fileName: 'banner.jpg',
         dataUrl: dto.bannerImageUrl,
         maxSizeMB: limits.maxPhotoSizeMB,
       });
@@ -1574,6 +1572,7 @@ export class UserService {
 
     for (const row of rows) {
       if (!isStaffLimitRole(row.role)) continue;
+      if (!ACTIVE_EMPLOYMENT_STATUSES.includes(row.status)) continue;
       const limit = limitByRole.get(row.role);
       if (!limit || limit.unlimited || limit.maxCount === null) continue;
 

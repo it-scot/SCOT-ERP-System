@@ -363,24 +363,37 @@ export class AttendanceNotesService {
         'Off-day work is already approved for that date',
       );
     }
-    const row = existing
-      ? await this.prisma.offDayWorkRequest.update({
-          where: { id: existing.id },
-          data: {
-            reason: dto.reason.trim(),
-            status: OffDayWorkStatus.PENDING,
-            decidedById: null,
-            decidedAt: null,
-            decisionNote: null,
-          },
-        })
-      : await this.prisma.offDayWorkRequest.create({
-          data: {
-            userId: actor.id,
-            date,
-            reason: dto.reason.trim(),
-          },
-        });
+    let row;
+    try {
+      row = existing
+        ? await this.prisma.offDayWorkRequest.update({
+            where: { id: existing.id },
+            data: {
+              reason: dto.reason.trim(),
+              status: OffDayWorkStatus.PENDING,
+              decidedById: null,
+              decidedAt: null,
+              decisionNote: null,
+            },
+          })
+        : await this.prisma.offDayWorkRequest.create({
+            data: {
+              userId: actor.id,
+              date,
+              reason: dto.reason.trim(),
+            },
+          });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'An off-day work request already exists for that date',
+        );
+      }
+      throw error;
+    }
     await this.notifyOffDaySubmit(actor.id, dto.date);
     return this.serializeOffDay(row);
   }
@@ -426,15 +439,32 @@ export class AttendanceNotesService {
     const row = await this.prisma.offDayWorkRequest.findUnique({
       where: { id },
       include: {
-        user: { select: { id: true, supervisorId: true, fullName: true } },
+        user: {
+          select: {
+            id: true,
+            supervisorId: true,
+            departmentId: true,
+            fullName: true,
+          },
+        },
       },
     });
     if (!row) throw new NotFoundException('Off-day work request not found');
     if (row.status !== OffDayWorkStatus.PENDING) {
       throw new BadRequestException('This request is already decided');
     }
+    const fallbackHodId =
+      !row.user.supervisorId && row.user.departmentId
+        ? await findActiveDepartmentHodId(
+            this.prisma,
+            row.user.departmentId,
+            row.user.id,
+          )
+        : null;
     const canDecide =
-      isAttendanceAdmin(actor) || row.user.supervisorId === actor.id;
+      isAttendanceAdmin(actor) ||
+      row.user.supervisorId === actor.id ||
+      (fallbackHodId !== null && fallbackHodId === actor.id);
     if (!canDecide) {
       throw new ForbiddenException(
         'Only the supervisor, HR, or DI can decide this request',
@@ -674,11 +704,16 @@ export class AttendanceNotesService {
       select: {
         id: true,
         role: true,
+        status: true,
         isSystemAdmin: true,
         supervisorId: true,
       },
     });
-    if (!user || user.role !== actorRole) {
+    if (
+      !user ||
+      user.role !== actorRole ||
+      INACTIVE_EMPLOYMENT_STATUSES.includes(user.status)
+    ) {
       throw new ForbiddenException('Actor does not match this dashboard');
     }
     return user;

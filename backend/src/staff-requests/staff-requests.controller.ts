@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -8,10 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { AssetCategory } from '@prisma/client';
-import { InternalWriteGuard } from '../common/guards/internal-access.guard';
+import {
+  InternalWriteGuard,
+  type RequestWithActor,
+} from '../common/guards/internal-access.guard';
 import { ActorQueryDto } from './dto/actor-query.dto';
 import { CalendarQueryDto } from './dto/calendar-query.dto';
 import { CompleteStaffRequestDto } from './dto/complete-staff-request.dto';
@@ -43,9 +48,18 @@ export class StaffRequestsController {
     return this.staffRequests.listMine(query.actorUserId);
   }
 
+  private assertOwnUserId(userId: string, req: RequestWithActor) {
+    if (req.actor && userId !== req.actor.id) {
+      throw new ForbiddenException(
+        'Cannot submit or modify requests on behalf of another employee',
+      );
+    }
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  create(@Body() dto: CreateStaffRequestDto) {
+  create(@Body() dto: CreateStaffRequestDto, @Req() req: RequestWithActor) {
+    this.assertOwnUserId(dto.userId, req);
     return this.staffRequests.createStaffRequest(dto);
   }
 
@@ -91,7 +105,8 @@ export class StaffRequestsController {
 
   @Post('hr-meeting')
   @HttpCode(HttpStatus.CREATED)
-  hrMeeting(@Body() dto: CreateHrMeetingDto) {
+  hrMeeting(@Body() dto: CreateHrMeetingDto, @Req() req: RequestWithActor) {
+    this.assertOwnUserId(dto.userId, req);
     return this.staffRequests.createHrMeeting(dto);
   }
 
@@ -99,13 +114,16 @@ export class StaffRequestsController {
   cancelHrMeeting(
     @Param('id') id: string,
     @Body() dto: WithdrawResignationDto,
+    @Req() req: RequestWithActor,
   ) {
+    this.assertOwnUserId(dto.userId, req);
     return this.staffRequests.cancelHrMeeting(id, dto);
   }
 
   @Post('resignations')
   @HttpCode(HttpStatus.CREATED)
-  resign(@Body() dto: CreateResignationDto) {
+  resign(@Body() dto: CreateResignationDto, @Req() req: RequestWithActor) {
+    this.assertOwnUserId(dto.userId, req);
     return this.staffRequests.submitResignation(dto);
   }
 
@@ -136,7 +154,12 @@ export class StaffRequestsController {
   }
 
   @Patch('resignations/:id/withdraw')
-  withdraw(@Param('id') id: string, @Body() dto: WithdrawResignationDto) {
+  withdraw(
+    @Param('id') id: string,
+    @Body() dto: WithdrawResignationDto,
+    @Req() req: RequestWithActor,
+  ) {
+    this.assertOwnUserId(dto.userId, req);
     return this.staffRequests.withdrawResignation(id, dto);
   }
 

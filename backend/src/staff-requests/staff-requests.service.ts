@@ -28,6 +28,7 @@ import {
 } from '@prisma/client';
 import { DEFAULT_CLASSROOM_LEAD_TIME_HOURS } from '../bookings/facility-catalog';
 import { cleanupExitedUsers } from '../common/exit-cleanup';
+import { invalidateActorGuardCache } from '../common/guards/internal-access.guard';
 import { holidayAudiencesForStaffType } from '../common/holiday-audience';
 import { formatPersonName, personNameSelect } from '../common/person-name';
 import { assertUpload, withDocumentDataUrlMime } from '../files/file-policy';
@@ -958,10 +959,10 @@ export class StaffRequestsService {
     return { ok: true };
   }
 
-  async listResignations(actorUserId: string, actorRole?: Role) {
+  async listResignations(actorUserId: string, _actorRole?: Role) {
     const actor = await this.requireActor(actorUserId);
-    const role = actorRole ?? actor.role;
-    const where = this.resignationScope(actor, role);
+    // Always trust the verified DB role, never client-supplied query actorRole.
+    const where = this.resignationScope(actor, actor.role);
     const rows = await this.prisma.resignationRequest.findMany({
       where,
       include: resignationListInclude,
@@ -971,14 +972,14 @@ export class StaffRequestsService {
     return this.serializeResignations(rows);
   }
 
-  async getResignation(id: string, actorUserId: string, actorRole?: Role) {
+  async getResignation(id: string, actorUserId: string, _actorRole?: Role) {
     const actor = await this.requireActor(actorUserId);
     const resignation = await this.prisma.resignationRequest.findUnique({
       where: { id },
       include: resignationDetailInclude,
     });
     if (!resignation) throw new NotFoundException('Resignation not found');
-    this.assertCanView(actor, actorRole ?? actor.role, resignation.user);
+    this.assertCanView(actor, actor.role, resignation.user);
     return (await this.serializeResignations([resignation]))[0];
   }
 
@@ -1263,6 +1264,9 @@ export class StaffRequestsService {
         );
         return claimed;
       });
+      for (const row of claimedDue) {
+        invalidateActorGuardCache(this.prisma, row.userId);
+      }
       if (claimedDue.length > 0) {
         await this.notifications.safeCreateMany(
           claimedDue.flatMap((row) =>
@@ -1536,7 +1540,13 @@ export class StaffRequestsService {
         );
       }
     }
-    if (assignments.length > 0 && dto.items.length !== assignments.length) {
+    const uniqueAssignmentIds = new Set(dto.items.map((item) => item.assignmentId));
+    if (uniqueAssignmentIds.size !== dto.items.length) {
+      throw new BadRequestException(
+        'Duplicate asset assignments cannot be submitted in handover review',
+      );
+    }
+    if (assignments.length > 0 && uniqueAssignmentIds.size !== assignments.length) {
       throw new BadRequestException(
         'Review every assigned asset before submitting',
       );

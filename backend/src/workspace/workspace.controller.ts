@@ -55,7 +55,11 @@ function readCookie(cookieHeader: string | undefined, name: string): string | un
     if (eq === -1) continue;
     const key = part.slice(0, eq).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eq + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;
@@ -132,7 +136,13 @@ export class WorkspaceController {
       req.headers.cookie,
       OAUTH_BROWSER_COOKIE_NAME,
     );
+    const isSecure =
+      getEnv().nodeEnv === 'production' ||
+      getEnv().googleOAuthRedirectUri.startsWith('https://');
     res.clearCookie(OAUTH_BROWSER_COOKIE_NAME, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isSecure,
       path: '/api/workspace/google/callback',
     });
 

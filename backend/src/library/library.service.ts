@@ -9,6 +9,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { EmploymentStatus, NotificationType } from '@prisma/client';
+import { INACTIVE_EMPLOYMENT_STATUSES } from '../common/exit-cleanup';
 import { assertUpload, decodeDataUrl } from '../files/file-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -727,7 +728,7 @@ export class LibraryService implements OnModuleInit {
         params.push(numericAccNorm);
         const normParam = `$${params.length}`;
         conditions.push(
-          `(UPPER(b.book_code) = ${exactParam} OR (b.book_code ~ '^[0-9]+$' AND COALESCE(NULLIF(LTRIM(b.book_code, '0'), ''), '0') = ${normParam}) OR (b.book_code || ' ' || b.title || ' ' || b.author || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${likeParam} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${likeParam} ESCAPE '\\')`,
+          `(UPPER(b.book_code) = ${exactParam} OR (b.book_code ~ '^[0-9]+$' AND COALESCE(NULLIF(LTRIM(b.book_code, '0'), ''), '0') = ${normParam}) OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${likeParam} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${likeParam} ESCAPE '\\')`,
         );
         orderSql = `ORDER BY
           CASE
@@ -742,7 +743,7 @@ export class LibraryService implements OnModuleInit {
           b.title ASC`;
       } else {
         conditions.push(
-          `(UPPER(b.book_code) = ${exactParam} OR (b.book_code || ' ' || b.title || ' ' || b.author || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${likeParam} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${likeParam} ESCAPE '\\')`,
+          `(UPPER(b.book_code) = ${exactParam} OR (b.title || ' ' || b.author || ' ' || b.book_code || ' ' || COALESCE(b.isbn, '') || ' ' || b.category || ' ' || COALESCE(b.book_class, '') || ' ' || COALESCE(b.sub_class, '')) ILIKE ${likeParam} ESCAPE '\\' OR COALESCE(b.description, '') ILIKE ${likeParam} ESCAPE '\\')`,
         );
         orderSql = `ORDER BY
           CASE
@@ -1431,9 +1432,10 @@ export class LibraryService implements OnModuleInit {
       const loanRes = await client.query<{
         id: string;
         book_id: string;
+        user_id: string;
         status: string;
       }>(
-        `SELECT id, book_id, status FROM library_loans WHERE id = $1 FOR UPDATE`,
+        `SELECT id, book_id, user_id, status FROM library_loans WHERE id = $1 FOR UPDATE`,
         [loanId],
       );
       const current = loanRes.rows[0];
@@ -1441,6 +1443,20 @@ export class LibraryService implements OnModuleInit {
       if (current.status !== 'REQUESTED') {
         throw new ConflictException(
           `This request cannot be handed over (status: ${current.status})`,
+        );
+      }
+
+      const borrower = await this.prisma.user.findUnique({
+        where: { id: current.user_id },
+        select: { id: true, status: true, isSystemAdmin: true },
+      });
+      if (
+        !borrower ||
+        borrower.isSystemAdmin ||
+        INACTIVE_EMPLOYMENT_STATUSES.includes(borrower.status)
+      ) {
+        throw new BadRequestException(
+          'Cannot hand over a book to an inactive or exited staff member',
         );
       }
 

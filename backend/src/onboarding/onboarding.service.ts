@@ -10,6 +10,7 @@ import {
   AssetCategory,
   AssetMovementType,
   AssetStatus,
+  EmploymentStatus,
   Gender,
   MaritalStatus,
   NotificationType,
@@ -249,25 +250,28 @@ export class OnboardingService {
       ];
     }
     if (query.actorRole === Role.DI) {
+      const allowed = [...OPEN_ASSET_STATUSES, OnboardingStatus.ENROLLED];
       where.status = {
         in:
           query.status && query.status !== 'ALL'
-            ? [query.status as OnboardingStatus]
-            : [...OPEN_ASSET_STATUSES, OnboardingStatus.ENROLLED],
+            ? allowed.filter((s) => s === (query.status as OnboardingStatus))
+            : allowed,
       };
     } else if (query.actorRole === Role.ADMIN_LOGISTICS) {
+      const allowed = [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED];
       where.status = {
         in:
           query.status && query.status !== 'ALL'
-            ? [query.status as OnboardingStatus]
-            : [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED],
+            ? allowed.filter((s) => s === (query.status as OnboardingStatus))
+            : allowed,
       };
     } else if (query.actorRole === Role.HOD || query.actorRole === Role.COO) {
+      const allowed = [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED];
       where.status = {
         in:
           query.status && query.status !== 'ALL'
-            ? [query.status as OnboardingStatus]
-            : [OnboardingStatus.CONFIRMED, OnboardingStatus.ENROLLED],
+            ? allowed.filter((s) => s === (query.status as OnboardingStatus))
+            : allowed,
       };
       if (query.actorRole === Role.HOD) {
         const hodFilters: Prisma.OnboardingCandidateWhereInput[] = [
@@ -447,7 +451,7 @@ export class OnboardingService {
         assetHolds: { where: { releasedAt: null }, select: holdSelect },
       },
     });
-    return this.serializeList(created);
+    return this.serializeList(created, true);
   }
 
   async confirm(id: string, dto: ConfirmOnboardingDto) {
@@ -1561,6 +1565,26 @@ export class OnboardingService {
     candidate: Awaited<ReturnType<OnboardingService['requireToken']>>,
     maxDocumentSizeMB?: number,
   ) {
+    const isOpen = candidate.status === OnboardingStatus.INVITED;
+    // Once submitted/confirmed/enrolled/cancelled, never expose full candidate PII
+    // (NIC, bank details, medical data, documents) via the unauthenticated public token.
+    if (!isOpen) {
+      return {
+        status: candidate.status,
+        expectedName: candidate.expectedName,
+        expectedEmail: null,
+        joiningDate: this.dateOnly(candidate.joiningDate),
+        firstName: candidate.firstName,
+        lastName: candidate.lastName,
+        fullName: null,
+        dateOfBirth: null,
+        profileData: {},
+        submittedAt: candidate.submittedAt,
+        maxDocumentSizeMB: maxDocumentSizeMB ?? 5,
+        documents: [],
+        open: false,
+      };
+    }
     const [resolvedMaxSize, documents] = await Promise.all([
       maxDocumentSizeMB !== undefined
         ? Promise.resolve(maxDocumentSizeMB)
@@ -1587,7 +1611,7 @@ export class OnboardingService {
       submittedAt: candidate.submittedAt,
       maxDocumentSizeMB: resolvedMaxSize,
       documents,
-      open: candidate.status === OnboardingStatus.INVITED,
+      open: true,
     };
   }
 
@@ -2016,9 +2040,15 @@ export class OnboardingService {
     }
     const user = await this.prisma.user.findUnique({
       where: { id: actorUserId },
-      select: { id: true, role: true, departmentId: true },
+      select: { id: true, role: true, status: true, departmentId: true },
     });
-    if (!user || user.role !== actorRole) {
+    if (
+      !user ||
+      user.role !== actorRole ||
+      user.status === EmploymentStatus.RESIGNED ||
+      user.status === EmploymentStatus.TERMINATED ||
+      user.status === EmploymentStatus.DISMISSED
+    ) {
       throw new ForbiddenException('Actor does not match this role');
     }
     return user;

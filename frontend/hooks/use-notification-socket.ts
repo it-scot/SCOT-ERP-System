@@ -183,7 +183,7 @@ export function useNotificationSocket(userId: string | null) {
         } else if (item.interDeptRequestId || item.type.startsWith("INTER_DEPT_")) {
           void queryClient.invalidateQueries({ queryKey: ["inter-dept-requests"] });
         } else if (item.procurementRequestId || item.type.startsWith("PROCUREMENT_")) {
-          void queryClient.invalidateQueries({ queryKey: ["procurement"] });
+          void queryClient.invalidateQueries({ queryKey: ["assets", "procurement"] });
         } else if (item.policyDocumentId || item.type.startsWith("POLICY_")) {
           void queryClient.invalidateQueries({ queryKey: ["policies"] });
         } else if (item.onboardingCandidateId || item.type.startsWith("ONBOARDING_")) {

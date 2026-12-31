@@ -131,6 +131,11 @@ export function ScotNewsSection() {
       toast.error("End date must be on or after the publication date");
       return false;
     }
+    const trimmedUrl = form.externalUrl.trim();
+    if (trimmedUrl && !/^https?:\/\/[^\s]+$/i.test(trimmedUrl)) {
+      toast.error("External link must start with https:// or http://");
+      return false;
+    }
     return true;
   };
 
@@ -309,11 +314,11 @@ export function ScotNewsSection() {
                         : ` · until ${item.endsAt}`
                       : ""}
                   </p>
-                  {item.externalUrl ? (
+                  {item.externalUrl && /^https?:\/\/[^\s]+$/i.test(item.externalUrl.trim()) ? (
                     <a
-                      href={item.externalUrl}
+                      href={item.externalUrl.trim()}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-sans text-xs font-medium text-steel hover:underline dark:text-primary"
                     >
                       Read more

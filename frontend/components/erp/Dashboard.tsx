@@ -54,8 +54,8 @@ function useNow() {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
-    // 1s tick keeps OT cycle countdown / progress live.
-    const t = setInterval(() => setNow(new Date()), 1000);
+    // 15s tick keeps minute-granularity shift/OT countdown accurate without 1Hz full-dashboard re-renders.
+    const t = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(t);
   }, []);
   return now;

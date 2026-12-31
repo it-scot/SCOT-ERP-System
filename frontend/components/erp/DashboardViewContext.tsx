@@ -26,6 +26,7 @@ type DashboardViewContextValue = {
   profile: DashboardWorkspace;
   ready: boolean;
   setView: (view: DashboardView) => void;
+  switchActor: (view: DashboardView, userId?: string) => void;
   actorIds: Partial<Record<DashboardView, string>>;
   setActorId: (view: DashboardView, userId: string) => void;
   replaceActorIds: (ids: Partial<Record<DashboardView, string>>) => void;
@@ -94,17 +95,36 @@ export function DashboardViewProvider({ children }: { children: ReactNode }) {
     [view],
   );
 
+  const switchActor = useCallback(
+    (nextView: DashboardView, userId?: string) => {
+      window.localStorage.setItem(DASHBOARD_VIEW_KEY, nextView);
+      const resolvedId = userId ?? actorIds[nextView] ?? readStoredActorIds()[nextView];
+      setApiActor(resolvedId ? { id: resolvedId, role: nextView } : null);
+      if (userId) {
+        setActorIds((current) => {
+          if (current[nextView] === userId) return current;
+          const next = { ...current, [nextView]: userId };
+          writeStoredActorIds(next);
+          return next;
+        });
+      }
+      setViewState(nextView);
+    },
+    [actorIds],
+  );
+
   const value = useMemo(
     () => ({
       view,
       profile: DASHBOARD_WORKSPACES[view],
       ready,
       setView,
+      switchActor,
       actorIds,
       setActorId,
       replaceActorIds,
     }),
-    [actorIds, ready, replaceActorIds, setActorId, setView, view],
+    [actorIds, ready, replaceActorIds, setActorId, setView, switchActor, view],
   );
 
   return (

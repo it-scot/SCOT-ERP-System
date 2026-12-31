@@ -143,6 +143,17 @@ describe('Security & Performance Hardening', () => {
       await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
     });
 
+    it('rejects privileged actorRole spoofing in query even when body contains empty/benign actorRole', async () => {
+      const guard = new InternalWriteGuard(mockPrisma as never, reflector);
+      const ctx = makeHttpContext({
+        method: 'DELETE',
+        headers: { 'x-actor-user-id': empUser.id },
+        body: { actorRole: '', actorUserId: empUser.id },
+        query: { actorRole: Role.HR, actorUserId: hrUser.id },
+      });
+      await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
+    });
+
     it('allows GET requests through InternalWriteGuard (dashboard switcher stays working)', async () => {
       const guard = new InternalWriteGuard(mockPrisma as never, reflector);
       const ctx = makeHttpContext({
@@ -430,6 +441,33 @@ describe('Security & Performance Hardening', () => {
       await expect(onboardingService.publicInvite(validToken)).rejects.toThrow(
         BadRequestException,
       );
+    });
+
+    it('redacts candidate PII once an onboarding submission is no longer INVITED', async () => {
+      mockPrisma.onboardingCandidate.findUnique.mockResolvedValueOnce({
+        id: 'cand-2',
+        token: validToken,
+        status: OnboardingStatus.SUBMITTED,
+        expectedName: 'Jane Doe',
+        expectedEmail: 'jane@example.com',
+        joiningDate: new Date('2027-01-15T00:00:00.000Z'),
+        firstName: 'Jane',
+        lastName: 'Doe',
+        fullName: 'Jane Secret Doe',
+        dateOfBirth: new Date('1998-05-10T00:00:00.000Z'),
+        profileData: { nic: '981234567V', bankAccountNumber: '1234567890' },
+        submittedAt: new Date('2026-12-30T10:00:00.000Z'),
+        createdAt: new Date('2026-12-28T10:00:00.000Z'),
+        confirmedAt: null,
+      });
+      const res = await onboardingService.publicInvite(validToken);
+      expect(res.open).toBe(false);
+      expect(res.status).toBe(OnboardingStatus.SUBMITTED);
+      expect(res.expectedEmail).toBeNull();
+      expect(res.fullName).toBeNull();
+      expect(res.dateOfBirth).toBeNull();
+      expect(res.profileData).toEqual({});
+      expect(res.documents).toEqual([]);
     });
   });
 

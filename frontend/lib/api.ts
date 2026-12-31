@@ -151,6 +151,7 @@ export function apiPost<T>(path: string, body: unknown) {
 export async function apiPostFormData<T>(path: string, formData: FormData): Promise<T> {
   const response = await fetch(buildUrl(path), {
     method: "POST",
+    credentials: "include",
     headers: {
       Accept: "application/json",
       ...resolveActorHeaders(),

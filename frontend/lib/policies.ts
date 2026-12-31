@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost, type PaginatedResponse } from "@/lib/api";
+import { downloadFromUrl } from "@/lib/profile";
 import type { Role } from "@/lib/users";
 
 export type PolicyStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -169,13 +170,7 @@ export async function downloadPolicyFile(
   if (!fileUrl) {
     throw new Error("This policy file is not available");
   }
-  const anchor = document.createElement("a");
-  anchor.href = fileUrl;
-  anchor.download = fileName;
-  anchor.rel = "noopener";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
+  downloadFromUrl(fileUrl, fileName);
 }
 
 /** Deep-link to a policy detail drawer. Does not set a type filter on the list. */

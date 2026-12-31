@@ -626,24 +626,48 @@ export class AnnualLeaveSubmissionService {
       throw new BadRequestException(check.error);
     }
 
-    const saved = existing
-      ? await this.prisma.annualLeaveSubmission.update({
-          where: { id: existing.id },
-          data: {
-            windowId: window.id,
-            dates: check.dates,
-            totalDays: check.dates.length,
-            entitledDays,
-            status: AnnualLeaveSubmissionStatus.PENDING,
-            note: dto.note?.trim() || null,
-            rejectionReason: null,
-            reviewedById: null,
-            reviewedAt: null,
-            submittedAt: new Date(),
+    let saved;
+    if (existing) {
+      // Guard against concurrent HR approval so APPROVED is never overwritten back to PENDING.
+      const updateData = {
+        windowId: window.id,
+        dates: check.dates,
+        totalDays: check.dates.length,
+        entitledDays,
+        status: AnnualLeaveSubmissionStatus.PENDING,
+        note: dto.note?.trim() || null,
+        rejectionReason: null,
+        reviewedById: null,
+        reviewedAt: null,
+        submittedAt: new Date(),
+      };
+      if (typeof this.prisma.annualLeaveSubmission.updateMany === 'function') {
+        const claimed = await this.prisma.annualLeaveSubmission.updateMany({
+          where: {
+            id: existing.id,
+            status: { not: AnnualLeaveSubmissionStatus.APPROVED },
           },
+          data: updateData,
+        });
+        if (claimed.count === 0) {
+          throw new BadRequestException(
+            'Your annual leave submission is already approved and cannot be changed',
+          );
+        }
+        saved = await this.prisma.annualLeaveSubmission.findUniqueOrThrow({
+          where: { id: existing.id },
           include: submissionInclude,
-        })
-      : await this.prisma.annualLeaveSubmission.create({
+        });
+      } else {
+        saved = await this.prisma.annualLeaveSubmission.update({
+          where: { id: existing.id },
+          data: updateData,
+          include: submissionInclude,
+        });
+      }
+    } else {
+      try {
+        saved = await this.prisma.annualLeaveSubmission.create({
           data: {
             windowId: window.id,
             userId: user.id,
@@ -656,6 +680,18 @@ export class AnnualLeaveSubmissionService {
           },
           include: submissionInclude,
         });
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          throw new BadRequestException(
+            'An annual leave submission for this year was already created — please refresh',
+          );
+        }
+        throw error;
+      }
+    }
 
     const hrAdmins = await this.prisma.user.findMany({
       where: {
@@ -974,16 +1010,32 @@ export class AnnualLeaveSubmissionService {
       throw new BadRequestException('Only pending submissions can be approved');
     }
 
-    const updated = await this.prisma.annualLeaveSubmission.update({
-      where: { id },
-      data: {
-        status: AnnualLeaveSubmissionStatus.APPROVED,
-        reviewedById: actor.id,
-        reviewedAt: new Date(),
-        rejectionReason: null,
-      },
-      include: submissionInclude,
-    });
+    const approveData = {
+      status: AnnualLeaveSubmissionStatus.APPROVED,
+      reviewedById: actor.id,
+      reviewedAt: new Date(),
+      rejectionReason: null,
+    };
+    let updated;
+    if (typeof this.prisma.annualLeaveSubmission.updateMany === 'function') {
+      const claimed = await this.prisma.annualLeaveSubmission.updateMany({
+        where: { id, status: AnnualLeaveSubmissionStatus.PENDING },
+        data: approveData,
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Only pending submissions can be approved');
+      }
+      updated = await this.prisma.annualLeaveSubmission.findUniqueOrThrow({
+        where: { id },
+        include: submissionInclude,
+      });
+    } else {
+      updated = await this.prisma.annualLeaveSubmission.update({
+        where: { id },
+        data: approveData,
+        include: submissionInclude,
+      });
+    }
 
     await this.notifications.create({
       userId: row.userId,
@@ -1017,16 +1069,32 @@ export class AnnualLeaveSubmissionService {
     }
 
     const reason = dto.rejectionReason.trim();
-    const updated = await this.prisma.annualLeaveSubmission.update({
-      where: { id },
-      data: {
-        status: AnnualLeaveSubmissionStatus.REJECTED,
-        reviewedById: actor.id,
-        reviewedAt: new Date(),
-        rejectionReason: reason,
-      },
-      include: submissionInclude,
-    });
+    const rejectData = {
+      status: AnnualLeaveSubmissionStatus.REJECTED,
+      reviewedById: actor.id,
+      reviewedAt: new Date(),
+      rejectionReason: reason,
+    };
+    let updated;
+    if (typeof this.prisma.annualLeaveSubmission.updateMany === 'function') {
+      const claimed = await this.prisma.annualLeaveSubmission.updateMany({
+        where: { id, status: AnnualLeaveSubmissionStatus.PENDING },
+        data: rejectData,
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Only pending submissions can be rejected');
+      }
+      updated = await this.prisma.annualLeaveSubmission.findUniqueOrThrow({
+        where: { id },
+        include: submissionInclude,
+      });
+    } else {
+      updated = await this.prisma.annualLeaveSubmission.update({
+        where: { id },
+        data: rejectData,
+        include: submissionInclude,
+      });
+    }
 
     await this.notifications.create({
       userId: row.userId,

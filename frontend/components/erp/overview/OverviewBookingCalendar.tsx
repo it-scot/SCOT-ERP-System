@@ -60,8 +60,8 @@ export function OverviewBookingCalendar() {
   const visibleYear = Number(monthDate.slice(0, 4));
 
   const mineQuery = useMyBookings(userId);
-  const leavesQuery = useMyLeaveRequests(userId, visibleYear);
-  const annualPlanQuery = useMyAnnualLeavePlan(userId, visibleYear);
+  const leavesQuery = useMyLeaveRequests(showWorkspace ? userId : null, visibleYear);
+  const annualPlanQuery = useMyAnnualLeavePlan(showWorkspace ? userId : null, visibleYear);
   const managedHolidaysQuery = useManagedHolidays({ from: holidayFrom, to: holidayTo });
   const workspaceCalendarQuery = useWorkspaceCalendarEvents(
     showWorkspace ? userId : null,
@@ -282,12 +282,14 @@ export function OverviewBookingCalendar() {
               My Workspace
             </Link>
           )}
-          <Link
-            href="/leaves"
-            className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
-          >
-            My Leaves
-          </Link>
+          {showWorkspace && (
+            <Link
+              href="/leaves"
+              className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+            >
+              My Leaves
+            </Link>
+          )}
           <Link
             href="/bookings"
             className="text-xs font-medium text-steel hover:underline dark:text-primary"

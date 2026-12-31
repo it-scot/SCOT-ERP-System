@@ -140,31 +140,34 @@ export class InternalAccessGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or inactive actor');
     }
 
-    // Prevent impersonating another actor via body/query actorUserId.
+    // Prevent impersonating another actor via body or query actorUserId (validate BOTH independently
+    // so an empty/benign body field cannot shadow a spoofed query param on DELETE/PATCH).
     const body = req.body as Record<string, unknown> | undefined;
-    const claimedActorId =
-      (typeof body?.actorUserId === 'string'
-        ? body.actorUserId.trim()
-        : undefined) ??
-      (typeof req.query?.actorUserId === 'string'
+    const bodyActorId =
+      typeof body?.actorUserId === 'string' ? body.actorUserId.trim() : '';
+    const queryActorId =
+      typeof req.query?.actorUserId === 'string'
         ? req.query.actorUserId.trim()
-        : undefined);
+        : '';
 
-    if (claimedActorId && claimedActorId !== actor.id) {
+    if (
+      (bodyActorId && bodyActorId !== actor.id) ||
+      (queryActorId && queryActorId !== actor.id)
+    ) {
       throw new ForbiddenException('Actor ID does not match verified account');
     }
 
-    // Prevent escalating a lower-privileged actor by spoofing actorRole in body/query.
-    const claimedRole =
-      (typeof body?.actorRole === 'string' ? body.actorRole : undefined) ??
-      (typeof req.query?.actorRole === 'string'
-        ? req.query.actorRole
-        : undefined);
+    // Prevent escalating a lower-privileged actor by spoofing actorRole in body OR query.
+    const bodyRole =
+      typeof body?.actorRole === 'string' ? body.actorRole.trim() : '';
+    const queryRole =
+      typeof req.query?.actorRole === 'string' ? req.query.actorRole.trim() : '';
 
     if (
-      claimedRole &&
-      PRIVILEGED_ROLES.has(claimedRole) &&
-      claimedRole !== actor.role
+      (bodyRole && PRIVILEGED_ROLES.has(bodyRole) && bodyRole !== actor.role) ||
+      (queryRole &&
+        PRIVILEGED_ROLES.has(queryRole) &&
+        queryRole !== actor.role)
     ) {
       throw new ForbiddenException(
         'Actor role does not match verified account',

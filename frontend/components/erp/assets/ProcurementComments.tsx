@@ -37,8 +37,8 @@ export function ProcurementComments({
     actorUserId,
     open ? { procurementRequestId: requestId } : null,
   );
-  // Always fetch so DI and Admin share the same thread (badge + polling even when collapsed).
-  const commentsQuery = useProcurementComments(requestId);
+  // Only poll comments while expanded; collapsed cards display embedded initialComments from the parent list.
+  const commentsQuery = useProcurementComments(requestId, { enabled: open });
   const addComment = useAddProcurementComment();
   const embedded = Array.isArray(initialComments) ? initialComments : [];
   const fetched = Array.isArray(commentsQuery.data) ? commentsQuery.data : [];

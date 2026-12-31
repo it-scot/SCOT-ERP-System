@@ -1,6 +1,7 @@
 import { Role } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEnum,
@@ -37,6 +38,7 @@ export class CreateHolidaysBulkDto {
 
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => HolidayItemDto)
   holidays!: HolidayItemDto[];

@@ -235,9 +235,10 @@ export function PoliciesWorkspace({
           {canSeeAllStatuses && (
             <select
               value={statusFilter}
-              onChange={(event) =>
-                setStatusFilter(event.target.value as PolicyStatus | "ALL")
-              }
+              onChange={(event) => {
+                setStatusFilter(event.target.value as PolicyStatus | "ALL");
+                setPage(1);
+              }}
               className="rounded-xl border border-input bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="ALL">All statuses</option>
@@ -254,6 +255,22 @@ export function PoliciesWorkspace({
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="h-36 animate-pulse rounded-2xl bg-muted" />
           ))}
+        </div>
+      ) : listQuery.isError ? (
+        <div className="flex flex-col items-center rounded-2xl border border-rose-200/80 bg-rose-50/70 px-6 py-14 text-center shadow-sm dark:border-rose-900/60 dark:bg-rose-950/30">
+          <p className="font-sans text-sm font-medium text-rose-800 dark:text-rose-200">
+            Could not load campus policies
+          </p>
+          <p className="mt-1 font-sans text-xs text-rose-700/80 dark:text-rose-300/80">
+            {listQuery.error instanceof Error ? listQuery.error.message : "Please try again."}
+          </p>
+          <button
+            type="button"
+            onClick={() => void listQuery.refetch()}
+            className="btn-outline mt-4 h-8 rounded-lg px-3 text-xs font-medium cursor-pointer"
+          >
+            Retry
+          </button>
         </div>
       ) : cards.length === 0 ? (
         <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white/90 px-6 py-14 text-center shadow-sm dark:border-border dark:bg-card/90">

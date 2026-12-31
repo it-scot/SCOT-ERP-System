@@ -55,6 +55,20 @@ async function main(): Promise<void> {
     process.env.SEED_TEST_USERS === 'true';
 
   if (seedTest) {
+    const dbUrl = (process.env.DATABASE_URL ?? '').toLowerCase();
+    const isLocalDb =
+      dbUrl.includes('localhost') ||
+      dbUrl.includes('127.0.0.1') ||
+      dbUrl.includes('@postgres:') ||
+      dbUrl.includes('@db:');
+    if (
+      process.env.NODE_ENV === 'production' ||
+      (!isLocalDb && process.env.ALLOW_REMOTE_TEST_SEED !== '1')
+    ) {
+      throw new Error(
+        'Refusing to run SEED_TEST_USERS against production or a non-local database (it wipes attendance & leave history).',
+      );
+    }
     await seedTestUsers(prisma, shiftIds);
   } else {
     console.log(

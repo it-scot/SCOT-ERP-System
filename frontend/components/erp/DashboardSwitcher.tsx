@@ -39,8 +39,7 @@ function matchesSearch(identity: SwitcherIdentity, query: string) {
 }
 
 function DevDashboardSwitcher() {
-  const { view, setView } = useDashboardView();
-  const { selectActor } = useSwitcherActors();
+  const { view, switchActor } = useDashboardView();
   const actor = useDashboardActor();
   const identities = useSwitcherIdentities();
   const [open, setOpen] = useState(false);
@@ -61,10 +60,7 @@ function DevDashboardSwitcher() {
   };
 
   const switchTo = (identity: SwitcherIdentity) => {
-    if (identity.user?.id) {
-      selectActor(identity.view, identity.user.id);
-    }
-    setView(identity.view);
+    switchActor(identity.view, identity.user?.id);
     toast.success(`Switched to ${identity.label}`);
     setOpen(false);
     setSearch("");
