@@ -2,11 +2,14 @@ import {
   AnnualLeaveSubmissionStatus,
   BookingStatus,
   EmploymentStatus,
+  InterDeptAssignmentStatus,
+  InterDeptRequestStatus,
   LeaveStatus,
   OffDayWorkStatus,
   Prisma,
   ResignationStatus,
   Role,
+  TaskStatus,
   TicketStatus,
 } from '@prisma/client';
 
@@ -250,6 +253,93 @@ export async function cleanupExitedUsers(
       },
     },
   });
+
+  // 6. Cancel open HOD-assigned tasks owned by exited staff
+  if (typeof tx.task?.updateMany === 'function') {
+    await tx.task.updateMany({
+      where: {
+        assignedToId: { in: userIds },
+        status: { in: [TaskStatus.PENDING, TaskStatus.IN_PROGRESS] },
+      },
+      data: {
+        status: TaskStatus.CANCELLED,
+        cancelledAt: now,
+      },
+    });
+  }
+
+  // 7. Remove exited staff from open inter-department request assignments and reconcile parent status
+  if (
+    typeof tx.interDeptAssignment?.findMany === 'function' &&
+    typeof tx.interDeptAssignment?.deleteMany === 'function' &&
+    typeof tx.interDeptRequest?.update === 'function'
+  ) {
+    const openAssignments = await tx.interDeptAssignment.findMany({
+      where: {
+        assignedToId: { in: userIds },
+        status: {
+          in: [
+            InterDeptAssignmentStatus.PENDING,
+            InterDeptAssignmentStatus.IN_PROGRESS,
+          ],
+        },
+        request: {
+          status: {
+            notIn: [
+              InterDeptRequestStatus.DELIVERED,
+              InterDeptRequestStatus.CANCELLED,
+            ],
+          },
+        },
+      },
+      select: { id: true, requestId: true },
+    });
+
+    if (openAssignments.length > 0) {
+      const assignmentIds = openAssignments.map((a) => a.id);
+      const affectedRequestIds = [
+        ...new Set(openAssignments.map((a) => a.requestId)),
+      ];
+      await tx.interDeptAssignment.deleteMany({
+        where: { id: { in: assignmentIds } },
+      });
+
+      const remaining = await tx.interDeptAssignment.findMany({
+        where: { requestId: { in: affectedRequestIds } },
+        select: { requestId: true, status: true },
+      });
+      const remainingByRequest = new Map<string, InterDeptAssignmentStatus[]>();
+      for (const row of remaining) {
+        const list = remainingByRequest.get(row.requestId) ?? [];
+        list.push(row.status);
+        remainingByRequest.set(row.requestId, list);
+      }
+
+      for (const requestId of affectedRequestIds) {
+        const statuses = remainingByRequest.get(requestId) ?? [];
+        if (statuses.length === 0) {
+          await tx.interDeptRequest.update({
+            where: { id: requestId },
+            data: {
+              status: InterDeptRequestStatus.REQUESTED,
+              assignedAt: null,
+              completedAt: null,
+            },
+          });
+        } else if (
+          statuses.every((s) => s === InterDeptAssignmentStatus.COMPLETED)
+        ) {
+          await tx.interDeptRequest.update({
+            where: { id: requestId },
+            data: {
+              status: InterDeptRequestStatus.COMPLETED,
+              completedAt: now,
+            },
+          });
+        }
+      }
+    }
+  }
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  AnnualLeaveSubmissionStatus,
   AssetCategory,
   AssetStatus,
   BookingReasonType,
@@ -36,6 +37,7 @@ import {
   expandSlots,
   formatColombo,
   parseBookingRange,
+  peakConcurrentQuantity,
   siblingOverlapCount,
 } from './booking-rules';
 import { AddLinkedFacilitiesDto } from './dto/add-linked-facilities.dto';
@@ -293,22 +295,29 @@ export class BookingsService {
     });
   }
 
-  /** Units of a facility already reserved by confirmed bookings that overlap the slot. */
+  /** Peak units of a facility simultaneously reserved by confirmed bookings overlapping the slot. */
   private async unitsTaken(
     db: Prisma.TransactionClient,
     facilityTypeId: string,
     slot: BookingSlot,
   ) {
-    const result = await db.booking.aggregate({
+    const rows = await db.booking.findMany({
       where: {
         status: BookingStatus.CONFIRMED,
         facilityTypeId,
         startDateTime: { lt: slot.end },
         endDateTime: { gt: slot.start },
       },
-      _sum: { quantity: true },
+      select: { startDateTime: true, endDateTime: true, quantity: true },
     });
-    return result._sum.quantity ?? 0;
+    return peakConcurrentQuantity(
+      slot,
+      rows.map((row) => ({
+        start: row.startDateTime,
+        end: row.endDateTime,
+        quantity: row.quantity,
+      })),
+    );
   }
 
   listClassrooms() {
@@ -1262,6 +1271,11 @@ export class BookingsService {
     if (bookedForUserIds.length === 0) {
       throw new BadRequestException('Choose who this booking is for');
     }
+    // Serialize concurrent classroom bookings for the same attendees in deterministic lock order.
+    const sortedBookedForIds = [...bookedForUserIds].sort();
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ANY(${sortedBookedForIds}::text[]) ORDER BY id FOR UPDATE`;
+    }
     const bookerProfile = await tx.user.findUnique({
       where: { id: dto.userId },
       select: { id: true, departmentId: true },
@@ -1701,17 +1715,24 @@ export class BookingsService {
       select: { startDateTime: true, endDateTime: true, quantity: true },
     });
 
+    const existingIntervals = overlapping.map((row) => ({
+      start: row.startDateTime,
+      end: row.endDateTime,
+      quantity: row.quantity,
+    }));
+    const requestedIntervals = slots.map((slot) => ({
+      start: slot.start,
+      end: slot.end,
+      quantity,
+    }));
+    const combinedIntervals = [...existingIntervals, ...requestedIntervals];
+
     for (let index = 0; index < slots.length; index += 1) {
       const slot = slots[index];
-      const siblings = siblingOverlapCount(slots, index);
-      const taken = overlapping.reduce(
-        (sum, row) =>
-          row.startDateTime < slot.end && row.endDateTime > slot.start
-            ? sum + row.quantity
-            : sum,
-        0,
-      );
-      if (taken + (siblings + 1) * quantity > facility.units) {
+      const peakTotal = peakConcurrentQuantity(slot, combinedIntervals);
+      if (peakTotal > facility.units) {
+        const siblings = siblingOverlapCount(slots, index);
+        const taken = peakConcurrentQuantity(slot, existingIntervals);
         const overlapNote =
           siblings > 0
             ? `${taken} already booked and ${siblings} other repeats in this request overlap`
@@ -1845,11 +1866,7 @@ export class BookingsService {
     userIds: string[],
     slots: BookingSlot[],
   ) {
-    if (
-      userIds.length === 0 ||
-      slots.length === 0 ||
-      !this.prisma.leaveRequest?.findMany
-    ) {
+    if (userIds.length === 0 || slots.length === 0) {
       return;
     }
     const slotKeys = [
@@ -1858,37 +1875,72 @@ export class BookingsService {
       ),
     ].sort();
     if (slotKeys.length === 0) return;
-    const minDate = new Date(`${slotKeys[0]}T00:00:00.000Z`);
-    const maxDate = new Date(`${slotKeys[slotKeys.length - 1]}T00:00:00.000Z`);
 
-    const leaves = await this.prisma.leaveRequest.findMany({
-      where: {
-        userId: { in: userIds },
-        status: LeaveStatus.APPROVED,
-        isHalfDay: false,
-        shortLeaveDuration: null,
-        startDate: { lte: maxDate },
-        endDate: { gte: minDate },
-      },
-      select: {
-        userId: true,
-        startDate: true,
-        endDate: true,
-        user: { select: { fullName: true, firstName: true, lastName: true } },
-      },
-    });
-    if (leaves.length === 0) return;
-
-    for (const leave of leaves) {
-      const startKey = leave.startDate.toISOString().slice(0, 10);
-      const endKey = leave.endDate.toISOString().slice(0, 10);
-      const conflictKey = slotKeys.find(
-        (key) => key >= startKey && key <= endKey,
+    if (typeof this.prisma.leaveRequest?.findMany === 'function') {
+      const minDate = new Date(`${slotKeys[0]}T00:00:00.000Z`);
+      const maxDate = new Date(
+        `${slotKeys[slotKeys.length - 1]}T00:00:00.000Z`,
       );
-      if (conflictKey) {
-        throw new BadRequestException(
-          `${formatPersonName(leave.user)} is on approved leave on ${conflictKey} and cannot be booked.`,
+
+      const leaves = await this.prisma.leaveRequest.findMany({
+        where: {
+          userId: { in: userIds },
+          status: LeaveStatus.APPROVED,
+          isHalfDay: false,
+          shortLeaveDuration: null,
+          startDate: { lte: maxDate },
+          endDate: { gte: minDate },
+        },
+        select: {
+          userId: true,
+          startDate: true,
+          endDate: true,
+          user: { select: { fullName: true, firstName: true, lastName: true } },
+        },
+      });
+
+      for (const leave of leaves) {
+        const startKey = leave.startDate.toISOString().slice(0, 10);
+        const endKey = leave.endDate.toISOString().slice(0, 10);
+        const conflictKey = slotKeys.find(
+          (key) => key >= startKey && key <= endKey,
         );
+        if (conflictKey) {
+          throw new BadRequestException(
+            `${formatPersonName(leave.user)} is on approved leave on ${conflictKey} and cannot be booked.`,
+          );
+        }
+      }
+    }
+
+    if (typeof this.prisma.annualLeaveSubmission?.findMany === 'function') {
+      const years = [
+        ...new Set(slotKeys.map((key) => Number.parseInt(key.slice(0, 4), 10))),
+      ].filter((year) => Number.isFinite(year));
+      if (years.length > 0) {
+        const slotKeySet = new Set(slotKeys);
+        const plans = await this.prisma.annualLeaveSubmission.findMany({
+          where: {
+            userId: { in: userIds },
+            status: AnnualLeaveSubmissionStatus.APPROVED,
+            targetYear: { in: years },
+          },
+          select: {
+            userId: true,
+            dates: true,
+            user: {
+              select: { fullName: true, firstName: true, lastName: true },
+            },
+          },
+        });
+        for (const plan of plans) {
+          const conflictKey = plan.dates.find((d) => slotKeySet.has(d));
+          if (conflictKey) {
+            throw new BadRequestException(
+              `${formatPersonName(plan.user)} has approved planned annual leave on ${conflictKey} and cannot be booked.`,
+            );
+          }
+        }
       }
     }
   }

@@ -1051,6 +1051,40 @@ export class LeaveRequestsService {
       },
     });
 
+    // Also block non-Annual leave applications that overlap approved pre-planned annual leave dates.
+    if (
+      parsed.type !== LeaveType.ANNUAL &&
+      typeof db.annualLeaveSubmission?.findMany === 'function'
+    ) {
+      const requestedKeys = eachUtcDate(parsed.startDate, parsed.endDate).map(
+        (d) => d.toISOString().slice(0, 10),
+      );
+      const requestedKeySet = new Set(requestedKeys);
+      const years = [
+        ...new Set(
+          requestedKeys.map((key) => Number.parseInt(key.slice(0, 4), 10)),
+        ),
+      ].filter((year) => Number.isFinite(year));
+      if (years.length > 0) {
+        const approvedPlans = await db.annualLeaveSubmission.findMany({
+          where: {
+            userId,
+            status: AnnualLeaveSubmissionStatus.APPROVED,
+            targetYear: { in: years },
+          },
+          select: { dates: true },
+        });
+        const conflictDate = approvedPlans
+          .flatMap((plan) => plan.dates)
+          .find((dateKey) => requestedKeySet.has(dateKey));
+        if (conflictDate) {
+          throw new BadRequestException(
+            `You already have approved planned annual leave on ${conflictDate}`,
+          );
+        }
+      }
+    }
+
     const conflicts = overlapping.filter((row) =>
       datesOverlap(
         parsed.startDate,

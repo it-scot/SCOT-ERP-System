@@ -143,6 +143,7 @@ const ticketDetailSelect = {
       sender: { select: chatPersonSelect },
     },
     orderBy: { createdAt: 'asc' },
+    take: 300,
   },
   readStates: {
     select: { userId: true, lastReadAt: true },

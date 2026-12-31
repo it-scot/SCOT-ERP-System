@@ -157,6 +157,16 @@ const requestListSelect = {
     orderBy: { createdAt: 'asc' as const },
     select: quotationListSelect,
   },
+  comments: {
+    orderBy: { createdAt: 'desc' as const },
+    take: 20,
+    select: commentSelect,
+  },
+  activities: {
+    orderBy: { createdAt: 'desc' as const },
+    take: 20,
+    select: activitySelect,
+  },
 } satisfies Prisma.ProcurementRequestSelect;
 
 const ALLOWED_IT: Record<ProcurementStatus, ProcurementStatus[]> = {

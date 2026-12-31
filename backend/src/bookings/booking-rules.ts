@@ -58,6 +58,48 @@ export function rangesOverlap(a: BookingSlot, b: BookingSlot): boolean {
   );
 }
 
+export type QuantityInterval = {
+  start: Date;
+  end: Date;
+  quantity: number;
+};
+
+/**
+ * Exact peak simultaneous quantity across half-open `[start, end)` intervals
+ * clamped to `slot`. Unlike naive sums, non-overlapping bookings inside a wide
+ * slot (e.g. 09:00–10:00 and 11:00–12:00) do not artificially stack.
+ */
+export function peakConcurrentQuantity(
+  slot: BookingSlot,
+  intervals: QuantityInterval[],
+): number {
+  const slotStart = slot.start.getTime();
+  const slotEnd = slot.end.getTime();
+  if (slotEnd <= slotStart || intervals.length === 0) return 0;
+
+  const events: Array<{ time: number; delta: number }> = [];
+  for (const item of intervals) {
+    if (item.quantity <= 0) continue;
+    const startMs = Math.max(item.start.getTime(), slotStart);
+    const endMs = Math.min(item.end.getTime(), slotEnd);
+    if (endMs <= startMs) continue;
+    events.push({ time: startMs, delta: item.quantity });
+    events.push({ time: endMs, delta: -item.quantity });
+  }
+  if (events.length === 0) return 0;
+
+  // Negative deltas sort before positive deltas at equal timestamps (half-open [start, end)).
+  events.sort((a, b) => a.time - b.time || a.delta - b.delta);
+
+  let running = 0;
+  let peak = 0;
+  for (const ev of events) {
+    running += ev.delta;
+    if (running > peak) peak = running;
+  }
+  return peak;
+}
+
 export function siblingOverlapCount(
   slots: BookingSlot[],
   index: number,
