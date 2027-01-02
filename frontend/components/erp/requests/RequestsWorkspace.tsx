@@ -846,26 +846,6 @@ export function RequestsWorkspace() {
 
               {/* Body & Action Choices */}
               <div className="space-y-4 p-6">
-                <div className="grid gap-2 rounded-xl border border-slate-200/80 bg-muted/35 p-3 text-[11px] text-slate-600 sm:grid-cols-3 dark:border-border dark:text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="size-4 shrink-0 text-steel dark:text-primary" />
-                    <span>Confidential HR chat</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Clock3 className="size-4 shrink-0 text-steel dark:text-primary" />
-                    <span>5-day withdrawal window</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CalendarClock className="size-4 shrink-0 text-steel dark:text-primary" />
-                    <span>
-                      Earliest exit:{" "}
-                      <strong className="text-slate-800 dark:text-slate-100">
-                        {eligibility.data?.earliestLastWorkingDay ?? "1 month"}
-                      </strong>
-                    </span>
-                  </div>
-                </div>
-
                 <div className="grid gap-3">
                   <button
                     type="button"
